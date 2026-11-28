@@ -860,7 +860,8 @@ abort_share_name_conflict <- function(name, kind) {
 # *the walk reads the callees it knows, and that set is open* decides. The dot
 # keeps its position, which every per-dot vector holds, and yields one column:
 # dplyr 1.2.1 counts an unnamed frame's columns when it reports which later
-# dot has the wrong size, so a wider frame there misreports that dot.
+# dot has the wrong size, so a wider frame there misreports that dot
+# (tidyverse/dplyr#7693, tidyverse/dplyr#7857).
 bind_local_share_names <- function(dots, bindings) {
   for (i in seq_along(bindings)) {
     position <- match(bindings[[i]], rlang::names2(dots))
