@@ -379,7 +379,8 @@ test_that("share collisions use expanded frame output names", {
     s = share_of_total(total), .grouping = rollup(g)
   ), "Total-share output name `s` conflicts with an ordinary summary")
   expect_s3_class(function_error, "marginplyr_error")
-  expect_identical(calls, 2L)
+  # The first branch to bind the share's name refuses the frame's.
+  expect_identical(calls, 1L)
 
   across_error <- expect_error(summarize_with_margins(
     data, total = sum(x),
@@ -534,16 +535,15 @@ test_that("staged share markers become numeric placeholders before execution", {
     tibble::tibble(total = 1L, ..marginplyr_share_1 = list(token)),
     set_id_name = NULL
   )
-  restored <- restore_local_share_names(
-    staged, aliases, tokens, requests = list()
-  )
+  restored <- restore_local_share_names(staged, aliases, tokens)
   expect_identical(names(restored$result), c("total", "s"))
   expect_identical(restored$result$s, NA_real_)
 
   staged$result[[alias]] <- list(new.env(parent = emptyenv()))
-  expect_error(restore_local_share_names(
-    staged, aliases, tokens, requests = list()
-  ), "conflicts with an internal share column")
+  expect_error(
+    restore_local_share_names(staged, aliases, tokens),
+    "conflicts with an internal share column"
+  )
 })
 
 test_that(paste0(
