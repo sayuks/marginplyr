@@ -1115,13 +1115,11 @@ summarize_margin_union <- function(.data,
           )
         }
 
-        # Branch binding drops the token attribute of an empty list marker.
         if (!is.null(share_state)) {
           result <- check_local_share_bindings(
             result, share_state$share_aliases, share_state$share_markers,
             share_state$share_kinds
           )
-          check_local_share_markers(result, share_state$share_markers)
         }
 
         # Without the placeholder: what this asks about is the names the summary

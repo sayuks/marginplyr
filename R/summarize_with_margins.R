@@ -834,7 +834,7 @@ local_share_marker <- function(alias, token, existing) {
   if (alias %in% names(existing)) {
     abort_share_alias_collision(alias)
   }
-  structure(list(token), marginplyr_share_token = token)
+  list(token)
 }
 
 # Rejects an ordinary output using a reserved local share alias. The caller
@@ -844,26 +844,6 @@ abort_share_alias_collision <- function(alias) {
     "Ordinary summary output {.var {alias}} conflicts with an internal ",
     "share column."
   ))
-}
-
-# Checks each local branch before binding can discard zero-row list attributes.
-# The caller passes a dplyr branch and its per-alias tokens; nonempty columns
-# carry token cells, while an empty marker carries its token as an attribute.
-check_local_share_markers <- function(result, markers) {
-  for (alias in names(markers)) {
-    value <- result[[alias]]
-    valid <- if (length(value) > 0L) {
-      is.list(value) && all(vapply(
-        value, identical, logical(1), markers[[alias]]
-      ))
-    } else {
-      identical(attr(value, "marginplyr_share_token"), markers[[alias]])
-    }
-    if (!valid) {
-      abort_share_alias_collision(alias)
-    }
-  }
-  invisible(NULL)
 }
 
 # Refuses an ordinary output named `name`, the name of a share of `kind`.
@@ -901,9 +881,9 @@ local_share_binding <- function(name, marker) {
 
 # One local branch's `result`, checked as ADR 0010's amendment *the walk reads
 # the callees it knows, and that set is open* decides for a result, with each
-# column `bind_local_share_names()` added renamed to its alias, before the
-# alias markers are checked. `bindings` maps public names to aliases, `markers`
-# aliases to tokens, and `kinds` public names to kinds.
+# column `bind_local_share_names()` added renamed to its alias. `bindings` maps
+# public names to aliases, `markers` aliases to tokens, and `kinds` public names
+# to kinds.
 check_local_share_bindings <- function(result, bindings, markers, kinds) {
   for (alias in unname(bindings)) {
     if (alias %in% names(result)) {
@@ -975,8 +955,8 @@ held_share_marker <- function(value, markers) {
 }
 
 # Restores public share names after all local branches have been combined.
-# The caller passes aliases and tokens whose markers passed each branch check;
-# nonempty result cells are checked again before the placeholders are reset.
+# The caller passes the aliases and tokens each branch was checked against;
+# nonempty result cells are checked before the placeholders are reset.
 restore_local_share_names <- function(staged_result, aliases, tokens) {
   result <- margin_summary_stage_result(staged_result)
   for (alias in unname(aliases)) {
