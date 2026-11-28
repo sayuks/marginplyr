@@ -782,8 +782,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
 
       if (local_share) {
         staged_result <- restore_local_share_names(
-          staged_result, share_aliases, share_tokens,
-          summary_plan$requests
+          staged_result, share_aliases, share_tokens
         )
       }
 
@@ -906,16 +905,9 @@ local_share_binding <- function(name, marker) {
 # alias markers are checked. `bindings` maps public names to aliases, `markers`
 # aliases to tokens, and `kinds` public names to kinds.
 check_local_share_bindings <- function(result, bindings, markers, kinds) {
-  for (name in names(bindings)) {
-    alias <- bindings[[name]]
+  for (alias in unname(bindings)) {
     if (alias %in% names(result)) {
       abort_share_alias_collision(alias)
-    }
-    value <- result[[name]]
-    if (!is.list(value) || !all(vapply(
-      value, identical, logical(1), markers[[alias]]
-    ))) {
-      abort_share_name_conflict(name, kinds[[name]])
     }
   }
   # Copied and subset rather than renamed: `[.sf` keeps an sf result's
@@ -985,16 +977,8 @@ held_share_marker <- function(value, markers) {
 # Restores public share names after all local branches have been combined.
 # The caller passes aliases and tokens whose markers passed each branch check;
 # nonempty result cells are checked again before the placeholders are reset.
-restore_local_share_names <- function(staged_result, aliases,
-                                      tokens, requests) {
+restore_local_share_names <- function(staged_result, aliases, tokens) {
   result <- margin_summary_stage_result(staged_result)
-  conflicts <- intersect(names(result), names(aliases))
-  if (length(conflicts) > 0L) {
-    name <- conflicts[[1L]]
-    pair <- Filter(function(pair) identical(pair$output, name),
-                   share_pairs(requests))[[1L]]
-    abort_share_name_conflict(name, pair$kind)
-  }
   for (alias in unname(aliases)) {
     value <- result[[alias]]
     if (!is.list(value) || !all(vapply(

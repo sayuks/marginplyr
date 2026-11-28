@@ -72,6 +72,16 @@ test_that("a later summary whose value holds a share's marker is refused", {
   expect_s3_class(nested, "marginplyr_error")
 })
 
+test_that("a later summary holding another environment is kept", {
+  data <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  result <- summarize_with_margins(
+    data, s = sum(v), sh = share_of_total(s), z = list(globalenv()),
+    .grouping = rollup(g)
+  )
+  expect_identical(result$z, rep(list(globalenv()), 3L))
+  expect_equal(result$sh, c(3, 4, 7) / 7)
+})
+
 test_that("a later frame re-emitting a share under its name is refused", {
   data <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4),
                          sh = c(100, 200, 300))
