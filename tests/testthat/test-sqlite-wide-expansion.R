@@ -36,7 +36,7 @@ test_that("SQLite expands a nine-dimension cube within compound-query limits", {
     )
     query <- build()
     if (sqlite_has_cte_cursor_guard(con)) {
-      expect_sqlite_cte_cursor_guard_error(dplyr::collect(query))
+      expect_sqlite_cte_guard_error(dplyr::collect(query))
       return(invisible())
     }
     actual <- as.data.frame(dplyr::collect(query))
