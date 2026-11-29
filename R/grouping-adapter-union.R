@@ -475,6 +475,9 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
 
 # Make a lazy SQLite branch a single SELECT operand without reading it.
 # A compound needs a SELECT boundary to prevent dbplyr from flattening it.
+# `seal_margin_compound()` below gives the same boundary without the
+# `WHERE (1)`, but this arm's SQL is part of the direct render #1853 holds
+# unchanged, so the branch keeps `filter()`.
 sqlite_union_operand <- function(branch) {
   if (inherits(branch$lazy_query, "lazy_union_query")) {
     dplyr::filter(branch, TRUE)
