@@ -173,6 +173,21 @@ test_that("a misspelled option names the argument it resembles", {
     ),
     "Did you mean `.id`"
   )
+  expect_error(
+    summarize_with_margins(
+      admission_data(),
+      s = sum(v),
+      .grouping = rollup(g),
+      .sorts = "data"
+    ),
+    paste0(
+      "^`\\.sorts` is not an argument of `summarize_with_margins\\(\\)`, ",
+      "so it was captured as a summary named `\\.sorts`\\.\n",
+      "i Did you mean `\\.sort`\\?\n",
+      "i Rename the summary if the column is intended\\.$"
+    ),
+    class = "marginplyr_error"
+  )
 })
 
 test_that("a short name beside a short option is refused, unlike summarise()", {
@@ -268,6 +283,59 @@ test_that("the check is scoped to names that resemble an option", {
     ),
     c("g", ".date")
   )
+})
+
+test_that("an exact live option in `...` is answered as having arrived", {
+  # A name the verb has matches its own formal when written, so one in `...`
+  # was spliced or computed. The near-miss answer would deny that the argument
+  # exists and offer the caller's own spelling back as the correction (#1852).
+  live_options <- list(
+    .by = "g",
+    .grouping = quote(rollup(g)),
+    .margin_label = "ALL",
+    .margin_label_position = "first",
+    .check_margin_label = TRUE,
+    .check_share_source = TRUE,
+    .duplicates = "drop",
+    .id = "set",
+    .sort = "data"
+  )
+  expected <- function(name) {
+    paste0(
+      "`", name, "` reached `...` through a spliced or computed name, ",
+      "so it was captured as a summary named `", name, "`.\n",
+      "i Pass `", name, "` as a named argument of the call, wrapping the ",
+      "whole call in `rlang::inject()` or `do.call()` to supply it from a ",
+      "list.\n",
+      "i Rename the summary if the column is intended."
+    )
+  }
+  reported <- function(expr) {
+    cnd <- rlang::catch_cnd(expr, classes = "marginplyr_error")
+    expect_s3_class(cnd, "marginplyr_error")
+    conditionMessage(cnd)
+  }
+
+  # Each message is read before it is compared: `expect_identical()` quotes its
+  # argument with injection, which would splice the list into the call it
+  # records and hand the option to its formal instead of to `...`.
+  for (verb in list(summarize_with_margins, summarise_with_margins)) {
+    for (name in names(live_options)) {
+      spliced <- live_options[name]
+      message <- reported(verb(admission_data(), s = sum(v), !!!spliced))
+      expect_identical(message, expected(name))
+    }
+  }
+
+  nm <- ".id"
+  glued <- reported(summarize_with_margins(
+    admission_data(), s = sum(v), "{nm}" := "set", .grouping = rollup(g)
+  ))
+  expect_identical(glued, expected(".id"))
+  unquoted <- reported(summarize_with_margins(
+    admission_data(), s = sum(v), !!nm := "set", .grouping = rollup(g)
+  ))
+  expect_identical(unquoted, expected(".id"))
 })
 
 test_that("the option check survives splicing", {

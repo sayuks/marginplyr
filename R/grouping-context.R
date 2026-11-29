@@ -423,16 +423,17 @@ grouping_helper_vars <- function(args, helper, plan) {
   }
 
   # The compound question, asked here even though the check above has already
-  # answered half of it: this is the test protecting `as.character()` below, and
-  # what it must be true of is the whole of what a column is. Narrowing it to
-  # `is.symbol()` on the grounds that nothing empty survives the pre-check would
-  # make the reordering above load-bearing for correctness rather than for which
-  # diagnostic a caller reads.
+  # answered half of it: this is the test protecting `rlang::as_string()` below,
+  # and what it must be true of is the whole of what a column is. Narrowing it
+  # to `is.symbol()` on the grounds that nothing empty survives the pre-check
+  # would make the reordering above load-bearing for correctness rather than
+  # for which diagnostic a caller reads.
   if (!all(vapply(carried, is_name_part, logical(1)))) {
     abort_not_a_grouping_column(helper, args)
   }
 
-  vars <- vapply(carried, as.character, character(1))
+  # Compared with the plan's names, so read as `expr_var_names()` says.
+  vars <- vapply(carried, rlang::as_string, character(1))
   if (anyDuplicated(vars)) {
     abort_marginplyr("{.fun {helper}} does not accept duplicate columns.")
   }

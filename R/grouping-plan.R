@@ -727,7 +727,8 @@ is_name_only_expr <- function(expr, env, data_vars, allow_caller_code = TRUE,
   # `is_name_part()` rather than `rlang::is_symbol()`, for the reason its
   # header gives: a part read by subscript may be R's empty argument.
   if (is_name_part(expr)) {
-    name <- as.character(expr)
+    # Compared with the input's names, so read as `expr_var_names()` says.
+    name <- rlang::as_string(expr)
     return(
       name %in% data_vars ||
         !rlang::env_has(
@@ -3899,7 +3900,7 @@ computed_selection_leaves <- function(expr, data_vars) {
   )) {
     return(list())
   }
-  columns <- intersect(all.vars(expr), data_vars)
+  columns <- intersect(expr_var_names(expr), data_vars)
   if (length(columns) == 0L) {
     return(list())
   }
