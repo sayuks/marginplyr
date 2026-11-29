@@ -176,7 +176,7 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
   if (length(boolean_aliases) > 0L) {
     ordered <- sqlite_boolean_public_query(ordered)
   } else {
-    ordered <- seal_lazy_compound(ordered)
+    ordered <- seal_margin_compound(ordered)
   }
   public_boolean_aliases <- boolean_aliases[
     intersect(public_columns, names(boolean_aliases))

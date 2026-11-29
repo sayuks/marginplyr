@@ -445,7 +445,7 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
   }
   while (length(branches) > 1L) {
     if (sqlite) {
-      branches <- lapply(branches, seal_lazy_compound)
+      branches <- lapply(branches, sqlite_union_operand)
     }
     n <- length(branches)
     pairs <- lapply(
@@ -462,7 +462,7 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
   }
   if (sqlite) {
     return(dplyr::union_all(
-      seal_lazy_compound(first), seal_lazy_compound(branches[[1L]])
+      sqlite_union_operand(first), sqlite_union_operand(branches[[1L]])
     ))
   }
   result <- branches[[1L]]
@@ -473,15 +473,26 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
   result
 }
 
-# `x` with one SELECT over it where it is a lazy compound, read by nothing, so
-# whatever reads `x` next reads one operand: dbplyr 2.6.0 flattens a compound
-# operand into a union and writes one beside a set operation without
-# parentheses (#1853).
-seal_lazy_compound <- function(x) {
-  if (inherits(x, "tbl_lazy") && inherits(x$lazy_query, "lazy_union_query")) {
-    x$lazy_query <- dbplyr::lazy_select_query(x$lazy_query)
+# Make a lazy SQLite branch a single SELECT operand without reading it.
+# A compound needs a SELECT boundary to prevent dbplyr from flattening it.
+sqlite_union_operand <- function(branch) {
+  if (inherits(branch$lazy_query, "lazy_union_query")) {
+    dplyr::filter(branch, TRUE)
+  } else {
+    branch
   }
-  x
+}
+
+# Give a lazy Margin result's public graph one SELECT over its compound, so a
+# later verb reads it as one operand: dbplyr 2.6.0 splices a compound operand
+# of a set operation without parentheses (#1853). The caller holds a finished
+# result whose direct execution, if any, reads a companion query instead.
+seal_margin_compound <- function(result) {
+  if (inherits(result, "tbl_lazy") &&
+        inherits(result$lazy_query, "lazy_union_query")) {
+    result$lazy_query <- dbplyr::lazy_select_query(result$lazy_query)
+  }
+  result
 }
 
 # Arrow's absorption marker, matched without regard to case for the warning
