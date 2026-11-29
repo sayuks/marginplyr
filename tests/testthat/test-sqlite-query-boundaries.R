@@ -291,3 +291,87 @@ test_that("SQLite CTE summaries retain missing and declared output types", {
     }
   }
 })
+
+test_that("SQLite sorted Margin results insert their rows as rows_* operands", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  source <- dplyr::copy_to(
+    con,
+    data.frame(g = rep(c("a", "b"), each = 2L), k = rep(c("p", "q"), 2L),
+               `TRUE` = rep(c("u", "v"), 2L), x = c(1, 2, 3, 4),
+               check.names = FALSE),
+    "rows_operand_source"
+  )
+  canonical <- function(x) {
+    x <- as.data.frame(lapply(x, as.character), check.names = FALSE)
+    x <- x[vctrs::vec_order(x), , drop = FALSE]
+    rownames(x) <- NULL
+    x
+  }
+  shapes <- list(
+    rollup = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .grouping = rollup(g, k),
+      .sort = "last"
+    ),
+    cube = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .grouping = cube(g, k),
+      .sort = "first"
+    ),
+    by = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .by = g, .grouping = rollup(k),
+      .sort = "last"
+    ),
+    id = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .grouping = rollup(g, k),
+      .id = "sid", .sort = "last"
+    ),
+    null_label = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .grouping = cube(g, k),
+      .margin_label = NULL, .sort = "first"
+    ),
+    boolean_word = summarize_with_margins(
+      source, s = sum(x, na.rm = TRUE), .grouping = rollup(`TRUE`, k),
+      .sort = "last"
+    ),
+    expansion = expand_with_margins(
+      source, .grouping = rollup(g, k), .sort = "first"
+    )
+  )
+  # The operand render is chosen by dbplyr's `lvl`: the inserts below fail
+  # if `rows_append()` or `rows_insert()` stops passing one above zero.
+  expect_match(as.character(dbplyr::sql_render(shapes$rollup)),
+               "..marginplyr_order_", fixed = TRUE)
+  expect_no_match(as.character(dbplyr::sql_render(shapes$rollup, lvl = 1L)),
+                  "..marginplyr_order_", fixed = TRUE)
+  shapes$selected <- dplyr::select(shapes$rollup, g, k, s)
+  shapes$mutated <- dplyr::mutate(shapes$rollup, s = s)
+  case <- 0L
+  for (name in names(shapes)) {
+    y <- shapes[[name]]
+    expected <- canonical(dplyr::collect(y))
+    columns <- colnames(y)
+    for (verb in c("append", "insert")) {
+      case <- case + 1L
+      target <- paste0("rows_operand_target_", case)
+      DBI::dbExecute(con, paste0(
+        "CREATE TABLE ", DBI::dbQuoteIdentifier(con, target), " (",
+        paste(DBI::dbQuoteIdentifier(con, columns), collapse = ", "), ")"
+      ))
+      x <- dplyr::tbl(con, target)
+      if (identical(verb, "append")) {
+        dplyr::rows_append(x, y, in_place = TRUE)
+      } else {
+        # SQLite resolves no qualified `TRUE` column in the insert's
+        # `WHERE NOT EXISTS`, for a stored table as well, so it is not a key.
+        dplyr::rows_insert(x, y, by = setdiff(columns, "TRUE"),
+                           conflict = "ignore", in_place = TRUE)
+      }
+      info <- paste(name, verb)
+      expect_identical(
+        canonical(DBI::dbReadTable(con, target, check.names = FALSE)),
+        expected, info = info
+      )
+    }
+  }
+})

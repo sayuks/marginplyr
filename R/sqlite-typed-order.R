@@ -242,11 +242,14 @@ collapse.marginplyr_sqlite_typed_result <- function(x, ...) {
 
 # Render direct execution SQL or repair aliases in a derived public query.
 # Direct rendering keeps the Sent query record aligned with that SQL (ADR 0027).
+# A render at `lvl > 0` is an operand of another statement, such as dbplyr's
+# `rows_append()` insert, and renders the public graph (ADR 0031).
 #' @exportS3Method dbplyr::sql_render
 #' @noRd
 sql_render.marginplyr_sqlite_typed_result <- function(query, ...,
-                                                      sql_options = NULL) {
-  if (!sqlite_typed_result_direct(query)) {
+                                                      sql_options = NULL,
+                                                      lvl = 0) {
+  if (lvl > 0 || !sqlite_typed_result_direct(query)) {
     query <- sqlite_boolean_derived_query(query)
     return(NextMethod())
   }
