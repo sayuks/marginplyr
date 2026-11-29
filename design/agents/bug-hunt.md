@@ -30,6 +30,7 @@ pinned commit, on every engine version available:
 | Names DuckDB binds with no call head | `tests/testthat/test-duckdb-implicit-reach.R`, on DuckDB 2.x and on 1.5 | A statement that reaches a caller macro the preflight admits |
 | dplyr verbs that own a data mask | `tests/testthat/test-nested-data-masks.R` | An export dplyr documents as masking that the registry lacks |
 | Reads of an earlier share by a name not written | `Rscript tools/hunt/share-reader-sweep.R . <out>` | A call whose value follows a same-named input column |
+| Depth of what a caller supplies: a summary expression, a list value beside a share, a caller error's parent chain | `Rscript tools/hunt/depth-sweep.R <private library>` | A depth plain dplyr takes and the Margin verb does not |
 
 Add a sweep when a family yields three findings in one hunt and an oracle
 exists: a list copied from a dependency's vocabulary is the usual sign. A
