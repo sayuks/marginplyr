@@ -66,6 +66,18 @@ if (identical(Sys.getenv("MARGINPLYR_NATIVE_ENCODING_PROCESS"), "true")) {
     expect_identical(as.integer(result$gi0), c(0L, 0L, 1L))
   })
 
+  test_that("grouping_bit() finds a fixed .by key on an Arrow table", {
+    skip_if_suggest_absent("arrow")
+    result <- summarize_in_c(
+      arrow::arrow_table(region_data()), n = sum(v),
+      gb = grouping_bit(!!region_sym), .by = dplyr::all_of(region),
+      .grouping = rollup(g)
+    )
+    result <- dplyr::collect(result)
+    expect_identical(sort(as.integer(result$n)), c(1L, 2L, 3L, 3L, 3L))
+    expect_identical(as.integer(result$gb), rep(0L, 5L))
+  })
+
   test_that("a helper column the plan does not hold is still refused", {
     year <- intToUtf8(0x5e74)
     error <- expect_error(
