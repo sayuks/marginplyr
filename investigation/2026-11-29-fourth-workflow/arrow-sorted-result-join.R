@@ -1,6 +1,6 @@
 # Investigated SHA: c59cc558e92c72ee279c3ca2c2c00875f5294378
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
-# Arrow refuses a join or a union over a sorted Margin result (#1854).
+# Arrow refuses a join or a union with a sorted Margin result on the left (#1854).
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressMessages(library(dplyr))
 if (!requireNamespace("arrow", quietly = TRUE)) { cat("arrow is not installed; nothing run.\n"); quit(status = 0L) }
@@ -13,6 +13,7 @@ cat("left_join(unsorted, other)        ", say(left_join(unsorted, other, by = "g
 cat("left_join(other, sorted)          ", say(left_join(other, sorted, by = "g")), "\n")
 cat("left_join(sorted, other)          ", say(left_join(sorted, other, by = "g")), "\n")
 cat("union_all(sorted, sorted)         ", say(union_all(sorted, sorted)), "\n")
+cat("union_all(unsorted, sorted)       ", say(union_all(unsorted, sorted)), "\n")
 cat("left_join(compute(sorted), other) ", say(left_join(compute(sorted), other, by = "g")), "\n")
 cat("left_join(collapse(sorted), other)", say(left_join(collapse(sorted), other, by = "g")), "\n")
 cat("\nNative control, an arrange() over a computed key the caller writes:\n")

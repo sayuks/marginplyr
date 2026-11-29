@@ -179,7 +179,8 @@ Filed, open on that date unless marked:
   operand of a set operation; decided: seal the public graph. dbplyr 2.6.0
   writes any `union_all()` chain that way, so the native chain failing alike
   is not the control.
-- #1854 documentation: Arrow refuses a join or a union over a sorted result.
+- #1854 documentation: Arrow refuses a join or a union with a sorted result on
+  the left.
 - #1855 a symbol's name read with `as.character()`, `all.vars()` or
   `deparse()` and compared with names from the data, in a session that cannot
   represent the name: `grouping_helper_vars()`, `computed_selection_leaves()`

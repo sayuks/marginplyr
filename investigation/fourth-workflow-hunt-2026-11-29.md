@@ -41,9 +41,11 @@ hits `tools/hunt/known-issues.R` had attached. The coordinator
 refuter ran and again before deciding, read the code each mechanism names, and
 replayed a remedy in memory where a decision rested on one. A second round then
 searched next to the confirmed findings with three investigators; *Second
-round* says how it was checked. In all the hunt ran 10 investigators and 17
-refuters, 27 agents against a ceiling of 30, and no refuter failed or was
-moved to another model.
+round* says how it was checked. The plan was `lanes + cause groups`: 7 lanes,
+with a second round of at most 4 and a ceiling of 30 agents in all. The hunt
+ran 10 investigators and 17 refuters, 27 agents: 10 cause groups in the first
+round, 6 in the second, and one candidate the coordinator took from a lane's
+notes. No refuter failed or was moved to another model.
 
 Versions were R 4.6.2 on arm64 macOS, dplyr 1.2.1, dbplyr 2.6.0, dtplyr 1.3.3,
 data.table 1.18.6.1, duckdb 2.0.1, RSQLite 3.53.3, RPostgres 1.4.10, DBI 1.3.0,
@@ -159,17 +161,17 @@ symbol, which native dplyr does not find either; that was not counted.
 
 `grouping_membership_key()` sorted a set's names with `sort(method =
 "radix")`. A name taken from a symbol carries no mark, and base R's radix sort
-refuses a non-ASCII string without one in a UTF-8 session too. The package's
-tests spell non-ASCII names as `\u` escapes or string literals, both marked,
-so no test reached it.
+refuses a non-ASCII string without one in a UTF-8 session too. At the snapshot
+the package's tests spelled non-ASCII names as `\u` escapes or string
+literals, both marked, so no test reached it.
 
 ## Filed with a decision
 
-| Finding | Decision | What it costs | Issue |
-| --- | --- | --- | --- |
-| On Arrow, a sorted Margin result on the left of a join, or on either side of a union, failed at `collect()` with Arrow's sort-key error | Documentation, as #1816: the guide says a later join drops a Margin order, which is dbplyr's behaviour. Native `arrange(x * -1) |> left_join()` failed alike. | Ending the Arrow order with `collapse()` ran every failing case in the refuter's replay and was not taken: re-expanding a sorted Arrow result would then sort inside every branch, on an order Arrow does not promise through a projection. | [#1854](https://github.com/sayuks/marginplyr/issues/1854) |
-| The share dialect answer measured on a connection whose `sum()` over a string is the caller's own was reused for every later connection of that dialect | Not planned: ADR 0020 keeps one answer per dialect per session. | In such a session shares on later connections are refused until the opt-out is set. A record per connection would send up to two statements per connection and reverse three contract texts. | [#1857](https://github.com/sayuks/marginplyr/issues/1857) |
-| A named summary reading a column with an accented Latin name failed at planning under `ja_JP.eucJP` on macOS | Not planned: R's `deparse()` returns a string its own `gsub()` rejects, and native dplyr fails the same way for every unnamed argument and every diagnostic there. | In that session the named summary fails where dplyr's returns. | [#1861](https://github.com/sayuks/marginplyr/issues/1861) |
+| Finding | Decision | What it costs | Script | Issue |
+| --- | --- | --- | --- | --- |
+| On Arrow, a sorted Margin result on the left of a join or of a union failed at `collect()` with Arrow's sort-key or schema-mismatch error; on the right of either it ran | Documentation, as #1816: the guide says a later join drops a Margin order, which is dbplyr's behaviour. Native `arrange(x * -1) |> left_join()` failed alike. | Ending the Arrow order with `collapse()` ran every failing case in the refuter's replay and was not taken: re-expanding a sorted Arrow result would then sort inside every branch, on an order Arrow does not promise through a projection. | `arrow-sorted-result-join.R` | [#1854](https://github.com/sayuks/marginplyr/issues/1854) |
+| The share dialect answer measured on a connection whose `sum()` over a string is the caller's own was reused for every later connection of that dialect | Not planned: ADR 0020 keeps one answer per dialect per session. | In such a session shares on later connections are refused until the opt-out is set. A record per connection would send up to two statements per connection and reverse three contract texts. | `share-dialect-answer-per-dialect.R` | [#1857](https://github.com/sayuks/marginplyr/issues/1857) |
+| A named summary reading a column with an accented Latin name failed at planning under `ja_JP.eucJP` on macOS | Not planned: R's `deparse()` returns a string its own `gsub()` rejects, and native dplyr fails the same way for every unnamed argument and every diagnostic there. | In that session the named summary fails where dplyr's returns. | `eucjp-accented-name-label.R` | [#1861](https://github.com/sayuks/marginplyr/issues/1861) |
 
 Four of the confirmed findings also carry a decision in their body. #1853
 seals the public graph on SQLite and on the generic union path; later verbs
@@ -181,7 +183,8 @@ top-level render of a direct result only, and it rests on dbplyr passing `lvl`
 for an embedded render. #1859 keys a set's membership by its names' bytes and
 not by `enc2utf8()`, which under `LC_ALL=C` writes a high byte as the text
 `<e9>`. #1860 states the rule for its family, of which #1851 was the first
-case: a walk over a structure the caller supplied holds its own worklist. The
+case, as an amendment of ADR 0044: a walk over a structure the caller supplied
+holds its own worklist. The
 alternative, a Package condition suggesting a flat spelling, would refuse calls
 the reference runs and, for a condition chain, replace the caller's condition.
 
@@ -199,8 +202,9 @@ the reference runs and, for a condition chain, replace the caller's condition.
   `?last_sent_queries` documents that its warning is muffled.
 - An unnamed top-level `across("sh", f)` after a share named `sh` got
   tidyselect's raw error (`share-string-unnamed-across.R`). A second-round
-  investigator saw it outside its lane and the coordinator replayed it;
-  #1832's Decision names that form as not repaired, as does the header of
+  investigator saw it outside its lane, the coordinator replayed it and wrote
+  its candidate file, and it had a refuter of its own; #1832's Decision names
+  that form as not repaired, as does the header of
   `expression_alias_dependencies()`.
 
 ## Second round
