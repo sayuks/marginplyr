@@ -67,11 +67,16 @@ abort_marginplyr <- function(message,
 # This one decides nothing, which is what separates it from the rest of this
 # module -- everything else here raises a Package condition or restates one a
 # branch raised.
+#
+# The chain is the caller's, so it is read by a loop rather than one R call
+# per parent (ADR 0044's amendment, #1860).
 condition_chain <- function(cnd) {
-  if (!inherits(cnd, "condition")) {
-    return(list())
+  chain <- list()
+  while (inherits(cnd, "condition")) {
+    chain[[length(chain) + 1L]] <- cnd
+    cnd <- cnd$parent
   }
-  c(list(cnd), condition_chain(cnd$parent))
+  chain
 }
 
 # Whether a failure is tidyselect refusing a predicate for want of column
@@ -348,19 +353,29 @@ selection_helper_call <- function(call) {
 # `cnd` and its causes, each blamed on the head the caller wrote where the
 # selection rewrite marked the head of the call it blames, as dplyr blames the
 # helper's own call. A layer blaming any other call is left as it arrived.
+#
+# The layers are read down the chain and put back up it by loops, since the
+# chain is the caller's (ADR 0044's amendment, #1860).
 restate_selection_layers <- function(cnd) {
-  if (is.null(cnd)) {
-    return(cnd)
+  layers <- list()
+  while (!is.null(cnd)) {
+    layers[[length(layers) + 1L]] <- cnd
+    cnd <- cnd$parent
   }
-  spelled <- if (is.call(cnd$call)) spelled_head(cnd$call[[1L]])
-  if (!is.null(spelled)) {
-    cnd$call <- rlang::call2(spelled)
+  restated <- NULL
+  for (index in rev(seq_along(layers))) {
+    layer <- layers[[index]]
+    spelled <- if (is.call(layer$call)) spelled_head(layer$call[[1L]])
+    if (!is.null(spelled)) {
+      layer$call <- rlang::call2(spelled)
+    }
+    # Assigning `NULL` would drop a `parent` field the condition holds.
+    if (!is.null(restated)) {
+      layer$parent <- restated
+    }
+    restated <- layer
   }
-  # Assigning `NULL` would drop a `parent` field the condition holds.
-  if (!is.null(cnd$parent)) {
-    cnd$parent <- restate_selection_layers(cnd$parent)
-  }
-  cnd
+  restated
 }
 
 # Mark only a generated check's own refusal while upstream context wraps it.
@@ -597,12 +612,65 @@ report_branch_warnings <- function(conditions) {
   invisible(NULL)
 }
 
+# `rlang::as_label(expr)`, for an expression as deep as R evaluates.
+# `as_label()` makes several R calls per level of `expr`, so where it exhausts
+# R's stack the label is that of the copy with each part `depth` levels down
+# written `...`, which it reaches (ADR 0044's amendment, #1860). The class is
+# R's own from 4.4.0; an older R ends the call in the stack error as before.
+expression_label <- function(expr, depth = 100L) {
+  tryCatch(rlang::as_label(expr), stackOverflowError = function(cnd) {
+    rlang::as_label(cut_language(expr, depth))
+  })
+}
+
+# `expr` with each part `depth` levels down written `...`.
+cut_language <- function(expr, depth) {
+  rewrite_language(expr, function(expr, level) {
+    parts <- label_parts(expr)
+    if (length(parts) == 0L) {
+      return(list(value = expr))
+    }
+    if (level >= depth) {
+      return(list(value = quote(...)))
+    }
+    list(
+      map = function(rewrite) {
+        if (rlang::is_quosure(expr)) {
+          return(rlang::quo_set_expr(expr, rewrite(parts[[1L]], level + 1L)))
+        }
+        rebuilt <- lapply(parts, rewrite, level + 1L)
+        rebuilt <- if (is.pairlist(expr)) {
+          as.pairlist(rebuilt)
+        } else {
+          as.call(rebuilt)
+        }
+        attributes(rebuilt) <- attributes(expr)
+        rebuilt
+      },
+      finish = identity
+    )
+  }, state = 0L)
+}
+
+# What `cut_language()` reads beneath a node: a quosure's expression, and
+# a call's or pairlist's elements.
+label_parts <- function(expr) {
+  if (rlang::is_quosure(expr)) {
+    return(list(rlang::quo_get_expr(expr)))
+  }
+  if (is.call(expr) || (is.pairlist(expr) && !is.null(expr))) {
+    return(as.list(expr))
+  }
+  list()
+}
+
 # The label dplyr quotes an argument by, reproduced so that the expression
 # marginplyr handed it can be recognised in a context it rendered. Plain
-# `rlang::as_label()` under dplyr's `name = ` convention is what this uses,
-# rather than dplyr's `expr_as_label()`. What this site writes is a condition
-# label, and that is what ADR 0022 decides; a name a caller reads back falls
-# the other way, under the same ADR's amendment for #439.
+# `rlang::as_label()`, through `expression_label()`, under dplyr's `name = `
+# convention is what this uses, rather than dplyr's `expr_as_label()`. What
+# this site writes is a condition label, and that is what ADR 0022 decides; a
+# name a caller reads back falls the other way, under the same ADR's amendment
+# for #439.
 #
 # Each of `dots` is a quosure, the form every summary argument keeps from its
 # capture at the public verb on (ADR 0007).
@@ -614,7 +682,7 @@ summary_argument_labels <- function(dots) {
   vapply(
     seq_along(dots),
     function(i) {
-      label <- rlang::as_label(rlang::quo_get_expr(dots[[i]]))
+      label <- expression_label(rlang::quo_get_expr(dots[[i]]))
       if (nzchar(arg_names[[i]])) {
         paste0(arg_names[[i]], " = ", label)
       } else {

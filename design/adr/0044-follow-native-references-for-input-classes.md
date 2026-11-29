@@ -114,3 +114,30 @@ behavior. Verification compares native and Margin results by role, including
 class-owned state, compatible custom columns and cell objects, empty results
 and direct collection, while retaining the scoped
 container exclusions.
+
+## Amendment: a walk over caller structure reaches the reference's depth (#1860)
+
+The reference guarantee extends to how deep a caller's structure may be. A
+package walk over a structure the caller supplied -- a summary expression, a
+summary value, the parent chain of a condition the caller raised -- holds its
+own worklist rather than making one R call per level, so the depth at which
+the Margin verb stops is the reference's and not the package's. R's node
+stack and expression limit are not the package's to raise, and a walk making
+one call per level reached them at a fifth of the depth `dplyr::summarise()`
+evaluates.
+
+Its cases are the value walk for a share marker (#1851), the expression walks
+of the summary path in `R/summary-selections.R`, `R/share.R`,
+`R/grouping-context.R` and `R/static-bindings.R`, which read through
+`search_language()` and `rewrite_language()`, and the condition-chain walks
+`condition_chain()` and `restate_selection_layers()` (#1860). A label
+`rlang::as_label()` cannot reach is the label of the expression cut at a
+depth it does reach, through `expression_label()`, rather than a refusal.
+
+Catching the stack error and raising a Package condition instead was
+rejected: for an expression it refuses calls the reference runs, and for a
+condition chain it replaces the caller's condition, which ADR 0021 keeps.
+Documenting a depth limit would be an exception the reference does not have.
+`tools/hunt/depth-sweep.R` holds this from dplyr's side, on the expression,
+value, summary-condition and selection-condition axes; a depth plain dplyr
+takes and the Margin verb does not is a miss.

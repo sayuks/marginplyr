@@ -1171,6 +1171,127 @@ map_call_parts <- function(expr, map, head = static_call_head(expr)) {
   rebuild_static_call(expr, stats::setNames(mapped, names(parts)), head = head)
 }
 
+# The two walks below hold their own worklist rather than making one R call
+# per level of the caller's expression, so an expression is walked as deep as
+# R evaluates it (ADR 0044's amendment, #1860).
+#
+# `search_language()` answers what `visit(node, state)` reports for `expr` and
+# for the parts beneath it, in pre-order. `visit` returns `NULL` for a node
+# with nothing to report and nothing beneath it, or a list of `value`, kept
+# unless `NULL`; `parts`, the nodes to visit next; and `state`, what they are
+# visited with, the node's own where it is absent. With `first` the walk stops
+# at the first value and answers it, or `NULL`; otherwise it answers every
+# value in a list.
+search_language <- function(expr, visit, state = NULL, first = FALSE) {
+  nodes <- list(expr)
+  states <- list(state)
+  size <- 1L
+  found <- list()
+  while (size > 0L) {
+    # Read by subscript, so an empty argument reaches `visit` as R's missing
+    # marker rather than being bound here.
+    answer <- visit(nodes[[size]], states[[size]])
+    part_state <- if ("state" %in% names(answer)) {
+      answer["state"]
+    } else {
+      states[size]
+    }
+    size <- size - 1L
+    if (!is.null(answer$value)) {
+      if (first) {
+        return(answer$value)
+      }
+      found[length(found) + 1L] <- list(answer$value)
+    }
+    parts <- answer$parts
+    for (index in rev(seq_along(parts))) {
+      size <- size + 1L
+      nodes[size] <- parts[index]
+      states[size] <- part_state
+    }
+  }
+  if (first) NULL else found
+}
+
+# `expr` rewritten from its parts up. `enter(node, state)` answers either
+# `list(value = )`, the node's rewrite without visiting its parts, or
+# `list(map = , finish = )`: `map(rewrite)` rebuilds the node calling
+# `rewrite(part, state)` for each part, as `rewrite_evaluated_call_parts()`
+# calls its rewrite, and `finish(mapped)` turns that rebuilt node into its
+# rewrite. Nodes are entered and finished in the order a recursive rewrite
+# would enter and finish them.
+#
+# `map` first runs with each part standing for itself, which names the parts;
+# once those are rewritten it runs again, given the rewrite of each part
+# identical to one already named. A part built from another's rewrite -- the
+# operand `rewrite_evaluated_language()` quotes into a capture's body --
+# differs on that run, so it is rewritten in turn and `map` runs once more.
+rewrite_language <- function(expr, enter, state = NULL) {
+  pending <- function(node, node_state, parent, index) {
+    frame <- new.env(parent = emptyenv())
+    frame$node <- list(node)
+    frame$state <- node_state
+    frame$parent <- parent
+    frame$index <- index
+    frame
+  }
+  stack <- list(pending(expr, state, NULL, 0L))
+  size <- 1L
+  while (size > 0L) {
+    frame <- stack[[size]]
+    if (is.null(frame$step)) {
+      frame$step <- enter(frame$node[[1L]], frame$state)
+      frame$node <- NULL
+      frame$parts <- frame$states <- frame$results <- list()
+      frame$stale <- integer()
+    }
+    if (is.null(frame$step$map)) {
+      rewritten <- frame$step["value"]
+    } else {
+      parts <- part_states <- results <- list()
+      stale <- integer()
+      count <- 0L
+      mapped <- frame$step$map(function(part, part_state = NULL) {
+        count <<- count + 1L
+        parts[count] <<- list(part)
+        part_states[count] <<- list(part_state)
+        known <- count <= length(frame$parts) &&
+          !count %in% frame$stale &&
+          identical(part, frame$parts[[count]]) &&
+          identical(part_state, frame$states[[count]])
+        if (known) {
+          results[count] <<- frame$results[count]
+          return(frame$results[[count]])
+        }
+        results[count] <<- list(NULL)
+        stale <<- c(stale, count)
+        part
+      })
+      if (length(stale) == 0L) {
+        rewritten <- list(frame$step$finish(mapped))
+      } else {
+        frame$parts <- parts
+        frame$states <- part_states
+        frame$results <- results
+        frame$stale <- stale
+        for (index in rev(stale)) {
+          size <- size + 1L
+          stack[[size]] <- pending(parts[[index]], part_states[[index]],
+                                   frame, index)
+        }
+        next
+      }
+    }
+    size <- size - 1L
+    parent <- frame$parent
+    if (is.null(parent)) {
+      return(rewritten[[1L]])
+    }
+    parent$results[frame$index] <- rewritten
+    parent$stale <- parent$stale[parent$stale != frame$index]
+  }
+}
+
 # Where a rewrite may open a capture: the argument an `eval()` runs, and only
 # where what it runs is statically readable. `eval(substitute(x, env))`
 # substitutes from an environment this analysis cannot read, so what reaches

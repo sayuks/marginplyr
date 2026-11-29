@@ -445,7 +445,8 @@ Config/testthat/start-first:
     share-name-binding,
     native-encoding-names,
     unmarked-column-names,
-    compound-result-set-operations
+    compound-result-set-operations,
+    deep-caller-structures
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
