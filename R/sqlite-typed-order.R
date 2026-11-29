@@ -175,6 +175,8 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
   }
   if (length(boolean_aliases) > 0L) {
     ordered <- sqlite_boolean_public_query(ordered)
+  } else {
+    ordered <- seal_margin_compound(ordered)
   }
   public_boolean_aliases <- boolean_aliases[
     intersect(public_columns, names(boolean_aliases))
@@ -240,11 +242,14 @@ collapse.marginplyr_sqlite_typed_result <- function(x, ...) {
 
 # Render direct execution SQL or repair aliases in a derived public query.
 # Direct rendering keeps the Sent query record aligned with that SQL (ADR 0027).
+# A render at `lvl > 0` is an operand of another statement, such as dbplyr's
+# `rows_append()` insert, and renders the public graph (ADR 0031).
 #' @exportS3Method dbplyr::sql_render
 #' @noRd
 sql_render.marginplyr_sqlite_typed_result <- function(query, ...,
-                                                      sql_options = NULL) {
-  if (!sqlite_typed_result_direct(query)) {
+                                                      sql_options = NULL,
+                                                      lvl = 0) {
+  if (lvl > 0 || !sqlite_typed_result_direct(query)) {
     query <- sqlite_boolean_derived_query(query)
     return(NextMethod())
   }
@@ -510,7 +515,7 @@ sqlite_plan_temp_destination <- function(con, destination, temporary,
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
   if (length(parts) == 1L) {
     if (!temporary) return(FALSE)
-  } else if (!identical(tolower(parts[[1L]]), "temp")) {
+  } else if (!identical(sql_ascii_lower(parts[[1L]]), "temp")) {
     return(FALSE)
   }
   table <- dbplyr::table_path_name(destination, con)
@@ -735,14 +740,15 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
                      call = rlang::current_env())
   }
   private_indexes <- function(index) {
-    positions <- match(tolower(index), tolower(names(boolean_aliases)))
+    positions <- match(sql_ascii_lower(index),
+                       sql_ascii_lower(names(boolean_aliases)))
     matched <- !is.na(positions)
     index[matched] <- unname(boolean_aliases[positions[matched]])
     index
   }
   unique_indexes <- lapply(unique_indexes, private_indexes)
   indexes <- lapply(indexes, private_indexes)
-  rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), tolower(public))
+  rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), sql_ascii_lower(public))
   if (sorted && length(rowid_alias) == 0L) {
     abort_marginplyr(
       paste0(

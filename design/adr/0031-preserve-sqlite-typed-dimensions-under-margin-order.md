@@ -318,3 +318,21 @@ outside CTE lifting. Privately named inputs beneath the final projections may
 use CTEs. Collection and the public query inserted by materialization share that
 rendering boundary, retaining the existing direct types, order and destination
 safety. Construction, collapse and rendering execute no query.
+
+## Operand renders amendment (#1858)
+
+The internal ordering columns appear in one render only: the top-level render
+of a direct result. That is what `sql_render()`, `show_query()` and the Sent
+query record show and what direct `collect()` runs. A render requested as an
+operand of another statement is the public graph's. Three consumers have read
+a sorted result as an operand: re-expansion (#976), `collapse()` (#1179), and
+dbplyr's in-place `rows_append()` and `rows_insert()` (#1858), which embed
+`sql_render(y, lvl = 1)` under `SELECT *` beside `colnames(y)`.
+
+dbplyr signals an embedded render only through `sql_render()`'s `lvl`
+argument, so a render with `lvl` above zero takes the public graph. No dbplyr
+text makes `lvl` a contract for embedding; a test of both in-place verbs fails
+if they stop passing it. That path promises neither the inserted row order nor
+the declared types, which the target table owns. It adds no query under ADR
+0020. A `rows_*()` method is not an alternative, because those verbs dispatch
+on `x`.
