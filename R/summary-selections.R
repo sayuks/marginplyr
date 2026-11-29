@@ -1773,15 +1773,16 @@ context_name_rebindings <- function(expr, lookup, proxy) {
 # Frozen across names still require safe functions on plain input columns.
 context_summary_bindings_safe <- function(expr, lookup, proxy) {
   verdicts <- search_language(expr, function(expr, lookup) {
-    step <- context_binding_step(expr, lookup, proxy)
-    if (is.logical(step)) list(value = step) else step
+    context_binding_step(expr, lookup, proxy)
   }, state = lookup)
   all(as.logical(unlist(verdicts, use.names = FALSE)))
 }
 
 # One node of `context_summary_bindings_safe()`, as `search_language()` visits
-# it: its verdict, or a list of the parts whose verdicts decide it.
+# it: `list(value = )` holding its verdict, or the parts whose verdicts decide
+# it.
 context_binding_step <- function(expr, lookup, proxy) {
+  unsafe <- list(value = FALSE)
   if (rlang::is_quosure(expr)) {
     lookup$env <- rlang::quo_get_env(expr)
     return(list(parts = list(rlang::quo_get_expr(expr)), state = lookup))
@@ -1789,23 +1790,23 @@ context_binding_step <- function(expr, lookup, proxy) {
   if (rlang::is_symbol(expr)) {
     name <- rlang::as_string(expr)
     if (name %in% lookup$mask) {
-      return(name %in% names(proxy) && is.atomic(proxy[[name]]) &&
-               !is.object(proxy[[name]]))
+      return(list(value = name %in% names(proxy) &&
+                    is.atomic(proxy[[name]]) && !is.object(proxy[[name]])))
     }
-    return(!is.null(known_context_constant(expr, lookup)))
+    return(list(value = !is.null(known_context_constant(expr, lookup))))
   }
   if (!rlang::is_call(expr)) {
-    return(!is.object(expr) && (is.atomic(expr) || is.null(expr)))
+    return(list(value = !is.object(expr) && (is.atomic(expr) || is.null(expr))))
   }
-  if (is_parenthesized(static_call_head(expr))) return(FALSE)
+  if (is_parenthesized(static_call_head(expr))) return(unsafe)
   if (is_across_call(expr)) {
     parsed <- parse_across_arguments(expr)
     if (is.null(attr(parsed$names, "marginplyr_across_names", exact = TRUE))) {
-      return(FALSE)
+      return(unsafe)
     }
-    if (!is.null(parsed$unpack) && !isFALSE(parsed$unpack)) return(FALSE)
+    if (!is.null(parsed$unpack) && !isFALSE(parsed$unpack)) return(unsafe)
     if (!all(vapply(parsed$additional_args, context_summary_bindings_safe,
-                    logical(1), lookup = lookup, proxy = proxy))) return(FALSE)
+                    logical(1), lookup = lookup, proxy = proxy))) return(unsafe)
     # cache_local_context_names() and rewrite_across_selection() attach these
     # names only after writing the selection as `all_of(<character>)`.
     selected <- static_character_value(static_call_args(parsed$cols)[[1L]])
@@ -1814,43 +1815,45 @@ context_binding_step <- function(expr, lookup, proxy) {
     } else {
       list(parsed$fns)
     }
-    return(all(vapply(fns, function(fn) {
+    return(list(value = all(vapply(fns, function(fn) {
       if (is.null(fn)) return(FALSE)
       context_summary_bindings_safe(
         rlang::call2(fn, !!!rlang::syms(unname(selected))), lookup, proxy
       )
-    }, logical(1))))
+    }, logical(1)))))
   }
   name <- static_call_name(expr)
   namespace <- static_call_ns(expr)
   if (identical(name, "n") && length(static_call_args(expr)) == 0L) {
-    if (!is.null(namespace)) return(identical(namespace, "dplyr"))
-    return(is_unrebound_name(name, lookup) && identical(
+    if (!is.null(namespace)) {
+      return(list(value = identical(namespace, "dplyr")))
+    }
+    return(list(value = is_unrebound_name(name, lookup) && identical(
       ordinary_function_binding(name, lookup$env, "dplyr"), dplyr::n
-    ))
+    )))
   }
   if (!is.null(name) && name %in% c("$", "[[") && is.null(namespace) &&
         length(expr) == 3L && rlang::is_symbol(expr[[2L]], ".data")) {
-    if (!is_unrebound_name(name, lookup)) return(FALSE)
+    if (!is_unrebound_name(name, lookup)) return(unsafe)
     binding <- ordinary_function_binding(name, lookup$env)
-    if (!identical(binding, getExportedValue("base", name))) return(FALSE)
+    if (!identical(binding, getExportedValue("base", name))) return(unsafe)
     column <- if (rlang::is_symbol(expr[[3L]]) && name == "$") {
       rlang::as_string(expr[[3L]])
     } else {
       static_character_value(expr[[3L]])
     }
-    return(length(column) == 1L && context_summary_bindings_safe(
+    return(list(value = length(column) == 1L && context_summary_bindings_safe(
       rlang::sym(column), lookup, proxy
-    ))
+    )))
   }
   operations <- c("sum", "prod", "min", "max", "mean", "length", "abs",
                   "c", "+", "-", "*", "/", "^", "%%", "%/%", ":", "(", "{")
   if (is.null(name) || !name %in% operations ||
-        (!is.null(namespace) && namespace != "base")) return(FALSE)
+        (!is.null(namespace) && namespace != "base")) return(unsafe)
   if (is.null(namespace)) {
-    if (!is_unrebound_name(name, lookup)) return(FALSE)
+    if (!is_unrebound_name(name, lookup)) return(unsafe)
     binding <- ordinary_function_binding(name, lookup$env)
-    if (!identical(binding, getExportedValue("base", name))) return(FALSE)
+    if (!identical(binding, getExportedValue("base", name))) return(unsafe)
   }
   list(parts = static_call_args(expr), state = lookup)
 }
@@ -2322,17 +2325,16 @@ summary_selection_rewrite_step <- function(expr,
   if (!rlang::is_call(expr)) {
     return(list(value = expr))
   }
+  # Eager selection resolution inside a quosure uses its captured environment.
+  # Deferred local selections instead resolve in their execution scope.
+  if (rlang::is_quosure(expr)) {
+    state$env <- rlang::quo_get_env(expr)
+  }
   env <- state$env
   defer_local <- state$defer_local
   defer_nested_local <- state$defer_nested_local
   top_level_unnamed <- state$top_level_unnamed
   expand_local_pick <- state$expand_local_pick
-
-  # Eager selection resolution inside a quosure uses its captured environment.
-  # Deferred local selections instead resolve in their execution scope.
-  if (rlang::is_quosure(expr)) {
-    env <- rlang::quo_get_env(expr)
-  }
 
   if (top_level_unnamed &&
         is_static_spelling_call(expr, "selection", "across")) {
@@ -2379,15 +2381,12 @@ summary_selection_rewrite_step <- function(expr,
     },
     finish = function(expr) {
       finish_selection_rewrite(
-        expr, env,
+        expr, state,
         data_proxy = data_proxy,
         across_backend = across_backend,
         shield_independent_masks = shield_independent_masks,
-        defer_local = defer_local,
         group_vars = group_vars,
-        forbidden_names = forbidden_names,
-        top_level_unnamed = top_level_unnamed,
-        expand_local_pick = expand_local_pick
+        forbidden_names = forbidden_names
       )
     }
   )
@@ -2395,17 +2394,18 @@ summary_selection_rewrite_step <- function(expr,
 
 # A call whose parts `rewrite_summary_selections()` has rewritten, rewritten
 # itself: shielded where it owns an independent mask, and resolved where it is
-# a selection helper.
+# a selection helper. `state` is the one `summary_selection_rewrite_step()`
+# entered the call with, its environment the quosure's where the call is one.
 finish_selection_rewrite <- function(expr,
-                                     env,
+                                     state,
                                      data_proxy,
                                      across_backend,
                                      shield_independent_masks,
-                                     defer_local,
                                      group_vars,
-                                     forbidden_names,
-                                     top_level_unnamed,
-                                     expand_local_pick) {
+                                     forbidden_names) {
+  env <- state$env
+  defer_local <- state$defer_local
+  top_level_unnamed <- state$top_level_unnamed
   if (shield_independent_masks && any(independent_mask_call_parts(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
@@ -2463,7 +2463,7 @@ finish_selection_rewrite <- function(expr,
       rewritten <- rewrite_local_pick_selection(
         expr, group_vars, forbidden_names
       )
-      if (expand_local_pick) return(rewritten)
+      if (state$expand_local_pick) return(rewritten)
       return(isolate_local_selection_call(rewritten, call_name, spelled))
     }
     return(rewrite_pick_selection(expr, env, data_proxy))
