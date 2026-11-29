@@ -97,7 +97,7 @@ compound_shapes <- function(source) {
   lapply(compound_result_calls, eval, envir = environment())
 }
 
-# Each result in `shapes`, and each of `forms(result)`, held to
+# Each of `forms(result)` for each result in `shapes`, held to
 # `expect_set_ops_match_stored()` against its collected rows and a peer holding
 # some of them, two of them twice. `store(rows, name)` writes each and answers
 # the stored table.
