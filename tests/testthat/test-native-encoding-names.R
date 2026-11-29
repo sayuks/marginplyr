@@ -93,7 +93,7 @@ if (identical(Sys.getenv("MARGINPLYR_NATIVE_ENCODING_PROCESS"), "true")) {
 
   # The formal is compared with `all.names()` of the earlier statements, which
   # spell it as the session does; a function rebinding it is no identity.
-  test_that("a caller function returning such a formal is read in one spelling", {
+  test_that("a caller function returning such a formal reads one spelling", {
     args <- rlang::pairlist2(x = , other = )
     suppressWarnings(names(args)[[1L]] <- region)
     caller <- rlang::env(
