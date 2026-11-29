@@ -220,19 +220,18 @@ check_grouping_helper_calls <- function(dots, plan) {
 # `across()` lambda before expansion; the plan-dependent refusals stay with
 # `check_grouping_helper_calls()`.
 check_grouping_helper_args <- function(dots) {
-  walk <- function(expr) {
+  visit <- function(expr, state) {
     if (!rlang::is_call(expr)) {
-      return(invisible(NULL))
+      return(NULL)
     }
     helper <- grouping_helper_name(expr)
     if (!is.null(helper)) {
       grouping_helper_vars(static_call_args(expr), helper, plan = NULL)
-      return(invisible(NULL))
+      return(NULL)
     }
-    lapply(searched_call_parts(expr), walk)
-    invisible(NULL)
+    list(parts = searched_call_parts(expr))
   }
-  lapply(dots, function(dot) walk(rlang::quo_get_expr(dot)))
+  lapply(dots, function(dot) search_language(rlang::quo_get_expr(dot), visit))
   invisible(NULL)
 }
 
@@ -241,48 +240,50 @@ rewrite_grouping_expr <- function(expr,
                                   grouping_set,
                                   sql,
                                   con) {
-  if (!rlang::is_call(expr)) {
-    return(expr)
-  }
-
-  helper <- grouping_helper_name(expr)
-  if (!is.null(helper)) {
-    args <- static_call_args(expr)
-    vars <- grouping_helper_vars(args, helper, plan)
-
-    if (identical(helper, "grouping_bit")) {
-      if (sql) {
-        return(grouping_sql_expr(vars[[1]], con))
-      }
-      return(as.integer(!vars[[1]] %in% grouping_set))
+  rewrite_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(list(value = expr))
     }
+    helper <- grouping_helper_name(expr)
+    if (!is.null(helper)) {
+      return(list(value = compile_grouping_helper(
+        expr, helper, plan, grouping_set, sql, con
+      )))
+    }
+    # A helper the caller quoted is language data rather than a request to
+    # compile, so the rewrite descends past it: `deparse1(quote(
+    # grouping_bit(region)))` answered `"0L"` in one branch and `"1L"` in
+    # another, which is the branch-local constant this helper exists to
+    # produce and not the object the caller wrote (#179).
+    list(
+      map = function(rewrite) {
+        rewrite_evaluated_call_parts(expr, function(part) rewrite(part))
+      },
+      finish = identity
+    )
+  })
+}
 
+# The constant or SQL a call to the Grouping helper `helper` compiles to in
+# `grouping_set`.
+compile_grouping_helper <- function(expr, helper, plan, grouping_set, sql,
+                                    con) {
+  vars <- grouping_helper_vars(static_call_args(expr), helper, plan)
+
+  if (identical(helper, "grouping_bit")) {
     if (sql) {
-      return(grouping_id_sql_expr(vars, con))
+      return(grouping_sql_expr(vars[[1]], con))
     }
-
-    bits <- as.integer(!vars %in% grouping_set)
-    weights <- 2L ^ rev(seq_along(bits) - 1L)
-    return(as.integer(sum(bits * weights)))
+    return(as.integer(!vars[[1]] %in% grouping_set))
   }
 
-  # A helper the caller quoted is language data rather than a request to
-  # compile, so the rewrite descends past it: `deparse1(quote(
-  # grouping_bit(region)))` answered `"0L"` in one branch and `"1L"` in
-  # another, which is the branch-local constant this helper exists to produce
-  # and not the object the caller wrote (#179).
-  rewrite_evaluated_call_parts(
-    expr,
-    function(part) {
-      rewrite_grouping_expr(
-        part,
-        plan = plan,
-        grouping_set = grouping_set,
-        sql = sql,
-        con = con
-      )
-    }
-  )
+  if (sql) {
+    return(grouping_id_sql_expr(vars, con))
+  }
+
+  bits <- as.integer(!vars %in% grouping_set)
+  weights <- 2L ^ rev(seq_along(bits) - 1L)
+  as.integer(sum(bits * weights))
 }
 
 # Which grouping-context helper this call spells, or `NULL` for anything else.
@@ -304,17 +305,15 @@ grouping_helper_name <- function(expr) {
 # data, and `rewrite_grouping_expr()` descends past it without rewriting it, so
 # a search that read it would answer for a summary nothing rewrites.
 contains_grouping_helper <- function(expr) {
-  if (!rlang::is_call(expr)) {
-    return(FALSE)
-  }
-  if (!is.null(grouping_helper_name(expr))) {
-    return(TRUE)
-  }
-  any(vapply(
-    searched_call_parts(expr),
-    contains_grouping_helper,
-    logical(1)
-  ))
+  isTRUE(search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    if (!is.null(grouping_helper_name(expr))) {
+      return(list(value = TRUE))
+    }
+    list(parts = searched_call_parts(expr))
+  }, first = TRUE))
 }
 
 # Whether any summary holds a Grouping helper that native `GROUPING()` cannot
@@ -423,16 +422,17 @@ grouping_helper_vars <- function(args, helper, plan) {
   }
 
   # The compound question, asked here even though the check above has already
-  # answered half of it: this is the test protecting `as.character()` below, and
-  # what it must be true of is the whole of what a column is. Narrowing it to
-  # `is.symbol()` on the grounds that nothing empty survives the pre-check would
-  # make the reordering above load-bearing for correctness rather than for which
-  # diagnostic a caller reads.
+  # answered half of it: this is the test protecting `rlang::as_string()` below,
+  # and what it must be true of is the whole of what a column is. Narrowing it
+  # to `is.symbol()` on the grounds that nothing empty survives the pre-check
+  # would make the reordering above load-bearing for correctness rather than
+  # for which diagnostic a caller reads.
   if (!all(vapply(carried, is_name_part, logical(1)))) {
     abort_not_a_grouping_column(helper, args)
   }
 
-  vars <- vapply(carried, as.character, character(1))
+  # Compared with the plan's names, so read as `expr_var_names()` says.
+  vars <- vapply(carried, rlang::as_string, character(1))
   if (anyDuplicated(vars)) {
     abort_marginplyr("{.fun {helper}} does not accept duplicate columns.")
   }

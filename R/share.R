@@ -2490,7 +2490,7 @@ unnamed_across_source_hint <- function(dot, name, position, columns,
     if (rlang::is_missing(part)) {
       next
     }
-    for (read in setdiff(all.vars(part), columns)) {
+    for (read in setdiff(expr_var_names(part), columns)) {
       if (is_unevaluated_binding(read, part_env)) {
         return(list(kind = "reorder", name = read))
       }
@@ -4560,17 +4560,6 @@ is_share_helper_function <- function(expr) {
 # `.fns` — so the search is the same one that decides whether the expression
 # concerns this module at all.
 share_expression_kind <- function(expr) {
-  kind <- share_helper_function_kind(expr)
-  if (!is.null(kind)) {
-    return(kind)
-  }
-  if (!rlang::is_call(expr)) {
-    return(NULL)
-  }
-  kind <- share_helper_call_kind(expr)
-  if (!is.null(kind)) {
-    return(kind)
-  }
   # By subscript for the reason `static_call_args()` gives. An empty argument
   # holds no share helper, so it answers `NULL` like any other unrecognized
   # shape and the walk carries on to the arguments after it. A captured one
@@ -4583,14 +4572,16 @@ share_expression_kind <- function(expr) {
   # helper the call does use: `eval(quote(share_of_total(total)))` reaches the
   # helper itself, which answers for a position it cannot see and names a
   # Grouping plan the caller already has.
-  arguments <- searched_call_parts(expr)
-  for (index in seq_along(arguments)) {
-    kind <- share_expression_kind(arguments[[index]])
-    if (!is.null(kind)) {
-      return(kind)
+  search_language(expr, function(expr, state) {
+    kind <- share_helper_function_kind(expr)
+    if (!is.null(kind) || !rlang::is_call(expr)) {
+      return(list(value = kind))
     }
-  }
-  NULL
+    list(
+      value = share_helper_call_kind(expr),
+      parts = searched_call_parts(expr)
+    )
+  }, first = TRUE)
 }
 
 contains_share_helper <- function(expr) {
@@ -8803,22 +8794,30 @@ removal_retained_bound <- function(expr, bound, is_concat) {
 # An unreadable target is TRUE; no caller expression is run.
 lookup_reparented_environments <- function(
   expr, env, mask, rebound = lookup_rebound_names(expr, env, mask)) {
-  if (rlang::is_quosure(expr)) {
-    env <- rlang::quo_get_env(expr)
-  }
-  if (!rlang::is_call(expr)) {
-    return(list())
-  }
-  if (is_parenthesized(expr)) {
-    return(lookup_reparented_environments(
-      unparenthesized_value(expr), env, mask, rebound
-    ))
-  }
+  search_language(expr, function(expr, state) {
+    env <- state$env
+    if (rlang::is_quosure(expr)) {
+      env <- rlang::quo_get_env(expr)
+    }
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    state$env <- env
+    if (is_parenthesized(expr)) {
+      return(list(parts = list(unparenthesized_value(expr)), state = state))
+    }
+    reparented_environment_step(expr, env, mask, state$rebound)
+  }, state = list(env = env, rebound = rebound))
+}
+
+# One call of `lookup_reparented_environments()`, as `search_language()`
+# visits it: the parent replacement it writes, if any, and its parts.
+reparented_environment_step <- function(expr, env, mask, rebound) {
   name <- static_call_name(expr)
   if (identical(name, "function") && length(expr) >= 3L) {
     rebound <- unique(c(rebound, names(as.list(expr[[2L]]))))
   }
-  targets <- list()
+  targets <- NULL
   target <- parent <- list()
   mutation <- scope_mutation_call(expr, character(), list(
     env = env, mask = mask, rebound = rebound
@@ -8844,14 +8843,15 @@ lookup_reparented_environments <- function(
     value <- lookup_environment_value(target[[1L]], character(), list(
       env = env, mask = mask, rebound = rebound
     ))
-    targets <- list(list(
+    targets <- list(
       value = if (is.null(value)) TRUE else value, safe_parent = safe_parent
-    ))
+    )
   }
-  c(targets, unlist(lapply(
-    searched_call_parts(expr),
-    lookup_reparented_environments, env = env, mask = mask, rebound = rebound
-  ), recursive = FALSE))
+  list(
+    value = targets,
+    parts = searched_call_parts(expr),
+    state = list(env = env, rebound = rebound)
+  )
 }
 
 # Whether an explicit environment path reaches the mask's own bindings.

@@ -873,3 +873,17 @@ test_that("a missing capture formal leaves call arguments evaluated", {
     captured_call_parts(quote(substitute(env = parent.frame()))), FALSE
   )
 })
+
+test_that("a cut label copy keeps quosures and a function's formals", {
+  quosure <- rlang::quo(f(x))
+  wrapped <- rlang::expr(g(!!quosure))
+  expect_identical(cut_language(wrapped, 100L), wrapped)
+  expect_identical(cut_language(wrapped, 1L), rlang::expr(g(...)))
+
+  fn <- quote(function(a = h(1), b) a + b)
+  expect_identical(cut_language(fn, 100L), fn)
+  cut <- cut_language(fn, 1L)
+  expect_identical(names(cut[[2L]]), c("a", "b"))
+  expect_identical(cut[[2L]][["a"]], quote(...))
+  expect_type(rlang::as_label(cut), "character")
+})

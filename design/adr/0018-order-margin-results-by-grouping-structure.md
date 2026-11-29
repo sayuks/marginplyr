@@ -561,3 +561,21 @@ the enumerated verb list this decision rejected, and wrapping the ordered
 query so nothing folds into it loses the `ORDER BY` the Margin order is. The
 repair belongs to dbplyr, whose inlining of a summary into an arranged query
 does not consider the `ORDER BY`.
+
+## Amendment: Arrow refuses a join or a union over a sorted result
+
+On Arrow 26.0.1.1 a sorted Margin result as the `x` of a join, or as the first
+table of `union()` or `union_all()`, fails when collected with *Invalid sort
+key column* or *UnionNode input schemas must all match* (#1854). The Arrow
+order is an `arrange()` over computed keys the result does not carry, and
+Arrow's join and union planning cannot resolve those keys; a native
+`arrange(x * -1)` followed by a join fails the same way. On the right of
+either the query runs.
+
+The promise is unchanged, and the database-backends guide names the refusal
+and its remedies. Ending the Arrow order with
+`collapse()` makes every such query run, and was not adopted:
+`drop_unlimited_arrow_order()` could then no longer clear a nested order, so a
+re-expanded sorted result would sort inside every branch, and the collected
+order would rest on Arrow keeping a nested `OrderBy`'s order through an outer
+projection, which no Arrow text promises.

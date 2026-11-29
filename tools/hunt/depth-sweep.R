@@ -10,17 +10,51 @@
 # uncompiled closures, which use more stack per level and overflow sooner.
 # Each axis grows one structure a walk in `R/` follows: a summary expression's
 # nesting, a summary value's list nesting beside a share, and the parent chain
-# of a caller's own error raised in a summary and in a computed `.by`. A probe
-# runs in a child process, since a stack overflow can end one. A miss is a
-# depth plain dplyr takes and the Margin verb does not.
+# of a caller's own error raised in a summary, through `across()`, in a
+# computed `.by` and in a computed constructor argument. A probe runs in a
+# child process, since a stack overflow can end one. A miss is a depth plain
+# dplyr takes and the Margin verb does not.
 args <- commandArgs(trailingOnly = TRUE)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 axes <- list(
   expression = c(400L, 800L, 1600L, 2000L),
   value = c(2000L, 5000L, 50000L),
   condition = c(2000L, 5000L, 20000L),
-  selection_condition = c(2000L, 6000L, 20000L)
+  across_condition = c(2000L, 5000L, 20000L),
+  selection_condition = c(2000L, 6000L, 20000L),
+  constructor_condition = c(2000L, 6000L, 20000L)
 )
+
+# Each condition axis: the Margin verb's call and plain dplyr's reference, each
+# raising the caller's error through `raise`. A constructor argument groups as
+# `.by` does, so plain dplyr's reference for both is the computed `.by`.
+condition_calls <- list(
+  condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = raise(v), .grouping = rollup(g))
+    },
+    dplyr = function(input, raise) summarise(input, t = raise(v), .by = g)
+  ),
+  across_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, across(v, raise), .grouping = rollup(g))
+    },
+    dplyr = function(input, raise) summarise(input, across(v, raise), .by = g)
+  ),
+  selection_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = sum(v), .by = raise(g))
+    },
+    dplyr = function(input, raise) summarise(input, t = sum(v), .by = raise(g))
+  ),
+  constructor_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = sum(v), .grouping = rollup(raise(g)))
+    },
+    dplyr = function(input, raise) summarise(input, t = sum(v), .by = raise(g))
+  )
+)
+stopifnot(setequal(names(axes), c("expression", "value", names(condition_calls))))
 
 if (length(args) == 1L) {
   library_path <- normalizePath(args[[1L]], mustWork = TRUE)
@@ -101,17 +135,9 @@ depth_answer <- function(axis, depth, margin_verb) {
   }
   error <- chained(depth)
   raise <- function(x) stop(error)
-  in_summary <- identical(axis, "condition")
+  call <- condition_calls[[axis]][[if (margin_verb) "margin" else "dplyr"]]
   caught <- tryCatch({
-    if (margin_verb && in_summary) {
-      summarize_with_margins(input, t = raise(v), .grouping = rollup(g))
-    } else if (margin_verb) {
-      summarize_with_margins(input, t = sum(v), .by = raise(g))
-    } else if (in_summary) {
-      summarise(input, t = raise(v), .by = g)
-    } else {
-      summarise(input, t = sum(v), .by = raise(g))
-    }
+    call(input, raise)
     NULL
   }, error = function(cnd) cnd)
   if (holds_caller_error(caught)) "ok" else class(caught)[[1L]]

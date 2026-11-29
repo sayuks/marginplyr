@@ -177,3 +177,45 @@ test_that("a later summary of the wrong size is blamed as without a share", {
     }
   }
 })
+
+# A list nested `depth` levels around `leaf`.
+nested_list <- function(depth, leaf) {
+  Reduce(function(acc, i) list(acc), seq_len(depth), leaf)
+}
+
+test_that("a deeply nested summary value beside a share is kept", {
+  data <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  for (depth in c(5000L, 100000L)) {
+    deep <- nested_list(depth, 1)
+    for (share in c("share_of_total(s)", "share_of_parent(s)")) {
+      for (dots in c(
+        paste0("s = sum(v), sh = ", share, ", k = list(deep)"),
+        paste0("k = list(deep), s = sum(v), sh = ", share)
+      )) {
+        call <- str2lang(paste0(
+          "summarize_with_margins(data, ", dots, ", .grouping = rollup(g))"
+        ))
+        result <- caught(eval(call))
+        label <- paste(depth, dots)
+        expect_true(is.data.frame(result), label = label)
+        expect_identical(result$g, c("a", "b", "Total"), label = label)
+        expect_equal(result$sh, c(3, 4, 7) / 7, label = label)
+        expect_identical(result$k, rep(list(deep), 3L), label = label)
+      }
+    }
+  }
+})
+
+test_that("a share's marker held deep in a later summary is refused", {
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  data <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4),
+                         sh = c(100, 200, 300))
+  error <- caught(summarize_with_margins(
+    data, s = sum(v), sh = share_of_total(s),
+    z = list(nested_list(5000L, tibble::tibble_("sh")[[1L]])),
+    .grouping = rollup(g)
+  ))
+  expect_s3_class(error, "marginplyr_error")
+  expect_match(conditionMessage(error),
+               "cannot use an earlier Total share (`sh`)", fixed = TRUE)
+})

@@ -19,17 +19,17 @@ nine_dimension_frame <- function() {
   data
 }
 
-# `UNION ALL` occurrences that no parenthesis encloses, which is the number of
-# branches a rendered query unions at its top level, less one. dbplyr renders a
-# subquery inside `FROM (...)`, so paren depth is what tells a widened union
-# from a nested one; identifiers are backquoted and string literals here hold no
-# parentheses, so scanning the text is exact for these queries.
-count_top_level_unions <- function(sql) {
+# `UNION ALL` occurrences enclosed by exactly `depth` parentheses, which is the
+# number of branches a rendered query unions at that depth, less one. dbplyr
+# renders a subquery inside `FROM (...)`, so paren depth is what tells a widened
+# union from a nested one; identifiers are backquoted and string literals here
+# hold no parentheses, so scanning the text is exact for these queries.
+count_unions_at_depth <- function(sql, depth = 0L) {
   characters <- strsplit(sql, "", fixed = TRUE)[[1L]]
-  depth <- cumsum((characters == "(") - (characters == ")"))
+  enclosing <- cumsum((characters == "(") - (characters == ")"))
   starts <- gregexpr("UNION ALL", sql, fixed = TRUE)[[1L]]
   starts <- starts[starts > 0L]
-  sum(depth[starts] == 0L)
+  sum(enclosing[starts] == depth)
 }
 
 test_that("combining branches reproduces a pairwise `union_all()` fold", {
@@ -172,14 +172,15 @@ test_that("SQLite bounds compounds while other SQL unions stay flat", {
   )
   set_count <- length(plan$sets)
   expect_identical(set_count, 8L)
-  expect_identical(count_top_level_unions(sql), 1L)
+  expect_identical(count_unions_at_depth(sql), 1L)
   generic <- summarize_with_margins(
     dbplyr::tbl_lazy(data, con = dbplyr::simulate_dbi()),
     total = sum(value, na.rm = TRUE), .grouping = spec
   )
-  expect_identical(count_top_level_unions(
-    as.character(dbplyr::sql_render(generic))
-  ), set_count)
+  # One SELECT seals the flat compound for a later verb (#1853).
+  generic_sql <- as.character(dbplyr::sql_render(generic))
+  expect_identical(count_unions_at_depth(generic_sql), 0L)
+  expect_identical(count_unions_at_depth(generic_sql, 1L), set_count)
 
   remote_result <- query |>
     dplyr::collect() |>

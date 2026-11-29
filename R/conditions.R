@@ -67,11 +67,16 @@ abort_marginplyr <- function(message,
 # This one decides nothing, which is what separates it from the rest of this
 # module -- everything else here raises a Package condition or restates one a
 # branch raised.
+#
+# The chain is the caller's, so it is read by a loop rather than one R call
+# per parent (ADR 0044's amendment, #1860).
 condition_chain <- function(cnd) {
-  if (!inherits(cnd, "condition")) {
-    return(list())
+  chain <- list()
+  while (inherits(cnd, "condition")) {
+    chain[[length(chain) + 1L]] <- cnd
+    cnd <- cnd$parent
   }
-  c(list(cnd), condition_chain(cnd$parent))
+  chain
 }
 
 # Whether a failure is tidyselect refusing a predicate for want of column
@@ -348,19 +353,29 @@ selection_helper_call <- function(call) {
 # `cnd` and its causes, each blamed on the head the caller wrote where the
 # selection rewrite marked the head of the call it blames, as dplyr blames the
 # helper's own call. A layer blaming any other call is left as it arrived.
+#
+# The layers are read down the chain and put back up it by loops, since the
+# chain is the caller's (ADR 0044's amendment, #1860).
 restate_selection_layers <- function(cnd) {
-  if (is.null(cnd)) {
-    return(cnd)
+  layers <- list()
+  while (!is.null(cnd)) {
+    layers[[length(layers) + 1L]] <- cnd
+    cnd <- cnd$parent
   }
-  spelled <- if (is.call(cnd$call)) spelled_head(cnd$call[[1L]])
-  if (!is.null(spelled)) {
-    cnd$call <- rlang::call2(spelled)
+  restated <- NULL
+  for (index in rev(seq_along(layers))) {
+    layer <- layers[[index]]
+    spelled <- if (is.call(layer$call)) spelled_head(layer$call[[1L]])
+    if (!is.null(spelled)) {
+      layer$call <- rlang::call2(spelled)
+    }
+    # Assigning `NULL` would drop a `parent` field the condition holds.
+    if (!is.null(restated)) {
+      layer$parent <- restated
+    }
+    restated <- layer
   }
-  # Assigning `NULL` would drop a `parent` field the condition holds.
-  if (!is.null(cnd$parent)) {
-    cnd$parent <- restate_selection_layers(cnd$parent)
-  }
-  cnd
+  restated
 }
 
 # Mark only a generated check's own refusal while upstream context wraps it.
@@ -599,10 +614,11 @@ report_branch_warnings <- function(conditions) {
 
 # The label dplyr quotes an argument by, reproduced so that the expression
 # marginplyr handed it can be recognised in a context it rendered. Plain
-# `rlang::as_label()` under dplyr's `name = ` convention is what this uses,
-# rather than dplyr's `expr_as_label()`. What this site writes is a condition
-# label, and that is what ADR 0022 decides; a name a caller reads back falls
-# the other way, under the same ADR's amendment for #439.
+# `rlang::as_label()`, through `expression_label()`, under dplyr's `name = `
+# convention is what this uses, rather than dplyr's `expr_as_label()`. What
+# this site writes is a condition label, and that is what ADR 0022 decides; a
+# name a caller reads back falls the other way, under the same ADR's amendment
+# for #439.
 #
 # Each of `dots` is a quosure, the form every summary argument keeps from its
 # capture at the public verb on (ADR 0007).
@@ -614,7 +630,7 @@ summary_argument_labels <- function(dots) {
   vapply(
     seq_along(dots),
     function(i) {
-      label <- rlang::as_label(rlang::quo_get_expr(dots[[i]]))
+      label <- expression_label(rlang::quo_get_expr(dots[[i]]))
       if (nzchar(arg_names[[i]])) {
         paste0(arg_names[[i]], " = ", label)
       } else {

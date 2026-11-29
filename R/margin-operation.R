@@ -575,6 +575,10 @@ finalize_margin_operation <- function(operation, execution,
         !inherits(result, "marginplyr_sqlite_typed_result")) {
     result <- sql_quote_generated_columns(result)
   }
+  # A typed SQLite result seals its public graph beside its companions.
+  if (!inherits(result, "marginplyr_sqlite_typed_result")) {
+    result <- seal_margin_compound(result)
+  }
   if (sql_env_column &&
         inherits(dbplyr::remote_con(operation$data), "duckdb_connection")) {
     class(result) <- c("marginplyr_duckdb_env", class(result))

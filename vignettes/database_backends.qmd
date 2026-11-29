@@ -312,6 +312,16 @@ and [The same join against a lazy
 table](https://sayuks.github.io/marginplyr/vignettes/recipes.html#the-same-join-against-a-lazy-table)
 work it through for a pivot and a join.
 
+Arrow refuses such a join instead of dropping the order. A join with a sorted
+Arrow result as `x`, or a `union()` or `union_all()` with it as the first
+table, fails when collected with Arrow's `Invalid sort key column` or
+`UnionNode input schemas must all match`, whose text can name an internal
+column such as `..marginplyr_sort_1`. The order is an `arrange()` over keys
+the result does not carry, and Arrow refuses a native `arrange(x * -1)`
+followed by a join the same way. A sorted result on the right of either runs.
+Call `compute()` or `collapse()` on the sorted result first, `collect()` it
+first, or request it with `.sort = "none"` and call `arrange()` last.
+
 Use `compute()` instead of `collect()` when the next stage should remain in the
 database. It executes the query and stores the result there as a remote table,
 so what reads it afterwards is still a lazy query against the connection:
@@ -1033,9 +1043,11 @@ data they represent.
 
 - Lazy results have no guaranteed order unless the query explicitly requests
   one. Ask for a Margin order with `.sort`, or call `arrange()` for any other
-  presentation order. A later `mutate()`, join, or aggregate drops a Margin
-  order, so `collect()` first or `arrange()` last; see *Execute in DuckDB*
-  above.
+  presentation order. On a database, a later `mutate()`, join, or aggregate
+  drops a Margin order or is refused, so `collect()` first or `arrange()`
+  last. On Arrow, a join or a union that reads a sorted result as its first
+  table is refused, so `compute()` or `collect()` it first. See *Execute in
+  DuckDB* above.
 
 - Lazy inputs default to `.check_margin_label = FALSE`; see
   *`.check_margin_label` on lazy inputs* above.
