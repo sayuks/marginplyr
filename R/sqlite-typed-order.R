@@ -515,7 +515,7 @@ sqlite_plan_temp_destination <- function(con, destination, temporary,
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
   if (length(parts) == 1L) {
     if (!temporary) return(FALSE)
-  } else if (!identical(tolower(parts[[1L]]), "temp")) {
+  } else if (!identical(sql_ascii_lower(parts[[1L]]), "temp")) {
     return(FALSE)
   }
   table <- dbplyr::table_path_name(destination, con)
@@ -740,14 +740,15 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
                      call = rlang::current_env())
   }
   private_indexes <- function(index) {
-    positions <- match(tolower(index), tolower(names(boolean_aliases)))
+    positions <- match(sql_ascii_lower(index),
+                       sql_ascii_lower(names(boolean_aliases)))
     matched <- !is.na(positions)
     index[matched] <- unname(boolean_aliases[positions[matched]])
     index
   }
   unique_indexes <- lapply(unique_indexes, private_indexes)
   indexes <- lapply(indexes, private_indexes)
-  rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), tolower(public))
+  rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), sql_ascii_lower(public))
   if (sorted && length(rowid_alias) == 0L) {
     abort_marginplyr(
       paste0(

@@ -485,7 +485,7 @@ test_that("SQLite refuses compute when every rowid name is shadowed", {
   )
   query <- summarize_with_margins(
     source,
-    rowid = sum(v), oid = sum(v) + 1, `_ROWID_` = sum(v) + 2,
+    ROWID = sum(v), Oid = sum(v) + 1, `_RowId_` = sum(v) + 2,
     .grouping = rollup(g), .margin_label = NULL, .sort = "last"
   )
   before <- DBI::dbListTables(con)
@@ -496,6 +496,33 @@ test_that("SQLite refuses compute when every rowid name is shadowed", {
   )
   expect_identical(DBI::dbListTables(con), before)
   expect_identical(typeof(dplyr::collect(query)$g), "character")
+})
+
+test_that("SQLite compute keeps rowid aliases non-ASCII names resemble", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # U+0130 has a Unicode lowercase of "i"; SQLite folds ASCII letters only.
+  dotted <- intToUtf8(0x130)
+  aliases <- paste0(c("ROW", "O", "_ROW"), dotted, c("D", "D", "D_"))
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 3))
+  names(data)[[1L]] <- aliases[[1L]]
+  source <- dplyr::copy_to(con, data, "typed_order_dotted_rowid",
+                           temporary = TRUE)
+  query <- summarize_with_margins(
+    source, !!aliases[[2L]] := sum(v), !!aliases[[3L]] := max(v),
+    .grouping = rollup(!!as.symbol(aliases[[1L]])), .sort = "last"
+  )
+
+  computed <- dplyr::compute(
+    query, name = "typed_order_dotted_rowid_result", temporary = FALSE
+  )
+  result <- dplyr::collect(computed)
+  expect_identical(names(result), aliases)
+  expect_identical(result[[1L]], c("a", "b", "Total"))
+  expect_equal(result[[2L]], c(3, 3, 6))
+  expect_equal(result[[3L]], c(2, 3, 3))
+  expect_identical(result, dplyr::collect(query))
 })
 
 test_that("SQLite typed Margin order keeps fixed partitions and missingness", {
