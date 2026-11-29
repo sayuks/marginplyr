@@ -23,6 +23,10 @@ test_that("SQLite includes every anchor at the wide-plan threshold", {
           .margin_label = NULL, .id = id, .sort = sort
         )
         info <- paste(count, sort, empty)
+        if (sqlite_has_cte_cursor_guard(con)) {
+          expect_sqlite_cte_cursor_guard_error(dplyr::collect(query))
+          return(invisible())
+        }
         actual <- as.data.frame(dplyr::collect(query))
         bag <- if (is.null(id)) actual else actual[order(actual$sid), ]
         rownames(bag) <- NULL
