@@ -573,8 +573,7 @@ Arrow's join and union planning cannot resolve those keys; a native
 either the query runs.
 
 The promise is unchanged, and the database-backends guide names the refusal
-and its remedies: `compute()` or `collapse()` first, `collect()` first, or
-`.sort = "none"` with `arrange()` last. Ending the Arrow order with
+and its remedies. Ending the Arrow order with
 `collapse()` makes every such query run, and was not adopted:
 `drop_unlimited_arrow_order()` could then no longer clear a nested order, so a
 re-expanded sorted result would sort inside every branch, and the collected
