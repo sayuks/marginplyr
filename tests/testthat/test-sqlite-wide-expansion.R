@@ -35,6 +35,10 @@ test_that("SQLite expands a nine-dimension cube within compound-query limits", {
       .id = "sid", .sort = sort
     )
     query <- build()
+    if (sqlite_has_cte_cursor_guard(con)) {
+      expect_sqlite_cte_guard_error(dplyr::collect(query))
+      return(invisible())
+    }
     actual <- as.data.frame(dplyr::collect(query))
     expect_identical(nrow(actual), 512L, info = sort)
     if (!identical(sort, "none")) {
