@@ -183,13 +183,6 @@ nested_list <- function(depth, leaf) {
   Reduce(function(acc, i) list(acc), seq_len(depth), leaf)
 }
 
-# Each deep call runs under `tryCatch()`, as `caught()` in
-# `test-deep-caller-structures.R` does and for its reason, so a walk making one
-# R call per level fails here promptly rather than hanging testthat.
-caught <- function(code) {
-  tryCatch(code, error = identity)
-}
-
 test_that("a deeply nested summary value beside a share is kept", {
   data <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   for (depth in c(5000L, 100000L)) {

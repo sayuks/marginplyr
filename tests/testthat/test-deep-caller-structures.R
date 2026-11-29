@@ -1,12 +1,5 @@
 # What a caller hands a Margin summary may be as deep as `dplyr::summarise()`
 # takes on the same local input (ADR 0044's *Reference operations*, #1860).
-#
-# Each deep call runs under `tryCatch()`, so that a walk making one R call per
-# level again fails here as the stack error it raises: left to testthat's own
-# handler, the traceback it captures at that depth does not return (#1851).
-caught <- function(code) {
-  tryCatch(code, error = identity)
-}
 
 # 2,001 columns of `c(1, 2, 4)` by `g`, and `sum(c1 + c2 + ... + c2001)`, a
 # call nested 2,000 levels deep, which plain dplyr evaluates.
