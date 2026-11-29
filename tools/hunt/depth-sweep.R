@@ -25,6 +25,37 @@ axes <- list(
   constructor_condition = c(2000L, 6000L, 20000L)
 )
 
+# Each condition axis: the Margin verb's call and plain dplyr's reference, each
+# raising the caller's error through `raise`. A constructor argument groups as
+# `.by` does, so plain dplyr's reference for both is the computed `.by`.
+condition_calls <- list(
+  condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = raise(v), .grouping = rollup(g))
+    },
+    dplyr = function(input, raise) summarise(input, t = raise(v), .by = g)
+  ),
+  across_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, across(v, raise), .grouping = rollup(g))
+    },
+    dplyr = function(input, raise) summarise(input, across(v, raise), .by = g)
+  ),
+  selection_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = sum(v), .by = raise(g))
+    },
+    dplyr = function(input, raise) summarise(input, t = sum(v), .by = raise(g))
+  ),
+  constructor_condition = list(
+    margin = function(input, raise) {
+      summarize_with_margins(input, t = sum(v), .grouping = rollup(raise(g)))
+    },
+    dplyr = function(input, raise) summarise(input, t = sum(v), .by = raise(g))
+  )
+)
+stopifnot(setequal(names(axes), c("expression", "value", names(condition_calls))))
+
 if (length(args) == 1L) {
   library_path <- normalizePath(args[[1L]], mustWork = TRUE)
   probe <- function(axis, depth, side) {
@@ -104,29 +135,9 @@ depth_answer <- function(axis, depth, margin_verb) {
   }
   error <- chained(depth)
   raise <- function(x) stop(error)
-  # A constructor argument groups as `.by` does, so plain dplyr's reference
-  # for both is the computed `.by`.
+  call <- condition_calls[[axis]][[if (margin_verb) "margin" else "dplyr"]]
   caught <- tryCatch({
-    if (margin_verb) {
-      switch(axis,
-        condition = summarize_with_margins(input, t = raise(v),
-                                           .grouping = rollup(g)),
-        across_condition = summarize_with_margins(input, across(v, raise),
-                                                  .grouping = rollup(g)),
-        selection_condition = summarize_with_margins(input, t = sum(v),
-                                                     .by = raise(g)),
-        constructor_condition = summarize_with_margins(
-          input, t = sum(v), .grouping = rollup(raise(g))
-        )
-      )
-    } else {
-      switch(axis,
-        condition = summarise(input, t = raise(v), .by = g),
-        across_condition = summarise(input, across(v, raise), .by = g),
-        selection_condition = ,
-        constructor_condition = summarise(input, t = sum(v), .by = raise(g))
-      )
-    }
+    call(input, raise)
     NULL
   }, error = function(cnd) cnd)
   if (holds_caller_error(caught)) "ok" else class(caught)[[1L]]
