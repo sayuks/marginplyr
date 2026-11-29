@@ -138,6 +138,6 @@ Catching the stack error and raising a Package condition instead was
 rejected: for an expression it refuses calls the reference runs, and for a
 condition chain it replaces the caller's condition, which ADR 0021 keeps.
 Documenting a depth limit would be an exception the reference does not have.
-`tools/hunt/depth-sweep.R` holds this from dplyr's side, on the expression,
-value, summary-condition and selection-condition axes; a depth plain dplyr
-takes and the Margin verb does not is a miss.
+`tools/hunt/depth-sweep.R` holds this from dplyr's side, on the axes its
+header lists; a depth plain dplyr takes and the Margin verb does not is a
+miss.
