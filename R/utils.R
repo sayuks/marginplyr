@@ -652,9 +652,7 @@ is_name_part <- function(part) {
 # session whose native encoding cannot represent a name holds its symbol as an
 # escape (`<U+5730><U+57DF>`), and that escape is what `all.vars()`,
 # `as.character()` and `deparse()` return, while `rlang::as_string()` returns
-# the UTF-8 name the input's columns carry (#1855). A name read from a symbol to
-# be compared with, or looked up among, names from the data is read this way or
-# with `rlang::as_string()`.
+# the UTF-8 name the input's columns carry (#1855).
 expr_var_names <- function(expr) {
   vapply(
     all.vars(expr),
