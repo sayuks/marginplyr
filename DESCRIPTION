@@ -443,10 +443,10 @@ Config/testthat/start-first:
     share-function-constructors,
     share-str-glue-process,
     share-name-binding,
-    native-encoding-names,
-    unmarked-column-names,
     compound-result-set-operations,
-    deep-caller-structures
+    deep-caller-structures,
+    native-encoding-names,
+    unmarked-column-names
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
