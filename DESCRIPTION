@@ -444,7 +444,8 @@ Config/testthat/start-first:
     share-str-glue-process,
     share-name-binding,
     native-encoding-names,
-    unmarked-column-names
+    unmarked-column-names,
+    compound-result-set-operations
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
