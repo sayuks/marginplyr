@@ -163,3 +163,51 @@ Second round, repaired by PR #1838:
   repair binds the share's name during a local summary.
   `tools/hunt/share-reader-sweep.R` lists the calls.
 - #1846: no CI job runs DuckDB 1.5.
+
+## The hunt of 2026-11-29
+
+Filed, open on that date unless marked:
+
+- #1851 `held_share_marker()` recurses once per nesting level of a summary's
+  list value beside a share. #1860 is the rule for the family (a walk over what
+  the caller supplied holds its own worklist) and covers a summary expression's
+  nesting and a caller error's parent chain; `tools/hunt/depth-sweep.R` asks
+  dplyr for the ceilings, so one more recursive walk is that issue.
+- #1852 an exact option name reaching the dots gets the near-miss wording.
+- #1853 an unsorted lazy result that is a bare compound (SQLite; the generic
+  path and PostgreSQL under `.duplicates = "keep"`) is read wrongly as an
+  operand of a set operation; decided: seal the public graph. dbplyr 2.6.0
+  writes any `union_all()` chain that way, so the native chain failing alike
+  is not the control.
+- #1854 documentation: Arrow refuses a join or a union over a sorted result.
+- #1855 a symbol's name read with `as.character()`, `all.vars()` or
+  `deparse()` and compared with names from the data, in a session that cannot
+  represent the name: `grouping_helper_vars()`, `computed_selection_leaves()`
+  and `is_name_only_expr()`. One more such site is this issue. A non-ASCII
+  name typed in a script under such a locale is another symbol, which native
+  dplyr does not find either: not a finding.
+- #1856 SQLite rowid alias names folded with `tolower()`.
+- #1858 the internal order columns of a sorted SQLite result reach a consumer
+  that embeds its render (`rows_append()`, `rows_insert()` in place); decided
+  as ADR 0031's rule after #976 and #1179: only the top-level render of a
+  direct result carries them.
+- #1859 `.duplicates = "drop"` sorts column names with the radix method, which
+  refuses a non-ASCII name with no encoding mark. A probe that spells such a
+  name as a `\u` escape or a string literal marks it and misses this.
+
+Decided and closed as not planned:
+
+- #1857: the share dialect answer is recorded per dialect class, so a
+  connection whose `sum()` over a string is the caller's own decides for later
+  connections of that dialect (ADR 0020, exemption 2).
+- #1861: under `ja_JP.eucJP` on macOS a named summary reading a column with an
+  accented Latin name fails where `rlang::as_label()` meets R's invalid
+  `deparse()`.
+
+Rejected, so not findings: a Boolean-word SQLite result losing its Margin
+order under `head()` or `filter()` (ADR 0018, ADR 0031, #1095, #1136); the
+first share question closing a result set the caller holds open on a
+one-result driver, with the driver's warning muffled (`?last_sent_queries`);
+an unnamed top-level `across("sh", f)` after a share getting tidyselect's raw
+error (#1832's Decision names it as not repaired); a value derived from the
+share-name binding that does not hold its token (#1845, #1652).
