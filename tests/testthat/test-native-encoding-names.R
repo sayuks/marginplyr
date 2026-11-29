@@ -78,6 +78,19 @@ if (identical(Sys.getenv("MARGINPLYR_NATIVE_ENCODING_PROCESS"), "true")) {
     expect_identical(as.integer(result$gb), rep(0L, 5L))
   })
 
+  # ADR 0018's `.sort = "none"` amendment keeps the input's window order.
+  test_that("a window order over such a column survives `.sort = \"none\"`", {
+    skip_if_suggest_absent("RSQLite")
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    DBI::dbWriteTable(con, "regions", region_data())
+    ordered <- dbplyr::window_order(dplyr::tbl(con, "regions"), !!region_sym)
+    result <- summarize_in_c(
+      ordered, n = sum(v), .by = dplyr::all_of(c(region, "g")), .sort = "none"
+    )
+    expect_identical(dbplyr::op_sort(result), dbplyr::op_sort(ordered))
+  })
+
   test_that("a helper column the plan does not hold is still refused", {
     year <- intToUtf8(0x5e74)
     error <- expect_error(

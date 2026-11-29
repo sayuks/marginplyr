@@ -441,6 +441,9 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
       # Exclude objects before S4 numeric methods can receive source rows.
       !is.object(x) && is.numeric(x)
     }, logical(1))]
+    # These comparisons read symbols in the session's spelling. dtplyr
+    # evaluates them the same way, so a column name the session cannot spell
+    # fails in dtplyr whichever spelling is compared here (#1864).
     updates <- step[["new_vars"]]
     columns <- names(source)
     scalar_columns <- character()

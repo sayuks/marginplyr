@@ -6225,7 +6225,9 @@ caller_identity_argument <- function(expr, scope, lookup) {
   if (is.null(definition)) return(NULL)
   result <- definition_result(definition)
   if (!is_name_part(result)) return(NULL)
-  formal <- rlang::as_name(result)
+  # `all.names()` and `match.call()` spell a symbol as the session does, so
+  # the formal is read the same way rather than in UTF-8 (#1864).
+  formal <- as.character(result)
   body <- unparenthesized_value(definition[[3L]])
   earlier <- if (rlang::is_call(body, "{")) as.list(body)[-c(1L, length(body))]
   if (formal %in% all.names(as.call(c(quote(list), earlier)))) return(NULL)
