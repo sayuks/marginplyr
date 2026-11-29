@@ -934,25 +934,36 @@ check_local_share_value <- function(value, output_names, state) {
 }
 
 # The alias whose marker `value` holds at any depth of its list structure, or
-# `NULL` when it holds none.
+# `NULL` when it holds none; of several, the first in pre-order.
+#
+# The walk takes one depth level per iteration rather than one R call per
+# level, so the depth it reaches is R's and not the evaluator stack's (#1851).
+# `level` holds that depth's nodes left to right. A marker found at a position
+# can only be preceded in pre-order by one inside a list to its left, so the
+# walk keeps only those lists and continues.
 held_share_marker <- function(value, markers) {
-  if (is.environment(value)) {
+  held <- NULL
+  level <- list(value)
+  while (length(level) > 0L) {
+    types <- vapply(level, typeof, "", USE.NAMES = FALSE)
+    environments <- which(types == "environment")
+    first <- length(level) + 1L
     for (alias in names(markers)) {
-      if (identical(value, markers[[alias]])) {
-        return(alias)
+      at <- environments[match(TRUE, vapply(
+        level[environments], identical, NA, markers[[alias]]
+      ))]
+      if (!is.na(at) && at < first) {
+        held <- alias
+        first <- at
       }
     }
-    return(NULL)
+    types <- types[seq_len(first - 1L)]
+    level <- unlist(
+      level[which(types == "list" | types == "pairlist")],
+      recursive = FALSE, use.names = FALSE
+    )
   }
-  if (is.list(value)) {
-    for (element in value) {
-      held <- held_share_marker(element, markers)
-      if (!is.null(held)) {
-        return(held)
-      }
-    }
-  }
-  NULL
+  held
 }
 
 # Restores public share names after all local branches have been combined.
