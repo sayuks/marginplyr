@@ -1,7 +1,7 @@
 # Boolean-word aliases are not retained in SQLite subqueries or CREATE TABLE AS.
 # The caller supplies public names from a prepared live SQLite result.
 sqlite_boolean_columns <- function(names) {
-  names[tolower(names) %in% c("true", "false")]
+  names[sql_ascii_lower(names) %in% c("true", "false")]
 }
 
 # Bind an executable input's known outputs by position before SQLite can
@@ -11,7 +11,7 @@ sqlite_boolean_input_relation <- function(data, aliases) {
   con <- dbplyr::remote_con(data)
   columns <- sqlite_boolean_names(margin_col_names(data), aliases)
   input <- dbplyr::sql_render(sql_quote_generated_columns(data))
-  key <- tolower(as.character(input))
+  key <- sql_ascii_lower(as.character(input))
   suffix <- 1L
   name <- "marginplyr_boolean_source_1"
   while (grepl(name, key, fixed = TRUE)) {
