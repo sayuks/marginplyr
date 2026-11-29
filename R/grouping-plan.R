@@ -2442,8 +2442,19 @@ expand_grouping_sets <- function(preflight, resolve_selection, emit,
 # A set's membership as one string, whatever the order or repetition of its
 # columns. Each name is prefixed by its byte length, so no two memberships
 # share a key whatever characters the names hold.
+#
+# The names are ordered by the hex of their bytes: the radix method refuses a
+# non-ASCII name with no encoding mark, which a name read from a symbol is, and
+# locale collation would make the order depend on the session (#1859).
 grouping_membership_key <- function(set) {
-  columns <- sort(unique(set), method = "radix")
+  columns <- unique(set)
+  bytes <- vapply(
+    columns,
+    function(name) paste(charToRaw(name), collapse = ""),
+    character(1),
+    USE.NAMES = FALSE
+  )
+  columns <- columns[order(bytes, method = "radix")]
   paste0(nchar(columns, type = "bytes"), ":", columns, collapse = "")
 }
 
