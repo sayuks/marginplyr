@@ -612,58 +612,6 @@ report_branch_warnings <- function(conditions) {
   invisible(NULL)
 }
 
-# `rlang::as_label(expr)`, for an expression as deep as R evaluates.
-# `as_label()` makes several R calls per level of `expr`, so where it exhausts
-# R's stack the label is that of the copy with each part `depth` levels down
-# written `...`, which it reaches (ADR 0044's amendment, #1860). The class is
-# R's own from 4.4.0; an older R ends the call in the stack error as before.
-expression_label <- function(expr, depth = 100L) {
-  tryCatch(rlang::as_label(expr), stackOverflowError = function(cnd) {
-    rlang::as_label(cut_language(expr, depth))
-  })
-}
-
-# `expr` with each part `depth` levels down written `...`.
-cut_language <- function(expr, depth) {
-  rewrite_language(expr, function(expr, level) {
-    parts <- label_parts(expr)
-    if (length(parts) == 0L) {
-      return(list(value = expr))
-    }
-    if (level >= depth) {
-      return(list(value = quote(...)))
-    }
-    list(
-      map = function(rewrite) {
-        if (rlang::is_quosure(expr)) {
-          return(rlang::quo_set_expr(expr, rewrite(parts[[1L]], level + 1L)))
-        }
-        rebuilt <- lapply(parts, rewrite, level + 1L)
-        rebuilt <- if (is.pairlist(expr)) {
-          as.pairlist(rebuilt)
-        } else {
-          as.call(rebuilt)
-        }
-        attributes(rebuilt) <- attributes(expr)
-        rebuilt
-      },
-      finish = identity
-    )
-  }, state = 0L)
-}
-
-# What `cut_language()` reads beneath a node: a quosure's expression, and
-# a call's or pairlist's elements.
-label_parts <- function(expr) {
-  if (rlang::is_quosure(expr)) {
-    return(list(rlang::quo_get_expr(expr)))
-  }
-  if (is.call(expr) || (is.pairlist(expr) && !is.null(expr))) {
-    return(as.list(expr))
-  }
-  list()
-}
-
 # The label dplyr quotes an argument by, reproduced so that the expression
 # marginplyr handed it can be recognised in a context it rendered. Plain
 # `rlang::as_label()`, through `expression_label()`, under dplyr's `name = `

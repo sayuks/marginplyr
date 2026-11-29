@@ -38,6 +38,28 @@ test_that("a summary nested 2,000 calls deep returns dplyr's values", {
   expect_identical(ungrouped$t, 14007)
 })
 
+# Before R 4.4.0 the stack error R raises carries no `stackOverflowError`
+# class, so the label is asked for under an `rlang::as_label()` that raises
+# what it raised as a plain error.
+test_that("a summary nested 2,000 calls deep is labelled without R's class", {
+  as_label <- rlang::as_label
+  local_mocked_bindings(
+    as_label = function(x) {
+      tryCatch(as_label(x), stackOverflowError = function(cnd) {
+        stop(conditionMessage(cnd), call. = FALSE)
+      })
+    },
+    .package = "rlang"
+  )
+  wide <- deep_sum_input()
+  total <- deep_sum(wide)
+  rolled <- caught(summarize_with_margins(
+    wide, t = sum(!!total), .grouping = rollup(g)
+  ))
+  expect_s3_class(rolled, "data.frame")
+  expect_identical(rolled$t, c(6003, 8004, 14007))
+})
+
 test_that("a deep summary beside a share and read by a later one is kept", {
   wide <- deep_sum_input()
   total <- deep_sum(wide)
