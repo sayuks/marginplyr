@@ -220,17 +220,28 @@ lookup_rebound_names <- function(expr, env = emptyenv(), mask = character(),
 # lookup_reparented_environments().
 expression_rebound_names <- function(expr, lookup = NULL,
                                      function_lookup = FALSE) {
-  if (rlang::is_quosure(expr) && !is.null(lookup)) {
-    lookup$env <- rlang::quo_get_env(expr)
-  }
-  if (!rlang::is_call(expr)) {
-    return(character())
-  }
-  if (is_parenthesized(expr)) {
-    return(expression_rebound_names(
-      unparenthesized_value(expr), lookup, function_lookup
-    ))
-  }
+  found <- search_language(expr, function(expr, lookup) {
+    if (rlang::is_quosure(expr) && !is.null(lookup)) {
+      lookup$env <- rlang::quo_get_env(expr)
+    }
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    if (is_parenthesized(expr)) {
+      return(list(parts = list(unparenthesized_value(expr)), state = lookup))
+    }
+    list(
+      value = call_rebound_names(expr, lookup, function_lookup),
+      parts = rebinding_call_parts(expr),
+      state = lookup
+    )
+  }, state = lookup)
+  unique(as.character(unlist(found, use.names = FALSE)))
+}
+
+# The names `expr`, a call, rebinds itself, as `expression_rebound_names()`
+# reads them.
+call_rebound_names <- function(expr, lookup, function_lookup) {
   assigned <- lookup_assignment_names(expr, replacement = function_lookup)
   if (function_lookup && rlang::is_call(expr, c("<-", "=")) &&
         length(expr) >= 3L && is_name_part(expr[[2L]]) &&
@@ -248,15 +259,17 @@ expression_rebound_names <- function(expr, lookup = NULL,
       assigned <- c(assigned, visible_removal_binding_names(mutation, lookup))
     }
   }
+  assigned
+}
+
+# The parts of a call `expression_rebound_names()` reads beneath it.
+rebinding_call_parts <- function(expr) {
   parts <- c(evaluated_call_args(expr), evaluated_language_parts(expr))
   head <- static_call_head(expr)
   if (!rlang::is_symbol(head)) {
     parts <- c(list(head), parts)
   }
-  unique(c(assigned, unlist(lapply(
-    parts, expression_rebound_names, lookup = lookup,
-    function_lookup = function_lookup
-  ), use.names = FALSE)))
+  parts
 }
 
 # Binding names replaced by a recognized base list2env call. Omitted/NULL

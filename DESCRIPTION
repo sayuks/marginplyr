@@ -443,7 +443,8 @@ Config/testthat/start-first:
     share-function-constructors,
     share-str-glue-process,
     share-name-binding,
-    native-encoding-names
+    native-encoding-names,
+    deep-caller-structures
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

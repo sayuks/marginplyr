@@ -906,7 +906,7 @@ new_summary_arguments <- function(dots,
 # expression reaching the one caller here can be (ADR 0022, amended).
 dplyr_auto_name <- function(expr) {
   rlang::local_options(`rlang:::use_as_label_infix` = FALSE)
-  rlang::as_label(expr)
+  expression_label(expr)
 }
 
 # The name dplyr would have given each unnamed summary marginplyr rewrites,
@@ -968,28 +968,30 @@ name_rewritten_summary_dots <- function(original, resolved,
 # Whether an evaluated part of a summary contains an ordinary selection helper.
 # The caller uses this only to decide which original dots need local deferral.
 contains_summary_selection <- function(expr) {
-  if (rlang::is_quosure(expr)) {
-    return(contains_summary_selection(rlang::quo_get_expr(expr)))
-  }
-  if (!rlang::is_call(expr)) {
-    return(FALSE)
-  }
-  if (!is.null(static_spelling_name(expr, "selection"))) {
-    return(TRUE)
-  }
-  has_nested_summary_selection(expr)
+  isTRUE(search_language(expr, visit_summary_selection, first = TRUE))
 }
 
 # Whether a call's evaluated parts contain an ordinary selection helper.
 has_nested_summary_selection <- function(expr) {
-  if (!rlang::is_call(expr)) {
-    return(FALSE)
-  }
-  any(vapply(
+  rlang::is_call(expr) && any(vapply(
     searched_call_parts(expr, call_name = static_call_name(expr)),
     contains_summary_selection,
     logical(1)
   ))
+}
+
+# One node of `contains_summary_selection()`, as `search_language()` visits it.
+visit_summary_selection <- function(expr, state) {
+  if (rlang::is_quosure(expr)) {
+    return(list(parts = list(rlang::quo_get_expr(expr))))
+  }
+  if (!rlang::is_call(expr)) {
+    return(NULL)
+  }
+  if (!is.null(static_spelling_name(expr, "selection"))) {
+    return(list(value = TRUE))
+  }
+  list(parts = searched_call_parts(expr, call_name = static_call_name(expr)))
 }
 
 # Has dplyr answer an `across()` whose `.names` is an injected empty quosure
@@ -1770,11 +1772,19 @@ context_name_rebindings <- function(expr, lookup, proxy) {
 # A conservative prefix proof; unknown callees and class dispatch stay opaque.
 # Frozen across names still require safe functions on plain input columns.
 context_summary_bindings_safe <- function(expr, lookup, proxy) {
+  verdicts <- search_language(expr, function(expr, lookup) {
+    step <- context_binding_step(expr, lookup, proxy)
+    if (is.logical(step)) list(value = step) else step
+  }, state = lookup)
+  all(as.logical(unlist(verdicts, use.names = FALSE)))
+}
+
+# One node of `context_summary_bindings_safe()`, as `search_language()` visits
+# it: its verdict, or a list of the parts whose verdicts decide it.
+context_binding_step <- function(expr, lookup, proxy) {
   if (rlang::is_quosure(expr)) {
     lookup$env <- rlang::quo_get_env(expr)
-    return(context_summary_bindings_safe(
-      rlang::quo_get_expr(expr), lookup, proxy
-    ))
+    return(list(parts = list(rlang::quo_get_expr(expr)), state = lookup))
   }
   if (rlang::is_symbol(expr)) {
     name <- rlang::as_string(expr)
@@ -1842,8 +1852,7 @@ context_summary_bindings_safe <- function(expr, lookup, proxy) {
     binding <- ordinary_function_binding(name, lookup$env)
     if (!identical(binding, getExportedValue("base", name))) return(FALSE)
   }
-  all(vapply(static_call_args(expr), context_summary_bindings_safe,
-             logical(1), lookup = lookup, proxy = proxy))
+  list(parts = static_call_args(expr), state = lookup)
 }
 
 # Reads only already resolved output names from unnamed local across dots.
@@ -2160,30 +2169,22 @@ preflight_static_selection <- function(dot, selection_proxy) {
 }
 
 find_summary_context_helpers <- function(expr) {
-  if (!rlang::is_call(expr)) {
-    return(character())
-  }
-
-  call_name <- static_call_name(expr)
-  refused <- static_spelling_name(expr, "refused")
-  found <- if (is.null(refused)) character() else refused
-
-  # The arguments the mask evaluates, and the language the call evaluates. A
-  # helper name the caller quoted describes no grouping this call has to
-  # combine -- nothing calls it -- and refusing the call over one refused a
-  # summary that only names the helper. Handing one to `eval()` is the opposite
-  # case and needs the opposite answer: the helper runs, and it answers the
-  # branch-local identifier this guard exists to refuse (#179).
-  c(
-    found,
-    unlist(
-      lapply(
-        searched_call_parts(expr, call_name = call_name),
-        find_summary_context_helpers
-      ),
-      use.names = FALSE
+  found <- search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    # The arguments the mask evaluates, and the language the call evaluates. A
+    # helper name the caller quoted describes no grouping this call has to
+    # combine -- nothing calls it -- and refusing the call over one refused a
+    # summary that only names the helper. Handing one to `eval()` is the
+    # opposite case and needs the opposite answer: the helper runs, and it
+    # answers the branch-local identifier this guard exists to refuse (#179).
+    list(
+      value = static_spelling_name(expr, "refused"),
+      parts = searched_call_parts(expr)
     )
-  )
+  })
+  as.character(unlist(found, use.names = FALSE))
 }
 
 # Builds the proxy every summary-selection reader sees: source columns outside
@@ -2285,9 +2286,47 @@ rewrite_summary_selections <- function(expr,
                                        forbidden_names = character(),
                                        top_level_unnamed = FALSE,
                                        expand_local_pick = TRUE) {
+  rewrite_language(
+    expr,
+    function(expr, state) {
+      summary_selection_rewrite_step(
+        expr, state,
+        data_proxy = data_proxy,
+        across_backend = across_backend,
+        shield_independent_masks = shield_independent_masks,
+        group_vars = group_vars,
+        forbidden_names = forbidden_names
+      )
+    },
+    state = list(
+      env = env,
+      defer_local = defer_local,
+      defer_nested_local = defer_nested_local,
+      skip_nested_deferred = skip_nested_deferred,
+      top_level_unnamed = top_level_unnamed,
+      expand_local_pick = expand_local_pick
+    )
+  )
+}
+
+# One node of `rewrite_summary_selections()`, as `rewrite_language()` enters
+# it. `state` holds the arguments of that function that differ between the
+# top level and the parts beneath it; the rest are the same at every node.
+summary_selection_rewrite_step <- function(expr,
+                                           state,
+                                           data_proxy,
+                                           across_backend,
+                                           shield_independent_masks,
+                                           group_vars,
+                                           forbidden_names) {
   if (!rlang::is_call(expr)) {
-    return(expr)
+    return(list(value = expr))
   }
+  env <- state$env
+  defer_local <- state$defer_local
+  defer_nested_local <- state$defer_nested_local
+  top_level_unnamed <- state$top_level_unnamed
+  expand_local_pick <- state$expand_local_pick
 
   # Eager selection resolution inside a quosure uses its captured environment.
   # Deferred local selections instead resolve in their execution scope.
@@ -2314,27 +2353,59 @@ rewrite_summary_selections <- function(expr,
   # dplyr's pick expansion skips function bodies, defaults and computed heads.
   expand_nested_pick <- expand_local_pick &&
     !any(static_call_name(expr) %in% c("function", "~"))
-  rewrite_part <- function(part, expand_pick = expand_nested_pick) {
-    if (defer_nested_local && skip_nested_deferred) {
-      return(part)
-    }
-    rewrite_summary_selections(
-      part,
+  part_state <- function(expand_pick) {
+    list(
       env = env,
-      data_proxy = data_proxy,
-      across_backend = across_backend,
-      shield_independent_masks = shield_independent_masks,
       defer_local = defer_local || defer_nested_local,
-      group_vars = group_vars,
-      forbidden_names = forbidden_names,
+      defer_nested_local = FALSE,
+      skip_nested_deferred = FALSE,
+      top_level_unnamed = FALSE,
       expand_local_pick = expand_pick
     )
   }
-  expr <- rewrite_evaluated_call_parts(
-    expr, rewrite_part,
-    rewrite_head = function(part) rewrite_part(part, expand_pick = FALSE)
+  skip_parts <- defer_nested_local && state$skip_nested_deferred
+  list(
+    map = function(rewrite) {
+      rewrite_part <- function(part, expand_pick = expand_nested_pick) {
+        if (skip_parts) {
+          return(part)
+        }
+        rewrite(part, part_state(expand_pick))
+      }
+      rewrite_evaluated_call_parts(
+        expr, rewrite_part,
+        rewrite_head = function(part) rewrite_part(part, expand_pick = FALSE)
+      )
+    },
+    finish = function(expr) {
+      finish_selection_rewrite(
+        expr, env,
+        data_proxy = data_proxy,
+        across_backend = across_backend,
+        shield_independent_masks = shield_independent_masks,
+        defer_local = defer_local,
+        group_vars = group_vars,
+        forbidden_names = forbidden_names,
+        top_level_unnamed = top_level_unnamed,
+        expand_local_pick = expand_local_pick
+      )
+    }
   )
+}
 
+# A call whose parts `rewrite_summary_selections()` has rewritten, rewritten
+# itself: shielded where it owns an independent mask, and resolved where it is
+# a selection helper.
+finish_selection_rewrite <- function(expr,
+                                     env,
+                                     data_proxy,
+                                     across_backend,
+                                     shield_independent_masks,
+                                     defer_local,
+                                     group_vars,
+                                     forbidden_names,
+                                     top_level_unnamed,
+                                     expand_local_pick) {
   if (shield_independent_masks && any(independent_mask_call_parts(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
