@@ -483,6 +483,18 @@ sqlite_union_operand <- function(branch) {
   }
 }
 
+# Give a lazy Margin result's public graph one SELECT over its compound, so a
+# later verb reads it as one operand: dbplyr 2.6.0 splices a compound operand
+# of a set operation without parentheses (#1853). The caller holds a finished
+# result whose direct execution, if any, reads a companion query instead.
+seal_margin_compound <- function(result) {
+  if (inherits(result, "tbl_lazy") &&
+        inherits(result$lazy_query, "lazy_union_query")) {
+    result$lazy_query <- dbplyr::lazy_select_query(result$lazy_query)
+  }
+  result
+}
+
 # Arrow's absorption marker, matched without regard to case for the warning
 # phrasings before and after Arrow 17.0.0 (ADR 0025). Kept as a function so the
 # local-result guard can be exercised with a missed marker.
