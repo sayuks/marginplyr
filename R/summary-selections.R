@@ -6,8 +6,8 @@
 #
 # `.sort` was here until ADR 0018 returned it as a live argument. A removed
 # option that becomes live leaves this list rather than staying as a second
-# answer, because a name the verb has matches its own formal and never reaches
-# `...`.
+# answer, because a name the verb has matches its own formal when written and
+# reaches `...` only spliced or computed, which is answered as a live option.
 removed_summary_options <- list(
   .groups = "Margin-summary results are always ungrouped."
 )
@@ -117,6 +117,25 @@ check_option_named_summaries <- function(dots) {
     # argument name, `{.var}` for the column it became instead. The two render
     # alike, which is the point the style table separates them over -- what
     # the sentence is made of is what each one records.
+    #
+    # An exact live name is a formal the verb has, so it reached `...` only
+    # spliced or computed, and the near-miss line below would deny the
+    # argument and offer the caller's own spelling back. It takes a whole main
+    # line of its own, as the removed arm's exact name does above.
+    if (identical(name, matched)) {
+      abort_marginplyr(c(
+        paste0(
+          "{.arg {name}} reached {.arg ...} through a spliced or computed ",
+          "name, so it was captured as a summary named {.var {name}}."
+        ),
+        i = paste0(
+          "Pass {.arg {name}} as a named argument of the call, wrapping the ",
+          "whole call in {.fun rlang::inject} or {.fun do.call} to supply it ",
+          "from a list."
+        ),
+        i = "Rename the summary if the column is intended."
+      ))
+    }
     abort_marginplyr(c(
       paste0(
         "{.arg {name}} is not an argument of {.fun summarize_with_margins}, ",
