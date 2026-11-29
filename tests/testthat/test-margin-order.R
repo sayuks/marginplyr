@@ -2056,6 +2056,47 @@ test_that("Arrow executes a Margin order end to end", {
   expect_identical(result$size, c("large", "medium", "small", "Total"))
 })
 
+test_that("Arrow refuses a join or a union with a sorted result on the left", {
+  skip_if_suggest_absent("arrow")
+
+  sorted <- summarize_with_margins(
+    arrow::as_arrow_table(margin_order_data()),
+    units = sum(units),
+    .grouping = rollup(region, store),
+    .sort = "last"
+  )
+  managers <- arrow::arrow_table(data.frame(
+    region = c("East", "West", "Total"),
+    manager = c("Ann", "Bo", "All")
+  ))
+
+  # The fragments are Arrow's own messages. The database-backends guide
+  # documents this refusal and its remedies, so a change in Arrow fails here.
+  expect_error(
+    dplyr::collect(dplyr::left_join(sorted, managers, by = "region")),
+    "Invalid sort key column",
+    fixed = TRUE
+  )
+  expect_error(
+    dplyr::collect(dplyr::union_all(sorted, sorted)),
+    "UnionNode input schemas must all match",
+    fixed = TRUE
+  )
+
+  remedies <- list(compute = dplyr::compute, collapse = dplyr::collapse)
+  for (remedy in names(remedies)) {
+    staged <- remedies[[remedy]](sorted)
+    joined <- dplyr::collect(dplyr::left_join(staged, managers, by = "region"))
+    expect_identical(nrow(joined), 7L, info = remedy)
+    expect_false(anyNA(joined$manager), info = remedy)
+    expect_identical(
+      nrow(dplyr::collect(dplyr::union_all(staged, staged))),
+      14L,
+      info = remedy
+    )
+  }
+})
+
 # A Margin label converts its dimension to character, which is why the block
 # above reaches no dictionary column and says nothing about one. These cover
 # what a label leaves behind: a typed-missing label, which inserts none, and a

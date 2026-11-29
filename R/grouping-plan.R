@@ -727,7 +727,8 @@ is_name_only_expr <- function(expr, env, data_vars, allow_caller_code = TRUE,
   # `is_name_part()` rather than `rlang::is_symbol()`, for the reason its
   # header gives: a part read by subscript may be R's empty argument.
   if (is_name_part(expr)) {
-    name <- as.character(expr)
+    # Compared with the input's names, so read as `expr_var_names()` says.
+    name <- rlang::as_string(expr)
     return(
       name %in% data_vars ||
         !rlang::env_has(
@@ -2441,8 +2442,19 @@ expand_grouping_sets <- function(preflight, resolve_selection, emit,
 # A set's membership as one string, whatever the order or repetition of its
 # columns. Each name is prefixed by its byte length, so no two memberships
 # share a key whatever characters the names hold.
+#
+# The names are ordered by the hex of their bytes: the radix method refuses a
+# non-ASCII name with no encoding mark, which a name read from a symbol is, and
+# locale collation would make the order depend on the session (#1859).
 grouping_membership_key <- function(set) {
-  columns <- sort(unique(set), method = "radix")
+  columns <- unique(set)
+  bytes <- vapply(
+    columns,
+    function(name) paste(charToRaw(name), collapse = ""),
+    character(1),
+    USE.NAMES = FALSE
+  )
+  columns <- columns[order(bytes, method = "radix")]
   paste0(nchar(columns, type = "bytes"), ":", columns, collapse = "")
 }
 
@@ -3899,7 +3911,7 @@ computed_selection_leaves <- function(expr, data_vars) {
   )) {
     return(list())
   }
-  columns <- intersect(all.vars(expr), data_vars)
+  columns <- intersect(expr_var_names(expr), data_vars)
   if (length(columns) == 0L) {
     return(list())
   }

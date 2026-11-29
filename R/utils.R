@@ -648,6 +648,22 @@ is_name_part <- function(part) {
   !rlang::is_missing(part) && rlang::is_symbol(part)
 }
 
+# The names `all.vars()` reads from `expr`, spelled as the data spells them. A
+# session whose native encoding cannot represent a name holds its symbol as an
+# escape (`<U+5730><U+57DF>`), and that escape is what `all.vars()`,
+# `as.character()` and `deparse()` return, while `rlang::as_string()` returns
+# the UTF-8 name the input's columns carry (#1855). A name read from a symbol to
+# be compared with, or looked up among, names from the data is read this way or
+# with `rlang::as_string()`.
+expr_var_names <- function(expr) {
+  vapply(
+    all.vars(expr),
+    function(name) rlang::as_string(as.symbol(name)),
+    character(1),
+    USE.NAMES = FALSE
+  )
+}
+
 # What an injected quosure carries, and the part itself where there is none.
 # `rlang::enquo()` is what the tidy-eval idiom hands the author of a wrapper, so
 # `!!rlang::enquo(col)` is the ordinary spelling for forwarding the bare column
