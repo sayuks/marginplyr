@@ -2490,7 +2490,7 @@ unnamed_across_source_hint <- function(dot, name, position, columns,
     if (rlang::is_missing(part)) {
       next
     }
-    for (read in setdiff(all.vars(part), columns)) {
+    for (read in setdiff(expr_var_names(part), columns)) {
       if (is_unevaluated_binding(read, part_env)) {
         return(list(kind = "reorder", name = read))
       }
