@@ -441,9 +441,6 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
       # Exclude objects before S4 numeric methods can receive source rows.
       !is.object(x) && is.numeric(x)
     }, logical(1))]
-    # These comparisons read symbols in the session's spelling. dtplyr
-    # evaluates them the same way, so a column name the session cannot spell
-    # fails in dtplyr whichever spelling is compared here (#1864).
     updates <- step[["new_vars"]]
     columns <- names(source)
     scalar_columns <- character()
@@ -463,6 +460,10 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
         scalar <- TRUE
         numeric <- is.numeric(expr)
       } else if (is.symbol(expr) && as.character(expr) %in% columns) {
+        # This and dtplyr_value_stable_arithmetic() compare a symbol's
+        # session spelling with the data's names, so a name the session cannot
+        # spell is refused. Reading it in UTF-8 would only reach dtplyr,
+        # which cannot evaluate that symbol either (#1864).
         scalar <- as.character(expr) %in% scalar_columns
         numeric <- as.character(expr) %in% numeric_columns
       } else {

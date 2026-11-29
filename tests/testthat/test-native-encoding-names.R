@@ -91,6 +91,28 @@ if (identical(Sys.getenv("MARGINPLYR_NATIVE_ENCODING_PROCESS"), "true")) {
     expect_identical(dbplyr::op_sort(result), dbplyr::op_sort(ordered))
   })
 
+  # The formal is compared with `all.names()` of the earlier statements, which
+  # spell it as the session does; a function rebinding it is no identity.
+  test_that("a caller function returning such a formal is read in one spelling", {
+    args <- rlang::pairlist2(x = , other = )
+    suppressWarnings(names(args)[[1L]] <- region)
+    caller <- rlang::env(
+      ident = rlang::new_function(args, region_sym),
+      swap = rlang::new_function(
+        args, rlang::expr({
+          !!region_sym <- other
+          !!region_sym
+        })
+      )
+    )
+    lookup <- list(env = caller)
+    expect_identical(
+      caller_identity_argument(quote(ident(one, two)), list(), lookup),
+      quote(one)
+    )
+    expect_null(caller_identity_argument(quote(swap(one, two)), list(), lookup))
+  })
+
   test_that("a helper column the plan does not hold is still refused", {
     year <- intToUtf8(0x5e74)
     error <- expect_error(
@@ -221,8 +243,8 @@ if (identical(Sys.getenv("MARGINPLYR_NATIVE_ENCODING_PROCESS"), "true")) {
       ".libPaths(c(dirname(args[[1L]]), .libPaths()))",
       "library(marginplyr)",
       "source(args[[3L]])",
-      paste0("testthat::test_file(args[[2L]], reporter = 'summary', ",
-             "stop_on_failure = TRUE)"),
+      paste0("testthat::test_file(args[[2L]], package = 'marginplyr', ",
+             "reporter = 'summary', stop_on_failure = TRUE)"),
       "} else {",
       paste0("testthat::test_local(args[[1L]], ",
              "filter = '^native-encoding-names$', reporter = 'summary', ",
