@@ -285,7 +285,7 @@ test_that("the check is scoped to names that resemble an option", {
   )
 })
 
-test_that("an exact live option in `...` is answered as one that arrived there", {
+test_that("an exact live option in `...` is answered as having arrived", {
   # A name the verb has matches its own formal when written, so one in `...`
   # was spliced or computed. The near-miss answer would deny that the argument
   # exists and offer the caller's own spelling back as the correction (#1852).
