@@ -1302,14 +1302,17 @@ expression_label <- function(expr) {
   })
 }
 
-# `expr` with each part `depth` levels down written `...`.
+# `expr` with each part `depth` levels down written `...`, a quosure and a
+# function's formals kept as such.
 cut_language <- function(expr, depth) {
   rewrite_language(expr, function(expr, level) {
     parts <- label_parts(expr)
     if (length(parts) == 0L) {
       return(list(value = expr))
     }
-    if (level >= depth) {
+    # A function's formals stay a pairlist, so their values are cut instead:
+    # `function` with `...` in place of its formals does not deparse.
+    if (level >= depth && !is.pairlist(expr)) {
       return(list(value = quote(...)))
     }
     list(
