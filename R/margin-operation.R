@@ -577,7 +577,7 @@ finalize_margin_operation <- function(operation, execution,
   }
   # A typed SQLite result seals its public graph beside its companions.
   if (!inherits(result, "marginplyr_sqlite_typed_result")) {
-    result <- seal_margin_compound(result)
+    result <- seal_lazy_compound(result)
   }
   if (sql_env_column &&
         inherits(dbplyr::remote_con(operation$data), "duckdb_connection")) {
