@@ -143,6 +143,18 @@ test_that("duckplyr's macros are recognized by name and stored definition", {
     summary(), "Can't safely determine column metadata for this DuckDB call",
     fixed = TRUE, class = "marginplyr_error"
   )
+  # A caller macro no duckplyr macro shares a name with is never rendered.
+  DBI::dbExecute(con, "DROP MACRO \"if_else\"")
+  DBI::dbExecute(con, "CREATE MACRO marginplyr_add_one(x) AS x + 1")
+  local({
+    local_mocked_bindings(duckdb_stored_macros = function(macros) {
+      stop("duckplyr's macros were rendered for an unrelated caller macro")
+    })
+    expect_error(
+      summary(), "Can't safely determine column metadata for this DuckDB call",
+      fixed = TRUE, class = "marginplyr_error"
+    )
+  })
 })
 
 test_that("other views and macros on duckplyr's connection still refuse", {
@@ -211,6 +223,14 @@ test_that("a dd$ summary of a duckplyr frame points at as_tbl()", {
       error = TRUE
     )
   }
+  # A quosure injected into the expression is read where it was written.
+  expect_error(
+    summarize_with_margins(
+      duckplyr::as_duckdb_tibble(duckplyr_rows()),
+      sv = sum(v) + !!rlang::quo(dd$max(v)), .grouping = rollup(g)
+    ),
+    "dd$max()", fixed = TRUE, class = "marginplyr_error"
+  )
   # A `dd` the caller bound is ordinary R: marginplyr leaves the expression to
   # duckplyr, as duckplyr's own summarise() receives it.
   dd <- list(sum = function(x) 10 * sum(x))
