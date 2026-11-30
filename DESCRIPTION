@@ -36,6 +36,7 @@ Suggests:
     DBI,
     dtplyr (>= 1.3.2),
     duckdb (>= 1.5.5),
+    duckplyr (>= 1.1.0),
     hms,
     knitr,
     lifecycle,
@@ -446,7 +447,8 @@ Config/testthat/start-first:
     share-str-glue-process,
     share-name-binding,
     native-encoding-names,
-    unmarked-column-names
+    unmarked-column-names,
+    duckplyr-input
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

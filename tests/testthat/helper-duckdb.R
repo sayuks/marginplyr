@@ -21,6 +21,43 @@ duckdb_test_connection <- function(...) {
   )), ...)
 }
 
+# duckplyr opens its own connection, once per process, the first time one of
+# its frames needs it, so `duckdb_test_connection()`'s arguments cannot reach
+# it. The duckdb driver reads the same choices from options when no argument
+# names them: `duckdb.home` stands in for `shared_home = FALSE`, and
+# `duckdb.allow_extensions = FALSE` for disabling extension autoinstall. The
+# options matter only while that connection is created, so a caller makes its
+# first duckplyr frame under them; `test-duckplyr-input.R` reads the resolved
+# directories back. `DUCKPLYR_FALLBACK_COLLECT=0` keeps duckplyr's fallback
+# log out of the user cache directory, which it writes on every fallback.
+#
+# duckplyr is reached through `duckplyr::` and never attached: attaching it
+# replaces dplyr's methods for every data frame in the worker.
+local_duckplyr <- function(env = parent.frame()) {
+  withr::local_envvar(DUCKPLYR_FALLBACK_COLLECT = "0", .local_envir = env)
+  withr::local_options(list(
+    duckdb.home = file.path(tempdir(), "duckplyr-home"),
+    duckdb.allow_extensions = FALSE
+  ), .local_envir = env)
+}
+
+# `duckplyr::as_tbl()` drops its view from a finalizer through
+# `DBI::dbExecute()`. A finalizer left to a later garbage collection runs
+# inside whichever test that collection lands in, where a test counting DBI
+# calls sees it. This runs `gc()` and asserts that no as_tbl() view remains on
+# duckplyr's connection. The caller is under `local_duckplyr()` and holds no
+# converted table.
+expect_duckplyr_views_released <- function() {
+  gc()
+  # duckplyr exports no accessor for its connection, and reaching it through
+  # `as_tbl()` would create the view this asserts is gone.
+  con <- utils::getFromNamespace("get_default_duckdb_connection", "duckplyr")()
+  testthat::expect_identical(DBI::dbGetQuery(con, paste(
+    "SELECT view_name FROM duckdb_views()",
+    "WHERE view_name LIKE 'as_tbl_duckplyr_%'"
+  ))$view_name, character())
+}
+
 # Which JSON coverage this execution promises. Direct local tests require it;
 # check and explicitly reduced-backend runs retain their declared optionality.
 duckdb_json_test_mode <- function(required = required_suggests(),

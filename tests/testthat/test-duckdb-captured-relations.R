@@ -209,8 +209,9 @@ test_that("other views without stored SQL are refused before binding", {
   path <- tempfile(fileext = ".csv")
   on.exit(unlink(path), add = TRUE)
   writeLines(c("k", "101"), path)
-  # A view created through duckdb's relation API, as duckplyr's as_tbl()
-  # does, stores no SQL; duckdb exports no function that creates one.
+  # A view created through duckdb's relation API stores no SQL; duckdb
+  # exports no function that creates one. duckplyr's as_tbl() views are
+  # admitted by their name, which this one does not carry.
   internal <- function(name) utils::getFromNamespace(name, "duckdb")
   relation <- internal("rel_from_table_function")(
     con, "read_csv", list(path), list()

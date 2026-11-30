@@ -157,7 +157,7 @@ expand_with_margins <- function(.data,
   )
   by_quo <- rlang::enquo(.by)
 
-  operation <- prepare_margin_operation(
+  operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
     .data,
     by_quo = by_quo,
     grouping_quo = grouping_quo,
@@ -172,18 +172,20 @@ expand_with_margins <- function(.data,
     carried_columns = function(data_vars, plan) data_vars,
     .id = .id,
     call = call
+  ))
+  execution <- with_duckplyr_prudence(
+    .data, call, execute_margin_expand(operation)
   )
-  execution <- execute_margin_expand(operation)
   type_anchor_columns <- if (live_sqlite_margin_result(operation)) {
     operation$data_vars
   } else {
     character()
   }
-  finalize_margin_operation(
+  with_duckplyr_prudence(.data, call, finalize_margin_operation(
     operation, execution, type_anchor_columns = type_anchor_columns,
     sql_env_column = operation$backend$is_sql &&
       ".env" %in% c(operation$data_vars, operation$set_id_name)
-  )
+  ))
 }
 
 execute_margin_expand <- function(operation) {

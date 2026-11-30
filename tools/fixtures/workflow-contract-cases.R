@@ -65,8 +65,8 @@ workflow_contract_cases <- function() {
       "if: true\n        run: Rscript .github/scripts/provision-duckdb-json.R\n\n      - name: Verify",
       "release-matrix.yaml"), diagnostic = mismatch),
     json_backend_isolation = list(edit = edit_workflow(
-      "path: tarball\n\n      - name: Provision DuckDB JSON extension\n        if: matrix.backend.name == 'duckdb'",
-      "path: tarball\n\n      - name: Provision DuckDB JSON extension\n        if: true",
+      "if: contains(format(',{0},', matrix.backend.required), ',duckdb,')",
+      "if: true",
       "release-matrix.yaml"), diagnostic = mismatch),
     json_coverage_setup = list(edit = edit_workflow(
       "run: Rscript .github/scripts/provision-duckdb-json.R", "run: echo skipped",

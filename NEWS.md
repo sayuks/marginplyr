@@ -53,7 +53,9 @@ Initial CRAN release.
   expansion, and the summaries listed under [Portable fallback
   SQL](https://sayuks.github.io/marginplyr/vignettes/database_backends.html#portable-fallback-sql)
   use a portable `UNION ALL` translation. The nesting verbs support local data
-  frames and dtplyr.
+  frames and dtplyr. A duckplyr frame is computed as local data; convert it
+  with `duckplyr::as_tbl()` to summarize it in DuckDB with DuckDB's own
+  functions.
 
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.

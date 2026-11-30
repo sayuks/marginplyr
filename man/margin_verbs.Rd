@@ -326,7 +326,9 @@ check that the input hides no source work behind a view or macro before
 its types are read. It binds no table of yours. Table macros, macros you
 define, \code{query()}, \code{query_table()}, the JSON extension's
 \code{json_execute_serialized_sql()}, and views without stored SQL are
-refused, except a data frame registered with \code{duckdb::duckdb_register()}.
+refused, except a data frame registered with \code{duckdb::duckdb_register()}
+and the view \code{duckplyr::as_tbl()} binds. The macros duckplyr defines on
+its own connection are not macros you define.
 A function sharing its name with a table macro is refused as that macro
 is, wherever the call stands; in a database holding no macro of yours,
 DuckDB's own \code{histogram()} aggregate is the one such function. Call

@@ -34,7 +34,7 @@ install.packages("pak")
 pak::pkg_install("sayuks/marginplyr")
 
 # Used for the optional backend sections of this guide.
-install.packages(c("DBI", "duckdb", "RSQLite", "dtplyr", "arrow"))
+install.packages(c("DBI", "duckdb", "duckplyr", "RSQLite", "dtplyr", "arrow"))
 ```
 
 ```{r setup}
@@ -44,8 +44,8 @@ library(marginplyr)
 library(dplyr)
 ```
 
-Nothing beyond marginplyr's own dependencies is required. The DuckDB, SQLite,
-dtplyr, and Arrow sections below need optional packages, so their chunks
+Nothing beyond marginplyr's own dependencies is required. The DuckDB,
+duckplyr, SQLite, dtplyr, and Arrow sections below need optional packages, so their chunks
 evaluate only when those packages are installed at the versions marginplyr asks
 for. Where a package is missing or too old the code is still shown, but its
 output is absent.
@@ -70,6 +70,13 @@ has_sqlite_simulator <- marginplyr_suggest_available("RSQLite")
 # The dtplyr chunks that call `data.table::as.data.table()` are behind this
 # guard and need none of their own, dtplyr importing data.table.
 has_dtplyr <- marginplyr_suggest_available("dtplyr")
+has_duckplyr <- marginplyr_suggest_available("duckplyr")
+# duckplyr opens its own DuckDB connection, which no `shared_home` argument
+# reaches: the option keeps its extension cache and stored secrets in the
+# session's temporary directory, and the variable keeps duckplyr's fallback
+# log out of the user cache directory.
+options(duckdb.home = file.path(tempdir(), "duckdb"))
+Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0")
 has_arrow <- marginplyr_suggest_available("arrow")
 ```
 
@@ -362,6 +369,50 @@ factor dimension uses `.margin_label = NA_character_` or `NULL`, marginplyr
 leaves the omitted dimension as a typed SQL `NULL`; it never attempts to add
 an NA enum label. A non-missing label is added as an enum level and is placed
 last by default or first with `.margin_label_position = "first"`.
+
+## duckplyr frames
+
+A [duckplyr](https://duckplyr.tidyverse.org/) frame is a data frame, so a
+Margin verb computes it locally, through duckplyr's dplyr methods, and its
+summaries are R expressions. To use DuckDB's own functions, such as
+`arg_max()` or `string_agg()`, convert the frame with `duckplyr::as_tbl()`
+first. The converted table is an ordinary DuckDB input: the summary is a lazy
+DuckDB query, written as for any dbplyr table, and
+`duckplyr::as_duckdb_tibble()` turns the result back into a duckplyr frame:
+
+```{r}
+#| eval: !expr has_duckplyr
+
+sales_frame <- duckplyr::as_duckdb_tibble(retail_sales)
+
+sales_frame |>
+  duckplyr::as_tbl() |>
+  summarize_with_margins(
+    top_product = arg_max(product, units),
+    revenue = sum(revenue, na.rm = TRUE),
+    .grouping = rollup(region, channel),
+    .sort = "last"
+  ) |>
+  duckplyr::as_duckdb_tibble()
+```
+
+Calling `as_tbl()` is what asks DuckDB to read the frame's source, and
+marginplyr never calls it for you. On the converted table a function is
+written as dbplyr expects, without duckplyr's `dd$` prefix; a summary of the
+frame itself that calls `dd$name()` is refused with a pointer to `as_tbl()`,
+since the local computation cannot evaluate it. A summary, expansion or
+`inspect_grouping()` of a stingy or thrifty frame duckplyr refuses to
+materialize is refused with the same pointer.
+
+The view `as_tbl()` binds reads the frame's source each time it is bound. For
+a frame from `duckplyr::read_csv_duckdb()`, DuckDB sniffs the file again on
+every Margin verb call; call `compute()` on the frame before `as_tbl()` to
+read it once into a table.
+
+`as_tbl()` drops its view once the table it returned is garbage collected, and
+a Margin result over that table keeps it alive. A join of two converted tables
+keeps only the first one's, as any dbplyr join of them does, so hold each
+`as_tbl()` result in a variable for as long as the joined query is used.
 
 ## `.check_margin_label` on lazy inputs
 

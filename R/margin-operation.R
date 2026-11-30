@@ -11,7 +11,8 @@ new_margin_operation <- function(data,
                                  check_margin_label,
                                  sort,
                                  call,
-                                 window_frame = NULL) {
+                                 window_frame = NULL,
+                                 duckplyr_scope_guard = NULL) {
   structure(
     list(
       data = data,
@@ -27,7 +28,8 @@ new_margin_operation <- function(data,
       check_margin_label = check_margin_label,
       sort = sort,
       call = call,
-      window_frame = window_frame
+      window_frame = window_frame,
+      duckplyr_scope_guard = duckplyr_scope_guard
     ),
     class = "marginplyr_margin_operation"
   )
@@ -388,7 +390,8 @@ prepare_margin_operation <- function(.data,
         # Read before `sqlite_margin_input()` can seal it into a relation.
         window_frame = if (backend$records_window_order) {
           dbplyr::op_frame(data)
-        }
+        },
+        duckplyr_scope_guard = attr(.data, "duckplyr_scope_guard", exact = TRUE)
       )
     },
     call = call
@@ -583,9 +586,14 @@ finalize_margin_operation <- function(operation, execution,
         inherits(dbplyr::remote_con(operation$data), "duckdb_connection")) {
     class(result) <- c("marginplyr_duckdb_env", class(result))
   }
+  result <- restore_margin_variable_labels(result, operation$column_info$labels)
+  # duckplyr's as_tbl() drops the view it bound once this guard is collected,
+  # which would leave the lazy result reading a missing view.
+  if (!is.null(operation$duckplyr_scope_guard)) {
+    attr(result, "duckplyr_scope_guard") <- operation$duckplyr_scope_guard
+  }
   # The one recorded query nobody inside the package sends: the caller runs
   # it, so it is recorded here, before it is returned to them.
-  result <- restore_margin_variable_labels(result, operation$column_info$labels)
   record_sent_query("result", result)
   result
 }

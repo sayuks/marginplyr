@@ -1169,7 +1169,7 @@
           },
           {
             "name": "Provision DuckDB JSON extension",
-            "if": "matrix.backend.name == 'duckdb'",
+            "if": "contains(format(',{0},', matrix.backend.required), ',duckdb,')",
             "run": "Rscript .github/scripts/provision-duckdb-json.R"
           },
           {

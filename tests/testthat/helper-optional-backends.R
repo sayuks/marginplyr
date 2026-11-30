@@ -180,6 +180,8 @@ optional_suggest_spec <- function() {
     arrow = list(asserted = TRUE, companions = "bit64"),
     duckdb = list(asserted = TRUE, companions = c("DBI", "bit64")),
     dtplyr = list(asserted = TRUE, companions = c("data.table", "bit64")),
+    # duckplyr imports duckdb and DBI and opens its own connection.
+    duckplyr = list(asserted = TRUE, companions = c("duckdb", "DBI", "bit64")),
     data.table = list(asserted = TRUE, companions = "bit64"),
     # RSQLite's `extended_types = TRUE`, which its Date tests connect with,
     # refuses to connect without hms.

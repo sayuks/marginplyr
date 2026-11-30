@@ -313,7 +313,9 @@
 #'   its types are read. It binds no table of yours. Table macros, macros you
 #'   define, `query()`, `query_table()`, the JSON extension's
 #'   `json_execute_serialized_sql()`, and views without stored SQL are
-#'   refused, except a data frame registered with `duckdb::duckdb_register()`.
+#'   refused, except a data frame registered with `duckdb::duckdb_register()`
+#'   and the view `duckplyr::as_tbl()` binds. The macros duckplyr defines on
+#'   its own connection are not macros you define.
 #'   A function sharing its name with a table macro is refused as that macro
 #'   is, wherever the call stands; in a database holding no macro of yours,
 #'   DuckDB's own `histogram()` aggregate is the one such function. Call
