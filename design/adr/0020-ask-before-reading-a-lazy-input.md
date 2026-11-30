@@ -660,8 +660,9 @@ A macro outside database `system` is not a caller macro when its name and
 stored definition match an entry of duckplyr's non-exported
 `duckplyr_macros`. DuckDB stores a normalized body rather than the text
 duckplyr writes, so the entries are rendered by defining them in a private
-in-memory DuckDB database; that database holds no caller relation, and the
-two execution entry points it reaches are what the query-policy snapshot adds.
+in-memory DuckDB database. That database holds no caller relation and its
+statements are not Sent queries; the query-policy snapshot records the two
+functions that reach it.
 Like DuckDB's own scalar macros, duckplyr's expand to fixed expressions, so
 the #1654 conditions treat the two alike. When duckplyr is not loaded, the
 object is missing or reshaped, or the private database fails, nothing matches
@@ -670,6 +671,15 @@ and every such macro refuses as before.
 A Margin result over the converted table carries the input's
 `duckplyr_scope_guard` attribute, since `as_tbl()` drops its view once that
 guard is collected.
+
+On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound is
+refused before any work, and a refusal duckplyr raises while
+`summarize_with_margins()`, `expand_with_margins()` or `inspect_grouping()`
+computes a prudent frame is restated as a Package condition naming `as_tbl()`,
+with duckplyr's condition as its parent. That refusal answers a
+materialization the verb's local path asked for, not the caller's expression,
+so the caller avoids it by converting. The nesting verbs keep duckplyr's
+condition, since they refuse the converted table.
 
 Rejected: a `"duckplyr"` backend kind, an internal bridge, or an option that
 converts for the caller, since the conversion is the request this amendment

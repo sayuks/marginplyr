@@ -12,7 +12,7 @@ new_margin_operation <- function(data,
                                  sort,
                                  call,
                                  window_frame = NULL,
-                                 scope_guard = NULL) {
+                                 duckplyr_scope_guard = NULL) {
   structure(
     list(
       data = data,
@@ -29,7 +29,7 @@ new_margin_operation <- function(data,
       sort = sort,
       call = call,
       window_frame = window_frame,
-      scope_guard = scope_guard
+      duckplyr_scope_guard = duckplyr_scope_guard
     ),
     class = "marginplyr_margin_operation"
   )
@@ -391,7 +391,7 @@ prepare_margin_operation <- function(.data,
         window_frame = if (backend$records_window_order) {
           dbplyr::op_frame(data)
         },
-        scope_guard = attr(.data, "duckplyr_scope_guard", exact = TRUE)
+        duckplyr_scope_guard = attr(.data, "duckplyr_scope_guard", exact = TRUE)
       )
     },
     call = call
@@ -589,8 +589,8 @@ finalize_margin_operation <- function(operation, execution,
   result <- restore_margin_variable_labels(result, operation$column_info$labels)
   # duckplyr's as_tbl() drops the view it bound once this guard is collected,
   # which would leave the lazy result reading a missing view.
-  if (!is.null(operation$scope_guard)) {
-    attr(result, "duckplyr_scope_guard") <- operation$scope_guard
+  if (!is.null(operation$duckplyr_scope_guard)) {
+    attr(result, "duckplyr_scope_guard") <- operation$duckplyr_scope_guard
   }
   # The one recorded query nobody inside the package sends: the caller runs
   # it, so it is recorded here, before it is returned to them.

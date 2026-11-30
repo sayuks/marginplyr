@@ -879,9 +879,9 @@ validate_duckdb_authored_calls <- function(tokens, catalog) {
 validate_duckdb_view_metadata <- function(index, catalog, seen) {
   if (index %in% seen) abort_duckdb_view_metadata()
   view <- catalog()[index, , drop = FALSE]
-  # A registered R data frame binds from the frame alone, reading no source.
-  # A duckplyr as_tbl() view was bound by the caller's own as_tbl() call, so
-  # binding it again repeats work that call already did (ADR 0020).
+  # A registered R data frame binds from the frame alone, reading no source,
+  # and a duckplyr as_tbl() view is admitted as the caller's request
+  # (ADR 0020).
   if (isTRUE(view$registered[1L]) || isTRUE(view$duckplyr_view[1L])) {
     return(invisible(NULL))
   }

@@ -400,8 +400,9 @@ Calling `as_tbl()` is what asks DuckDB to read the frame's source, and
 marginplyr never calls it for you. On the converted table a function is
 written as dbplyr expects, without duckplyr's `dd$` prefix; a summary of the
 frame itself that calls `dd$name()` is refused with a pointer to `as_tbl()`,
-since the local computation cannot evaluate it. So is a stingy or thrifty
-frame duckplyr refuses to materialize for a step the Margin verb takes in R.
+since the local computation cannot evaluate it. A summary, expansion or
+`inspect_grouping()` of a stingy or thrifty frame duckplyr refuses to
+materialize is refused with the same pointer.
 
 The view `as_tbl()` binds reads the frame's source each time it is bound. For
 a frame from `duckplyr::read_csv_duckdb()`, DuckDB sniffs the file again on
