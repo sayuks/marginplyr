@@ -42,12 +42,15 @@ local_duckplyr <- function(env = parent.frame()) {
 }
 
 # `duckplyr::as_tbl()` drops its view from a finalizer through
-# `DBI::dbExecute()`. A view left for a later collection is dropped inside
-# whichever test that collection lands in, where a mocked DBI generic counts
-# it, so the code that converts a frame collects once its own references are
-# gone and asserts that no view remains.
+# `DBI::dbExecute()`. A finalizer left to a later garbage collection runs
+# inside whichever test that collection lands in, where a test counting DBI
+# calls sees it. This runs `gc()` and asserts that no as_tbl() view remains on
+# duckplyr's connection. The caller is under `local_duckplyr()` and holds no
+# converted table.
 expect_duckplyr_views_released <- function() {
   gc()
+  # duckplyr exports no accessor for its connection, and reaching it through
+  # `as_tbl()` would create the view this asserts is gone.
   con <- utils::getFromNamespace("get_default_duckdb_connection", "duckplyr")()
   testthat::expect_identical(DBI::dbGetQuery(con, paste(
     "SELECT view_name FROM duckdb_views()",

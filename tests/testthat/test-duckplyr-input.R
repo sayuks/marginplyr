@@ -296,7 +296,7 @@ test_that("duckplyr refusing a prudent frame points at as_tbl()", {
 })
 
 # Runs last, once every earlier test's references are gone.
-test_that("every as_tbl() view is released before the file ends", {
+test_that("no as_tbl() view outlives the tests that made it", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
   expect_duckplyr_views_released()
