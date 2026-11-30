@@ -413,3 +413,20 @@ test_that("retrieval and independent SQL leave detailed rows intact", {
     expect_identical(last_sent_queries(), rows[c("purpose", "sql")])
   })
 })
+
+# The CRAN tier's duckplyr test: an `as_tbl()` table over duckplyr's own
+# connection, macros included, reads only the catalog and a zero-row proxy.
+test_that("a duckplyr as_tbl() table sends only its metadata reads", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  input <- duckplyr::as_tbl(
+    duckplyr::as_duckdb_tibble(data.frame(g = c("a", "b"), v = c(1, 2)))
+  )
+  result <- summarize_with_margins(input, sv = sum(v), .grouping = rollup(g))
+  rows <- last_sent_queries(FALSE, TRUE)
+  expect_identical(rows$purpose, c("relation_catalog", "selection_proxy"))
+  expect_identical(rows$status, c("returned", "returned"))
+  expect_identical(sort(dplyr::collect(result)$sv), c(1, 2, 3))
+})
