@@ -33,7 +33,9 @@
       collect.marginplyr_sqlite_typed_result
       compute.marginplyr_duckdb_env
       compute.marginplyr_sqlite_typed_result
+      duckdb_duckplyr_macros
       duckdb_metadata_catalog
+      duckdb_stored_macros
       execute_margin_expand
       execute_margin_nest
       execute_margin_summary

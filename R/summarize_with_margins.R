@@ -509,6 +509,7 @@ summarize_with_margins <- function(.data,
       # one check that reads only names: an empty argument is refused rather
       # than bound to a local.
       check_empty_summaries(dots)
+      check_duckplyr_summaries(dots, .data)
       check_grouping_spec_summaries(dots, .data)
       check_summary_context_helpers(dots)
       preflight_shares(dots)
@@ -520,7 +521,7 @@ summarize_with_margins <- function(.data,
   # the one ahead of typed metadata.
   plan_names <- new.env(parent = emptyenv())
   plan_names$pass_pending <- TRUE
-  operation <- prepare_margin_operation(
+  operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
     .data,
     by_quo = by_quo,
     grouping_quo = grouping_quo,
@@ -567,12 +568,12 @@ summarize_with_margins <- function(.data,
       plan_names$pass_pending <- FALSE
     },
     call = call
-  )
-  execution <- execute_margin_summary(
+  ))
+  execution <- with_duckplyr_prudence(.data, call, execute_margin_summary(
     operation,
     dots,
     check_share_source = .check_share_source
-  )
+  ))
   typed_dimensions <- names(operation$margin_labels)[vapply(
     operation$margin_labels,
     is_missing_margin_label,
@@ -624,11 +625,11 @@ summarize_with_margins <- function(.data,
   } else {
     character()
   }
-  finalize_margin_operation(
+  with_duckplyr_prudence(.data, call, finalize_margin_operation(
     operation, execution, type_anchor_columns = final_type_anchor,
     anchor_query = !companion_anchor_needed,
     sql_env_column = sql_env_column
-  )
+  ))
 }
 
 execute_margin_summary <- function(operation, dots, check_share_source) {

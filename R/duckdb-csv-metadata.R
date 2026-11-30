@@ -409,11 +409,67 @@ duckdb_metadata_catalog <- function(con) {
   registered <- sub("^_registered_df_", "", grep(
     "^_registered_df_", names(attributes(con@conn_ref)), value = TRUE
   ))
-  catalog$registered <- catalog$kind %in% "view" &
+  unstored <- catalog$kind %in% "view" &
     catalog$database_name %in% "temp" & catalog$schema_name %in% "main" &
-    catalog$relation_name %in% registered &
     (is.na(catalog$definition) | !nzchar(catalog$definition))
+  catalog$registered <- unstored & catalog$relation_name %in% registered
+  # duckplyr's as_tbl() names the view it binds `as_tbl_duckplyr_<id>`; the
+  # prefix is duckplyr's own, so a view it does not name stays refused.
+  catalog$duckplyr_view <- unstored &
+    grepl("^as_tbl_duckplyr_", catalog$relation_name)
+  catalog$duckplyr_macro <- duckdb_duckplyr_macros(catalog)
   catalog
+}
+
+# Which rows of a catalog snapshot are the scalar macros duckplyr defines on
+# its connection: a name and stored definition matching one of
+# `duckplyr:::duckplyr_macros` as DuckDB stores it (ADR 0020). That object is
+# not exported, so a missing or reshaped one matches nothing. A session that
+# has not loaded duckplyr holds no connection duckplyr defined them on.
+duckdb_duckplyr_macros <- function(catalog) {
+  candidates <- catalog$kind %in% "macro" &
+    !catalog$database_name %in% "system"
+  if (!any(candidates) || !isNamespaceLoaded("duckplyr")) {
+    return(logical(nrow(catalog)))
+  }
+  macros <- tryCatch(
+    utils::getFromNamespace("duckplyr_macros", "duckplyr"),
+    error = function(cnd) NULL
+  )
+  if (!is.character(macros) || is.null(names(macros)) || anyNA(macros) ||
+        !any(catalog$relation_name[candidates] %in% names(macros))) {
+    return(logical(nrow(catalog)))
+  }
+  stored <- duckdb_stored_macros(macros)
+  if (is.null(stored)) {
+    return(logical(nrow(catalog)))
+  }
+  candidates & vctrs::vec_in(
+    catalog[c("relation_name", "definition")], stored
+  )
+}
+
+# `macros`, named bodies as duckplyr writes them, in the normalized text
+# DuckDB stores as a macro's definition. They are defined as duckplyr defines
+# them, in a private in-memory database rather than on the caller's
+# connection; NULL when that fails.
+duckdb_stored_macros <- function(macros) {
+  tryCatch({
+    con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE, config = list(
+      autoinstall_known_extensions = "false"
+    )))
+    on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    for (i in seq_along(macros)) {
+      DBI::dbExecute(con, paste0(
+        "CREATE MACRO \"", names(macros)[[i]], "\"", macros[[i]]
+      ))
+    }
+    DBI::dbGetQuery(con, paste(
+      "SELECT function_name AS relation_name, macro_definition AS definition",
+      "FROM duckdb_functions() WHERE function_type = 'macro'",
+      "AND database_name = current_database()"
+    ))
+  }, error = function(cnd) NULL)
 }
 
 # Resolve one captured multipart name against catalog-only metadata. DuckDB's
@@ -480,19 +536,21 @@ duckdb_metadata_catalog_match <- function(parts, catalog, namespace = NULL,
 }
 
 # Which rows of a duckdb_metadata_catalog() snapshot are macros or table macros
-# a caller defined, rather than DuckDB's own in database `system`.
+# a caller defined, rather than DuckDB's own in database `system` or
+# duckplyr's.
 duckdb_caller_macros <- function(catalog) {
   catalog$kind %in% c("macro", "table_macro") &
-    !catalog$database_name %in% "system"
+    !catalog$database_name %in% "system" & !catalog$duckplyr_macro
 }
 
 # Whether catalog row `index`, a call's first macro match, expands without
-# reaching source work: one of DuckDB's own scalar macros while the snapshot
-# holds no caller macro its body could resolve to (ADR 0020). Its arguments
-# are authored text the caller's scan still checks.
+# reaching source work: one of DuckDB's or duckplyr's scalar macros while the
+# snapshot holds no caller macro its body could resolve to (ADR 0020). Its
+# arguments are authored text the caller's scan still checks.
 duckdb_inert_macro <- function(index, catalog) {
   catalog$kind[[index]] == "macro" &&
-    catalog$database_name[[index]] %in% "system" &&
+    (catalog$database_name[[index]] %in% "system" ||
+       catalog$duckplyr_macro[[index]]) &&
     !any(duckdb_caller_macros(catalog))
 }
 
@@ -822,7 +880,11 @@ validate_duckdb_view_metadata <- function(index, catalog, seen) {
   if (index %in% seen) abort_duckdb_view_metadata()
   view <- catalog()[index, , drop = FALSE]
   # A registered R data frame binds from the frame alone, reading no source.
-  if (isTRUE(view$registered[1L])) return(invisible(NULL))
+  # A duckplyr as_tbl() view was bound by the caller's own as_tbl() call, so
+  # binding it again repeats work that call already did (ADR 0020).
+  if (isTRUE(view$registered[1L]) || isTRUE(view$duckplyr_view[1L])) {
+    return(invisible(NULL))
+  }
   sql <- view$definition[[1L]]
   if (is.na(sql) || !nzchar(sql)) abort_duckdb_unstored_view()
   tokens <- duckdb_metadata_tokens(sql)

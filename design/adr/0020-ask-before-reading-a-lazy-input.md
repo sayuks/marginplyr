@@ -634,3 +634,46 @@ nesting does; no external system is involved.
 `nest_with_margins()` returns a lazy result on a `dtplyr` step and keeps
 `is.data.frame(.data)`, as do the other Margin verbs. The declared-level half
 of the collision check is unaffected.
+
+## Amendment (#1868): a duckplyr `as_tbl()` view and duckplyr's own macros
+
+A duckplyr frame is a data frame, so a Margin verb takes the local path and
+this ADR does not reach it. A caller who wants DuckDB-native functions converts
+it with `duckplyr::as_tbl()`, which binds the frame's relation as a
+`temp.main` view without stored SQL and returns a DuckDB table over it. The
+#1583 rule refused that view, and the #1654 rule refused every call on
+duckplyr's connection, since duckplyr defines scalar macros there, operator
+names among them.
+
+Preflight admits a `temp.main` view without stored SQL whose name begins
+`as_tbl_duckplyr_`, the prefix `as_tbl()` gives it. The caller's `as_tbl()`
+call is the request: it binds the view itself, so the zero-row read repeats
+work that call already did. What the view reads cannot be told without binding
+it, so every such view is admitted, one over `read_csv_duckdb()` included,
+whose file DuckDB re-sniffs once per Margin verb call. A SQL view over an
+inferring reader stays refused whatever its name, since its definition is
+stored and followed. The prefix is duckplyr-internal, as the
+`_registered_df_<name>` attribute is for #1583, and any other view without SQL
+stays refused.
+
+A macro outside database `system` is not a caller macro when its name and
+stored definition match an entry of duckplyr's non-exported
+`duckplyr_macros`. DuckDB stores a normalized body rather than the text
+duckplyr writes, so the entries are rendered by defining them in a private
+in-memory DuckDB database; that database holds no caller relation, and the
+two execution entry points it reaches are what the query-policy snapshot adds.
+Like DuckDB's own scalar macros, duckplyr's expand to fixed expressions, so
+the #1654 conditions treat the two alike. When duckplyr is not loaded, the
+object is missing or reshaped, or the private database fails, nothing matches
+and every such macro refuses as before.
+
+A Margin result over the converted table carries the input's
+`duckplyr_scope_guard` attribute, since `as_tbl()` drops its view once that
+guard is collected.
+
+Rejected: a `"duckplyr"` backend kind, an internal bridge, or an option that
+converts for the caller, since the conversion is the request this amendment
+reads; accepting duckplyr's `dd$` spelling on a DuckDB table, which dbplyr's
+own `summarise()` does not, and ADR 0044 makes that the reference; admitting
+duckplyr's macros by name alone, which a caller macro of the same name would
+pass.
