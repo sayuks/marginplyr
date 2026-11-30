@@ -421,12 +421,15 @@ test_that("a duckplyr as_tbl() table sends only its metadata reads", {
   local_duckplyr()
   old <- options(marginplyr.audit_sql = TRUE)
   on.exit(options(old), add = TRUE)
-  input <- duckplyr::as_tbl(
-    duckplyr::as_duckdb_tibble(data.frame(g = c("a", "b"), v = c(1, 2)))
-  )
-  result <- summarize_with_margins(input, sv = sum(v), .grouping = rollup(g))
-  rows <- last_sent_queries(FALSE, TRUE)
-  expect_identical(rows$purpose, c("relation_catalog", "selection_proxy"))
-  expect_identical(rows$status, c("returned", "returned"))
-  expect_identical(sort(dplyr::collect(result)$sv), c(1, 2, 3))
+  local({
+    input <- duckplyr::as_tbl(
+      duckplyr::as_duckdb_tibble(data.frame(g = c("a", "b"), v = c(1, 2)))
+    )
+    result <- summarize_with_margins(input, sv = sum(v), .grouping = rollup(g))
+    rows <- last_sent_queries(FALSE, TRUE)
+    expect_identical(rows$purpose, c("relation_catalog", "selection_proxy"))
+    expect_identical(rows$status, c("returned", "returned"))
+    expect_identical(sort(dplyr::collect(result)$sv), c(1, 2, 3))
+  })
+  expect_duckplyr_views_released()
 })

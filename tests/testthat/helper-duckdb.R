@@ -41,6 +41,20 @@ local_duckplyr <- function(env = parent.frame()) {
   ), .local_envir = env)
 }
 
+# `duckplyr::as_tbl()` drops its view from a finalizer through
+# `DBI::dbExecute()`. A view left for a later collection is dropped inside
+# whichever test that collection lands in, where a mocked DBI generic counts
+# it, so the code that converts a frame collects once its own references are
+# gone and asserts that no view remains.
+expect_duckplyr_views_released <- function() {
+  gc()
+  con <- utils::getFromNamespace("get_default_duckdb_connection", "duckplyr")()
+  testthat::expect_identical(DBI::dbGetQuery(con, paste(
+    "SELECT view_name FROM duckdb_views()",
+    "WHERE view_name LIKE 'as_tbl_duckplyr_%'"
+  ))$view_name, character())
+}
+
 # Which JSON coverage this execution promises. Direct local tests require it;
 # check and explicitly reduced-backend runs retain their declared optionality.
 duckdb_json_test_mode <- function(required = required_suggests(),
