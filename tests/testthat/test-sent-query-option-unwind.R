@@ -121,9 +121,15 @@ test_that("cancellation during option restoration finishes cleanup", {
 })
 
 test_that("a cancellation pending at exit is delivered after restoration", {
-  # R can deliver a pending interrupt at any call made outside a suspension;
-  # polling on each entry to `suspendInterrupts()` makes that delivery happen
-  # wherever such an entry follows the render.
+  # R can deliver a pending interrupt at a call made outside a suspension.
+  # Polling on entry to the renderer's `options()` and `suspendInterrupts()`
+  # makes that delivery happen at the first such call after the render.
+  poll <- function(fn) {
+    function(...) {
+      Sys.sleep(0)
+      fn(...)
+    }
+  }
   renderer <- render_sent_query_sql
   environment(renderer) <- list2env(list(
     withRestarts = function(...) {
@@ -131,10 +137,8 @@ test_that("a cancellation pending at exit is delivered after restoration", {
       rlang::interrupt()
       value
     },
-    suspendInterrupts = function(expr) {
-      Sys.sleep(0)
-      base::suspendInterrupts(expr)
-    }
+    options = poll(base::options),
+    suspendInterrupts = poll(base::suspendInterrupts)
   ), parent = environment(renderer))
   query <- dplyr::summarize(dbplyr::lazy_frame(v = 1), total = sum(v))
   withr::local_options(rlib_warning_verbosity = "default")
