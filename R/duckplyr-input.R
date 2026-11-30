@@ -63,14 +63,18 @@ duckplyr_dd_call <- function(expr, env) {
 # `duckplyr::as_tbl()`, with duckplyr's condition as its parent. Whether
 # duckplyr will refuse to materialize cannot be asked in advance, and its
 # condition has no class of its own, so its origin is read from the backtrace
-# rlang recorded when it was raised.
+# rlang recorded when it was raised: the innermost frame outside rlang and cli
+# is duckplyr's own. A summary's error passes through duckplyr's frames too,
+# but dplyr raises it.
 with_duckplyr_prudence <- function(.data, call, expr) {
   if (!inherits(.data, "prudent_duckplyr_df")) {
     return(expr)
   }
   withCallingHandlers(expr, error = function(cnd) {
+    namespaces <- cnd$trace$namespace
+    namespaces <- namespaces[!namespaces %in% c("rlang", "cli")]
     if (!inherits(cnd, "marginplyr_error") &&
-          "duckplyr" %in% cnd$trace$namespace) {
+          identical(utils::tail(namespaces, 1L), "duckplyr")) {
       abort_marginplyr(c(
         "Can't compute this Margin operation on a prudent duckplyr frame.",
         i = paste0(
