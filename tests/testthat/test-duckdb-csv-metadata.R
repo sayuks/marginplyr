@@ -1510,9 +1510,12 @@ test_that("CSV refusal precedes even the reader's source-path evaluation", {
     "SELECT * FROM read_csv(CASE WHEN nextval('csv_source_work') > 0 THEN ",
     DBI::dbQuoteString(con, path), " END, header = true, sample_size = -1)"
   )), vars = "k")
+  # One restore, registered before the loop: on.exit(add = TRUE) runs in
+  # registration order, so a per-pass restore leaves the first pass's value.
+  old <- options("marginplyr.audit_sql")
+  on.exit(options(old), add = TRUE)
   for (audit in c(FALSE, TRUE)) {
-    old <- options(marginplyr.audit_sql = audit)
-    on.exit(options(old), add = TRUE)
+    options(marginplyr.audit_sql = audit)
     expect_error(
       inspect_grouping(source, .grouping = grouping_set(where(is.numeric))),
       "source rows", fixed = TRUE, class = "marginplyr_error"
