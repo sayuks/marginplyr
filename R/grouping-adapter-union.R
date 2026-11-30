@@ -1326,7 +1326,7 @@ restore_input_window_order <- function(result, input_window_order) {
   }
   result_names <- margin_col_names(result)
   usable <- Filter(
-    function(term) all(all.vars(term) %in% result_names),
+    function(term) all(expr_var_names(term) %in% result_names),
     input_window_order
   )
   if (length(usable) == 0L) {

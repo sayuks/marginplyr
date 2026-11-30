@@ -460,6 +460,10 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
         scalar <- TRUE
         numeric <- is.numeric(expr)
       } else if (is.symbol(expr) && as.character(expr) %in% columns) {
+        # This and dtplyr_value_stable_arithmetic() compare a symbol's
+        # session spelling with the data's names, so a name the session cannot
+        # spell is refused. Reading it in UTF-8 would only reach dtplyr,
+        # which cannot evaluate that symbol either (#1864).
         scalar <- as.character(expr) %in% scalar_columns
         numeric <- as.character(expr) %in% numeric_columns
       } else {
