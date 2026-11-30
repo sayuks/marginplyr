@@ -121,31 +121,28 @@ test_that("cancellation during option restoration finishes cleanup", {
 })
 
 test_that("a cancellation pending at exit is delivered after restoration", {
-  # R polls for a pending interrupt once per 1000 evaluations, so where one
-  # raised under suspension is delivered depends on how many preceded the
-  # render. Recursing to each depth across that period moves the delivery
-  # over every point of the render's exit path.
-  depth <- function(n) if (n > 0L) depth(n - 1L)
+  # R can deliver a pending interrupt at any call made outside a suspension;
+  # polling on each entry to `suspendInterrupts()` makes that delivery happen
+  # wherever such an entry follows the render.
+  renderer <- render_sent_query_sql
+  environment(renderer) <- list2env(list(
+    withRestarts = function(...) {
+      value <- base::withRestarts(...)
+      rlang::interrupt()
+      value
+    },
+    suspendInterrupts = function(expr) {
+      Sys.sleep(0)
+      base::suspendInterrupts(expr)
+    }
+  ), parent = environment(renderer))
   query <- dplyr::summarize(dbplyr::lazy_frame(v = 1), total = sum(v))
   withr::local_options(rlib_warning_verbosity = "default")
-  restored <- vapply(0:1200, function(offset) {
-    hit <- FALSE
-    renderer <- render_sent_query_sql
-    environment(renderer) <- list2env(list(options = function(...) {
-      previous <- base::options(...)
-      if (!hit) {
-        hit <<- TRUE
-        rlang::interrupt()
-      }
-      previous
-    }), parent = environment(renderer))
-    depth(offset)
-    # The query renders without a condition, so no row is ever read.
-    tryCatch({
-      renderer(query, entry = NULL)
-      Sys.sleep(0)
-    }, interrupt = identity)
-    identical(getOption("rlib_warning_verbosity"), "default")
-  }, logical(1))
-  expect_true(all(restored))
+  # The query renders without a condition, so no row is ever read.
+  caught <- tryCatch({
+    renderer(query, entry = NULL)
+    Sys.sleep(0)
+  }, interrupt = identity)
+  expect_s3_class(caught, "interrupt")
+  expect_identical(getOption("rlib_warning_verbosity"), "default")
 })
