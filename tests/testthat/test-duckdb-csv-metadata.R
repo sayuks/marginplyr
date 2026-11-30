@@ -1511,7 +1511,7 @@ test_that("CSV refusal precedes even the reader's source-path evaluation", {
     DBI::dbQuoteString(con, path), " END, header = true, sample_size = -1)"
   )), vars = "k")
   # One restore, registered before the loop: on.exit(add = TRUE) runs in
-  # registration order, so a per-pass restore leaves the first pass's value.
+  # registration order, so a per-pass restore leaves an earlier pass's value.
   old <- options("marginplyr.audit_sql")
   on.exit(options(old), add = TRUE)
   for (audit in c(FALSE, TRUE)) {
