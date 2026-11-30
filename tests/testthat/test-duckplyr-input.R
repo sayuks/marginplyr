@@ -223,13 +223,20 @@ test_that("a dd$ summary of a duckplyr frame points at as_tbl()", {
       error = TRUE
     )
   }
-  # A quosure injected into the expression is read where it was written.
-  expect_error(
-    summarize_with_margins(
+  # A quosure injected into the expression is read where it was written, so
+  # the `dd` bound there is the caller's.
+  bound <- local({
+    dd <- list(max = max)
+    rlang::quo(dd$max(v))
+  })
+  expect_equal(
+    sorted_rows(summarize_with_margins(
       duckplyr::as_duckdb_tibble(duckplyr_rows()),
-      sv = sum(v) + !!rlang::quo(dd$max(v)), .grouping = rollup(g)
-    ),
-    "dd$max()", fixed = TRUE, class = "marginplyr_error"
+      sv = sum(v) + !!bound, .grouping = rollup(g)
+    )),
+    sorted_rows(summarize_with_margins(
+      duckplyr_rows(), sv = sum(v) + max(v), .grouping = rollup(g)
+    ))
   )
   # A `dd` the caller bound is ordinary R: marginplyr leaves the expression to
   # duckplyr, as duckplyr's own summarise() receives it.
