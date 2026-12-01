@@ -3696,8 +3696,9 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
 }
 
 # The handler `probe_share_dialect_answer()` catches a failed question with:
-# `NULL`, which it reads as the dialect's answer, unless what it caught is R's
-# time limit, which it re-signals unchanged so the caller's bound still holds.
+# `NULL`, which it reads as the question having failed, unless what it caught
+# is R's time limit, which it re-signals unchanged so the caller's bound still
+# holds.
 share_probe_unanswered <- function(cnd) {
   if (is_time_limit_error(cnd)) {
     stop(cnd)

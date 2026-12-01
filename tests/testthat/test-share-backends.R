@@ -2436,6 +2436,28 @@ test_that("a limit raised inside the dialect question reaches the caller", {
   )
 })
 
+# The build's handler re-signals a limit raised inside its suspension too.
+test_that("a limit raised building a dialect question reaches the caller", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  local_mocked_bindings(
+    tbl = function(...) {
+      stop(gettext("reached elapsed time limit", domain = "R"))
+    },
+    .package = "dplyr"
+  )
+
+  error <- tryCatch(
+    probe_share_dialect_answer(
+      con, quote(sum(z, na.rm = TRUE)),
+      purpose = "share_dialect_control", control = TRUE
+    ),
+    error = identity
+  )
+  expect_true(is_time_limit_error(error))
+})
+
 # An unrecognized kind is a marginplyr defect and not something a caller can
 # rewrite, so it stops bare rather than raising a Package condition
 # (ADR 0015). The class assertion is the load-bearing half: a defect caught by
