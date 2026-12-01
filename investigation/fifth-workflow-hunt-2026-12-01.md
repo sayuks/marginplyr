@@ -149,6 +149,24 @@ acceptance criterion, with no refuter of its own, since the first round's
 refuter had judged that shape. That left four cause groups: two stood and two
 were narrowed, and #1880 to #1883 came from this round.
 
+With the first round's nesting candidate, the two of r2dtnest made three
+findings of one family in one hunt: a column class the nesting verbs refuse on
+a dtplyr step and their ADR 0044 reference takes. The reference is a
+mechanical oracle over a vocabulary of classes, so
+`tools/hunt/dtplyr-nest-sweep.R` was added. At the snapshot it ran 18 classes
+in three roles under one grouping set and two, for both verbs, and reported 20
+probes the reference took and the Margin verb did not: ten at the union
+#1879 repairs, for a complex or raw column, and ten at the `by` or the label
+step #1883 repairs, for a raw, list, `numeric_version` or `blob` key or
+dimension of `nest_by_with_margins()`. Its oracle for `nest_with_margins()`
+nests each grouping set natively and does not join the sets, so it also counts
+a complex fixed key under two sets, which #1879's repair admits.
+
+The three duckplyr candidates were two defects with two causes, a static walk
+(#1878) and the choice of evaluator (#1880), and #1880's decision is the rule
+that ends the second: the same call on the plain data frame is the reference.
+No sweep was added for them.
+
 The r2part lane found no second site. The nesting verbs and shares are refused
 on every Arrow input before a query is built, and the names the package
 generates over a Dataset already pass through private aliases, so only the two
@@ -184,12 +202,13 @@ verbs of #1875 reach the partition guarantee.
   BY` names an internal alias outside the select list. #1816 documented the
   `count()` and `summarise()` faces of it.
 - `nest_with_margins()` on a dtplyr step with a list-column dimension under
-  `.margin_label = NULL` failed with dtplyr's "Invalid input". The r2dtnest
+  `.margin_label = NULL` failed with dtplyr's "Invalid input"
+  (`dtplyr-nest-list-dimension-null-label.R`). The r2dtnest
   refuter saw it outside its candidate and the coordinator replayed it: native
   `tidyr::nest()` and `group_by()` on the same step refused the list column
   with data.table's `by` error, so the refusal is the dependency's.
-  `nest_by_with_margins()` failed the same way, and #1883 covers a list
-  dimension for that verb.
+  `nest_by_with_margins()` failed the same way, and a comment on #1883 adds
+  that shape to it.
 - `rollup()` written bare with data.table attached resolved to
   `data.table::rollup()`, and the refusal named that correctly.
 

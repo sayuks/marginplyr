@@ -31,6 +31,7 @@ pinned commit, on every engine version available:
 | dplyr verbs that own a data mask | `tests/testthat/test-nested-data-masks.R` | An export dplyr documents as masking that the registry lacks |
 | Reads of an earlier share by a name not written | `Rscript tools/hunt/share-reader-sweep.R . <out>` | A call whose value follows a same-named input column |
 | Depth of what a caller supplies: a summary expression, a list value beside a share, a caller error's parent chain | `Rscript tools/hunt/depth-sweep.R <private library>` | A depth plain dplyr takes and the Margin verb does not |
+| Column classes under the nesting verbs on a dtplyr step: a payload column, a fixed key, a dimension, under one grouping set and two | `Rscript tools/hunt/dtplyr-nest-sweep.R <private library>` | A probe the verb's ADR 0044 reference takes and the Margin verb does not |
 
 Add a sweep when a family yields three findings in one hunt and an oracle
 exists: a list copied from a dependency's vocabulary is the usual sign. A

@@ -251,6 +251,8 @@ Filed, open on that date:
   place of `RENAME COLUMN`.
 - #1883 on dtplyr, `nest_by_with_margins()` refuses a raw or list-based key
   its collect-first reference groups; decided for that verb only.
+  `tools/hunt/dtplyr-nest-sweep.R` asks the references for this family, so one
+  more class the nesting verbs refuse on a dtplyr step is #1879 or #1883.
 
 Rejected, so not findings: on SQLite a summary over a volatile lazy input
 (`slice_sample()`, `random()`) whose subtotals do not add up to the grand
