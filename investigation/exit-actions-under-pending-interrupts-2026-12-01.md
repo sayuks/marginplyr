@@ -4,14 +4,16 @@ Investigated: 2026-12-01
 
 Issue #1871 asked whether an exit action on a package frame can be skipped by
 an interrupt or a time limit that R delivers as the action begins. Everything
-below was established at main `5df8ac66`, on R 4.6.2 and macOS, in two
-sessions on the same date: the triage session that wrote the issue's plan, and
-the implementation session that wrote this note. Each section says which.
+below was established on R 4.6.2 and macOS, on the same date, by three
+sessions: the triage session that wrote the issue's plan, at main `5df8ac66`;
+#1872's triage, where a row names it; and the implementation session that
+wrote this note. Each section says which.
 
 ## What R does
 
 Established by the triage session, from experiment scripts that were not
-committed and are summarized in the plan comment on #1871.
+committed and are summarized in the plan comment on #1871, except where a row
+names #1872's triage.
 
 | Fact | Evidence |
 | --- | --- |
@@ -19,7 +21,7 @@ committed and are summarized in the plan comment on #1871.
 | A time limit does the same. | A registered store was skipped in 50 of 300 trials (AST) and 152 of 300 (bytecode). |
 | A limit that expires inside a suspension is delivered a few polls after the suspension ends, not at the first. | Observed; `R_CheckTimeLimits()` skips five checks (source only for the reason). |
 | An exit action runs under the suspension state its frame was entered with. On a non-local exit R restores that state, so `suspendInterrupts(inner())` makes `inner()`'s exit actions run suspended. | Five cases. Where `allowInterrupts()`'s own exit action was skipped (13–14 of 1101 offsets), the enclosing suspension was still in force at the catching `tryCatch()` every time. |
-| `Sys.sleep(x)` with `x > 0` inside `suspendInterrupts()` delivers a pending interrupt on Unix; `Sys.sleep(0)` does not; a time limit is not delivered there. | 20 of 20 for SIGINT and for `rlang::interrupt()`. R's `R_SelectEx()` clears the suspension for a non-zero wait. |
+| `Sys.sleep(x)` with `x > 0` inside `suspendInterrupts()` delivers a pending interrupt on Unix; `Sys.sleep(0)` does not; on Unix a time limit is not delivered there. | 20 of 20 for SIGINT and for `rlang::interrupt()`. R's `R_SelectEx()` clears the suspension for a non-zero wait. |
 | `R_ProcessEvents()` raises a time limit without consulting the suspension, on every platform; on Windows `Rsleep()` calls it. | Windows source only (`src/gnuwin32`), not run. Unix measured with a compiled shim in #1872's triage. Filed as #1872. |
 
 R source functions read: `R_CheckUserInterrupt()`, `R_CheckTimeLimits()`,
