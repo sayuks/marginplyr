@@ -1298,8 +1298,7 @@ rewrite_language <- function(expr, enter, state = NULL) {
 # did not cause is raised again by the copy's label.
 expression_label <- function(expr) {
   tryCatch(rlang::as_label(expr), error = function(cnd) {
-    if (is_time_limit_error(cnd)) stop(cnd)
-    rlang::as_label(cut_language(expr, 100L))
+    unless_time_limit(cnd, rlang::as_label(cut_language(expr, 100L)))
   })
 }
 

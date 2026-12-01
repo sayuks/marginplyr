@@ -117,6 +117,13 @@ unless_time_limit <- function(cnd, value) {
   value
 }
 
+# The `error_handling` a sent query records for `cnd` where the handler around
+# it passes on R's time limit through `unless_time_limit()` and reads every
+# other error as its answer.
+time_limit_handling <- function(cnd) {
+  if (is_time_limit_error(cnd)) "propagated" else "handled"
+}
+
 # Whether a failure is tidyselect refusing a predicate for want of column
 # types. The whole chain is read for the reason `condition_chain()` above
 # gives: a predicate written under a selection helper is refused one level in.

@@ -3597,9 +3597,7 @@ probe_share_dialect <- function(con) {
             con, basename(tempfile("marginplyr_share_"))
           ))
           execute_share_probe_control(
-            con, "SAVEPOINT", name, error_handling = function(cnd) {
-              if (is_time_limit_error(cnd)) "propagated" else "handled"
-            }
+            con, "SAVEPOINT", name, error_handling = time_limit_handling
           )
           savepoint <- name
         }
@@ -3687,9 +3685,7 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
   answer <- suspendInterrupts(tryCatch(
     list(value = suppressMessages(suppressWarnings(with_sent_query(
       purpose, query, dplyr::collect(query),
-      error_handling = function(cnd) {
-        if (is_time_limit_error(cnd)) "propagated" else "handled"
-      },
+      error_handling = time_limit_handling,
       warning_handling = "suppressed"
     )))),
     error = function(cnd) unless_time_limit(cnd, NULL)
