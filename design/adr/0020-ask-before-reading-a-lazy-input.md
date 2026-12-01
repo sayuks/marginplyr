@@ -696,3 +696,43 @@ reads; accepting duckplyr's `dd$` spelling on a DuckDB table, which dbplyr's
 own `summarise()` does not, and ADR 0044 makes that the reference; admitting
 duckplyr's macros by name alone, which a caller macro of the same name would
 pass.
+
+## Amendment (#1877): on DuckDB, the questions run on a private connection
+
+**On DuckDB, a statement marginplyr sends expecting that it may fail is not
+sent on the caller's connection.** The rule covers every such statement; the
+dialect question is the first it governs.
+
+DuckDB 2.0 invalidates a transaction on any binder error by default, and the
+string question raises one by design. Sent on the caller's connection inside
+a transaction they began, it aborted that transaction: the control could not
+answer, the share was refused, and the caller's earlier uncommitted work was
+lost when they ended it. DuckDB has no `SAVEPOINT`, so the #774 amendment's
+isolation cannot be copied.
+
+On a `duckdb_connection` that is not a simulator, exemption 2's two questions
+are asked on a connection opened from the caller's driver,
+`DBI::dbConnect(con@driver)`, which reaches the same database and none of the
+caller's transaction state. It is opened for an unanswered question and
+closed on every exit of the probe, inside the #1871 amendment's suspension;
+marginplyr sends no statement to open or close it, and a recorded answer opens
+none. A connection that cannot be opened leaves the question unanswered, so
+nothing is recorded and the share is refused. The bounds above are unchanged,
+and the two questions are still Sent queries under ADR 0027, recorded under
+their purposes though they ran on the private connection; that connection is
+the one `DBI::dbConnect()` has just returned, so ADR 0027's reading of those
+rows as SQL by construction holds.
+
+Which connection of a dialect answers was never part of the contract: the
+answer is recorded per dialect class, and #1857 kept that. The cost is the
+same decision seen from the other side. A caller's `TEMP MACRO sum` on their
+own connection no longer reaches the question, so the share that it turned
+into a "converts" refusal there is now calculated, as it already was when
+another connection of the dialect answered first.
+
+Rejected: bracketing the question with
+`SET current_transaction_invalidation_policy`, since the setting was visible on
+a sibling connection and on DuckDB 1.5.6 the `SET` itself aborts the
+transaction; refusing a share inside a transaction, which contradicts the
+reference and needs the driver's unexported transaction-state reader; and
+deciding DuckDB by name, which *Considered options* rejected for #774.

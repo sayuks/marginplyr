@@ -3571,19 +3571,39 @@ share_dialect_can_be_asked <- function(con) {
 # it dbplyr asks the connection for the query's fields before it can build a
 # `tbl`, which is a further query for a schema this frame already knows.
 # RPostgres caller transactions isolate these questions with the controls
-# authorized by ADR 0020's amendment for #774.
+# authorized by ADR 0020's amendment for #774; DuckDB asks them on a private
+# connection, as its amendment for #1877 decides.
 probe_share_dialect <- function(con) {
-  # The exit handler releasing the savepoint belongs to `probe()`, so it runs
-  # inside the one suspension below (`design/architecture.md`, *Exit actions
-  # and interrupt suspension*; ADR 0020, amendment for #1871).
+  # The exit handlers releasing the savepoint and closing the private
+  # connection belong to `probe()`, so they run inside the one suspension below
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*; ADR
+  # 0020, amendment for #1871).
   probe <- function() {
     savepoint <- NULL
+    private <- NULL
     on.exit({
       if (!is.null(savepoint)) {
         execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
         execute_share_probe_control(con, "RELEASE SAVEPOINT", savepoint)
       }
+      if (!is.null(private)) {
+        DBI::dbDisconnect(private)
+      }
     }, add = TRUE)
+    asked <- con
+    # A connection from the caller's driver reaches the same database outside
+    # their transaction. A simulator executes nothing and has no driver.
+    if (inherits(con, "duckdb_connection") &&
+          !inherits(con, "TestConnection")) {
+      private <- tryCatch(
+        DBI::dbConnect(con@driver),
+        error = function(cnd) unless_time_limit(cnd, NULL)
+      )
+      if (is.null(private)) {
+        return("unknown")
+      }
+      asked <- private
+    }
     # A real RPostgres connection carries its loaded driver's transaction
     # state. Simulators execute nothing; Redshift does not support PostgreSQL
     # savepoints.
@@ -3606,7 +3626,7 @@ probe_share_dialect <- function(con) {
       }
     }
     answer <- probe_share_dialect_answer(
-      con,
+      asked,
       quote(sum("x", na.rm = TRUE)),
       purpose = "share_dialect"
     )
@@ -3615,7 +3635,7 @@ probe_share_dialect <- function(con) {
         execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
       }
       control <- probe_share_dialect_answer(
-        con,
+        asked,
         quote(sum(z, na.rm = TRUE)),
         purpose = "share_dialect_control",
         control = TRUE
