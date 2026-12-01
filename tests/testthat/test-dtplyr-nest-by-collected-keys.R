@@ -91,3 +91,55 @@ test_that("dtplyr nest_with_margins() still refuses a raw key", {
     "type 'raw'"
   )
 })
+
+test_that("a raw key nests factor and labelled columns as the reference", {
+  skip_if_suggest_absent("dtplyr")
+  df <- data.frame(z = as.raw(c(1, 2, 1, 2)), v = c(1.5, 2.5, 3.5, 4.5))
+  df$f <- factor(c("a", NA, "b", "a"), levels = c("a", "b", NA),
+                 exclude = NULL)
+  df$p <- factor(c("x", "y", "x", "y"), levels = c("y", "x", "w"))
+  attr(df$v, "label") <- "Value"
+  result <- expect_collected_reference(df, .by = z)
+  expect_identical(levels(result$data[[1L]]$f), c("a", "b", NA))
+  expect_identical(attr(result$data[[1L]]$v, "label"), "Value")
+  expect_collected_reference(df, .by = z, .grouping = rollup(f))
+  result <- expect_collected_reference(
+    df, .by = z, .grouping = rollup(p), .keep = TRUE
+  )
+  expect_identical(levels(result$p), c("y", "x", "w", "Total"))
+})
+
+test_that("a grouped dtplyr step with a raw group nests as the reference", {
+  skip_if_suggest_absent("dtplyr")
+  df <- data.frame(
+    z = as.raw(c(1, 2, 1)), p = c("x", "y", "y"), v = c(1.5, 2.5, 3.5)
+  )
+  result <- nest_by_with_margins(
+    dplyr::group_by(dtplyr::lazy_dt(df), z), .grouping = rollup(p)
+  )
+  reference <- nest_by_with_margins(
+    dplyr::group_by(df, z), .grouping = rollup(p)
+  )
+  expect_identical(result$z, reference$z)
+  expect_identical(result$p, reference$p)
+  expect_identical(
+    lapply(result$data, `[[`, "v"), lapply(reference$data, `[[`, "v")
+  )
+})
+
+test_that("a raw key does not admit a step whose metadata is unsafe", {
+  skip_if_suggest_absent("dtplyr")
+  calls <- 0L
+  double_it <- function(x) {
+    calls <<- calls + 1L
+    x * 2
+  }
+  df <- data.frame(z = as.raw(c(1, 2, 1)), v = c(1.5, 2.5, 3.5))
+  step <- dplyr::mutate(dtplyr::lazy_dt(df), w = double_it(v))
+  expect_error(
+    nest_by_with_margins(step, .by = z),
+    "Can't safely determine column metadata", fixed = TRUE,
+    class = "marginplyr_error"
+  )
+  expect_identical(calls, 0L)
+})

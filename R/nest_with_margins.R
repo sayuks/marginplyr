@@ -407,15 +407,20 @@ dtplyr_ungroupable_keys <- function(operation) {
 }
 
 # The same prepared operation over the collected rows of its dtplyr step, so
-# that label validation and nesting run on the local path. The plan, column
-# information and labels were resolved from the step's schema, which the
-# collected frame shares.
+# that label validation and nesting run on the local path. The plan and labels
+# were resolved from the step's schema, which the collected frame shares; the
+# column information is backend-specific, so it is read again locally. Every
+# input column is carried, as `nest_margin_pipeline()` prepares it.
 collect_dtplyr_operation <- function(operation) {
   # dtplyr's collect() does not forward name repair to its tibble conversion.
   data <- tibble::as_tibble(operation$data, .name_repair = "minimal")
   operation$data <- data
   operation$data_proxy <- data
   operation$backend <- grouping_backend(data)
+  operation$column_info <- margin_column_info(
+    data, operation$plan$dimensions,
+    backend = operation$backend, carried = operation$data_vars
+  )
   operation
 }
 
