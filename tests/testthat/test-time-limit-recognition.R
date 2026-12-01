@@ -35,7 +35,7 @@ test_that("a time limit is recognised as the parent of a wrapper", {
 
 test_that("an error only containing the time-limit message is not one", {
   error <- simpleError(paste(
-    "driver:", gettext("reached elapsed time limit", domain = "R")
+    "driver:", time_limit_message()
   ))
 
   expect_false(is_time_limit_error(error))
@@ -51,7 +51,7 @@ test_that("a wrapper's `$` method is not run reading its chain", {
   wrapper <- structure(
     list(
       message = "wrapper", call = NULL,
-      parent = simpleError(gettext("reached elapsed time limit", domain = "R"))
+      parent = simpleError(time_limit_message())
     ),
     class = c("marginplyr_test_guarded_wrapper", "error", "condition")
   )

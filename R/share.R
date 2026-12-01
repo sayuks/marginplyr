@@ -2608,7 +2608,8 @@ across_names_pattern <- function(names, selected) {
 # produce, whatever its components evaluate to: its literal text, as glue's
 # own parser splits it without evaluating anything, around each component.
 # A component that is `.col` alone is one of `columns` where they are given.
-# NULL where glue cannot parse it.
+# NULL where glue cannot parse it; R's time limit raised while it parses is
+# re-signalled.
 across_template_pattern <- function(template, columns = NULL) {
   marker <- "\001"
   column <- "\003"
@@ -9142,9 +9143,10 @@ template_component_symbols <- function(expr, call_name, scope, lookup) {
 }
 
 # The code of each `{}` component of a literal template, as glue's parser
-# splits it, or NULL when the template or a component does not parse. Under
-# cli's markup a `{.class text}` component is itself a template and a `{?s}`
-# component reads nothing.
+# splits it, or NULL when the template or a component does not parse; R's time
+# limit raised while parsing is re-signalled. Under cli's markup a
+# `{.class text}` component is itself a template and a `{?s}` component reads
+# nothing.
 template_components <- function(template, markup) {
   collected <- new.env(parent = emptyenv())
   collected$texts <- character()
