@@ -148,6 +148,7 @@ For a duckplyr frame, the `dplyr::summarise()` the table names is dplyr's
 data-frame method, so R evaluates every summary, as for the local data frame
 the frame is. duckplyr's own method translates or falls back per call, which
 made a summary's value depend on whether a share or an unnamed neighbour
-stood beside it. The result is a lavish duckplyr frame, the class duckplyr's
-own method gives a summary it evaluated in R. A caller who wants DuckDB's
+stood beside it. The values follow the data-frame method, while the class
+follows duckplyr's own method: the result is a lavish duckplyr frame, which
+is what that method gives a summary it evaluated in R. A caller who wants DuckDB's
 evaluation converts with `duckplyr::as_tbl()` first.

@@ -344,7 +344,7 @@ test_that("duckplyr refusing a prudent frame points at as_tbl()", {
     expand_with_margins(thrifty, .grouping = rollup(g, h)),
     "duckplyr::as_tbl()", fixed = TRUE, class = "marginplyr_error"
   )
-  # A summary's own error passes through duckplyr's frames and stays its own.
+  # A summary's own error stays its own.
   error <- expect_error(
     summarize_with_margins(thrifty, x = stop("boom"), .grouping = rollup(g)),
     "boom", fixed = TRUE
