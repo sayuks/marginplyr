@@ -639,7 +639,8 @@ it:
   action. `render_sent_query_sql()`, `probe_share_dialect()` and
   `dplyr_auto_name()` are written this way: a skipped action would leave an
   option changed, or a savepoint open in the caller's transaction, after the
-  call.
+  call. `sqlite_publish_destination()` holds its `tryCatch(finally = )` the
+  same way, calling `tryCatch()` inside `suspendInterrupts()`.
 - **The state belongs to a live frame and nothing is restored on exit.** A
   reader derives it from the frames that are live. The recording scope
   (ADR 0027, *ownership follows live recording frames*) and an invocation's
@@ -652,6 +653,12 @@ of it: the warning replays in `summarize_margin_union()`,
 leaves interruptible; the resumption observer `observe_sent_query_resumption()`
 injects; and the private DuckDB connection `duckdb_stored_macros()` closes,
 which DuckDB's finalizer closes too.
+
+The remaining functions that change the suspension register no exit action:
+the five tracked calls' entry shields (ADR 0027),
+`sqlite_with_compute_savepoint()`, `sqlite_compute_name_resolves()`,
+`sqlite_virtual_sources_clear()`, `coalesce_margin_interrupts()` and
+`probe_share_dialect_answer()`.
 
 A suspension covers R's own polls. A wait in R's event loop is outside it, so
 code inside a suspension does not take "nothing was delivered here" as a fact
