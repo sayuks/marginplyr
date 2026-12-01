@@ -263,3 +263,26 @@ test_that("cleanup interrupts retain the interrupted control", {
     phase = "invocation", handling = "propagated"
   ))
 })
+
+test_that("a cancellation pending at exit follows the savepoint release", {
+  # The question leaves an interrupt pending as it returns, and the savepoint
+  # controls and `suspendInterrupts()` deliver it on entry outside a
+  # suspension, so the release is sent only if the probe's exit handler runs
+  # inside one (`helper-pending-interrupt.R`).
+  saved <- share_dialect_snapshot()
+  on.exit(restore_share_dialect_verdicts(saved), add = TRUE)
+  fixture <- postgres_probe_fixture(probe = "converts")
+  shadow <- shadow_pending_interrupt(
+    probe_share_dialect,
+    pends = "probe_share_dialect_answer",
+    polls = "execute_share_probe_control"
+  )
+  caught <- tryCatch({
+    shadow$fn(dbplyr::remote_con(fixture$source))
+    shadow$deliver()
+  }, interrupt = identity)
+  expect_s3_class(caught, "interrupt")
+  expect_match(
+    fixture$statements[[length(fixture$statements)]], "^RELEASE SAVEPOINT "
+  )
+})

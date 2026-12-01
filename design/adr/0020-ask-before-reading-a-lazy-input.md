@@ -137,6 +137,16 @@ callers, commit and rollback, and retry after an unanswered attempt. The
 driver-boundary tests cover cleanup failures without requiring a database in
 CRAN checks.
 
+## Amendment (#1871): the probe runs inside one interrupt suspension
+
+The #774 amendment's rollback and release on every exit is an exit action, and
+one on a frame entered with interrupts enabled can be left before it sends
+either statement (`design/architecture.md`, *Exit actions and interrupt
+suspension*). The whole probe, at most two questions and four controls,
+therefore runs in a frame inside one suspension. A cancellation or a time
+limit arriving during it is delivered after the release instead of between
+statements. No statement is added and the bounds above are unchanged.
+
 ## Amendment: two of the four pairs, and the word exact
 
 The rule, the exemptions, and the predicate are unchanged. What is withdrawn is
