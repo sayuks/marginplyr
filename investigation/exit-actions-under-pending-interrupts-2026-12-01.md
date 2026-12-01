@@ -20,11 +20,12 @@ committed and are summarized in the plan comment on #1871.
 | A limit that expires inside a suspension is delivered a few polls after the suspension ends, not at the first. | Observed; `R_CheckTimeLimits()` skips five checks (source only for the reason). |
 | An exit action runs under the suspension state its frame was entered with. On a non-local exit R restores that state, so `suspendInterrupts(inner())` makes `inner()`'s exit actions run suspended. | Five cases. Where `allowInterrupts()`'s own exit action was skipped (13–14 of 1101 offsets), the enclosing suspension was still in force at the catching `tryCatch()` every time. |
 | `Sys.sleep(x)` with `x > 0` inside `suspendInterrupts()` delivers a pending interrupt on Unix; `Sys.sleep(0)` does not; a time limit is not delivered there. | 20 of 20 for SIGINT and for `rlang::interrupt()`. R's `R_SelectEx()` clears the suspension for a non-zero wait. |
-| On Windows, `Rsleep()` calls `R_ProcessEvents()`, which raises a time limit without consulting the suspension. | Source only (`src/gnuwin32`); not run. Filed as #1872. |
+| `R_ProcessEvents()` raises a time limit without consulting the suspension, on every platform; on Windows `Rsleep()` calls it. | Windows source only (`src/gnuwin32`), not run. Unix measured with a compiled shim in #1872's triage. Filed as #1872. |
 
 R source functions read: `R_CheckUserInterrupt()`, `R_CheckTimeLimits()`,
 `R_SelectEx()`, `R_restore_globals()`, and on Windows `Rsleep()` and
-`R_ProcessEvents()`.
+`R_ProcessEvents()`. #1872's triage read Unix `R_ProcessEvents()`
+(`src/unix/sys-unix.c`).
 
 RSQLite 3.53.3 and duckdb 2.0.1 finished their calls inside a suspension with
 an interrupt pending, 20 of 20. RPostgres was not run this way.
