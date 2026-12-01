@@ -16,7 +16,8 @@
 # branches rather than from the operation's backend: what is being combined is
 # what decides, and `build_lazy_parent_mapping()` in `R/share.R` reaches this
 # from every backend despite its name.
-combine_margin_branches <- function(branches, preserve_labels = FALSE) {
+combine_margin_branches <- function(branches, preserve_labels = FALSE,
+                                    bind_rows = FALSE) {
   # An invariant, not a Package condition (ADR-0015): a plan holds at least one
   # grouping set, and the share module gates its own call on a non-empty
   # mapping list. `Reduce()` answered `NULL` here, which is not a result any
@@ -29,7 +30,9 @@ combine_margin_branches <- function(branches, preserve_labels = FALSE) {
   if (is.data.frame(branches[[1L]])) {
     return(bind_margin_branches(branches))
   }
-  union_margin_branches(branches, preserve_labels = preserve_labels)
+  union_margin_branches(
+    branches, preserve_labels = preserve_labels, bind_rows = bind_rows
+  )
 }
 
 # Isolate each dtplyr Margin branch when it executes, even when a row filter
@@ -435,7 +438,8 @@ absent_summary_labels <- function(absent, summaries) {
 # is the same however the pairs are bracketed. SQLite retains SELECT
 # boundaries around compound operands. Other SQL backends let dbplyr flatten
 # unions into one compound query.
-union_margin_branches <- function(branches, preserve_labels = FALSE) {
+union_margin_branches <- function(branches, preserve_labels = FALSE,
+                                  bind_rows = FALSE) {
   sqlite <- inherits(branches[[1L]], "tbl_lazy") &&
     inherits(dbplyr::remote_con(branches[[1L]]), "SQLiteConnection")
   if (sqlite) {
@@ -455,6 +459,9 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
         if (preserve_labels && inherits(branch, "dtplyr_step")) {
           class(branch) <- c("marginplyr_label_union", class(branch))
         }
+        if (bind_rows && inherits(branch, "dtplyr_step")) {
+          class(branch) <- c("marginplyr_bound_rows_union", class(branch))
+        }
         branch
       }
     )
@@ -471,6 +478,46 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
 
   }
   result
+}
+
+# A nesting caller's row union over a raw or complex column, which data.table's
+# `funion()` refuses by type though its cells can hold them (#1879). Every
+# other union keeps the native call.
+#' @exportS3Method dtplyr::dt_call
+#' @noRd
+dt_call.marginplyr_bound_rows_union <- function(x, needs_copy = x$needs_copy) {
+  native <- NextMethod()
+  rlang::call2(
+    marginplyr_private_call("bind_dtplyr_margin_rows"),
+    native[[2L]], native[[3L]]
+  )
+}
+
+# `funion(all = TRUE)` without its type refusal: the same name, order and
+# class agreement between branches, then `rbindlist()`, which matches columns
+# by position and would coerce a disagreement silently. A disagreement is a
+# defect in branch construction, so it stays a bare `stop()` (ADR 0015).
+bind_dtplyr_margin_rows <- function(x, y) {
+  if (!identical(names(x), names(y))) {
+    stop("Margin branches have different column names or order.", call. = FALSE)
+  }
+  x_class <- vapply(x, dtplyr_union_class, character(1))
+  y_class <- vapply(y, dtplyr_union_class, character(1))
+  if (!identical(x_class, y_class)) {
+    column <- names(x)[which(x_class != y_class)[[1L]]]
+    stop(
+      "Margin branches disagree on the class of column `", column, "`.",
+      call. = FALSE
+    )
+  }
+  data.table::rbindlist(list(x, y))
+}
+
+# The class `funion()` compares between branches: the first class, with
+# factor as character and integer as numeric.
+dtplyr_union_class <- function(column) {
+  class <- class(column)[[1L]]
+  switch(class, factor = "character", integer = "numeric", class)
 }
 
 # Make a lazy SQLite branch a single SELECT operand without reading it.
@@ -1498,7 +1545,8 @@ prepare_packed_union_input <- function(operation) {
 # rather than after the optional one so that no positional call can reach a
 # different arrangement than the two callers write.
 # Nesting supplies typed `identity_cols` and the missing values to write for
-# dimensions omitted from a branch; other Margin verbs leave them empty.
+# dimensions omitted from a branch, and sets `bind_rows` to join a dtplyr step's
+# branches by `rbindlist()`; other Margin verbs leave them empty.
 expand_margin_union <- function(.data,
                                 plan,
                                 margin_labels,
@@ -1506,7 +1554,8 @@ expand_margin_union <- function(.data,
                                 backend,
                                 set_id_name = NULL,
                                 identity_cols = character(),
-                                identity_missing = list()) {
+                                identity_missing = list(),
+                                bind_rows = FALSE) {
   public_id <- set_id_name
   arrow_source <- NULL
   shared <- NULL
@@ -1632,7 +1681,7 @@ expand_margin_union <- function(.data,
     public <- stats::setNames(private, dimensions)
     result <- dplyr::rename(result, dplyr::all_of(public))
   } else {
-    result <- combine_margin_branches(branches)
+    result <- combine_margin_branches(branches, bind_rows = bind_rows)
   }
   if (!is.null(shared)) {
     result <- sql_expand_shared_result(result, shared, backend)
