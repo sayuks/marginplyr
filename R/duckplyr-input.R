@@ -5,9 +5,10 @@
 # table is an ordinary DuckDB input.
 
 # Refuse a summary of a duckplyr frame that calls `dd$name(...)` while `dd` is
-# not bound where the expression was written, before any work (ADR 0005). The
-# local path evaluates summaries in R, where only duckplyr's translation reads
-# that spelling. A `dd` the caller bound is ordinary R and is left alone.
+# unbound where it is called, before any work (ADR 0005). The local path
+# evaluates summaries in R, where only duckplyr's translation reads that
+# spelling. A `dd` the caller or the expression binds is ordinary R and is left
+# alone.
 check_duckplyr_summaries <- function(dots, .data) {
   if (!inherits(.data, "duckplyr_df")) {
     return(invisible(NULL))
@@ -31,32 +32,83 @@ check_duckplyr_summaries <- function(dots, .data) {
   invisible(NULL)
 }
 
-# The name of the first `dd$name(...)` call in `expr` whose `dd` is unbound in
-# the environment it is resolved from, or NULL. A quosure inside `expr` is
-# read in its own environment.
+# The name of the first `dd$name(...)` call in `expr` whose `dd` is unbound
+# where it is called, or NULL. A `dd` is bound there by an enclosing
+# `function`'s formal, for its defaults and body; by an earlier `dd <- ...`,
+# `dd = ...` or `for (dd in ...)` statement of an enclosing `{`; by a `for`
+# loop's index, for its body; or else by the environment the expression is
+# resolved from. Other binders are not read, so a `dd` they bind is refused. A
+# quosure inside `expr` is read in its own environment. The walk holds its own
+# worklist (ADR 0044's amendment, #1860).
 duckplyr_dd_call <- function(expr, env) {
-  if (rlang::is_quosure(expr)) {
-    return(duckplyr_dd_call(
-      rlang::quo_get_expr(expr), rlang::quo_get_env(expr)
-    ))
-  }
-  if (!is.call(expr)) {
+  search_language(
+    expr, visit_duckplyr_dd_call, list(env = env, bound = FALSE),
+    first = TRUE
+  )
+}
+
+# The `search_language()` visit for `duckplyr_dd_call()`. `state` holds the
+# environment `dd` is resolved from and whether the expression binds `dd`
+# around the node. A part whose state differs from its siblings' is wrapped
+# by `duckplyr_dd_scope()`.
+visit_duckplyr_dd_call <- function(node, state) {
+  if (rlang::is_missing(node)) {
     return(NULL)
   }
-  head <- expr[[1L]]
+  if (inherits(node, "marginplyr_dd_scope")) {
+    return(list(
+      parts = list(node$expr),
+      state = list(env = state$env, bound = node$bound)
+    ))
+  }
+  if (rlang::is_quosure(node)) {
+    return(list(
+      parts = list(rlang::quo_get_expr(node)),
+      state = list(env = rlang::quo_get_env(node), bound = FALSE)
+    ))
+  }
+  if (!is.call(node)) {
+    return(NULL)
+  }
+  head <- node[[1L]]
   if (is.call(head) && identical(head[[1L]], quote(`$`)) &&
-        identical(head[[2L]], quote(dd)) &&
-        !rlang::env_has(env, "dd", inherit = TRUE)) {
-    return(as.character(head[[3L]]))
+        identical(head[[2L]], quote(dd)) && !state$bound &&
+        !rlang::env_has(state$env, "dd", inherit = TRUE)) {
+    return(list(value = as.character(head[[3L]])))
   }
-  parts <- as.list(expr)
-  for (i in seq_along(parts)) {
-    if (!identical(parts[[i]], quote(expr = ))) {
-      name <- duckplyr_dd_call(parts[[i]], env)
-      if (!is.null(name)) return(name)
+  if (identical(head, quote(`function`))) {
+    # The srcref R keeps as a fourth part is not code.
+    formals <- as.list(node[[2L]])
+    return(list(
+      parts = c(unname(formals), list(node[[3L]])),
+      state = list(
+        env = state$env, bound = state$bound || "dd" %in% names(formals)
+      )
+    ))
+  }
+  if (identical(head, quote(`for`)) && length(node) == 4L &&
+        identical(node[[2L]], quote(dd))) {
+    return(list(parts = list(node[[3L]], duckplyr_dd_scope(node[[4L]], TRUE))))
+  }
+  if (identical(head, quote(`{`))) {
+    bound <- state$bound
+    parts <- list()
+    for (statement in as.list(node)[-1L]) {
+      parts[[length(parts) + 1L]] <- duckplyr_dd_scope(statement, bound)
+      bound <- bound || (
+        rlang::is_call(statement, c("<-", "=", "for")) &&
+          identical(statement[[2L]], quote(dd))
+      )
     }
+    return(list(parts = parts))
   }
-  NULL
+  list(parts = as.list(node))
+}
+
+# `expr` visited by `visit_duckplyr_dd_call()` with `bound` in place of its
+# parent's.
+duckplyr_dd_scope <- function(expr, bound) {
+  structure(list(expr = expr, bound = bound), class = "marginplyr_dd_scope")
 }
 
 # Evaluate one stage of a Margin verb on `.data`, restating a failure duckplyr

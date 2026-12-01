@@ -681,14 +681,14 @@ A Margin result over the converted table carries the input's
 `duckplyr_scope_guard` attribute, since `as_tbl()` drops its view once that
 guard is collected.
 
-On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound is
-refused before any work, and a refusal duckplyr raises while
-`summarize_with_margins()`, `expand_with_margins()` or `inspect_grouping()`
-computes a prudent frame is restated as a Package condition naming `as_tbl()`,
-with duckplyr's condition as its parent. That refusal answers a
-materialization the verb's local path asked for, not the caller's expression,
-so the caller avoids it by converting. The nesting verbs keep duckplyr's
-condition, since they refuse the converted table.
+On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound
+where it is called is refused before any work, and a refusal duckplyr raises
+while `summarize_with_margins()`, `expand_with_margins()` or
+`inspect_grouping()` computes a prudent frame is restated as a Package
+condition naming `as_tbl()`, with duckplyr's condition as its parent. That
+refusal answers a materialization the verb's local path asked for, not the
+caller's expression, so the caller avoids it by converting. The nesting verbs
+keep duckplyr's condition, since they refuse the converted table.
 
 Rejected: a `"duckplyr"` backend kind, an internal bridge, or an option that
 converts for the caller, since the conversion is the request this amendment
