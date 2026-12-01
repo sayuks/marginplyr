@@ -973,9 +973,15 @@ summarize_margin_union <- function(.data,
                                    call = NULL,
                                    input_window_order = list(),
                                    parent_key_names = character()) {
-  if (identical(backend$kind, "arrow")) {
+  if (identical(backend$kind, "arrow") &&
+        inherits(.data, "arrow_dplyr_query") &&
+        length(.data$arrange_vars) > 0L) {
     # Source sort keys belong below the private grouping-key projection.
     # collapse() keeps their relation lazy without inheriting their metadata.
+    # Only an ordered query is collapsed: over a FileSystemDataset scan, the
+    # projection above an unordered collapse reads a partition field's stored
+    # value even where the caller redefined that name, while the ordering
+    # node drops the partition guarantee (#1875).
     .data <- dplyr::collapse(.data)
   }
   source_data <- .data
@@ -1583,8 +1589,15 @@ expand_margin_union <- function(.data,
     # Freeze the public schema before branches change projections: Arrow's
     # computed sort fields must stay inside their source relation (#895).
     # collapse() wraps the query without reading or materializing rows.
-    .data <- dplyr::collapse(.data)
-    .data <- isolate_arrow_partitions(.data)
+    # A query's partition barrier goes below that collapse: a projection above
+    # it would read a partition field's stored value even where the caller
+    # redefined that name (#1875). A bare Dataset has no columns to project
+    # until it is collapsed.
+    .data <- if (inherits(.data, "arrow_dplyr_query")) {
+      dplyr::collapse(isolate_arrow_partitions(.data))
+    } else {
+      isolate_arrow_partitions(dplyr::collapse(.data))
+    }
     if (length(plan$sets) > 1L) {
       arrow_source <- .data
       arrow_marker <- new.env(parent = emptyenv())
