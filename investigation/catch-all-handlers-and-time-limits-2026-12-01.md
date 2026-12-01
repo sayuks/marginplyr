@@ -78,8 +78,8 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
 | 8 | conditions.R | `with_branch_conditions` | withCallingHandlers: interrupt, warning | No | — | — | none | — |
 | 9 | conditions.R | `with_generated_summary_check` | tryCatch: marginplyr_error | No | — | — | none | — |
 | 10 | conditions.R | `report_branch_warnings` | tryCatch: error, interrupt | No | Yes: caller warnings replayed | replay error, raised after the loop | ends | — |
-| 11 | duckdb-csv-metadata.R | `duckdb_duckplyr_macros` | tryCatch: error | No | No: a namespace read | duckplyr's macros unknown | fallback | Accept |
-| 12 | duckdb-csv-metadata.R | `duckdb_stored_macros` | tryCatch: error | No | No: the duckdb driver, on a private in-memory connection marginplyr opens | no stored macros matched | fallback | Recognise |
+| 11 | duckdb-csv-metadata.R | `duckdb_duckplyr_macros` | tryCatch: error | Per caller: yes under row 4's render, through the catalog read it makes; no under `validate_duckdb_csv_query()` | No: a namespace read | duckplyr's macros unknown | fallback | Accept |
+| 12 | duckdb-csv-metadata.R | `duckdb_stored_macros` | tryCatch: error | Per caller: yes under row 4's render, through the catalog read it makes; no under `validate_duckdb_csv_query()` | No: the duckdb driver, on a private in-memory connection marginplyr opens | no stored macros matched | fallback | Recognise |
 | 13 | duckplyr-input.R | `with_duckplyr_prudence` | withCallingHandlers: error | No | Yes | calling handler; a limit has no duckplyr trace and passes | none | — |
 | 14 | grouping-adapter-native.R | `summarize_margin_native` | tryCatch: error | No | Yes | restated and re-raised | ends | — |
 | 15 | grouping-adapter-union.R | `bind_margin_branches` | withCallingHandlers: vctrs_error_incompatible_type | No | — | — | none | — |
@@ -152,7 +152,7 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
 | 82 | summary-selections.R | `resolve_share_source_selection` | tryCatch: error | No | Yes | a refusal, or re-raised | ends | — |
 | 83 | summary-selections.R | `known_across_function_names` | tryCatch: error | No | No: an export read of a loaded namespace | no binding | fallback | Accept |
 | 84 | summary-selections.R | `binds_to_helper_formals` | tryCatch: error | No | No: `match.call()` | does not bind | fallback | Accept |
-| 85 | utils.R | `expression_label` | tryCatch: error | Per caller: yes under `dplyr_auto_name()`, no under `summary_argument_labels()` | No: rlang's `as_label()`, over the caller's expression, which it does not evaluate | label of the cut copy | fallback | Recognise |
+| 85 | utils.R | `expression_label` | tryCatch: error | Per caller: yes under `dplyr_auto_name()`, no under `summary_argument_labels()` | Yes: rlang's `as_label()` does not evaluate the expression, but labels an object injected as the whole expression with `pillar::type_sum()`, whose method can be the caller's (measured with rlang 1.3.0) | label of the cut copy | fallback | Recognise |
 | 86 | utils.R | `parsed_language_values` | tryCatch: error | No | No: R's parser | value unknown | fallback | Accept |
 | 87 | utils.R | `static_matched_arguments` | tryCatch: error | No | No: `match.call()` | no match | fallback | Accept |
 
@@ -171,8 +171,10 @@ the failed rollback that the raised error reports.
 | 43 | Under each suspended caller, what that caller's row records: duckdb under row 41's render, RPostgres under row 53, #1872's question under rows 54 and 55. Read from the code, not run. | Nothing but the row's record of the query. |
 | 53, 56 | RPostgres's `dbExecute()`, and the value's `==` method, which is the caller's. RPostgres's R functions were searched for `Sys.sleep()` and none called it; its compiled library references `signal` and `sigaction`, and which signals it handles was not examined. | No verdict: it is written after `probe()` returns. |
 | 54, 55 | #1872's subject. | — |
+| 11 | A namespace read; no driver and no sleep. | Nothing. |
+| 12 | duckdb, on its private connection: its own SIGINT handler turns an interrupt into the error "Query execution was interrupted" and leaves it pending. That error is not a limit, so the handler reads it as no stored macros matched, and the pending interrupt is delivered when the suspension ends. Read from the code, not run. | Only the operation's catalog snapshot, which `read_catalog()` keeps for that operation alone. |
 | 64, 65, 66, 68, 69 | RSQLite. Its R functions were searched for `Sys.sleep()` and none called it; its compiled library references neither `signal` nor `sigaction`, and #1872's note found no reference to `R_ProcessEvents`. | Nothing. |
-| 85 | `rlang::as_label()` only. | Nothing. |
+| 85 | `rlang::as_label()`, and through it a caller's `type_sum()` method, which can run anything; that the method runs was measured, a delivery inside it was not. | Nothing. |
 
 ## Reproductions re-run at c39e42a5
 
