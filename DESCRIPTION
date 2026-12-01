@@ -453,6 +453,7 @@ Config/testthat/start-first:
     exit-actions,
     time-limit-recognition,
     catch-all-time-limits,
+    dtplyr-raw-complex-nesting,
     duckdb-share-probe
 VignetteBuilder:
     quarto

@@ -199,12 +199,8 @@ union_dtplyr_margin_labels <- function(x, y, final = FALSE) {
 # numeric; columns it accepts reach it unchanged. Branches are fresh summary
 # results, so only a branch with a refused column is copied.
 align_dtplyr_union_types <- function(x, y) {
-  union_class <- function(column) {
-    class <- class(column)[[1L]]
-    switch(class, factor = "character", integer = "numeric", class)
-  }
   refused <- names(x)[vapply(names(x), function(name) {
-    !identical(union_class(x[[name]]), union_class(y[[name]]))
+    !identical(dtplyr_union_class(x[[name]]), dtplyr_union_class(y[[name]]))
   }, logical(1))]
   if (length(refused) == 0L) {
     return(list(x = x, y = y))

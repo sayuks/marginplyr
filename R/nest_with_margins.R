@@ -586,7 +586,12 @@ execute_margin_nest <- function(operation, .key, .keep, rowwise = FALSE) {
         backend = operation$backend,
         set_id_name = set_col,
         identity_cols = identity_cols,
-        identity_missing = identity_missing
+        identity_missing = identity_missing,
+        # Rows that will be folded into cells may carry a type data.table's
+        # `funion()` refuses (#1879); any other input keeps the native union.
+        bind_rows = any(vapply(
+          operation$data_proxy, typeof, character(1)
+        ) %in% c("raw", "complex"))
       )
 
       # Nesting always expands through the portable adapter and already carries
