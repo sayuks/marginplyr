@@ -2393,6 +2393,49 @@ test_that("a time limit while a dialect question is built is not consumed", {
   expect_false(inherits(error, "marginplyr_error"))
 })
 
+# A time limit can be raised inside the question's suspension, by
+# `R_ProcessEvents()` (`design/architecture.md`, *Exit actions and interrupt
+# suspension*). A `stop()` with R's own message stands in for that delivery on
+# every platform: the probe reads it as R's time limit, so it caches nothing
+# and the caller sees it, recorded as propagated.
+test_that("a limit raised inside the dialect question reaches the caller", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  saved <- share_dialect_snapshot()
+  on.exit(restore_share_dialect_verdicts(saved), add = TRUE)
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  remote <- dplyr::copy_to(
+    con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 5)),
+    "share_question_delivered_limit", temporary = TRUE
+  )
+  untrace_question <- trace_share_question(
+    "RSQLite", "SQLiteConnection",
+    function() stop(gettext("reached elapsed time limit", domain = "R"))
+  )
+  on.exit(untrace_question(), add = TRUE)
+
+  empty_share_dialect_verdicts()
+  # `s` is a summary name in the public data mask.
+  error <- tryCatch(
+    summarize_with_margins(
+      remote, s = sum(.data$v, na.rm = TRUE),
+      p = share_of_total(s), # nolint: object_usage_linter.
+      .grouping = rollup(dplyr::all_of("g"))
+    ),
+    error = identity
+  )
+  expect_true(is_time_limit_error(error))
+  expect_identical(ls(share_dialect_verdicts, all.names = TRUE), character())
+  rows <- last_sent_queries(include_result = FALSE, details = TRUE)
+  question <- rows[rows$purpose == "share_dialect", ]
+  expect_identical(nrow(question), 1L)
+  expect_identical(
+    unique(question$conditions[[1L]]$handling), "propagated"
+  )
+})
+
 # An unrecognized kind is a marginplyr defect and not something a caller can
 # rewrite, so it stops bare rather than raising a Package condition
 # (ADR 0015). The class assertion is the load-bearing half: a defect caught by

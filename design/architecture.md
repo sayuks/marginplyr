@@ -624,7 +624,8 @@ field access through public verbs or adapters.
 ## Exit actions and interrupt suspension
 
 R's evaluator delivers an interrupt or a time limit at a poll
-(`R_CheckUserInterrupt()`), and only while interrupts are not suspended. An
+(`R_CheckUserInterrupt()`), and that poll delivers only while interrupts are
+not suspended; what else delivers is named below. An
 exit action -- `on.exit()`, `tryCatch(finally = )`, a scoped helper such as
 `rlang::local_options()` -- is evaluated like any other code, under the
 suspension its frame was entered with. One on a frame entered with interrupts
@@ -664,9 +665,17 @@ the five tracked calls' entry shields (ADR 0027),
 
 A suspension covers only those polls. A non-zero `Sys.sleep()` on Unix
 delivers a pending interrupt inside it. `R_ProcessEvents()` raises an expired
-time limit inside it on every platform (#1872). A driver may also install its
-own signal handler. So code inside a suspension does not take "nothing was
-delivered here" as a fact about a backend call.
+time limit inside it without consulting the suspension: on Windows through
+`Sys.sleep()`, whose wait calls it, and on every platform through compiled
+code that calls it. A driver may also install its own signal handler. So code
+inside a suspension does not take "nothing was delivered here" as a fact
+about a backend call.
+
+R clears a time limit as it raises it, so a catch-all `error =` handler that
+takes one leaves the rest of the call unbounded. A handler that must not
+consume a limit therefore recognises the delivered condition with
+`is_time_limit_error()` and re-signals it; `probe_share_dialect_answer()`'s
+handlers do (#1872).
 
 `test-exit-actions.R` snapshots the functions that register an exit action or
 change the suspension, so a new one is placed under this section when the

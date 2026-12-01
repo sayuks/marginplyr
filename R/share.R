@@ -3658,24 +3658,29 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
   # binds its number outside its own: what each of them reads as something the
   # connection did is an error.
   scaffold <- share_probe_scaffold()$sql
-  # Suspended for the reason the question's handler below is.
+  # Suspended, and its handler written, for the reasons the question's
+  # below is.
   query <- suspendInterrupts(tryCatch(
     dplyr::summarize(dplyr::tbl(con, scaffold, vars = "z"), p = !!expr),
-    error = function(cnd) NULL
+    error = share_probe_unanswered
   ))
   if (is.null(query)) {
     return("unanswerable")
   }
   # R delivers a time limit as an unclassed error, which this handler would
   # read as the dialect's answer, clearing the limit for the rest of the call
-  # (#1782). The question is suspended for that reason
+  # (#1782). The question is suspended for that reason, and a limit delivered
+  # inside the suspension regardless is recognised and re-signalled
   # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   answer <- suspendInterrupts(tryCatch(
     list(value = suppressMessages(suppressWarnings(with_sent_query(
       purpose, query, dplyr::collect(query),
-      error_handling = "handled", warning_handling = "suppressed"
+      error_handling = function(cnd) {
+        if (is_time_limit_error(cnd)) "propagated" else "handled"
+      },
+      warning_handling = "suppressed"
     )))),
-    error = function(cnd) NULL
+    error = share_probe_unanswered
   ))
   if (is.null(answer)) {
     return("raised")
@@ -3688,6 +3693,16 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
     return("unanswerable")
   }
   "answered"
+}
+
+# The handler `probe_share_dialect_answer()` catches a failed question with:
+# `NULL`, which it reads as the dialect's answer, unless what it caught is R's
+# time limit, which it re-signals unchanged so the caller's bound still holds.
+share_probe_unanswered <- function(cnd) {
+  if (is_time_limit_error(cnd)) {
+    stop(cnd)
+  }
+  NULL
 }
 
 # Whether the one value a query came back with is the answer its caller asked

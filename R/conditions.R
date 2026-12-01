@@ -79,6 +79,33 @@ condition_chain <- function(cnd) {
   chain
 }
 
+# Whether a caught condition is R's time-limit error, itself or as any parent
+# in its chain: a `simpleError` whose stored `message` is exactly one of the
+# four messages R raises a `setTimeLimit()` limit with, in the session's
+# language. A handler that must not consume a limit asks this, because R can
+# deliver one inside a suspension (`design/architecture.md`, *Exit actions and
+# interrupt suspension*).
+#
+# The field is read without dispatch because `conditionMessage()` on a wrapper,
+# such as dbplyr's around a driver error, includes its parent's text. Nothing
+# beyond the condition objects is read.
+is_time_limit_error <- function(cnd) {
+  messages <- gettext(
+    c(
+      "reached elapsed time limit",
+      "reached CPU time limit",
+      "reached session elapsed time limit",
+      "reached session CPU time limit"
+    ),
+    domain = "R"
+  )
+  any(vapply(condition_chain(cnd), function(link) {
+    message <- .subset2(link, "message")
+    inherits(link, "simpleError") && is.character(message) &&
+      length(message) == 1L && message %in% messages
+  }, logical(1)))
+}
+
 # Whether a failure is tidyselect refusing a predicate for want of column
 # types. The whole chain is read for the reason `condition_chain()` above
 # gives: a predicate written under a selection helper is refused one level in.
