@@ -171,7 +171,8 @@ admission and resolution. This replaces the original blanket prohibition on
 extra schema queries; it permits no new source-schema probe or data read during
 lazy construction and adds no unrequested-read exemption to ADR 0020. One DBI
 metadata call can send multiple SQL statements. Supported creation and index
-behavior remains delegated to dbplyr. A qualified-index request that ordinary
+behavior remains delegated to dbplyr, except for a destination with
+Boolean-word columns (#826, #1882). A qualified-index request that ordinary
 dbplyr cannot support may still fail, with state restored; the package does not
 introduce a separate index implementation to expand that support.
 
@@ -293,13 +294,18 @@ queries and restore their public spelling only in the outermost result. Keep
 source-column anchors and declared output types at that same boundary. Finite
 collection appends its limit without introducing another public-name subquery.
 
-SQLite also loses these names under `CREATE TABLE AS`. Materialize the type
-anchor with private names, then rename the destination columns before inserting
-the public result. Index requests follow those aliases until the columns are
-renamed. When publication is delayed, insert into those aliases and restore
-the public column names after the table rename and index creation. All these
-writes remain inside the existing owned savepoint and
-introduce no construction-time query or source-data read under ADR 0020.
+SQLite also loses these names under `CREATE TABLE AS`. Materialize the empty
+type anchor with private names, read its declared types, and replace it with a
+table created from an explicit column list of the public names and those types.
+No column is renamed: SQLite revalidates every view and trigger of the
+destination's schema and of temp on `RENAME COLUMN`, `legacy_alter_table`
+does not exempt it, and an unrelated view or trigger that no longer resolves
+must not refuse this `compute()`, as for the table rename above (#1882). The
+package creates the requested indexes on that table, under the public names.
+When publication is delayed, the private temp table is created the same way
+before the insert and is renamed and indexed afterwards. All these writes
+remain inside the existing owned savepoint and introduce no construction-time
+query or source-data read under ADR 0020.
 
 ## Public composition and direct CTE execution (#1179, #1180)
 
@@ -310,7 +316,7 @@ verbs retain the existing derived-query alias repair; collapse adds no direct
 type or Margin order guarantee.
 
 Materializing a derived Boolean-named result uses the existing savepoint and
-private-column creation/rename path with a zero-row projection of that derived
+private-column creation path with a zero-row projection of that derived
 query. It supplies no carried source anchor, declared types or Margin order.
 
 Direct CTE execution keeps the source-column anchor and final public aliases
