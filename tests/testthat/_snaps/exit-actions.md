@@ -5,6 +5,7 @@
     Output
       coalesce_margin_interrupts: allowInterrupts, suspendInterrupts
       dplyr_auto_name: on.exit, suspendInterrupts
+      duckdb_dynamic_pivot_probe: allowInterrupts, on.exit, suspendInterrupts
       duckdb_stored_macros: on.exit
       expand_with_margins: suspendInterrupts
       inspect_grouping: suspendInterrupts

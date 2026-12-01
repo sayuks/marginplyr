@@ -1119,8 +1119,12 @@ test_that("PIVOT synonyms and file statements refuse CSV before binding", {
           input, .grouping = grouping_set(where(is.character))
         )$included, if (keyword == "PIVOT_WIDER") "(k, a, b)" else
           "(k, g, name, value)")
-        expect_identical(last_sent_queries(details = TRUE)$purpose,
-                         c("relation_catalog", "selection_proxy"))
+        # A statement holding PIVOT is first asked, on a private database,
+        # whether it is dynamic.
+        expect_identical(
+          last_sent_queries(details = TRUE)$purpose,
+          c("relation_catalog", "dynamic_pivot", "selection_proxy")
+        )
       }
     }
   }
@@ -1201,8 +1205,11 @@ test_that("CSV relation parsing keeps quoted identifiers out of SQL grammar", {
     )
     expect_identical(plan$fixed, "(label)")
     expect_identical(plan$included, "(k)")
-    expect_identical(last_sent_queries(details = TRUE)$purpose,
-                     c("relation_catalog", "selection_proxy"))
+    # The word alone, quoted or not, first asks a private database.
+    expect_identical(last_sent_queries(details = TRUE)$purpose, c(
+      "relation_catalog", if (grepl("pivot", name)) "dynamic_pivot",
+      "selection_proxy"
+    ))
   }
   path <- tempfile(fileext = ".csv")
   on.exit(unlink(path), add = TRUE)

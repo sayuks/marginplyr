@@ -35,6 +35,7 @@
       compute.marginplyr_duckdb_env
       compute.marginplyr_sqlite_typed_result
       duckdb_duckplyr_macros
+      duckdb_dynamic_pivot_probe
       duckdb_metadata_catalog
       duckdb_stored_macros
       execute_margin_expand
@@ -47,6 +48,7 @@
       nest_by_with_margins
       nest_margin_pipeline
       nest_with_margins
+      open_private_duckdb
       prepare_grouping_plan
       prepare_margin_operation
       probe_share_dialect
