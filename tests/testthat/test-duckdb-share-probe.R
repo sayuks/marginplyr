@@ -129,7 +129,7 @@ test_that("an unanswered DuckDB dialect question closes its connection", {
   expect_length(share_dialect_snapshot(), 0L)
 })
 
-test_that("a DuckDB connection that cannot be opened leaves the share unasked", {
+test_that("a DuckDB connection that cannot open leaves the share unasked", {
   con <- duckdb_share_probe_fixture()
   local_mocked_bindings(
     dbConnect = function(drv, ...) stop("cannot open"),
@@ -166,7 +166,7 @@ test_that("a read-only DuckDB file database is asked its dialect", {
   expect_identical(sort(result$p), c(0.25, 0.75, 1))
 })
 
-test_that("a time limit while the private connection opens reaches the caller", {
+test_that("a time limit opening the private connection reaches the caller", {
   con <- duckdb_share_probe_fixture()
   # Opening runs inside the probe's suspension, so a limit there is one
   # `R_ProcessEvents()` delivers.
