@@ -20,10 +20,14 @@ arrow_overwrite_fixture <- function(format = "parquet", hive = TRUE) {
 
 # Each query names a partition field for a column of the caller's own.
 arrow_overwrite_queries <- function(source) {
+  mutated <- dplyr::mutate(source, yr = .data$yr + 1000L)
   list(
-    mutate = dplyr::mutate(source, yr = yr + 1000L),
-    rename = dplyr::rename(dplyr::select(source, g, k, v), yr = g),
-    transmute = dplyr::transmute(source, yr = paste0("y", yr), k, v)
+    mutate = mutated,
+    arranged = dplyr::arrange(mutated, .data$yr),
+    rename = dplyr::rename(dplyr::select(source, "g", "k", "v"), yr = "g"),
+    transmute = dplyr::transmute(
+      source, yr = paste0("y", .data$yr), k = .data$k, v = .data$v
+    )
   )
 }
 
@@ -66,7 +70,7 @@ expect_overwrite_matches_table <- function(source, calls, info) {
   }
 }
 
-test_that("summaries of an overwritten partition column read the caller's values", {
+test_that("summaries read the column that overwrites a partition", {
   skip_if_suggest_absent("arrow")
   fixture <- arrow_overwrite_fixture()
   on.exit(unlink(fixture$path, recursive = TRUE))
@@ -82,7 +86,7 @@ test_that("summaries of an overwritten partition column read the caller's values
   )
 })
 
-test_that("expansions of an overwritten partition column carry the caller's values", {
+test_that("expansions carry the column that overwrites a partition", {
   skip_if_suggest_absent("arrow")
   fixture <- arrow_overwrite_fixture()
   on.exit(unlink(fixture$path, recursive = TRUE))
@@ -90,7 +94,7 @@ test_that("expansions of an overwritten partition column carry the caller's valu
                                  info = "parquet hive")
 })
 
-test_that("an overwritten partition column holds across formats and layouts", {
+test_that("an overwritten partition holds across formats and layouts", {
   skip_if_suggest_absent("arrow")
   for (format in c("parquet", "csv", "ipc")) {
     for (hive in c(TRUE, FALSE)) {
@@ -106,7 +110,7 @@ test_that("an overwritten partition column holds across formats and layouts", {
   }
 })
 
-test_that("an overwritten partition column adds no ordering to either plan", {
+test_that("an overwritten partition adds no ordering to either plan", {
   skip_if_suggest_absent("arrow")
   fixture <- arrow_overwrite_fixture()
   on.exit(unlink(fixture$path, recursive = TRUE))
