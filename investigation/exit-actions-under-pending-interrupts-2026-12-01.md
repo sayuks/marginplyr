@@ -4,10 +4,10 @@ Investigated: 2026-12-01
 
 Issue #1871 asked whether an exit action on a package frame can be skipped by
 an interrupt or a time limit that R delivers as the action begins. Everything
-below was established on R 4.6.2 and macOS, on the same date, by three
-sessions: the triage session that wrote the issue's plan, at main `5df8ac66`;
-#1872's triage, where named; and the implementation session that
-wrote this note. Each section says which.
+below was established on the same date by three sessions: the triage session
+that wrote the issue's plan, at main `5df8ac66`; #1872's triage, where named;
+and the implementation session that wrote this note. Measurements ran on
+R 4.6.2 and macOS; R's source was read on trunk.
 
 ## What R does
 
