@@ -96,8 +96,8 @@ test_that("dtplyr nesting keeps the native union for other columns", {
 })
 
 test_that("bound dtplyr branches still refuse disagreeing column classes", {
-  # No public call builds disagreeing branches since #427, so the check that
-  # `funion()` made is exercised on the replacement directly.
+  # Disagreeing branches are a construction defect, so the check is exercised
+  # on the replacement for `funion()` directly.
   skip_if_suggest_absent("dtplyr")
   x <- data.table::data.table(g = "a", z = as.raw(1))
   expect_error(
