@@ -696,3 +696,16 @@ reads; accepting duckplyr's `dd$` spelling on a DuckDB table, which dbplyr's
 own `summarise()` does not, and ADR 0044 makes that the reference; admitting
 duckplyr's macros by name alone, which a caller macro of the same name would
 pass.
+
+## Amendment (#1883): the row-wise nest collects an ungroupable dtplyr step first
+
+When a fixed key or Margin dimension of a dtplyr step is raw or list-based,
+which data.table cannot group, `nest_by_with_margins()` collects the step and
+nests the collected rows locally, instead of folding on the step and
+collecting the result. No read is added: this verb already collects (the
+exception the opening paragraph names), the step is read once either way, and
+the collection happens only after the step has been admitted, so the #625
+refusal of a step whose metadata cannot be obtained safely still applies.
+ADR 0044 names collecting first as this verb's dtplyr reference. Every other
+dtplyr call keeps the deferred fold, and `nest_with_margins()` never
+collects.
