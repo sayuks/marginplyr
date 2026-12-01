@@ -567,7 +567,7 @@ sqlite_check_compute_indexes <- function(anchor, indexes, arg, call) {
 
 # Publish the filled temp destination and return its qualified path.
 # The caller owns a savepoint and has checked the requested name is vacant
-# in temp. Boolean columns still have their private aliases.
+# in temp.
 sqlite_publish_destination <- function(con, private, destination,
                                        legacy, unique_indexes, indexes) {
   table <- dbplyr::table_path_name(destination, con)
@@ -582,6 +582,15 @@ sqlite_publish_destination <- function(con, private, destination,
   }, finally = {
     if (!legacy) DBI::dbExecute(con, "PRAGMA legacy_alter_table = OFF")
   }))
+  sqlite_create_compute_indexes(con, destination, unique_indexes, indexes)
+  dbplyr::as_table_path(DBI::Id(schema = "temp", table = table), con)
+}
+
+# Create the requested indexes on a materialized destination.
+# The caller owns the compute savepoint and has checked the index columns.
+sqlite_create_compute_indexes <- function(con, destination, unique_indexes,
+                                          indexes) {
+  table <- dbplyr::table_path_name(destination, con)
   create_index <- function(index, unique) {
     tryCatch(
       DBI::dbExecute(con, dbplyr::sql_table_index(
@@ -596,19 +605,30 @@ sqlite_publish_destination <- function(con, private, destination,
   }
   for (index in unique_indexes) create_index(index, unique = TRUE)
   for (index in indexes) create_index(index, unique = FALSE)
-  dbplyr::as_table_path(DBI::Id(schema = "temp", table = table), con)
 }
 
-# Restore Boolean output names after indexes have used the private aliases.
-# The caller owns the destination and the materialization savepoint.
-sqlite_restore_compute_names <- function(con, destination, aliases) {
-  for (column in names(aliases)) {
-    DBI::dbExecute(con, paste(
-      "ALTER TABLE", as.character(destination), "RENAME COLUMN",
-      DBI::dbQuoteIdentifier(con, aliases[[column]]), "TO",
-      DBI::dbQuoteIdentifier(con, column)
-    ))
+# Replace an empty table by one with the same declared types under `columns`.
+# The caller owns the compute savepoint and supplies the schema-qualified path
+# of a table created from a query whose columns are `physical`, in that order.
+# SQLite revalidates every view and trigger of the schema and of temp on
+# RENAME COLUMN; CREATE and DROP leave them alone (ADR 0031, #1882).
+sqlite_rename_empty_columns <- function(con, destination, physical, columns) {
+  parts <- dbplyr::table_path_components(destination, con)[[1L]]
+  info <- DBI::dbGetQuery(con, paste0(
+    "PRAGMA ", DBI::dbQuoteIdentifier(con, parts[[1L]]), ".table_xinfo(",
+    DBI::dbQuoteIdentifier(con, parts[[2L]]), ")"
+  ))
+  types <- info$type[match(physical, info$name)]
+  if (anyNA(types)) {
+    stop("SQLite did not report a declared type for every column.")
   }
+  # CREATE TABLE AS declares only affinity names, or none.
+  definitions <- trimws(paste(DBI::dbQuoteIdentifier(con, columns), types))
+  DBI::dbExecute(con, paste("DROP TABLE", as.character(destination)))
+  DBI::dbExecute(con, paste0(
+    "CREATE TABLE ", as.character(destination), " (",
+    paste(definitions, collapse = ", "), ")"
+  ))
 }
 
 # Apply materialization within one owned SQLite savepoint (ADR 0031).
@@ -745,15 +765,25 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     abort_marginplyr("`name` must be provided when `temporary = FALSE`.",
                      call = rlang::current_env())
   }
-  private_indexes <- function(index) {
-    positions <- match(sql_ascii_lower(index),
-                       sql_ascii_lower(names(boolean_aliases)))
-    matched <- !is.na(positions)
-    index[matched] <- unname(boolean_aliases[positions[matched]])
-    index
+  # Spell index columns naming a Boolean output privately, as the anchor
+  # does, or publicly, as the destination does.
+  boolean_indexes <- function(requested, spelling) {
+    lapply(requested, function(index) {
+      positions <- match(sql_ascii_lower(index),
+                         sql_ascii_lower(names(boolean_aliases)))
+      matched <- !is.na(positions)
+      index[matched] <- spelling[positions[matched]]
+      index
+    })
   }
-  unique_indexes <- lapply(unique_indexes, private_indexes)
-  indexes <- lapply(indexes, private_indexes)
+  private_unique_indexes <- boolean_indexes(
+    unique_indexes, unname(boolean_aliases)
+  )
+  private_indexes <- boolean_indexes(indexes, unname(boolean_aliases))
+  unique_indexes <- boolean_indexes(unique_indexes, names(boolean_aliases))
+  indexes <- boolean_indexes(indexes, names(boolean_aliases))
+  # Package DDL creates a destination with Boolean-word columns (#1882).
+  explicit_columns <- length(boolean_aliases) > 0L
   rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), sql_ascii_lower(public))
   if (sorted && length(rowid_alias) == 0L) {
     abort_marginplyr(
@@ -788,17 +818,20 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
           call = call
         )
       }
-      sqlite_check_compute_indexes(anchor, indexes, "indexes", call)
-      sqlite_check_compute_indexes(
-        anchor, unique_indexes, "unique_indexes", call
-      )
       destination <- sqlite_new_compute_name(con)
     } else if (temporary && is.null(destination)) {
       destination <- sqlite_new_compute_name(con)
     }
+    deferred_indexes <- publish || explicit_columns
+    if (deferred_indexes) {
+      sqlite_check_compute_indexes(anchor, private_indexes, "indexes", call)
+      sqlite_check_compute_indexes(
+        anchor, private_unique_indexes, "unique_indexes", call
+      )
+    }
     create_temporary <- temporary || publish
-    create_unique_indexes <- if (publish) list() else unique_indexes
-    create_indexes <- if (publish) list() else indexes
+    create_unique_indexes <- if (deferred_indexes) list() else unique_indexes
+    create_indexes <- if (deferred_indexes) list() else indexes
     if (pronoun_output) {
       # dbplyr's compute() selects every column by symbol before creating the
       # table; tidyselect reads generated `.data` and `.env` as pronouns.
@@ -823,6 +856,8 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         in_transaction = FALSE
       )
     }
+    # dbplyr writes index DDL for the path as compute() received it.
+    created <- destination
     parts <- dbplyr::table_path_components(destination, con)[[1L]]
     if (length(parts) == 1L) {
       destination <- dbplyr::as_table_path(
@@ -833,14 +868,17 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         con
       )
     }
-    physical <- public
-    if (publish) {
-      positions <- match(names(boolean_aliases), public)
-      physical[positions] <- unname(boolean_aliases)
-    } else {
-      sqlite_restore_compute_names(con, destination, boolean_aliases)
+    if (explicit_columns) {
+      physical <- public
+      physical[match(names(boolean_aliases), public)] <- unname(boolean_aliases)
+      sqlite_rename_empty_columns(con, destination, physical, public)
+      if (!publish) {
+        sqlite_create_compute_indexes(
+          con, created, unique_indexes, indexes
+        )
+      }
     }
-    columns <- paste(DBI::dbQuoteIdentifier(con, physical), collapse = ", ")
+    columns <- paste(DBI::dbQuoteIdentifier(con, public), collapse = ", ")
     DBI::dbExecute(con, paste0(
       "INSERT INTO ", as.character(destination),
       " (", columns, ") ", as.character(insert_from)
@@ -849,7 +887,6 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       destination <- sqlite_publish_destination(
         con, destination, requested, legacy, unique_indexes, indexes
       )
-      sqlite_restore_compute_names(con, destination, boolean_aliases)
     }
     table_sql <- as.character(destination)
     if (analyze) {
