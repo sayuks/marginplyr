@@ -8,6 +8,14 @@ test_that("a translated time limit is recognised", {
     exists("Sys.setLanguage", envir = baseenv()),
     "Sys.setLanguage() needs R 4.2.0"
   )
+  # gettext ignores LANGUAGE while LC_MESSAGES is a C locale, as on CI's
+  # C.UTF-8 runners, which `Sys.setLanguage()`'s own check does not see. glibc
+  # reads the locale and macOS's libintl the variable, so both are set before
+  # `Sys.setLanguage()` flushes the catalogue cache.
+  if (sub("[.].*$", "", Sys.getlocale("LC_MESSAGES")) %in% c("C", "POSIX")) {
+    withr::local_envvar(LC_MESSAGES = "en_US.UTF-8")
+    withr::local_locale(c(LC_MESSAGES = "en_US.UTF-8"))
+  }
   previous <- Sys.setLanguage("de")
   on.exit(Sys.setLanguage(previous), add = TRUE)
   skip_if_not(isTRUE(attr(previous, "ok")), "the language cannot be set")
