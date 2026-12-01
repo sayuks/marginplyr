@@ -238,18 +238,75 @@ test_that("a dd$ summary of a duckplyr frame points at as_tbl()", {
       duckplyr_rows(), sv = sum(v) + max(v), .grouping = rollup(g)
     ))
   )
-  # A `dd` the caller bound is ordinary R: marginplyr leaves the expression to
-  # duckplyr, as duckplyr's own summarise() receives it.
+  # A `dd` the caller bound is ordinary R, and R evaluates the summary, so the
+  # caller's function answers where DuckDB's sum() would give 3, 7 and 10.
   dd <- list(sum = function(x) 10 * sum(x))
   frame <- duckplyr::as_duckdb_tibble(duckplyr_rows())
-  groups <- dplyr::summarise(frame, sv = dd$sum(v), .by = g)
-  total <- dplyr::summarise(frame, g = "Total", sv = dd$sum(v))
-  expect_equal(
-    sorted_rows(summarize_with_margins(
-      frame, sv = dd$sum(v), .grouping = rollup(g)
-    )),
-    sorted_rows(rbind(as.data.frame(groups), as.data.frame(total)))
+  expect_identical(
+    as.data.frame(summarize_with_margins(
+      frame, sv = dd$sum(v), .grouping = rollup(g), .sort = "last"
+    ))$sv,
+    c(30, 70, 100)
   )
+  expect_identical(
+    as.data.frame(summarize_with_margins(
+      frame, sv = dd$sum(v), sh = share_of_total(sv), .grouping = rollup(g),
+      .sort = "last"
+    ))$sv,
+    c(30, 70, 100)
+  )
+})
+
+test_that("a summary of a duckplyr frame is evaluated in R", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(
+    g = c("a", "a", "b", "b"), l = c(TRUE, NA, FALSE, FALSE),
+    x = c(1, 1, 2, NA), v = c(1, 2, 3, 4)
+  )
+  # DuckDB answers `NA` for any(c(TRUE, NA)) and a double for n_distinct(),
+  # and so would every call here that names all of its summaries.
+  calls <- list(
+    function(input) {
+      summarize_with_margins(
+        input, a = any(l), nd = dplyr::n_distinct(x), sv = sum(v),
+        .grouping = rollup(g)
+      )
+    },
+    function(input) {
+      summarize_with_margins(
+        input, a = any(l), nd = dplyr::n_distinct(x), sv = sum(v),
+        p = share_of_total(sv), .grouping = rollup(g)
+      )
+    },
+    function(input) {
+      summarize_with_margins(
+        input, any(l), nd = dplyr::n_distinct(x), sv = sum(v),
+        .grouping = rollup(g)
+      )
+    }
+  )
+  frames <- list(
+    lavish = duckplyr::as_duckdb_tibble(rows),
+    thrifty = duckplyr::as_duckdb_tibble(rows, prudence = c(cells = 1000))
+  )
+  # The result is a lavish frame whatever the input's prudence, as duckplyr's
+  # own summarise() returns a summary it evaluated in R.
+  for (frame in frames) {
+    for (call in calls) {
+      result <- call(frame)
+      expect_identical(class(result), class(frames$lavish))
+      expect_null(attr(result, "prudence"))
+      expect_identical(sorted_rows(result), sorted_rows(call(rows)))
+    }
+  }
+  # DuckDB's sum() and any() of no rows are `NA`.
+  empty <- duckplyr::as_duckdb_tibble(rows[0L, ])
+  for (call in calls[1:2]) {
+    total <- as.data.frame(call(empty))
+    expect_identical(total$sv, 0)
+    expect_identical(total$a, FALSE)
+  }
 })
 
 test_that("duckplyr refusing a prudent frame points at as_tbl()", {

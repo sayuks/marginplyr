@@ -1,5 +1,6 @@
 # A duckplyr frame is a data frame, so it takes the local path, where a Margin
-# verb computes in R through duckplyr's dplyr methods. The two refusals below
+# verb computes in R through duckplyr's dplyr methods and evaluates every
+# summary with dplyr's data-frame method (ADR 0044). The two refusals below
 # point at `duckplyr::as_tbl()` where that path cannot serve; the converted
 # table is an ordinary DuckDB input.
 
