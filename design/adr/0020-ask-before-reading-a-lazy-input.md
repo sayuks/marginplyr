@@ -736,6 +736,7 @@ a sibling connection and on DuckDB 1.5.6 the `SET` itself aborts the
 transaction; refusing a share inside a transaction, which contradicts the
 reference and needs the driver's unexported transaction-state reader; and
 deciding DuckDB by name, which *Considered options* rejected for #774.
+
 ## Amendment (#1883): the row-wise nest collects an ungroupable dtplyr step first
 
 When a fixed key or Margin dimension of a dtplyr step is raw or list-based,
