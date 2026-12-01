@@ -127,9 +127,8 @@ record_sent_query_condition <- function(entry, cnd, phase, handling) {
 render_sent_query_sql <- function(query, entry) {
   # The exit handler restoring the options belongs to `render()`, so it runs
   # inside the one suspension below and a pending cancellation is delivered
-  # only after every option is restored. A handler on this frame would run
-  # after the suspension ends, and R can deliver the cancellation before that
-  # handler's own `suspendInterrupts()` takes effect.
+  # only after every option is restored (`design/architecture.md`, *Exit
+  # actions and interrupt suspension*).
   render <- function() {
     old <- options(
       rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",

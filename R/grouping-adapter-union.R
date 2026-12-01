@@ -998,9 +998,7 @@ summarize_margin_union <- function(.data,
     call = call
   )
   # On exit rather than after the loop, so that the branches that ran before an
-  # error still report what they raised. Withholding a warning and then leaving
-  # by any path but the one that replays it would lose it outright, which no
-  # reading of the contract allows.
+  # error still report what they raised.
   on.exit(report_branch_warnings(conditions), add = TRUE)
 
   eager <- is.data.frame(.data)

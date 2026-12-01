@@ -3668,8 +3668,8 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
   }
   # R delivers a time limit as an unclassed error, which this handler would
   # read as the dialect's answer, clearing the limit for the rest of the call
-  # (#1782). Suspended, R delivers neither a limit nor an interrupt inside it,
-  # so both reach the caller after the question instead.
+  # (#1782). The question is suspended for that reason
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   answer <- suspendInterrupts(tryCatch(
     list(value = suppressMessages(suppressWarnings(with_sent_query(
       purpose, query, dplyr::collect(query),

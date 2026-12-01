@@ -646,6 +646,13 @@ it:
   `invoking` status (ADR 0037, amendment for #1871) are held this way, because
   the code between entry and exit must stay interruptible.
 
+Every other exit action is an attempt, and no comment or contract says more
+of it: the warning replays in `summarize_margin_union()`,
+`plan_summary_expressions()` and `plan_first_local_across()`, which ADR 0035
+leaves interruptible; the resumption observer `observe_sent_query_resumption()`
+injects; and the private DuckDB connection `duckdb_stored_macros()` closes,
+which DuckDB's finalizer closes too.
+
 A suspension covers R's own polls. A wait in R's event loop is outside it, so
 code inside a suspension does not take "nothing was delivered here" as a fact
 about a backend call.
