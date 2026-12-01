@@ -54,6 +54,11 @@
 #' For the same reason, `.check_margin_label` checks a `dtplyr` step's
 #' values by default.
 #'
+#' A step whose fixed key or Margin dimension `data.table` cannot group, a
+#' raw or list-based column such as `numeric_version`, is collected first
+#' and nested locally instead. Its cells are still data tables, and its rows
+#' come in the order a local input gives them.
+#'
 #' @inheritParams nest_with_margins
 #' @param .check_margin_label Whether to check that no value of a Margin
 #'   dimension equals that dimension's display label. The default is `TRUE`

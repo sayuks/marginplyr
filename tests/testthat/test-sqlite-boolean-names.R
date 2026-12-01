@@ -235,3 +235,167 @@ test_that("failed Boolean-word materialization restores an overwritten table", {
   expect_identical(DBI::dbReadTable(con, "boolean_rollback_result"),
                    data.frame(saved = 9L))
 })
+
+test_that("SQLite Boolean-word compute ignores unresolved views, triggers", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  # Each shape on a fresh connection under one obstacle: what collect()
+  # returns beside the computed table's rows, declared types and indexes.
+  materialize <- function(obstacle) {
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    DBI::dbWriteTable(con, "facts", data.frame(g = c("a", "b", "a"),
+                                               v = c(1, 2, 3)))
+    DBI::dbWriteTable(con, "payload", data.frame(
+      g = c("a", "b", "a"), true = c(4L, 5L, 6L)
+    ))
+    DBI::dbExecute(con, "CREATE TABLE gone (z INTEGER)")
+    DBI::dbExecute(con, "CREATE TEMP TABLE temp_gone (z INTEGER)")
+    switch(obstacle,
+      none = NULL,
+      temp_view = DBI::dbExecute(
+        con, "CREATE TEMP VIEW stale AS SELECT z FROM temp_gone"
+      ),
+      main_view = DBI::dbExecute(
+        con, "CREATE VIEW main.stale AS SELECT z FROM gone"
+      ),
+      trigger = DBI::dbExecute(con, paste(
+        "CREATE TRIGGER stale AFTER INSERT ON facts",
+        "BEGIN INSERT INTO gone VALUES (1); END"
+      )),
+      legacy = {
+        DBI::dbExecute(
+          con, "CREATE TEMP VIEW stale AS SELECT z FROM temp_gone"
+        )
+        DBI::dbExecute(con, "PRAGMA legacy_alter_table = ON")
+      }
+    )
+    DBI::dbExecute(con, "DROP TABLE gone")
+    DBI::dbExecute(con, "DROP TABLE temp.temp_gone")
+    rename_mode <- DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")
+    source <- dplyr::tbl(con, "facts")
+    summary <- summarize_with_margins(
+      source, true = sum(v, na.rm = TRUE), .grouping = rollup(g),
+      .sort = "last"
+    )
+    shapes <- rlang::exprs(
+      default = dplyr::compute(summary),
+      persistent = dplyr::compute(
+        summary, name = "o", temporary = FALSE, indexes = list("true"),
+        unique_indexes = list(c("g", "TRUE"))
+      ),
+      derived = dplyr::compute(
+        dplyr::mutate(summary, w = true + 1), name = "d", temporary = FALSE
+      ),
+      expansion = dplyr::compute(
+        expand_with_margins(
+          dplyr::tbl(con, "payload"), .grouping = rollup(g),
+          .sort = "last"
+        ),
+        name = "e", temporary = FALSE, indexes = list("true")
+      ),
+      # Last: the published temp.facts shadows the source of the others.
+      rename_last = dplyr::compute(
+        summary, name = "facts", indexes = list("true")
+      )
+    )
+    out <- lapply(names(shapes), function(shape) {
+      computed <- eval(shapes[[shape]])
+      query <- computed$lazy_query
+      while (!inherits(query, "lazy_base_remote_query")) query <- query$x
+      table <- query$x
+      parts <- dbplyr::table_path_components(table, con)[[1L]]
+      schema <- if (length(parts) == 2L) parts[[1L]] else "main"
+      pragma <- function(what, name) {
+        DBI::dbGetQuery(con, paste0(
+          "PRAGMA ", DBI::dbQuoteIdentifier(con, schema), ".", what, "(",
+          DBI::dbQuoteIdentifier(con, name), ")"
+        ))
+      }
+      indexes <- pragma("index_list", parts[[length(parts)]])
+      out <- list(
+        rows = as.data.frame(dplyr::collect(computed)),
+        table_rows = DBI::dbGetQuery(con, paste(
+          "SELECT * FROM", table, "ORDER BY rowid"
+        )),
+        types = pragma("table_xinfo", parts[[length(parts)]])[
+          c("name", "type")
+        ],
+        indexes = lapply(indexes$name, function(name) {
+          list(unique = indexes$unique[indexes$name == name],
+               columns = pragma("index_info", name)$name)
+        })
+      )
+      key <- vapply(out$indexes, function(index) {
+        paste(index$columns, collapse = ",")
+      }, character(1))
+      out$indexes <- out$indexes[order(key)]
+      out
+    })
+    names(out) <- names(shapes)
+    expect_identical(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table"),
+                     rename_mode)
+    out
+  }
+  reference <- materialize("none")
+  expect_identical(reference$default$rows$true, c(4, 2, 6))
+  expect_identical(reference$persistent$types,
+                   data.frame(name = c("g", "true"), type = c("TEXT", "")))
+  expect_identical(
+    reference$persistent$indexes,
+    list(list(unique = 1L, columns = c("g", "true")),
+         list(unique = 0L, columns = "true"))
+  )
+  expect_identical(reference$expansion$rows$true, c(4L, 6L, 5L, 4L, 5L, 6L))
+  for (obstacle in c("temp_view", "main_view", "trigger", "legacy")) {
+    expect_identical(materialize(obstacle), reference, label = obstacle)
+  }
+})
+
+test_that("SQLite Boolean-word compute adds only its destination", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "facts", data.frame(g = c("a", "b", "a"), v = 1:3))
+  # Valid before the call; it would read the published temp.facts by name.
+  DBI::dbExecute(con, "CREATE TEMP VIEW reader AS SELECT v FROM facts")
+  DBI::dbExecute(con, "CREATE TEMP TABLE gone (z INTEGER)")
+  DBI::dbExecute(con, "CREATE TEMP VIEW stale AS SELECT z FROM gone")
+  DBI::dbExecute(con, "DROP TABLE temp.gone")
+  relations <- function() {
+    DBI::dbGetQuery(con, paste(
+      "SELECT 'main' AS db, name FROM main.sqlite_master",
+      "UNION ALL SELECT 'temp', name FROM temp.sqlite_master ORDER BY 1, 2"
+    ))
+  }
+  before <- relations()
+  summary <- summarize_with_margins(
+    dplyr::tbl(con, "facts"), true = sum(v, na.rm = TRUE),
+    .grouping = rollup(g), .sort = "last"
+  )
+  expansion <- expand_with_margins(
+    dplyr::rename(dplyr::tbl(con, "facts"), true = v),
+    .grouping = rollup(g), .sort = "last"
+  )
+  # A unique index on the expansion's repeated key fails the fill, before
+  # the insert on the ordinary route and after it on the rename-last route.
+  expect_error(dplyr::compute(
+    expansion, name = "o", temporary = FALSE, unique_indexes = list("g")
+  ), "Can't create index|UNIQUE constraint")
+  expect_error(dplyr::compute(
+    expansion, name = "facts", unique_indexes = list("g")
+  ), "Can't create index")
+  expect_identical(relations(), before)
+
+  out <- dplyr::compute(summary, name = "facts", indexes = list("TRUE"))
+  expect_identical(dplyr::collect(out)$true, c(4L, 2L, 6L))
+  # ANALYZE adds the statistics tables beside the destination and its index.
+  added <- dplyr::anti_join(relations(), before, by = c("db", "name"))
+  expect_identical(
+    added,
+    data.frame(db = "temp",
+               name = c("facts", "facts_true", "sqlite_stat1", "sqlite_stat4"))
+  )
+  expect_identical(
+    DBI::dbGetQuery(con, "PRAGMA temp.index_info(facts_true)")$name, "true"
+  )
+})

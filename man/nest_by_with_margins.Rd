@@ -172,6 +172,11 @@ the other Margin verbs, \code{\link[=nest_by_with_margins]{nest_by_with_margins(
 step's rows when called. Use \code{\link[=nest_with_margins]{nest_with_margins()}} to keep the result lazy.
 For the same reason, \code{.check_margin_label} checks a \code{dtplyr} step's
 values by default.
+
+A step whose fixed key or Margin dimension \code{data.table} cannot group, a
+raw or list-based column such as \code{numeric_version}, is collected first
+and nested locally instead. Its cells are still data tables, and its rows
+come in the order a local input gives them.
 }
 
 \section{Behavior shared with the other Margin verbs}{
