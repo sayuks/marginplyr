@@ -306,7 +306,9 @@ test_that("a dd the summary does not bind where it calls it is refused", {
       w
     },
     local({
-      local(dd <- list(max = max))
+      local({
+        dd <- list(max = max)
+      })
       dd$max(v)
     }),
     {
