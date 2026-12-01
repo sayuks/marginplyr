@@ -392,7 +392,7 @@ capture_grouping_binding <- function(expr, env) {
   tryCatch(list(
     written = list(rlang::eval_bare(rlang::call2(base::substitute, expr), env)),
     quo = rlang::eval_bare(rlang::call2(rlang::enquo0, expr), env)
-  ), error = function(cnd) NULL)
+  ), error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 # Keep quosures and empty constructor syntax opaque to another injection pass.
@@ -452,9 +452,10 @@ format.margin_grouping_spec <- function(x, ...) {
   # What is printed for an object that cannot be asked is the line an object
   # answering `NULL` already prints: the naming below answers nothing for a
   # kind that is absent, and a read that raised is absent for this line's
-  # purposes, whatever raised it. Reporting which of the two it was would be a
-  # printed line saying what the object is, and that is the guards' sentence to
-  # say -- the same distinction `grouping_spec_kind()` itself declines to draw.
+  # purposes, whatever raised it but R's time limit. Reporting which of the two
+  # it was would be a printed line saying what the object is, and that is the
+  # guards' sentence to say -- the same distinction `grouping_spec_kind()`
+  # itself declines to draw.
   #
   # Binding the kind is what makes the read one: what is named below is the
   # value the read returned, not the field asked a second time. ADR 0008's
@@ -484,13 +485,14 @@ grouping_spec_call_lines <- function(x, kind) {
 }
 
 # The constructor call `x` was written as, or `NULL` where no rule names `kind`
-# or its argument list cannot be read. `kind` is a value already read from `x`.
+# or its argument list cannot be read, except by R's time limit, which is
+# re-signalled. `kind` is a value already read from `x`.
 grouping_spec_call <- function(x, kind) {
   rule <- find_grouping_kind_rule(kind)
   if (is.null(rule)) {
     return(NULL)
   }
-  args <- tryCatch(x$args, error = function(cnd) NULL)
+  args <- tryCatch(x$args, error = function(cnd) unless_time_limit(cnd, NULL))
   if (!is.list(args) || !all(vapply(args, rlang::is_quosure, logical(1)))) {
     return(NULL)
   }

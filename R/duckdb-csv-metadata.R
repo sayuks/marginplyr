@@ -432,6 +432,9 @@ duckdb_duckplyr_macros <- function(catalog) {
   if (!any(candidates) || !isNamespaceLoaded("duckplyr")) {
     return(logical(nrow(catalog)))
   }
+  # A time limit is accepted as the fallback: only a read of a loaded
+  # namespace runs here (`design/architecture.md`, *Exit actions and
+  # interrupt suspension*).
   macros <- tryCatch(
     utils::getFromNamespace("duckplyr_macros", "duckplyr"),
     error = function(cnd) NULL
@@ -452,7 +455,8 @@ duckdb_duckplyr_macros <- function(catalog) {
 # `macros`, named bodies as duckplyr writes them, in the normalized text
 # DuckDB stores as a macro's definition. They are defined as duckplyr defines
 # them, in a private in-memory database rather than on the caller's
-# connection; NULL when that fails.
+# connection; NULL when that fails, except by R's time limit, which is
+# re-signalled.
 duckdb_stored_macros <- function(macros) {
   tryCatch({
     con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE, config = list(
@@ -469,7 +473,7 @@ duckdb_stored_macros <- function(macros) {
       "FROM duckdb_functions() WHERE function_type = 'macro'",
       "AND database_name = current_database()"
     ))
-  }, error = function(cnd) NULL)
+  }, error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 # Resolve one captured multipart name against catalog-only metadata. DuckDB's

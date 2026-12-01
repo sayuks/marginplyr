@@ -624,7 +624,8 @@ field access through public verbs or adapters.
 ## Exit actions and interrupt suspension
 
 R's evaluator delivers an interrupt or a time limit at a poll
-(`R_CheckUserInterrupt()`), and only while interrupts are not suspended. An
+(`R_CheckUserInterrupt()`), and that poll delivers only while interrupts are
+not suspended; what else delivers is named below. An
 exit action -- `on.exit()`, `tryCatch(finally = )`, a scoped helper such as
 `rlang::local_options()` -- is evaluated like any other code, under the
 suspension its frame was entered with. One on a frame entered with interrupts
@@ -664,9 +665,39 @@ the five tracked calls' entry shields (ADR 0027),
 
 A suspension covers only those polls. A non-zero `Sys.sleep()` on Unix
 delivers a pending interrupt inside it. `R_ProcessEvents()` raises an expired
-time limit inside it on every platform (#1872). A driver may also install its
-own signal handler. So code inside a suspension does not take "nothing was
-delivered here" as a fact about a backend call.
+time limit inside it without consulting the suspension: on Windows through
+`Sys.sleep()`, whose wait calls it, and on every platform through compiled
+code that calls it. A driver may also install its own signal handler. So code
+inside a suspension does not take "nothing was delivered here" as a fact
+about a backend call.
+
+R clears a time limit as it raises it, so a catch-all `error =` handler that
+takes one leaves the rest of the call unbounded. A handler that must not
+consume a limit therefore recognises the delivered condition with
+`is_time_limit_error()` and re-signals it; `probe_share_dialect_answer()`'s
+handlers do (#1872).
+
+A catch-all handler in `R/` whose reading of a caught error lets the call go
+on -- a fallback value, a wrong answer, a verdict -- recognises a limit and
+re-signals it (#1873); `unless_time_limit()` is that recognition for a handler
+returning a value. It may accept the limit instead, with a comment naming the
+code, only where its guarded call runs base R or marginplyr code that
+evaluates nothing another package or the caller supplies: R's parser,
+`match.call()`, static values, a read of an already-loaded binding. A limit
+lands there only by expiring within that step. Code from another package --
+rlang, tidyselect, glue, a driver, a namespace's `.onLoad` -- or from the
+caller is a step a limit can be expected to land in.
+
+A handler outside a suspension whose reading ends the call needs neither: it
+re-raises what it caught, raises its own error with it as `parent`, or
+replaces it with a refusal, as `share_dialect_can_be_asked()`'s does. Inside a
+suspension, a handler whose guarded call runs a driver on the caller's
+connection or a caller's expression, function or method recognises a limit
+whatever its reading, so that the limit and not a refusal reaches the caller.
+One that re-raises the caught condition unchanged already does. Accepting the
+limit there instead takes a comment saying what re-signalling it would lose.
+The inventory each handler was classified in is
+`investigation/catch-all-handlers-and-time-limits-2026-12-01.md`.
 
 `test-exit-actions.R` snapshots the functions that register an exit action or
 change the suspension, so a new one is placed under this section when the

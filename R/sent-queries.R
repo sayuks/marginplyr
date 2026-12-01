@@ -71,6 +71,7 @@ empty_sent_query_conditions <- function() {
 # A scalar diagnostic without attributes. Formatting belongs to the condition's
 # class; a failing formatter falls back to its stored message without escaping
 # into the backend operation or delivering its own conditions to the caller.
+# R's time limit, raised while it formats, is re-signalled instead.
 sent_query_condition_message <- function(cnd) {
   fallback <- if (is.list(cnd)) .subset2(cnd, "message") else NULL
   if (!is.character(fallback) || length(fallback) != 1L) {
@@ -88,7 +89,7 @@ sent_query_condition_message <- function(cnd) {
           }
         }
       ),
-      error = function(cnd) fallback
+      error = function(cnd) unless_time_limit(cnd, fallback)
     ),
     # Bare signals use these local exits rather than a caller's restarts.
     muffleWarning = function() fallback,
@@ -147,6 +148,8 @@ render_sent_query_sql <- function(query, entry) {
           } else if (inherits(cnd, "warning")) {
             record_sent_query_condition(entry, cnd, "render", "suppressed")
             invokeRestart("muffleWarning")
+          } else if (is_time_limit_error(cnd)) {
+            record_sent_query_condition(entry, cnd, "render", "propagated")
           } else if (inherits(cnd, "error")) {
             record_sent_query_condition(entry, cnd, "render", "handled")
             invokeRestart("sent_query_render_unavailable")

@@ -1754,6 +1754,8 @@ deparse_call_text <- function(expr) {
 # part `deparse()` writes perfectly well, and conflating the two answers put a
 # name in its place.
 call_text_reads_back <- function(text) {
+  # A time limit is accepted as the fallback: only R's parser runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   tryCatch(
     {
       str2lang(text)
@@ -1767,6 +1769,8 @@ call_text_reads_back <- function(text) {
 # The two answers are one answer at the only site that asks: a text this cannot
 # read and a text reading as `NULL` both leave the condition no call to name.
 parse_call_text <- function(text) {
+  # A time limit is accepted as the fallback: only R's parser runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   tryCatch(str2lang(text), error = function(cnd) NULL)
 }
 
@@ -1808,6 +1812,8 @@ writable_call <- function(expr) {
 
 # Whether `deparse()` writes `expr` as source that reads back as an expression.
 deparse_round_trips <- function(expr) {
+  # A time limit is accepted as the fallback: only `deparse()` runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   text <- tryCatch(deparse_call_text(expr), error = function(cnd) NULL)
   !is.null(text) && call_text_reads_back(text)
 }
@@ -2550,9 +2556,10 @@ preceding_summary_names <- function(dots, dot_names, analyses, position) {
 
 # The names of the columns `cols`, evaluated in `env`, selects among `columns`,
 # where tidyselect settles it from the column names alone without caller code;
-# `NULL` where that is not known, and `failed` where settling it errors. A
-# warning settling it raises, as `one_of()` of an absent column does, is
-# muffled: it is the execution's to raise.
+# `NULL` where that is not known, and `failed` where settling it errors other
+# than with R's time limit, which is re-signalled. A warning settling it
+# raises, as `one_of()` of an absent column does, is muffled: it is the
+# execution's to raise.
 settled_selection_names <- function(cols, env, columns, failed = NULL) {
   if (rlang::is_quosure(cols)) {
     env <- rlang::quo_get_env(cols)
@@ -2569,7 +2576,7 @@ settled_selection_names <- function(cols, env, columns, failed = NULL) {
       )),
       warning = function(cnd) invokeRestart("muffleWarning")
     ),
-    error = function(cnd) failed
+    error = function(cnd) unless_time_limit(cnd, failed)
   )
 }
 
@@ -2601,7 +2608,8 @@ across_names_pattern <- function(names, selected) {
 # produce, whatever its components evaluate to: its literal text, as glue's
 # own parser splits it without evaluating anything, around each component.
 # A component that is `.col` alone is one of `columns` where they are given.
-# NULL where glue cannot parse it.
+# NULL where glue cannot parse it; R's time limit raised while it parses is
+# re-signalled.
 across_template_pattern <- function(template, columns = NULL) {
   marker <- "\001"
   column <- "\003"
@@ -2618,7 +2626,7 @@ across_template_pattern <- function(template, columns = NULL) {
                    marker
                  }
                }),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   if (is.null(expanded)) {
     return(NULL)
@@ -3587,12 +3595,12 @@ probe_share_dialect <- function(con) {
             con, basename(tempfile("marginplyr_share_"))
           ))
           execute_share_probe_control(
-            con, "SAVEPOINT", name, error_handling = "handled"
+            con, "SAVEPOINT", name, error_handling = time_limit_handling
           )
           savepoint <- name
         }
         TRUE
-      }, error = function(cnd) FALSE)
+      }, error = function(cnd) unless_time_limit(cnd, FALSE))
       if (!established) {
         return("unknown")
       }
@@ -3658,24 +3666,27 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
   # binds its number outside its own: what each of them reads as something the
   # connection did is an error.
   scaffold <- share_probe_scaffold()$sql
-  # Suspended for the reason the question's handler below is.
+  # Suspended, and its handler written, for the reasons the question's
+  # below is.
   query <- suspendInterrupts(tryCatch(
     dplyr::summarize(dplyr::tbl(con, scaffold, vars = "z"), p = !!expr),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   ))
   if (is.null(query)) {
     return("unanswerable")
   }
   # R delivers a time limit as an unclassed error, which this handler would
   # read as the dialect's answer, clearing the limit for the rest of the call
-  # (#1782). The question is suspended for that reason
+  # (#1782). The question is suspended for that reason, and a limit delivered
+  # inside the suspension regardless is recognised and re-signalled
   # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   answer <- suspendInterrupts(tryCatch(
     list(value = suppressMessages(suppressWarnings(with_sent_query(
       purpose, query, dplyr::collect(query),
-      error_handling = "handled", warning_handling = "suppressed"
+      error_handling = time_limit_handling,
+      warning_handling = "suppressed"
     )))),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   ))
   if (is.null(answer)) {
     return("raised")
@@ -3718,7 +3729,10 @@ probe_share_dialect_holds <- function(value, control) {
   }
   number <- share_probe_scaffold()$number
   (is.numeric(value) || is.character(value)) &&
-    isTRUE(tryCatch(value == number, error = function(cnd) FALSE))
+    isTRUE(tryCatch(
+      value == number,
+      error = function(cnd) unless_time_limit(cnd, FALSE)
+    ))
 }
 
 # The table-free scaffolding both questions are asked against, and the number
@@ -5998,6 +6012,9 @@ scope_definition_value <- function(expr, scope, lookup) {
     }
     if (is.null(parent) || is.null(value) || length(key) != 1L ||
           !(is.pairlist(parent[[1L]]) || is.list(parent[[1L]]))) return(NULL)
+    # A time limit is accepted as the fallback: only list assignment over
+    # static values runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     updated <- tryCatch({
       values <- as.list(parent[[1L]])
       values[[key]] <- value[[1L]]
@@ -6357,6 +6374,9 @@ scope_list_member_index <- function(elements, key, partial = FALSE) {
   } else if (typeof(key) %in% c("integer", "double", "logical") &&
                is.finite(key)) {
     # Index a plain sequence so R handles fractional and invalid positions.
+    # A time limit is accepted as the fallback: only base indexing of static
+    # values runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     tryCatch(seq_along(elements)[[key]], error = function(cnd) NULL)
   }
   if (!is.null(index) && !is.na(index)) index else NULL
@@ -9076,7 +9096,7 @@ template_component_symbols <- function(expr, call_name, scope, lookup) {
   # A qualified call naming a package no library holds fails in its own
   # evaluation.
   fun <- tryCatch(getExportedValue(evaluator$package, call_name),
-                  error = function(cnd) NULL)
+                  error = function(cnd) unless_time_limit(cnd, NULL))
   if (is.null(fun)) {
     return(NULL)
   }
@@ -9123,9 +9143,10 @@ template_component_symbols <- function(expr, call_name, scope, lookup) {
 }
 
 # The code of each `{}` component of a literal template, as glue's parser
-# splits it, or NULL when the template or a component does not parse. Under
-# cli's markup a `{.class text}` component is itself a template and a `{?s}`
-# component reads nothing.
+# splits it, or NULL when the template or a component does not parse; R's time
+# limit raised while parsing is re-signalled. Under cli's markup a
+# `{.class text}` component is itself a template and a `{?s}` component reads
+# nothing.
 template_components <- function(template, markup) {
   collected <- new.env(parent = emptyenv())
   collected$texts <- character()
@@ -9136,7 +9157,7 @@ template_components <- function(template, markup) {
   parsed <- tryCatch({
     glue::glue(template, .envir = emptyenv(), .transformer = collect)
     TRUE
-  }, error = function(cnd) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
   if (!parsed) {
     return(NULL)
   }
@@ -9148,6 +9169,8 @@ template_components <- function(template, markup) {
     inner <- if (markup && startsWith(text, ".")) {
       template_components(sub("^\\.\\S*\\s?", "", text), markup)
     } else {
+      # A time limit is accepted as the fallback: only R's parser runs here
+      # (`design/architecture.md`, *Exit actions and interrupt suspension*).
       tryCatch(as.list(parse(text = text, keep.source = FALSE)),
                error = function(cnd) NULL)
     }

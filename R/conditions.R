@@ -69,14 +69,59 @@ abort_marginplyr <- function(message,
 # branch raised.
 #
 # The chain is the caller's, so it is read by a loop rather than one R call
-# per parent (ADR 0044's amendment, #1860).
+# per parent (ADR 0044's amendment, #1860), and each `parent` field without
+# dispatch: a condition class may define `$`.
 condition_chain <- function(cnd) {
   chain <- list()
   while (inherits(cnd, "condition")) {
     chain[[length(chain) + 1L]] <- cnd
-    cnd <- cnd$parent
+    cnd <- if (is.list(cnd)) .subset2(cnd, "parent")
   }
   chain
+}
+
+# Whether a caught condition is R's time-limit error, itself or as any parent
+# in its chain: a `simpleError` whose stored `message` is exactly one of the
+# four messages R raises a `setTimeLimit()` limit with, in the session's
+# language. A handler that must not consume a limit asks this, because R can
+# deliver one inside a suspension (`design/architecture.md`, *Exit actions and
+# interrupt suspension*).
+#
+# The field is read without dispatch because `conditionMessage()` on a wrapper,
+# such as dbplyr's around a driver error, includes its parent's text. Nothing
+# beyond the condition objects is read.
+is_time_limit_error <- function(cnd) {
+  messages <- gettext(
+    c(
+      "reached elapsed time limit",
+      "reached CPU time limit",
+      "reached session elapsed time limit",
+      "reached session CPU time limit"
+    ),
+    domain = "R"
+  )
+  any(vapply(condition_chain(cnd), function(link) {
+    message <- if (is.list(link)) .subset2(link, "message")
+    inherits(link, "simpleError") && is.character(message) &&
+      length(message) == 1L && message %in% messages
+  }, logical(1)))
+}
+
+# `value`, what a catch-all handler reads a caught `cnd` as, unless `cnd` is
+# R's time limit, which is re-signalled unchanged so the caller's bound still
+# holds. `value` is evaluated only when it is returned.
+unless_time_limit <- function(cnd, value) {
+  if (is_time_limit_error(cnd)) {
+    stop(cnd)
+  }
+  value
+}
+
+# The `error_handling` a sent query records for `cnd` where the handler around
+# it passes on R's time limit through `unless_time_limit()` and reads every
+# other error as its answer.
+time_limit_handling <- function(cnd) {
+  if (is_time_limit_error(cnd)) "propagated" else "handled"
 }
 
 # Whether a failure is tidyselect refusing a predicate for want of column

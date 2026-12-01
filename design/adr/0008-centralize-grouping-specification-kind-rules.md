@@ -926,6 +926,15 @@ The argument list is read once, inside a catch of its own, for the reason the
 kind's read is: a print method has no refusal to reach, so a specification
 whose arguments cannot be read prints the header alone, as it did.
 
+## Amendment: a time limit is not an unreadable field (#1873)
+
+The kind's read and the argument list's read re-signal R's time limit rather
+than reading it as a field that cannot be read, so a print or a guard whose
+object's `$` outlasts the caller's `setTimeLimit()` ends with that limit. The
+catches above stay narrow in what they decide for every other error.
+`design/architecture.md`, *Exit actions and interrupt suspension*, holds the
+rule they follow.
+
 ## Test strategy
 
 Before replacing the branches, add characterization coverage for:

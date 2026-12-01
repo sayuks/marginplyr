@@ -236,11 +236,11 @@ abort_invalid_grouping_spec <- function() {
 # The catch is narrow in what it decides and not in what it swallows, exactly
 # as the evaluation catch in `check_ambiguous_nested_name()` is: an object that
 # cannot produce a kind is not a specification of a readable one, whatever
-# stopped it producing one. Deciding that is not deciding what the object is,
-# which is where ADR 0015 puts the line -- the guard above says what it is, in
-# marginplyr's words.
+# stopped it producing one but R's time limit, which is re-signalled. Deciding
+# that is not deciding what the object is, which is where ADR 0015 puts the
+# line -- the guard above says what it is, in marginplyr's words.
 grouping_spec_kind <- function(spec) {
-  tryCatch(spec$type, error = function(cnd) NULL)
+  tryCatch(spec$type, error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 normalize_grouping_input <- function(.data, by_quo) {
@@ -691,6 +691,8 @@ selection_c_args <- function(args, env) {
   # Embed the primitive so substitution cannot read a caller's list binding.
   # An ordinary binding named ... need not be an R dots binding.
   probe <- as.call(list(base::list, quote(...)))
+  # A time limit is accepted as the fallback: only `substitute()` runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   captured <- tryCatch(
     do.call(base::substitute, list(probe, env)),
     error = function(cnd) NULL
@@ -1958,8 +1960,8 @@ nested_arg_expr <- function(arg) {
 #
 # A specification reading this site cannot complete is not a reading the
 # position has, so the selection reading stands -- for a binding that raises
-# when it is read, and for an object whose kind the shared readers answer
-# `NULL` for (ADR 0008).
+# when it is read, other than with R's time limit, and for an object whose kind
+# the shared readers answer `NULL` for (ADR 0008).
 #
 # `rule` is the parent's own, which the caller already holds because it
 # validates nested arguments with it; deriving it again here would be the same
@@ -1983,7 +1985,7 @@ check_ambiguous_nested_name <- function(arg, parent, rule, data_vars) {
   # Read the binding of the unwrapped name even when the caller masks `(`.
   value <- tryCatch(
     rlang::eval_tidy(expr, env = env),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   if (!inherits(value, "margin_grouping_spec")) {
     return(invisible(NULL))
@@ -3681,6 +3683,9 @@ holds_grouping_spec_function <- function(frame) {
   readable <- !rlang::env_binding_are_lazy(frame, names) &
     !rlang::env_binding_are_active(frame, names)
   for (name in names[readable]) {
+    # A time limit is accepted as the fallback: only a read of a plain
+    # binding runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     value <- tryCatch(
       get(name, envir = frame, inherits = FALSE),
       error = function(cnd) NULL

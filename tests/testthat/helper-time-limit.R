@@ -2,8 +2,8 @@
 # longer than the caller's bound. A test calls it from inside the statement it
 # is about, so that it is that statement, and nothing planned before it, that
 # the limit lands on. The wait evaluates R rather than sleeping because R
-# checks a limit while evaluating, and a sleep that outlasts it does not
-# deliver it.
+# checks a limit while evaluating, and off Windows a sleep that outlasts it
+# does not deliver it.
 expire_time_limit <- function() {
   setTimeLimit(elapsed = 0.1, transient = TRUE)
   deadline <- proc.time()[["elapsed"]] + 0.5
@@ -24,4 +24,11 @@ catch_time_limited <- function(code) {
     code
     NULL
   }, error = identity)
+}
+
+# R's own message for an expired elapsed limit, in the session's language. A
+# `stop()` with it stands in for a limit `R_ProcessEvents()` delivers inside a
+# suspension, which no test can schedule.
+time_limit_message <- function() {
+  gettext("reached elapsed time limit", domain = "R")
 }

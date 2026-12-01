@@ -159,7 +159,7 @@ dtplyr_standard_method_promise <- function(name, registry, expected, home) {
       identical(unname(method), name) &&
       identical(method_home, home) &&
       identical(get(method, envir = home, inherits = FALSE), expected)
-  }, error = function(...) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
 }
 
 # Whether the S3 registry holds the expected method, directly or through its
@@ -289,6 +289,8 @@ dtplyr_plain_roots <- function(step) {
 # A join pairs only its keys, which must be plain: a non-key column passes
 # through with its own class and levels, while a classed key could reach class
 # methods or merge levels from matched rows.
+# `FALSE` where the inputs' proxies cannot be built or read, except by R's
+# time limit, which is re-signalled.
 dtplyr_join_set_types_match <- function(step, env = step[["env"]]) {
   tryCatch({
     left <- dtplyr_selection_proxy(step[["parent"]], env = env)
@@ -326,7 +328,7 @@ dtplyr_join_set_types_match <- function(step, env = step[["env"]]) {
       unname(vapply(left, typeof, character(1))),
       unname(vapply(right, typeof, character(1)))
     )
-  }, error = function(...) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
 }
 
 # A subset preserves metadata when `j` names existing columns or is literal

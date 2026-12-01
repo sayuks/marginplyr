@@ -2034,7 +2034,7 @@ is_context_name_template <- function(template, lookup) {
     )
     all(vapply(expressions, is_context_only_name_expr,
                logical(1), lookup = lookup))
-  }, error = function(cnd) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
 }
 
 # Accepts only naming vectors, constants and these base operations on them.
@@ -3657,6 +3657,9 @@ known_across_function_names <- function(parsed, env) {
             exists(name, envir = namespace, inherits = FALSE) &&
             !bindingIsActive(name, namespace)) {
         binding <- if (rlang::is_call(parsed$fns, "::")) {
+          # A time limit is accepted as the fallback: only a read of a loaded
+          # namespace runs here (`design/architecture.md`, *Exit actions and
+          # interrupt suspension*).
           tryCatch(getExportedValue(package, name), error = function(cnd) NULL)
         } else {
           get(name, envir = namespace, inherits = FALSE)
@@ -3761,6 +3764,8 @@ binds_to_helper_formals <- function(expr) {
   markers <- rep(list(as.name("x")), length(call_args))
   names(markers) <- names(call_args)
   call <- as.call(c(list(as.name("helper")), markers))
+  # A time limit is accepted as the fallback: only `match.call()` runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   tryCatch(
     {
       match.call(helper, call, expand.dots = FALSE)
