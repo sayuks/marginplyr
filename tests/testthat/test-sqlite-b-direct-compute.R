@@ -1461,3 +1461,225 @@ test_that("SQLite shadowing compute refuses a missing index column itself", {
   }
   expect_identical(DBI::dbReadTable(con, "facts"), input)
 })
+
+# A bare `t` resolving to `aux.t` would bind to a new `main.t` created
+# before the insert (#1876).
+sqlite_attached_source <- function(schemas = "aux") {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  for (schema in schemas) {
+    DBI::dbExecute(con, paste0("ATTACH DATABASE ':memory:' AS ", schema))
+  }
+  source <- paste0(schemas[[length(schemas)]], ".t")
+  DBI::dbExecute(con, paste("CREATE TABLE", source, "(g TEXT, h TEXT, v REAL)"))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO", source, "VALUES",
+    "('a', 'x', 1.5), ('a', 'y', 2.5), ('b', 'x', 3.5), ('b', 'y', 4.5)"
+  ))
+  con
+}
+
+sqlite_user_tables <- function(con, schema) {
+  DBI::dbGetQuery(con, paste0(
+    "SELECT name FROM ", schema, ".sqlite_master ",
+    "WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ",
+    "ORDER BY name"
+  ))$name
+}
+
+sqlite_attached_queries <- function(source) {
+  both <- rollup(dplyr::all_of(c("g", "h")))
+  list(
+    summary = summarize_with_margins(
+      source, v = sum(.data$v), .grouping = both
+    ),
+    sorted = summarize_with_margins(
+      source, v = sum(.data$v), .grouping = both, .sort = "last"
+    ),
+    expansion = expand_with_margins(source, .grouping = both),
+    boolean = dplyr::filter(
+      expand_with_margins(
+        source, .grouping = rollup(dplyr::all_of("g")), .id = "TRUE",
+        .margin_label = NULL, .sort = "last"
+      ),
+      .data$v > 0
+    )
+  )
+}
+
+test_that("SQLite compute to a new persistent name keeps an attached source", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  canonical <- function(x) {
+    x <- as.data.frame(x)
+    x <- x[vctrs::vec_order(x), , drop = FALSE]
+    rownames(x) <- NULL
+    x
+  }
+  sources <- list(
+    table = function(con) dplyr::tbl(con, "t"),
+    sql = function(con) dplyr::tbl(con, dbplyr::sql("SELECT * FROM t")),
+    view = function(con) {
+      DBI::dbExecute(con, "CREATE TEMP VIEW tv AS SELECT * FROM t")
+      dplyr::tbl(con, "tv")
+    }
+  )
+  destinations <- list(
+    bare = "t", main = DBI::Id(schema = "main", table = "t"), case = "T"
+  )
+  rows <- c(summary = 7L, sorted = 7L, expansion = 12L, boolean = 8L)
+  for (source_name in names(sources)) {
+    for (destination_name in names(destinations)) {
+      destination <- destinations[[destination_name]]
+      for (shape in names(rows)) {
+        con <- sqlite_attached_source()
+        before <- DBI::dbReadTable(con, DBI::Id(schema = "aux", table = "t"))
+        rename_mode <- DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")
+        query <- sqlite_attached_queries(sources[[source_name]](con))[[shape]]
+        expected <- dplyr::collect(query)
+        out <- dplyr::compute(query, name = destination, temporary = FALSE)
+        label <- paste(source_name, destination_name, shape)
+        expect_identical(nrow(expected), rows[[shape]], label = label)
+        if (shape %in% c("sorted", "boolean")) {
+          expect_identical(dplyr::collect(out), expected, label = label)
+        } else {
+          expect_identical(canonical(dplyr::collect(out)), canonical(expected),
+                           label = label)
+        }
+        expect_identical(sqlite_user_tables(con, "main"),
+                         dbplyr::table_path_name(
+                           dbplyr::as_table_path(destination, con), con
+                         ),
+                         label = label)
+        expect_identical(sqlite_user_tables(con, "temp"), character(),
+                         label = label)
+        expect_identical(
+          DBI::dbReadTable(con, DBI::Id(schema = "aux", table = "t")), before,
+          label = label
+        )
+        expect_identical(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table"),
+                         rename_mode, label = label)
+        DBI::dbDisconnect(con)
+      }
+    }
+  }
+})
+
+test_that("SQLite persistent publication keeps types, index and statistics", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- sqlite_attached_source()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  queries <- sqlite_attached_queries(dplyr::tbl(con, "t"))
+  for (shape in c("sorted", "boolean")) {
+    query <- queries[[shape]]
+    expected <- dplyr::collect(query)
+    # `other` resolves to nothing, so it is created under its own name.
+    control <- dplyr::compute(query, name = "other", temporary = FALSE)
+    out <- dplyr::compute(query, name = "t", temporary = FALSE,
+                          indexes = list("g"))
+    expect_identical(dplyr::collect(control), expected)
+    expect_identical(dplyr::collect(out), expected)
+    expect_identical(DBI::dbGetQuery(con, "PRAGMA main.table_info(t)"),
+                     DBI::dbGetQuery(con, "PRAGMA main.table_info(other)"))
+    expect_identical(DBI::dbGetQuery(con, paste(
+      "SELECT tbl_name FROM main.sqlite_master",
+      "WHERE type = 'index' AND sql IS NOT NULL"
+    ))$tbl_name, "t")
+    stats <- DBI::dbGetQuery(con, "SELECT tbl FROM sqlite_stat1")
+    expect_true("t" %in% stats$tbl)
+    DBI::dbExecute(con, "DROP TABLE main.t")
+    DBI::dbExecute(con, "DROP TABLE main.other")
+  }
+})
+
+test_that("SQLite publishes a persistent name in an earlier attached schema", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- sqlite_attached_source(c("first", "second"))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  query <- sqlite_attached_queries(dplyr::tbl(con, "t"))$summary
+  out <- dplyr::compute(
+    query, name = DBI::Id(schema = "first", table = "t"), temporary = FALSE
+  )
+  expect_identical(nrow(dplyr::collect(out)), 7L)
+  expect_identical(sqlite_user_tables(con, "first"), "t")
+  expect_identical(sqlite_user_tables(con, "main"), character())
+  expect_identical(nrow(DBI::dbReadTable(
+    con, DBI::Id(schema = "second", table = "t")
+  )), 4L)
+})
+
+test_that("SQLite persistent publication failures leave no table behind", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  failures <- list(
+    fill = "^INSERT INTO",
+    rename = "^ALTER TABLE",
+    index = NULL
+  )
+  for (step in names(failures)) {
+    for (transaction in c(FALSE, TRUE)) {
+      con <- sqlite_attached_source()
+      DBI::dbExecute(con, "CREATE TABLE aux.marker (k INTEGER)")
+      before <- DBI::dbReadTable(con, DBI::Id(schema = "aux", table = "t"))
+      rename_mode <- DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")
+      if (transaction) {
+        DBI::dbBegin(con)
+        DBI::dbExecute(con, "INSERT INTO aux.marker VALUES (1)")
+      }
+      query <- sqlite_attached_queries(dplyr::tbl(con, "t"))$summary
+      label <- paste(step, transaction)
+      pattern <- failures[[step]]
+      execute <- DBI::dbExecute
+      compute_it <- function() {
+        # Summary rows repeat `g`, so the unique index fails after the rename.
+        dplyr::compute(
+          query, name = "t", temporary = FALSE,
+          unique_indexes = if (is.null(pattern)) list("g") else list()
+        )
+      }
+      if (is.null(pattern)) {
+        expect_error(compute_it(), "Can't create index", label = label)
+      } else {
+        testthat::with_mocked_bindings(
+          dbExecute = function(conn, statement, ...) {
+            if (grepl(pattern, statement)) stop("injected ", step)
+            execute(conn, statement, ...)
+          },
+          .package = "DBI",
+          expect_error(compute_it(), paste("injected", step), label = label)
+        )
+      }
+      expect_identical(sqlite_user_tables(con, "main"), character(),
+                       label = label)
+      expect_identical(sqlite_user_tables(con, "temp"), character(),
+                       label = label)
+      expect_identical(
+        DBI::dbReadTable(con, DBI::Id(schema = "aux", table = "t")), before,
+        label = label
+      )
+      expect_identical(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table"),
+                       rename_mode, label = label)
+      if (transaction) DBI::dbCommit(con)
+      expect_identical(
+        nrow(DBI::dbReadTable(con, DBI::Id(schema = "aux", table = "marker"))),
+        as.integer(transaction), label = label
+      )
+      DBI::dbDisconnect(con)
+    }
+  }
+})
+
+test_that("SQLite controls around a new persistent name keep their results", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  cases <- list(
+    qualified = list(source = dbplyr::in_schema("aux", "t"), name = "t",
+                     temporary = FALSE),
+    other = list(source = "t", name = "other", temporary = FALSE),
+    temporary = list(source = "t", name = "t", temporary = TRUE)
+  )
+  for (case in names(cases)) {
+    con <- sqlite_attached_source()
+    spec <- cases[[case]]
+    query <- sqlite_attached_queries(dplyr::tbl(con, spec$source))$summary
+    out <- dplyr::compute(query, name = spec$name, temporary = spec$temporary)
+    expect_identical(nrow(dplyr::collect(out)), 7L, label = case)
+    DBI::dbDisconnect(con)
+  }
+})

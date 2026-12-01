@@ -159,10 +159,14 @@ these checks. Explicit temp with temporary materialization is distinct from a
 non-temp qualified schema. Rowid shadowing is therefore no longer the only
 materialization refusal.
 
-When a new temp name could shadow a relation (#1282), fill the destination
-under a private temp name. Rename that same table after the insert and use
-the requested name for indexes, analysis, and the returned table. The
-rename shares the materialization savepoint and leaves unrelated views alone.
+When a new destination name already resolves to a relation the result could
+read (#1282 for temp, #1876 for a persistent schema), fill the destination
+under a private name in the destination's own schema. Rename that same table
+after the insert and use the requested name for indexes, analysis, and the
+returned table. No full-result staging copy is made. The rename shares the
+materialization savepoint and leaves unrelated views alone. Persistent
+self-overwrite, where the destination exists in its schema, is not routed
+this way.
 An omitted name is allocated without shadowing a resolvable relation.
 If safe renaming is unavailable, refuse a shadowing name before table creation.
 
@@ -302,7 +306,7 @@ destination's schema and of temp on `RENAME COLUMN`, `legacy_alter_table`
 does not exempt it, and an unrelated view or trigger that no longer resolves
 must not refuse this `compute()`, as for the table rename above (#1882). The
 package creates the requested indexes on that table, under the public names.
-When publication is delayed, the private temp table is created the same way
+When publication is delayed, the private table is created the same way
 before the insert and is renamed and indexed afterwards. All these writes
 remain inside the existing owned savepoint and introduce no construction-time
 query or source-data read under ADR 0020.

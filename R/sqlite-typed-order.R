@@ -509,23 +509,29 @@ sqlite_temp_overwrite_safe <- function(con, catalog, insert_from) {
   sqlite_temp_virtual_safe(con, catalog$tbl_name[[1L]], roots, virtual_reads)
 }
 
-# Admit a temporary destination and decide if its name must be published last.
+# Admit a destination and return the schema in which its name must be
+# published last, or NULL when the table is created under its own name.
 # The caller owns a savepoint and supplies a resolved destination and SELECT.
-sqlite_plan_temp_destination <- function(con, destination, temporary,
-                                         overwrite, insert_from, call) {
-  if (is.null(destination)) return(FALSE)
+sqlite_plan_destination <- function(con, destination, temporary,
+                                    overwrite, insert_from, call) {
+  if (is.null(destination)) return(NULL)
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
-  if (length(parts) == 1L) {
-    if (!temporary) return(FALSE)
-  } else if (!identical(sql_ascii_lower(parts[[1L]]), "temp")) {
-    return(FALSE)
+  schema <- if (length(parts) == 1L) {
+    if (temporary) "temp" else "main"
+  } else {
+    parts[[1L]]
   }
+  in_temp <- identical(sql_ascii_lower(schema), "temp")
+  if (in_temp) schema <- "temp"
+  # A temporary table can only be created in temp.
+  if (temporary && !in_temp) return(NULL)
   table <- dbplyr::table_path_name(destination, con)
-  catalog <- DBI::dbGetQuery(con, paste(
-    "SELECT type, tbl_name, rootpage FROM temp.sqlite_master",
+  catalog <- DBI::dbGetQuery(con, paste0(
+    "SELECT type, tbl_name, rootpage FROM ",
+    DBI::dbQuoteIdentifier(con, schema), ".sqlite_master ",
     "WHERE tbl_name = ? COLLATE NOCASE AND type IN ('table', 'index', 'view')"
   ), params = list(table))
-  if (overwrite && "table" %in% catalog$type &&
+  if (in_temp && overwrite && "table" %in% catalog$type &&
         !sqlite_temp_overwrite_safe(con, catalog, insert_from)) {
     abort_marginplyr(
       paste0(
@@ -535,17 +541,22 @@ sqlite_plan_temp_destination <- function(con, destination, temporary,
       call = call
     )
   }
-  nrow(catalog) == 0L && sqlite_compute_name_resolves(
-    con, table, conservative = TRUE
-  )
+  # A name absent from its schema and resolving elsewhere may be read by the
+  # SELECT; creating it first would rebind that read (#1282, #1876).
+  if (nrow(catalog) == 0L &&
+        sqlite_compute_name_resolves(con, table, conservative = TRUE)) {
+    schema
+  }
 }
 
-# Allocate a temp name that cannot replace an existing source binding.
+# Allocate a name that cannot replace an existing source binding, bare for
+# temp or qualified by a persistent `schema`.
 # The caller owns the compute savepoint.
-sqlite_new_compute_name <- function(con) {
+sqlite_new_compute_name <- function(con, schema = NULL) {
   repeat {
     table <- basename(tempfile("marginplyr_result_"))
     if (!sqlite_compute_name_resolves(con, table)) {
+      if (!is.null(schema)) table <- DBI::Id(schema = schema, table = table)
       return(dbplyr::as_table_path(table, con))
     }
   }
@@ -565,10 +576,10 @@ sqlite_check_compute_indexes <- function(anchor, indexes, arg, call) {
   }
 }
 
-# Publish the filled temp destination and return its qualified path.
-# The caller owns a savepoint and has checked the requested name is vacant
-# in temp.
-sqlite_publish_destination <- function(con, private, destination,
+# Publish the filled destination and return its qualified path.
+# The caller owns a savepoint, holds `private` qualified by `schema`, and has
+# checked the requested name is vacant in that schema.
+sqlite_publish_destination <- function(con, private, destination, schema,
                                        legacy, unique_indexes, indexes) {
   table <- dbplyr::table_path_name(destination, con)
   # This table has no dependents. Avoid revalidating unrelated schema objects
@@ -583,7 +594,7 @@ sqlite_publish_destination <- function(con, private, destination,
     if (!legacy) DBI::dbExecute(con, "PRAGMA legacy_alter_table = OFF")
   }))
   sqlite_create_compute_indexes(con, destination, unique_indexes, indexes)
-  dbplyr::as_table_path(DBI::Id(schema = "temp", table = table), con)
+  dbplyr::as_table_path(DBI::Id(schema = schema, table = table), con)
 }
 
 # Create the requested indexes on a materialized destination.
@@ -802,9 +813,11 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
   sqlite_with_compute_savepoint(con, destination, function(destination) {
     # Delay the public name until the last source read has finished. The
     # populated table itself is renamed, so rows are inserted only once.
-    publish <- sqlite_plan_temp_destination(
+    publish_schema <- sqlite_plan_destination(
       con, destination, temporary, overwrite, insert_from, call
     )
+    publish <- !is.null(publish_schema)
+    publish_temp <- identical(publish_schema, "temp")
     requested <- destination
     if (publish) {
       rename_mode <- DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")
@@ -812,13 +825,16 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       if (length(legacy) != 1L) {
         abort_marginplyr(
           paste0(
-            "Can't preserve the SQLite source under this temporary name. ",
+            "Can't preserve the SQLite source under this name. ",
             "Choose a different destination name."
           ),
           call = call
         )
       }
-      destination <- sqlite_new_compute_name(con)
+      # ALTER TABLE RENAME stays within one schema.
+      destination <- sqlite_new_compute_name(
+        con, if (!publish_temp) publish_schema
+      )
     } else if (temporary && is.null(destination)) {
       destination <- sqlite_new_compute_name(con)
     }
@@ -829,7 +845,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         anchor, private_unique_indexes, "unique_indexes", call
       )
     }
-    create_temporary <- temporary || publish
+    create_temporary <- temporary || publish_temp
     create_unique_indexes <- if (deferred_indexes) list() else unique_indexes
     create_indexes <- if (deferred_indexes) list() else indexes
     if (pronoun_output) {
@@ -885,7 +901,8 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     ))
     if (publish) {
       destination <- sqlite_publish_destination(
-        con, destination, requested, legacy, unique_indexes, indexes
+        con, destination, requested, publish_schema, legacy,
+        unique_indexes, indexes
       )
     }
     table_sql <- as.character(destination)

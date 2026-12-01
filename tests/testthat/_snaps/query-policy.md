@@ -55,7 +55,7 @@
       sqlite_compute_name_resolves
       sqlite_create_compute_indexes
       sqlite_new_compute_name
-      sqlite_plan_temp_destination
+      sqlite_plan_destination
       sqlite_pragma_sources_clear
       sqlite_publish_destination
       sqlite_rename_empty_columns
