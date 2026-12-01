@@ -8,7 +8,7 @@ duckdb_share_probe_fixture <- function(env = parent.frame()) {
   saved <- share_dialect_snapshot()
   withr::defer(restore_share_dialect_verdicts(saved), envir = env)
   empty_share_dialect_verdicts()
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  con <- duckdb_test_connection()
   withr::defer(DBI::dbDisconnect(con), envir = env)
   DBI::dbWriteTable(con, "t", data.frame(
     g1 = c("a", "b", "a"), g2 = c("x", "x", "y"), v = c(1, 2, 3)
@@ -152,12 +152,10 @@ test_that("a read-only DuckDB file database is asked its dialect", {
   withr::defer(restore_share_dialect_verdicts(saved))
   empty_share_dialect_verdicts()
   path <- withr::local_tempfile(fileext = ".duckdb")
-  writer <- DBI::dbConnect(duckdb::duckdb(path, shared_home = FALSE))
+  writer <- duckdb_test_connection(dbdir = path)
   DBI::dbWriteTable(writer, "t", data.frame(g = c("a", "b"), v = c(1, 3)))
   DBI::dbDisconnect(writer, shutdown = TRUE)
-  con <- DBI::dbConnect(
-    duckdb::duckdb(path, read_only = TRUE, shared_home = FALSE)
-  )
+  con <- duckdb_test_connection(dbdir = path, read_only = TRUE)
   withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
   result <- dplyr::collect(summarize_with_margins(
     dplyr::tbl(con, "t"), s = sum(v), p = share_of_total(s),
