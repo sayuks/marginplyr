@@ -148,7 +148,9 @@ test_that("a cancellation pending at exit is delivered after restoration", {
     suspendInterrupts = function(expr) {
       deliver()
       depth <<- depth + 1L
-      on.exit(depth <<- depth - 1L)
+      on.exit({
+        depth <<- depth - 1L
+      })
       base::suspendInterrupts(expr)
     }
   ), parent = environment(renderer))
