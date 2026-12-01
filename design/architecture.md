@@ -641,11 +641,12 @@ it:
   option changed, or a savepoint open in the caller's transaction, after the
   call. `sqlite_publish_destination()` holds its `tryCatch(finally = )` the
   same way, calling `tryCatch()` inside `suspendInterrupts()`.
-- **The state belongs to a live frame and nothing is restored on exit.** A
-  reader derives it from the frames that are live. The recording scope
-  (ADR 0027, *ownership follows live recording frames*) and an invocation's
-  `invoking` status (ADR 0037, amendment for #1871) are held this way, because
-  the code between entry and exit must stay interruptible.
+- **The state belongs to a live frame.** A reader derives it from the frames
+  that are live. The recording scope (ADR 0027, *ownership follows live
+  recording frames*) and an invocation's `invoking` status (ADR 0037,
+  amendment for #1871) are held this way, because the code between entry and
+  exit must stay interruptible. `with_sent_query()`'s exit store of a terminal
+  status is an attempt the reader does not depend on.
 
 Every other exit action is an attempt, and no comment or contract says more
 of it: the warning replays in `summarize_margin_union()`,
