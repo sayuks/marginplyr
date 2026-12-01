@@ -3591,10 +3591,8 @@ probe_share_dialect <- function(con) {
       }
     }, add = TRUE)
     asked <- con
-    # DuckDB 2.0 invalidates a caller's transaction on the binder error the
-    # string question raises, and has no savepoint to isolate it. A second
-    # connection from the caller's driver reaches the same database; a
-    # simulator executes nothing and has no driver to connect through.
+    # A connection from the caller's driver reaches the same database outside
+    # their transaction. A simulator executes nothing and has no driver.
     if (inherits(con, "duckdb_connection") &&
           !inherits(con, "TestConnection")) {
       private <- tryCatch(
