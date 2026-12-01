@@ -646,8 +646,9 @@ sqlite_with_compute_savepoint <- function(con, destination, code) {
           step <- "release"
           DBI::dbCommit(con, name = savepoint)
         }, error = function(cnd) {
-          # A time limit is accepted here: it ends the call as the cleanup
-          # failure raised below (`design/architecture.md`, *Exit actions and
+          # A time limit is accepted here: re-signalling it would lose the
+          # trigger error and the failed step that the cleanup failure raised
+          # below reports (`design/architecture.md`, *Exit actions and
           # interrupt suspension*).
           cleanup <<- cnd
         })

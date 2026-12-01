@@ -432,8 +432,9 @@ duckdb_duckplyr_macros <- function(catalog) {
   if (!any(candidates) || !isNamespaceLoaded("duckplyr")) {
     return(logical(nrow(catalog)))
   }
-  # A time limit is accepted as the fallback: only a namespace read runs here
-  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
+  # A time limit is accepted as the fallback: only a read of a loaded
+  # namespace runs here (`design/architecture.md`, *Exit actions and
+  # interrupt suspension*).
   macros <- tryCatch(
     utils::getFromNamespace("duckplyr_macros", "duckplyr"),
     error = function(cnd) NULL

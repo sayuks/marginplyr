@@ -6011,9 +6011,9 @@ scope_definition_value <- function(expr, scope, lookup) {
     }
     if (is.null(parent) || is.null(value) || length(key) != 1L ||
           !(is.pairlist(parent[[1L]]) || is.list(parent[[1L]]))) return(NULL)
-    # A time limit is accepted as the fallback: only list assignment runs
-    # here (`design/architecture.md`, *Exit actions and interrupt
-    # suspension*).
+    # A time limit is accepted as the fallback: only list assignment over
+    # static values runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     updated <- tryCatch({
       values <- as.list(parent[[1L]])
       values[[key]] <- value[[1L]]
@@ -6373,8 +6373,9 @@ scope_list_member_index <- function(elements, key, partial = FALSE) {
   } else if (typeof(key) %in% c("integer", "double", "logical") &&
                is.finite(key)) {
     # Index a plain sequence so R handles fractional and invalid positions.
-    # A time limit is accepted as the fallback: only base indexing runs here
-    # (`design/architecture.md`, *Exit actions and interrupt suspension*).
+    # A time limit is accepted as the fallback: only base indexing of static
+    # values runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     tryCatch(seq_along(elements)[[key]], error = function(cnd) NULL)
   }
   if (!is.null(index) && !is.na(index)) index else NULL
