@@ -125,6 +125,24 @@ test_that("a limit formatting a recorded condition reaches the caller", {
   )))
 })
 
+test_that("a limit raised formatting inside a suspension reaches the caller", {
+  local_mocked_s3_method(
+    "conditionMessage", "marginplyr_test_limited_condition",
+    function(c) stop(time_limit_message())
+  )
+  cnd <- structure(
+    list(message = "stored", call = NULL),
+    class = c("marginplyr_test_limited_condition", "warning", "condition")
+  )
+
+  error <- tryCatch(
+    suspendInterrupts(sent_query_condition_message(cnd)),
+    error = identity
+  )
+
+  expect_true(is_time_limit_error(error))
+})
+
 test_that("a limit raised inside the dialect comparison reaches the caller", {
   local_mocked_s3_method(
     "==", "marginplyr_test_limited_number",
