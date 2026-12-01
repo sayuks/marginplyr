@@ -274,9 +274,11 @@ test_that("a limit reading a template evaluator reaches the caller", {
     },
     is_known_package_frame_call = function(...) TRUE
   )
+  # The tracer is evaluated in base's frame, which cannot see the helpers
+  # under an installed check, so it carries the function itself.
   suppressMessages(trace(
     "getExportedValue", where = baseenv(), print = FALSE,
-    tracer = bquote(if (identical(ns, .(package))) expire_time_limit())
+    tracer = bquote(if (identical(ns, .(package))) .(expire_time_limit)())
   ))
   on.exit(suppressMessages(untrace("getExportedValue", where = baseenv())))
 
