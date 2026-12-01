@@ -657,7 +657,9 @@ A suspension covers R's own polls. A wait in R's event loop is outside it, so
 code inside a suspension does not take "nothing was delivered here" as a fact
 about a backend call.
 
-The measurements are in
+`test-exit-actions.R` snapshots the functions that register an exit action or
+change the suspension, so a new one is placed under this section when the
+snapshot moves. The measurements are in
 `investigation/exit-actions-under-pending-interrupts-2026-12-01.md`.
 
 ## Test seams

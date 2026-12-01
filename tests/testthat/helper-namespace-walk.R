@@ -13,6 +13,8 @@
 # `design/architecture.md`'s *Structural gates* section deliberately does not:
 #
 # - `test-data-pronoun.R`, that no function unquotes inside `.data`;
+# - `test-exit-actions.R`, which functions register an exit action or change
+#   interrupt suspension;
 # - `test-grouping-plan.R`, that only `compile_grouping_spec()` reaches the
 #   plan compiler -- the one that decides by deparsing, so it takes the
 #   enumeration and not the visitor;
