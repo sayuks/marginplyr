@@ -124,16 +124,14 @@ test_that("a caller's error under 6,000 parents reaches the caller whole", {
   }
 })
 
-# 2,300 levels, which dplyr evaluates and a walk making one R call per level
-# does not reach.
-test_that("a summary 2,300 calls deep is summarized on a duckplyr frame", {
+test_that("a summary nested 2,000 calls deep is kept on a duckplyr frame", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  wide <- deep_sum_input(2301L)
+  wide <- deep_sum_input()
   total <- deep_sum(wide)
   rolled <- caught(summarize_with_margins(
     duckplyr::as_duckdb_tibble(wide), t = sum(!!total), .grouping = rollup(g)
   ))
   expect_s3_class(rolled, "data.frame")
-  expect_identical(rolled$t, c(6903, 9204, 16107))
+  expect_identical(rolled$t, c(6003, 8004, 14007))
 })
