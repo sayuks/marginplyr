@@ -1,7 +1,9 @@
 # Driver-boundary doubles exercise failure/cleanup paths without a server in
 # CRAN checks. tools/postgres-share-transactions.R owns live transaction values.
 postgres_probe_fixture <- function(active = TRUE, probe = "raises", control = 1,
-                                   fail_command = NULL, probe_warning = FALSE,
+                                   fail_command = NULL,
+                                   fail_message = "transaction control failed",
+                                   probe_warning = FALSE,
                                    probe_latency = function() NULL) {
   skip_if_suggest_absent("RPostgres")
   RPostgres::Postgres()
@@ -20,7 +22,7 @@ postgres_probe_fixture <- function(active = TRUE, probe = "raises", control = 1,
     dbExecute = function(conn, statement, ...) {
       state$statements <- c(state$statements, as.character(statement))
       if (!is.null(fail_command) && startsWith(statement, fail_command)) {
-        stop("transaction control failed")
+        stop(fail_message)
       }
       if (startsWith(statement, "ROLLBACK TO")) state$aborted <- FALSE
       0L
@@ -193,6 +195,29 @@ test_that("a PostgreSQL limit raised establishing isolation is re-signalled", {
 
   expect_true(is_time_limit_error(error))
   expect_length(ls(share_dialect_verdicts), 0L)
+})
+
+# The savepoint statement records what the probe did with a limit raised
+# while it executes: passed it on, not handled it as a failed isolation.
+test_that("a PostgreSQL limit raised by the savepoint is recorded propagated", {
+  saved <- share_dialect_snapshot()
+  on.exit(restore_share_dialect_verdicts(saved), add = TRUE)
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  fixture <- postgres_probe_fixture(
+    fail_command = "SAVEPOINT", fail_message = time_limit_message()
+  )
+
+  error <- tryCatch(
+    postgres_probe_summary(fixture$source), error = identity
+  )
+
+  expect_true(is_time_limit_error(error))
+  expect_length(ls(share_dialect_verdicts), 0L)
+  rows <- last_sent_queries(include_result = FALSE, details = TRUE)
+  savepoint <- rows[rows$purpose == "share_dialect_transaction", ]
+  expect_identical(nrow(savepoint), 1L)
+  expect_identical(savepoint$conditions[[1L]]$handling, "propagated")
 })
 
 test_that("PostgreSQL controls retain their owned completion and conditions", {
