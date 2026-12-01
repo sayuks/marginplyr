@@ -451,7 +451,8 @@ Config/testthat/start-first:
     duckplyr-input,
     auto-name-option-unwind,
     exit-actions,
-    time-limit-recognition
+    time-limit-recognition,
+    catch-all-time-limits
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

@@ -176,6 +176,25 @@ test_that("a PostgreSQL time limit during the question ends the call", {
 })
 
 
+# A limit `R_ProcessEvents()` raises while the savepoint is established, inside
+# the probe's suspension, is R's and not a failed isolation (`design/
+# architecture.md`, *Exit actions and interrupt suspension*); a `stop()` with
+# R's own message stands in for it.
+test_that("a PostgreSQL limit raised establishing isolation is re-signalled", {
+  saved <- share_dialect_snapshot()
+  on.exit(restore_share_dialect_verdicts(saved), add = TRUE)
+  fixture <- postgres_probe_fixture(active = function() {
+    stop(gettext("reached elapsed time limit", domain = "R"))
+  })
+
+  error <- tryCatch(
+    postgres_probe_summary(fixture$source), error = identity
+  )
+
+  expect_true(is_time_limit_error(error))
+  expect_length(ls(share_dialect_verdicts), 0L)
+})
+
 test_that("PostgreSQL controls retain their owned completion and conditions", {
   saved <- share_dialect_snapshot()
   on.exit(restore_share_dialect_verdicts(saved), add = TRUE)

@@ -1293,11 +1293,12 @@ rewrite_language <- function(expr, enter, state = NULL) {
 # `rlang::as_label(expr)`, for an expression as deep as R evaluates.
 # `as_label()` makes several R calls per level of `expr`, so where it fails the
 # label is that of the copy with each part 100 levels down written `...`, which
-# it reaches (ADR 0044's amendment, #1860). Any error falls back, since R gives
-# its stack error a class only from 4.4.0; one the depth did not cause is
-# raised again by the copy's label.
+# it reaches (ADR 0044's amendment, #1860). Any error but R's time limit falls
+# back, since R gives its stack error a class only from 4.2.0; one the depth
+# did not cause is raised again by the copy's label.
 expression_label <- function(expr) {
   tryCatch(rlang::as_label(expr), error = function(cnd) {
+    if (is_time_limit_error(cnd)) stop(cnd)
     rlang::as_label(cut_language(expr, 100L))
   })
 }
@@ -1705,6 +1706,8 @@ parsed_language_values <- function(argument) {
   if (is.null(text)) {
     return(NULL)
   }
+  # A time limit is accepted as the fallback: only R's parser runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   parsed <- tryCatch(
     str2expression(paste(text, collapse = "\n")),
     error = function(cnd) NULL
@@ -1718,6 +1721,8 @@ parsed_language_values <- function(argument) {
 # Match syntax without evaluating arguments. Invalid calls retain no matches.
 # Partial-match warnings belong to execution.
 static_matched_arguments <- function(expr, definition, expand_dots = TRUE) {
+  # A time limit is accepted as the fallback: only `match.call()` runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   tryCatch(
     as.list(suppressWarnings(match.call(
       definition, expr, expand.dots = expand_dots, envir = emptyenv()

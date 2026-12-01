@@ -432,6 +432,8 @@ duckdb_duckplyr_macros <- function(catalog) {
   if (!any(candidates) || !isNamespaceLoaded("duckplyr")) {
     return(logical(nrow(catalog)))
   }
+  # A time limit is accepted as the fallback: only a namespace read runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   macros <- tryCatch(
     utils::getFromNamespace("duckplyr_macros", "duckplyr"),
     error = function(cnd) NULL
@@ -469,7 +471,7 @@ duckdb_stored_macros <- function(macros) {
       "FROM duckdb_functions() WHERE function_type = 'macro'",
       "AND database_name = current_database()"
     ))
-  }, error = function(cnd) NULL)
+  }, error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 # Resolve one captured multipart name against catalog-only metadata. DuckDB's

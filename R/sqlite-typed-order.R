@@ -375,13 +375,15 @@ sqlite_compute_name_resolves <- function(con, table, conservative = FALSE) {
   # R delivers a time limit as an unclassed error, which the conservative arm
   # would read as a resolving name, clearing the limit for the rest of
   # compute() (#1805). Suspended, a limit or an interrupt reaches the caller
-  # after the probe instead.
+  # after the probe instead, and a limit delivered inside the suspension
+  # regardless is re-signalled.
   suspendInterrupts(tryCatch({
     # Preparing EXPLAIN also resolves eponymous virtual tables, whose names
     # need not appear in any SQLite schema catalog.
     DBI::dbGetQuery(con, paste("EXPLAIN SELECT 1 FROM", quoted), n = 1L)
     TRUE
   }, error = function(cnd) {
+    if (is_time_limit_error(cnd)) stop(cnd)
     # A view can resolve successfully but fail to prepare its own input.
     if (identical(conditionMessage(cnd), paste0("no such table: ", table))) {
       return(FALSE)
@@ -399,7 +401,7 @@ sqlite_virtual_sources_clear <- function(con, sources, virtual_reads) {
     # read here as a failed probe would be reported as an unsafe overwrite.
     probe <- suspendInterrupts(tryCatch(
       DBI::dbGetQuery(con, paste("EXPLAIN SELECT * FROM", source)),
-      error = function(cnd) NULL
+      error = function(cnd) unless_time_limit(cnd, NULL)
     ))
     # VOpen carries the virtual table object, shared by prepared statements.
     id <- probe$p4[probe$opcode == "VOpen"]
@@ -644,6 +646,9 @@ sqlite_with_compute_savepoint <- function(con, destination, code) {
           step <- "release"
           DBI::dbCommit(con, name = savepoint)
         }, error = function(cnd) {
+          # A time limit is accepted here: it ends the call as the cleanup
+          # failure raised below (`design/architecture.md`, *Exit actions and
+          # interrupt suspension*).
           cleanup <<- cnd
         })
       }

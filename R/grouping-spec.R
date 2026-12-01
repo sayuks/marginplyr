@@ -389,6 +389,9 @@ is_captured_grouping_quosure <- function(written, captured) {
 
 # Defuse a non-active binding, retaining its raw syntax and captured scope.
 capture_grouping_binding <- function(expr, env) {
+  # A time limit is accepted as the fallback: only defusal of a plain binding
+  # runs here (`design/architecture.md`, *Exit actions and interrupt
+  # suspension*).
   tryCatch(list(
     written = list(rlang::eval_bare(rlang::call2(base::substitute, expr), env)),
     quo = rlang::eval_bare(rlang::call2(rlang::enquo0, expr), env)
@@ -490,7 +493,7 @@ grouping_spec_call <- function(x, kind) {
   if (is.null(rule)) {
     return(NULL)
   }
-  args <- tryCatch(x$args, error = function(cnd) NULL)
+  args <- tryCatch(x$args, error = function(cnd) unless_time_limit(cnd, NULL))
   if (!is.list(args) || !all(vapply(args, rlang::is_quosure, logical(1)))) {
     return(NULL)
   }

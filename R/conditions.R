@@ -106,6 +106,16 @@ is_time_limit_error <- function(cnd) {
   }, logical(1)))
 }
 
+# `value`, what a catch-all handler reads a caught `cnd` as, unless `cnd` is
+# R's time limit, which is re-signalled unchanged so the caller's bound still
+# holds. `value` is evaluated only when it is returned.
+unless_time_limit <- function(cnd, value) {
+  if (is_time_limit_error(cnd)) {
+    stop(cnd)
+  }
+  value
+}
+
 # Whether a failure is tidyselect refusing a predicate for want of column
 # types. The whole chain is read for the reason `condition_chain()` above
 # gives: a predicate written under a selection helper is refused one level in.

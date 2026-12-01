@@ -240,7 +240,7 @@ abort_invalid_grouping_spec <- function() {
 # which is where ADR 0015 puts the line -- the guard above says what it is, in
 # marginplyr's words.
 grouping_spec_kind <- function(spec) {
-  tryCatch(spec$type, error = function(cnd) NULL)
+  tryCatch(spec$type, error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 normalize_grouping_input <- function(.data, by_quo) {
@@ -691,6 +691,8 @@ selection_c_args <- function(args, env) {
   # Embed the primitive so substitution cannot read a caller's list binding.
   # An ordinary binding named ... need not be an R dots binding.
   probe <- as.call(list(base::list, quote(...)))
+  # A time limit is accepted as the fallback: only `substitute()` runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   captured <- tryCatch(
     do.call(base::substitute, list(probe, env)),
     error = function(cnd) NULL
@@ -1983,7 +1985,7 @@ check_ambiguous_nested_name <- function(arg, parent, rule, data_vars) {
   # Read the binding of the unwrapped name even when the caller masks `(`.
   value <- tryCatch(
     rlang::eval_tidy(expr, env = env),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   if (!inherits(value, "margin_grouping_spec")) {
     return(invisible(NULL))
@@ -3681,6 +3683,9 @@ holds_grouping_spec_function <- function(frame) {
   readable <- !rlang::env_binding_are_lazy(frame, names) &
     !rlang::env_binding_are_active(frame, names)
   for (name in names[readable]) {
+    # A time limit is accepted as the fallback: only a read of a plain
+    # binding runs here (`design/architecture.md`, *Exit actions and
+    # interrupt suspension*).
     value <- tryCatch(
       get(name, envir = frame, inherits = FALSE),
       error = function(cnd) NULL

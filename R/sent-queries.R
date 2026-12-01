@@ -88,7 +88,7 @@ sent_query_condition_message <- function(cnd) {
           }
         }
       ),
-      error = function(cnd) fallback
+      error = function(cnd) unless_time_limit(cnd, fallback)
     ),
     # Bare signals use these local exits rather than a caller's restarts.
     muffleWarning = function() fallback,
@@ -147,6 +147,8 @@ render_sent_query_sql <- function(query, entry) {
           } else if (inherits(cnd, "warning")) {
             record_sent_query_condition(entry, cnd, "render", "suppressed")
             invokeRestart("muffleWarning")
+          } else if (is_time_limit_error(cnd)) {
+            record_sent_query_condition(entry, cnd, "render", "propagated")
           } else if (inherits(cnd, "error")) {
             record_sent_query_condition(entry, cnd, "render", "handled")
             invokeRestart("sent_query_render_unavailable")

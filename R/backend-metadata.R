@@ -138,6 +138,9 @@ dtplyr_standard_method_promise <- function(name, registry, expected, home) {
   if (!is.function(delayed_env) || !is.function(delayed_expr)) {
     return(FALSE)
   }
+  # A time limit is accepted as the fallback: only rlang's promise readers
+  # and namespace reads run here (`design/architecture.md`, *Exit actions and
+  # interrupt suspension*).
   tryCatch({
     wrapper <- delayed_env(registry, as.name(name))
     expr <- delayed_expr(registry, as.name(name))
@@ -326,7 +329,7 @@ dtplyr_join_set_types_match <- function(step, env = step[["env"]]) {
       unname(vapply(left, typeof, character(1))),
       unname(vapply(right, typeof, character(1)))
     )
-  }, error = function(...) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
 }
 
 # A subset preserves metadata when `j` names existing columns or is literal

@@ -677,6 +677,20 @@ consume a limit therefore recognises the delivered condition with
 `is_time_limit_error()` and re-signals it; `probe_share_dialect_answer()`'s
 handlers do (#1872).
 
+A catch-all handler in `R/` whose reading of a caught error lets the call go
+on -- a fallback value, a verdict -- recognises a limit and re-signals it, or
+its comment accepts the limit (#1873); `unless_time_limit()` is that
+recognition for a handler returning a value. What decides is what the guarded
+call runs.
+Where that is code marginplyr does not choose -- a database driver, a
+caller's expression, binding or method -- the call may be what is slow, so the
+limit is expected to land there and is re-signalled, inside a suspension or
+out of one. Where it runs only code marginplyr fixes -- R's
+parser, `match.call()`, a namespace read -- a limit lands there only by
+expiring within that step, and the comment says which code that is. A handler
+whose reading ends the call regardless -- it re-raises what it caught, raises
+its own error with it as `parent`, or leads to a refusal -- needs neither.
+
 `test-exit-actions.R` snapshots the functions that register an exit action or
 change the suspension, so a new one is placed under this section when the
 snapshot moves. The measurements are in
