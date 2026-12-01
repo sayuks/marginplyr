@@ -456,7 +456,8 @@ Config/testthat/start-first:
     dtplyr-raw-complex-nesting,
     duckdb-share-probe,
     arrow-partition-overwrite,
-    dtplyr-nest-by-collected-keys
+    dtplyr-nest-by-collected-keys,
+    duckdb-dynamic-pivot-probe
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
