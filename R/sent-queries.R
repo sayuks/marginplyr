@@ -1,23 +1,29 @@
 # The latest outer call's state. Nested states live only in their call frames.
 sent_queries <- new.env(parent = emptyenv())
 
-# Finds the innermost tracked call whose recording lifetime has begun. Only
-# package frames own the local slot; an identically named caller promise must
-# not be inspected or forced. No calling frame is retained in the record.
-active_sent_query_scope <- function() {
+# The values the local slot `name` holds in live package frames, outermost
+# first. Only package frames own a slot; an identically named caller promise
+# must not be inspected or forced. No calling frame is retained in the record.
+live_sent_query_slots <- function(name) {
   frames <- sys.frames()
-  namespace <- environment(active_sent_query_scope)
-  for (index in rev(seq_along(frames))) {
+  namespace <- environment(live_sent_query_slots)
+  slots <- list()
+  for (index in seq_along(frames)) {
     fn <- sys.function(index)
     if (is.function(fn) && identical(environment(fn), namespace)) {
-      scope <- get0("sent_query_scope", envir = frames[[index]],
-                    inherits = FALSE)
-      if (is.environment(scope)) {
-        return(scope)
+      slot <- get0(name, envir = frames[[index]], inherits = FALSE)
+      if (!is.null(slot)) {
+        slots[[length(slots) + 1L]] <- slot
       }
     }
   }
-  NULL
+  slots
+}
+
+# Finds the innermost tracked call whose recording lifetime has begun.
+active_sent_query_scope <- function() {
+  scopes <- Filter(is.environment, live_sent_query_slots("sent_query_scope"))
+  if (length(scopes) > 0L) scopes[[length(scopes)]]
 }
 
 # Returns the active call's state, or the latest outer call's after unwinding.
@@ -224,6 +230,23 @@ observe_sent_query_resumption <- function(frames, reset) {
   invisible(NULL)
 }
 
+# The record's rows as a reader sees them. A row is `"invoking"` only while
+# the `with_sent_query()` frame holding its entry is live; one whose frame
+# unwound without storing an outcome reads `"unknown"`. The stored rows are
+# left as they are.
+sent_query_rows <- function(record) {
+  rows <- record$rows
+  live <- integer()
+  for (entry in live_sent_query_slots("sent_query_invocation")) {
+    if (identical(entry$record, record)) {
+      live <- c(live, entry$index)
+    }
+  }
+  unwound <- rows$status == "invoking" & !seq_len(nrow(rows)) %in% live
+  rows$status[unwound] <- "unknown"
+  rows
+}
+
 # Observes one owned backend operation without catching or rethrowing it.
 # `expr` is the backend call alone; its existing suppression/catch surrounds
 # this seam and supplies the handling known there. Error handling can be a
@@ -238,11 +261,14 @@ with_sent_query <- function(purpose, query, expr,
   }
   status <- "unknown"
   pending_interrupt <- NULL
-  # Arm finalization before publishing an invocation, and finish its store
-  # before a pending interrupt can leave the exit handler.
+  # Arm finalization before publishing an invocation. A cancellation pending
+  # when this frame exits can leave before the store begins (ADR 0037,
+  # amendment for #1871).
   on.exit(suspendInterrupts({
     entry$record$rows$status[[entry$index]] <- status
   }), add = TRUE)
+  # The entry is read from this live frame by sent_query_rows().
+  sent_query_invocation <- entry # nolint: object_usage_linter.
   entry$record$rows$status[[entry$index]] <- "invoking"
   value <- withCallingHandlers(
     force(expr),
@@ -570,7 +596,7 @@ last_sent_queries <- function(include_result = TRUE, details = FALSE) {
       )
     ))
   }
-  rows <- scope$record$rows
+  rows <- sent_query_rows(scope$record)
   if (!include_result) {
     rows <- rows[rows$purpose != "result", , drop = FALSE]
   }

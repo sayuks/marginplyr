@@ -631,12 +631,20 @@ with interrupts enabled can therefore be left before its first statement, and
 a `suspendInterrupts()` written inside the action is entered too late to
 prevent that.
 
-Where something relies on an exit action having run, the action's frame runs
-inside the suspension: the function calls an inner function as
-`suspendInterrupts(inner())`, and `inner()` registers the action.
-`render_sent_query_sql()`, `probe_share_dialect()` and `dplyr_auto_name()` are
-written this way: a skipped action would leave an option changed, or a
-savepoint open in the caller's transaction, after the call.
+Where something relies on an exit action having run, one of two shapes holds
+it:
+
+- **The action's frame runs inside the suspension.** The function calls an
+  inner function as `suspendInterrupts(inner())`, and `inner()` registers the
+  action. `render_sent_query_sql()`, `probe_share_dialect()` and
+  `dplyr_auto_name()` are written this way: a skipped action would leave an
+  option changed, or a savepoint open in the caller's transaction, after the
+  call.
+- **The state belongs to a live frame and nothing is restored on exit.** A
+  reader derives it from the frames that are live. The recording scope
+  (ADR 0027, *ownership follows live recording frames*) and an invocation's
+  `invoking` status (ADR 0037, amendment for #1871) are held this way, because
+  the code between entry and exit must stay interruptible.
 
 A suspension covers R's own polls. A wait in R's event loop is outside it, so
 code inside a suspension does not take "nothing was delivered here" as a fact

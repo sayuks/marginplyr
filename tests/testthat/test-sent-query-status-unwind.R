@@ -79,3 +79,32 @@ test_that("terminal publication finishes before delivering cancellation", {
     expect_identical(nrow(rows$conditions[[1L]]), 0L)
   })
 })
+
+test_that("an invocation left before its terminal store reads unknown", {
+  # The operation leaves an interrupt pending as it returns, and the exit
+  # handler's `suspendInterrupts()` delivers it on entry, so the terminal store
+  # never runs (`helper-pending-interrupt.R`). The scope is set up directly
+  # because no backend call is needed to reach the store.
+  had <- exists("latest", envir = sent_queries, inherits = FALSE)
+  saved <- sent_queries$latest
+  on.exit({
+    if (had) {
+      sent_queries$latest <- saved
+    } else {
+      rm("latest", envir = sent_queries)
+    }
+  }, add = TRUE)
+  withr::local_options(marginplyr.audit_sql = TRUE)
+  scope <- reset_sent_queries()
+  scope$is_sql <- TRUE
+  shadow <- shadow_pending_interrupt(with_sent_query)
+  caught <- tryCatch(
+    shadow$fn("unwound", dbplyr::sql("SELECT 1"), shadow$pend()),
+    interrupt = identity
+  )
+  expect_s3_class(caught, "interrupt")
+  stored <- scope$record$rows
+  expect_identical(stored$status, "invoking")
+  expect_identical(last_sent_queries(FALSE, TRUE)$status, "unknown")
+  expect_identical(scope$record$rows, stored)
+})
