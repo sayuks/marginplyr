@@ -121,31 +121,43 @@ test_that("cancellation during option restoration finishes cleanup", {
 })
 
 test_that("a cancellation pending at exit is delivered after restoration", {
-  # R can deliver a pending interrupt at a call made outside a suspension.
-  # Polling on entry to the renderer's `options()` and `suspendInterrupts()`
-  # makes that delivery happen at the first such call after the render.
-  poll <- function(fn) {
-    function(...) {
-      Sys.sleep(0)
-      fn(...)
+  # R can deliver a pending interrupt at a call made outside a suspension, but
+  # where it polls differs by platform. These shadows decide delivery instead:
+  # the render leaves an interrupt pending, and the renderer's `options()` and
+  # `suspendInterrupts()` raise it on entry while no `suspendInterrupts()` is
+  # active.
+  pending <- FALSE
+  depth <- 0L
+  deliver <- function() {
+    if (pending && depth == 0L) {
+      pending <<- FALSE
+      rlang::interrupt()
     }
   }
   renderer <- render_sent_query_sql
   environment(renderer) <- list2env(list(
     withRestarts = function(...) {
       value <- base::withRestarts(...)
-      rlang::interrupt()
+      pending <<- TRUE
       value
     },
-    options = poll(base::options),
-    suspendInterrupts = poll(base::suspendInterrupts)
+    options = function(...) {
+      deliver()
+      base::options(...)
+    },
+    suspendInterrupts = function(expr) {
+      deliver()
+      depth <<- depth + 1L
+      on.exit(depth <<- depth - 1L)
+      base::suspendInterrupts(expr)
+    }
   ), parent = environment(renderer))
   query <- dplyr::summarize(dbplyr::lazy_frame(v = 1), total = sum(v))
   withr::local_options(rlib_warning_verbosity = "default")
   # The query renders without a condition, so no row is ever read.
   caught <- tryCatch({
     renderer(query, entry = NULL)
-    Sys.sleep(0)
+    deliver()
   }, interrupt = identity)
   expect_s3_class(caught, "interrupt")
   expect_identical(getOption("rlib_warning_verbosity"), "default")
