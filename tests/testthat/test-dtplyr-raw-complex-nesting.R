@@ -1,0 +1,133 @@
+# A raw or complex column reaches the union of a dtplyr nesting call's
+# expanded rows, which data.table's `funion()` refuses by type (#1879).
+
+# Outer keys as a plain tibble and each cell as a tibble, so a dtplyr result
+# and the local result compare as values; dtplyr cells are data.tables. Rows
+# are put in key order: within a grouping set dtplyr returns keys sorted and
+# the local path in order of appearance, which this issue does not concern.
+nesting_values <- function(result) {
+  result <- dplyr::collect(result)
+  result <- tibble::as_tibble(dplyr::ungroup(result))
+  result$data <- lapply(result$data, tibble::as_tibble)
+  result[vctrs::vec_order(result[setdiff(names(result), "data")]), ]
+}
+
+raw_complex_payloads <- function() {
+  list(
+    raw = as.raw(1:3),
+    complex = complex(real = 1:3, imaginary = 3:1)
+  )
+}
+
+test_that("dtplyr nesting takes a raw or complex payload under two sets", {
+  skip_if_suggest_absent("dtplyr")
+  for (type in names(raw_complex_payloads())) {
+    df <- data.frame(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5))
+    df$z <- raw_complex_payloads()[[type]]
+    for (verb in list(nest_with_margins, nest_by_with_margins)) {
+      expect_identical(
+        nesting_values(verb(dtplyr::lazy_dt(df), .grouping = rollup(g))),
+        nesting_values(verb(df, .grouping = rollup(g))),
+        info = type
+      )
+    }
+  }
+})
+
+test_that("dtplyr nesting returns the issue's raw cells", {
+  skip_if_suggest_absent("dtplyr")
+  df <- data.frame(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5), z = as.raw(1:3))
+  result <- dplyr::collect(
+    nest_with_margins(dtplyr::lazy_dt(df), .grouping = rollup(g))
+  )
+  expect_identical(result$g, c("a", "b", "Total"))
+  expect_identical(
+    lapply(result$data, function(cell) cell$z),
+    list(as.raw(c(1L, 3L)), as.raw(2L), as.raw(1:3))
+  )
+})
+
+test_that("dtplyr nesting takes a raw or complex payload under a kept cube", {
+  skip_if_suggest_absent("dtplyr")
+  for (type in names(raw_complex_payloads())) {
+    df <- data.frame(
+      g = c("a", "b", "a"), h = c("x", "x", "y"), v = c(1.5, 2.5, 3.5)
+    )
+    df$z <- raw_complex_payloads()[[type]]
+    for (verb in list(nest_with_margins, nest_by_with_margins)) {
+      expect_identical(
+        nesting_values(
+          verb(dtplyr::lazy_dt(df), .grouping = cube(g, h), .keep = TRUE)
+        ),
+        nesting_values(verb(df, .grouping = cube(g, h), .keep = TRUE)),
+        info = type
+      )
+    }
+  }
+})
+
+test_that("dtplyr nesting takes a complex dimension under the default label", {
+  skip_if_suggest_absent("dtplyr")
+  df <- data.frame(
+    z = complex(real = 1:3), g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5)
+  )
+  for (verb in list(nest_with_margins, nest_by_with_margins)) {
+    expect_identical(
+      nesting_values(verb(dtplyr::lazy_dt(df), .grouping = rollup(z))),
+      nesting_values(verb(df, .grouping = rollup(z)))
+    )
+  }
+})
+
+test_that("dtplyr nesting keeps the native union for other columns", {
+  skip_if_suggest_absent("dtplyr")
+  dt_call <- utils::getFromNamespace("dt_call", "dtplyr")
+  rendered <- function(df) {
+    step <- nest_with_margins(
+      dtplyr::lazy_dt(df), .grouping = cube(g, h), .keep = TRUE
+    )
+    paste(deparse(dt_call(step)), collapse = "\n")
+  }
+  df <- data.frame(g = c("a", "b"), h = c("x", "y"), v = c(1.5, 2.5))
+  expect_match(rendered(df), "funion(", fixed = TRUE)
+  expect_no_match(rendered(df), "bind_dtplyr_margin_rows", fixed = TRUE)
+  df$z <- complex(real = 1:2)
+  expect_no_match(rendered(df), "funion(", fixed = TRUE)
+})
+
+test_that("bound dtplyr branches still refuse disagreeing column classes", {
+  # No public call builds disagreeing branches since #427, so the check that
+  # `funion()` made is exercised on the replacement directly.
+  skip_if_suggest_absent("dtplyr")
+  x <- data.table::data.table(g = "a", z = as.raw(1))
+  expect_error(
+    bind_dtplyr_margin_rows(x, data.table::data.table(g = 1, z = as.raw(2))),
+    "class of column `g`", fixed = TRUE
+  )
+  expect_error(
+    bind_dtplyr_margin_rows(x, data.table::data.table(z = as.raw(2), g = "b")),
+    "column names or order", fixed = TRUE
+  )
+  expect_identical(
+    nrow(bind_dtplyr_margin_rows(
+      data.table::data.table(g = factor("a"), n = 1L),
+      data.table::data.table(g = "b", n = 2)
+    )),
+    2L
+  )
+})
+
+test_that("dtplyr expansion keeps data.table's raw and complex refusal", {
+  skip_if_suggest_absent("dtplyr")
+  for (type in names(raw_complex_payloads())) {
+    df <- data.frame(g = c("a", "b", "a"))
+    df$z <- raw_complex_payloads()[[type]]
+    expect_error(
+      dplyr::collect(
+        expand_with_margins(dtplyr::lazy_dt(df), .grouping = rollup(g))
+      ),
+      paste0("unsupported column type found in x or y: [", type, "]"),
+      fixed = TRUE
+    )
+  }
+})
