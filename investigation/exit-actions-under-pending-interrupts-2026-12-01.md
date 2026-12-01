@@ -11,9 +11,8 @@ wrote this note. Each section says which.
 
 ## What R does
 
-Established by the triage session, from experiment scripts that were not
-committed and are summarized in the plan comment on #1871, except where #1872's
-triage is named.
+Established by the triage session and summarized in the plan comment on #1871,
+except where #1872's triage is named.
 
 | Fact | Evidence |
 | --- | --- |
