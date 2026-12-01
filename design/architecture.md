@@ -634,8 +634,9 @@ prevent that.
 Where something relies on an exit action having run, the action's frame runs
 inside the suspension: the function calls an inner function as
 `suspendInterrupts(inner())`, and `inner()` registers the action.
-`render_sent_query_sql()` and `probe_share_dialect()` are written this way,
-each because its whole body can wait for a cancellation.
+`render_sent_query_sql()`, `probe_share_dialect()` and `dplyr_auto_name()` are
+written this way: a skipped action would leave an option changed, or a
+savepoint open in the caller's transaction, after the call.
 
 A suspension covers R's own polls. A wait in R's event loop is outside it, so
 code inside a suspension does not take "nothing was delivered here" as a fact

@@ -448,7 +448,8 @@ Config/testthat/start-first:
     share-name-binding,
     native-encoding-names,
     unmarked-column-names,
-    duckplyr-input
+    duckplyr-input,
+    auto-name-option-unwind
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
