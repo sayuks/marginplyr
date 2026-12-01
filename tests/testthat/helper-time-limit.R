@@ -25,3 +25,10 @@ catch_time_limited <- function(code) {
     NULL
   }, error = identity)
 }
+
+# R's own message for an expired elapsed limit, in the session's language. A
+# `stop()` with it stands in for a limit `R_ProcessEvents()` delivers inside a
+# suspension, which no test can schedule.
+time_limit_message <- function() {
+  gettext("reached elapsed time limit", domain = "R")
+}

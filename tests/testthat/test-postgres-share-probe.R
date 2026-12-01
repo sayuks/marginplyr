@@ -184,7 +184,7 @@ test_that("a PostgreSQL limit raised establishing isolation is re-signalled", {
   saved <- share_dialect_snapshot()
   on.exit(restore_share_dialect_verdicts(saved), add = TRUE)
   fixture <- postgres_probe_fixture(active = function() {
-    stop(gettext("reached elapsed time limit", domain = "R"))
+    stop(time_limit_message())
   })
 
   error <- tryCatch(

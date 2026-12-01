@@ -2412,7 +2412,7 @@ test_that("a limit raised inside the dialect question reaches the caller", {
   )
   untrace_question <- trace_share_question(
     "RSQLite", "SQLiteConnection",
-    function() stop(gettext("reached elapsed time limit", domain = "R"))
+    function() stop(time_limit_message())
   )
   on.exit(untrace_question(), add = TRUE)
 
@@ -2443,7 +2443,7 @@ test_that("a limit raised building a dialect question reaches the caller", {
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   local_mocked_bindings(
     tbl = function(...) {
-      stop(gettext("reached elapsed time limit", domain = "R"))
+      stop(time_limit_message())
     },
     .package = "dplyr"
   )

@@ -21,10 +21,6 @@ slow_spec <- function(read) {
   )
 }
 
-time_limit_message <- function() {
-  gettext("reached elapsed time limit", domain = "R")
-}
-
 test_that("a limit reading a specification's kind reaches the caller", {
   spec <- slow_spec(expire_time_limit)
 
