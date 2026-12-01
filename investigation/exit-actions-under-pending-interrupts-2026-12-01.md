@@ -70,7 +70,7 @@ against main `5df8ac66`:
 
 ## Not run
 
-- Windows, in either session.
+- Windows.
 - A real PostgreSQL server for the skipped cleanup. What a dangling savepoint
   leaves in a caller's transaction is reasoned, not run; if the control
   question itself raised, the transaction is left aborted.
