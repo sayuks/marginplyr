@@ -1,5 +1,6 @@
 # A duckplyr frame is a data frame, so it takes the local path, where a Margin
-# verb computes in R through duckplyr's dplyr methods. The two refusals below
+# verb computes in R through duckplyr's dplyr methods and evaluates every
+# summary with dplyr's data-frame method (ADR 0044). The two refusals below
 # point at `duckplyr::as_tbl()` where that path cannot serve; the converted
 # table is an ordinary DuckDB input.
 
@@ -64,8 +65,7 @@ duckplyr_dd_call <- function(expr, env) {
 # duckplyr will refuse to materialize cannot be asked in advance, and its
 # condition has no class of its own, so its origin is read from the backtrace
 # rlang recorded when it was raised: the innermost frame outside rlang and cli
-# is duckplyr's own. A summary's error passes through duckplyr's frames too,
-# but dplyr raises it.
+# is duckplyr's own.
 with_duckplyr_prudence <- function(.data, call, expr) {
   if (!inherits(.data, "prudent_duckplyr_df")) {
     return(expr)
