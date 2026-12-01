@@ -1,5 +1,5 @@
-# A catch-all handler whose guarded call runs code marginplyr does not choose
-# re-signals R's time limit rather than reading it as its answer
+# A catch-all handler whose guarded call runs another package's or the
+# caller's code re-signals R's time limit rather than reading it as its answer
 # (`design/architecture.md`, *Exit actions and interrupt suspension*). The
 # handlers sit below any verb a test could make slow at a chosen statement, so
 # each is reached directly, with the limit expiring inside its guarded call:
