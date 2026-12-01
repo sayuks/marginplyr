@@ -1,11 +1,12 @@
 # A catch-all handler whose guarded call runs code marginplyr does not choose
 # re-signals R's time limit rather than reading it as its answer
-# (`design/architecture.md`, *Exit actions and interrupt suspension*). The handlers sit below any verb a test could make slow at a
-# chosen statement, so each is reached directly, with the limit expiring inside
-# its guarded call: through `catch_time_limited()` where the site runs
-# unsuspended, and, where it runs inside a suspension that already defers a
-# polled limit, through a `stop()` with R's own message standing in for one
-# `R_ProcessEvents()` delivers there.
+# (`design/architecture.md`, *Exit actions and interrupt suspension*). The
+# handlers sit below any verb a test could make slow at a chosen statement, so
+# each is reached directly, with the limit expiring inside its guarded call:
+# through `catch_time_limited()` where the site runs unsuspended, and, where
+# it runs inside a suspension that already defers a polled limit, through a
+# `stop()` with R's own message standing in for one `R_ProcessEvents()`
+# delivers there.
 
 # A specification whose `$` runs `read` on every access.
 slow_spec <- function(read) {
