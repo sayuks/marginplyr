@@ -2,8 +2,8 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # On a duckplyr frame an unnamed summary switches every summary of the call
 # from DuckDB's evaluation to R's (#1880).
-if (!all(vapply(c("duckplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
-# cand-2: on a duckplyr frame, leaving one summary unnamed changes the value and
+if (!all(nzchar(vapply(c("duckplyr"), function(p) system.file(package = p), "")))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
+# On a duckplyr frame, leaving one summary unnamed changes the value and
 # type of every summary in the call. Native duckplyr summarise() translates an
 # unnamed summary exactly as a named one; marginplyr wraps an unnamed local
 # summary in a `..marginplyr_summary_<i>()` binding (wrap_assigned_local_summaries,

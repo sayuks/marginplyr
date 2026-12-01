@@ -2,7 +2,7 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # On dtplyr the nesting verbs refuse a complex dimension under the default
 # label (a comment on #1879).
-if (!all(vapply(c("dtplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("dtplyr not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("dtplyr", "tidyr"), function(p) system.file(package = p), "")))) { cat("dtplyr, tidyr not installed; nothing run.\n"); quit(status = 0L) }
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressPackageStartupMessages({library(dplyr); library(dtplyr)})
 cat("marginplyr", format(utils::packageVersion("marginplyr")), " dtplyr", format(packageVersion("dtplyr")), " data.table", format(packageVersion("data.table")), "\n")

@@ -3,12 +3,12 @@
 # Rejected candidate: on SQLite a rollup over a volatile lazy input reads the
 # source once per grouping set, so subtotals and the grand total differ
 # (#919, #1707; the database guide documents the per-set read).
-if (!all(vapply(c("RSQLite", "DBI"), requireNamespace, logical(1), quietly = TRUE))) { cat("RSQLite, DBI not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("RSQLite", "DBI", "duckdb"), function(p) system.file(package = p), "")))) { cat("RSQLite, DBI, duckdb not installed; nothing run.\n"); quit(status = 0L) }
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressMessages({library(dplyr); library(dbplyr); library(DBI)})
 df <- data.frame(id = 1:200, a = rep(c("p", "q"), 100))
 check <- function(label, con, rnd) {
-  force(con); library(DBI)
+  force(con)
   DBI::dbWriteTable(con, "t", df)
   up <- tbl(con, "t") |> mutate(r = sql(rnd))
   s <- summarize_with_margins(up, s = sum(r), .grouping = rollup(a), .margin_label = "ALL") |> collect() |> as.data.frame()
@@ -23,4 +23,4 @@ check <- function(label, con, rnd) {
 }
 set.seed(1)
 check("SQLite", DBI::dbConnect(RSQLite::SQLite(), ":memory:"), "abs(random()) % 1000")
-check("DuckDB", DBI::dbConnect(duckdb::duckdb(), shared_home = FALSE), "floor(random() * 1000)::int")
+check("DuckDB", DBI::dbConnect(duckdb::duckdb(shared_home = FALSE)), "floor(random() * 1000)::int")

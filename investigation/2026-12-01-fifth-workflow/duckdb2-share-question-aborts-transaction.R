@@ -3,15 +3,14 @@
 # On DuckDB 2 the first share request inside a caller's transaction aborts it
 # (#1877). Older DuckDB libraries are read from the package cache directory
 # and skipped where absent.
-if (!all(vapply(c("duckdb", "DBI"), requireNamespace, logical(1), quietly = TRUE))) { cat("duckdb, DBI not installed; nothing run.\n"); quit(status = 0L) }
-# Candidate 1: on DuckDB 2.0.x, the first share request of a session made inside
+if (!all(nzchar(vapply(c("duckdb", "DBI"), function(p) system.file(package = p), "")))) { cat("duckdb, DBI not installed; nothing run.\n"); quit(status = 0L) }
+# On DuckDB 2.0.x, the first share request of a session made inside
 # a transaction the caller began with DBI::dbBegin() aborts that transaction.
 # The share is refused ("could not be asked"), and the caller's earlier work in
 # the transaction is discarded by the commit that follows (dbCommit() returns
 # TRUE). DuckDB 1.5.6 leaves the transaction intact and calculates the share.
 #
-# Runs itself once per (duckdb version, arm) in a fresh process:
-#   Rscript cand-1.R
+# Runs itself once per (duckdb version, arm) in a fresh process.
 args <- commandArgs(TRUE)
 if (length(args) == 0L) {
   self <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))

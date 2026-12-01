@@ -3,8 +3,8 @@
 # On dtplyr the nesting verbs refuse a raw or complex column once there are two
 # grouping sets (#1879). The finder's key and dimension arms are kept; #1879
 # files the payload column.
-if (!all(vapply(c("dtplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("dtplyr not installed; nothing run.\n"); quit(status = 0L) }
-# Candidate 1: a complex or raw payload column makes both nesting verbs fail
+if (!all(nzchar(vapply(c("dtplyr", "tidyr"), function(p) system.file(package = p), "")))) { cat("dtplyr, tidyr not installed; nothing run.\n"); quit(status = 0L) }
+# A complex or raw payload column makes both nesting verbs fail
 # on a dtplyr step, although native tidyr::nest() on the same step (and
 # collect() + dplyr::nest_by(), the nest_by reference) nests it.
 suppressMessages(pkgload::load_all(".", quiet = TRUE))

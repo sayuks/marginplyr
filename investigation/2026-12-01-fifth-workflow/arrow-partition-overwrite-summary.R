@@ -2,7 +2,7 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # A summary over an Arrow Dataset query that overwrites a partition column
 # returns the partition's stored values (#1875).
-if (!all(vapply(c("arrow"), requireNamespace, logical(1), quietly = TRUE))) { cat("arrow not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("arrow"), function(p) system.file(package = p), "")))) { cat("arrow not installed; nothing run.\n"); quit(status = 0L) }
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressMessages({library(dplyr); library(arrow)})
 # A hive-partitioned Parquet Dataset whose partition column `yr` is overwritten by the caller's own mutate().

@@ -2,7 +2,7 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # On dtplyr nest_by_with_margins() refuses a raw or list-based key that the
 # collected frame groups (#1883).
-if (!all(vapply(c("dtplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("dtplyr not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("dtplyr"), function(p) system.file(package = p), "")))) { cat("dtplyr not installed; nothing run.\n"); quit(status = 0L) }
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressPackageStartupMessages({library(dplyr); library(dtplyr)})
 cat("marginplyr", format(utils::packageVersion("marginplyr")), " dtplyr", format(packageVersion("dtplyr")), " data.table", format(packageVersion("data.table")), "\n")
@@ -26,4 +26,3 @@ cat("\n##### list-based keys that dplyr groups (numeric_version, one grouping se
 dfv <- data.frame(g = c("a", "b", "a")); dfv$k <- numeric_version(c("1.0", "2.0", "1.0"))
 show("reference: collect() then dplyr::nest_by(k)", err(ungroup(dplyr::nest_by(collect(lazy_dt(dfv)), k))))
 show("dtplyr nest_by_with_margins(lazy_dt(dfv), .by = k)", err(ungroup(nest_by_with_margins(lazy_dt(dfv), .by = k))))
-cat("\n##### the caller wrote only the verb and a dtplyr step; the verb collects regardless (?nest_by_with_margins, 'dtplyr inputs')\n")

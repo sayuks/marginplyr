@@ -2,8 +2,8 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # SQLite compute() of a result with a `true` or `false` column is refused when
 # the connection holds an unresolvable view (#1882).
-if (!all(vapply(c("RSQLite", "DBI"), requireNamespace, logical(1), quietly = TRUE))) { cat("RSQLite, DBI not installed; nothing run.\n"); quit(status = 0L) }
-# Candidate 2: SQLite compute() of a Margin result with a Boolean-word column
+if (!all(nzchar(vapply(c("RSQLite", "DBI"), function(p) system.file(package = p), "")))) { cat("RSQLite, DBI not installed; nothing run.\n"); quit(status = 0L) }
+# SQLite compute() of a Margin result with a Boolean-word column
 # (`true`/`false`) fails when the destination's schema holds any stale view
 # (a view whose table was dropped, which SQLite allows), because marginplyr's
 # second step, ALTER TABLE ... RENAME COLUMN, revalidates every view in the schema.

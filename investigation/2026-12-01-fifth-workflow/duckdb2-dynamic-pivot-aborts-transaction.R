@@ -3,8 +3,8 @@
 # On DuckDB 2 the refusal of a dynamic PIVOT input aborts the caller's
 # transaction (#1881). Older DuckDB libraries are read from the package cache
 # directory and skipped where absent.
-if (!all(vapply(c("duckdb", "DBI"), requireNamespace, logical(1), quietly = TRUE))) { cat("duckdb, DBI not installed; nothing run.\n"); quit(status = 0L) }
-# Candidate 1: on DuckDB 2.x the dynamic-PIVOT refusal is discovered by a failing
+if (!all(nzchar(vapply(c("duckdb", "DBI"), function(p) system.file(package = p), "")))) { cat("duckdb, DBI not installed; nothing run.\n"); quit(status = 0L) }
+# On DuckDB 2.x the dynamic-PIVOT refusal is discovered by a failing
 # statement marginplyr sends on the caller's connection, which aborts the caller's
 # DBI transaction (earlier uncommitted work is lost; the refusal's own remedy can no
 # longer run in that transaction). Each arm runs in a fresh process.

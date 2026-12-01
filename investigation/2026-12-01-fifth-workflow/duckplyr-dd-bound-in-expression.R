@@ -2,7 +2,7 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # A summary of a duckplyr frame that binds `dd` itself is refused as an unbound
 # `dd$name()` call (#1878).
-if (!all(vapply(c("duckplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("duckplyr"), function(p) system.file(package = p), "")))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
 # A summary of a duckplyr frame that binds `dd` itself -- a lambda's formal or
 # a local assignment inside the expression -- is refused as an unbound `dd$`
 # call; duckplyr's own summarise() on the same frame evaluates it in R.

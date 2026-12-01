@@ -2,8 +2,8 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # On a duckplyr frame a share switches every summary of the call from DuckDB's
 # evaluation to R's (#1880).
-if (!all(vapply(c("duckplyr"), requireNamespace, logical(1), quietly = TRUE))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
-# cand-1: on a duckplyr frame, adding a share to a summarize_with_margins() call
+if (!all(nzchar(vapply(c("duckplyr"), function(p) system.file(package = p), "")))) { cat("duckplyr not installed; nothing run.\n"); quit(status = 0L) }
+# On a duckplyr frame, adding a share to a summarize_with_margins() call
 # changes the value and type of the other summaries: without the share,
 # duckplyr translates the summaries to DuckDB (as its own summarise() does, and
 # as test-duckplyr-input.R pins for a caller-bound dd); with the share,

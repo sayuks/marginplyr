@@ -2,7 +2,7 @@
 # Run from the repository root: Rscript <this file>. Prints observed behaviour.
 # SQLite compute() into a new persistent table whose creation rebinds a bare
 # source name returns one or zero rows (#1876).
-if (!all(vapply(c("RSQLite", "DBI"), requireNamespace, logical(1), quietly = TRUE))) { cat("RSQLite, DBI not installed; nothing run.\n"); quit(status = 0L) }
+if (!all(nzchar(vapply(c("RSQLite", "DBI"), function(p) system.file(package = p), "")))) { cat("RSQLite, DBI not installed; nothing run.\n"); quit(status = 0L) }
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 suppressMessages({library(DBI); library(dplyr); library(dbplyr); library(RSQLite)})
 # SQLite: the source table lives in an ATTACHed database and is named without a schema (it resolves to aux.t);

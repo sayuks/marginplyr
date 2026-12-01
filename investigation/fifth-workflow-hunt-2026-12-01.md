@@ -27,8 +27,9 @@ was shared:
 | engines | DuckDB 1.5.6 and PostgreSQL 17 under the consumer and call-site matrices the 2026-11-29 hunt ran on DuckDB 2.0.1 and SQLite | Native dbplyr on the same connection and engine version | claude-sonnet-5-5, high | 0 |
 | upstream | A lazy input that is already a pipeline: dbplyr's verbs as the upstream of each Margin verb | `collect()` of the upstream pipeline, then plain dplyr per grain | claude-sonnet-5-5, high | 1 |
 
-Two of the seven first-round candidates named one cause site and were checked
-together, which left six cause groups. Each went to one fresh-context refuter
+Two of the seven first-round candidates, both of the files lane, named one
+cause site (a summary and an expansion over an Arrow Dataset query) and were
+checked together and filed as #1875, which left six cause groups. Each went to one fresh-context refuter
 on a model other than its finder's (claude-fable-5-2 for a candidate found on
 claude-opus-5-5 and for a claim at P2, claude-opus-5-5 for the rest, at high
 effort), which argued that the candidate was not a defect and judged the hits
@@ -62,13 +63,13 @@ missed:
 Each script under `investigation/2026-12-01-fifth-workflow/` is run from the
 repository root, prints the observed behaviour and exits zero. A script that
 needs an optional package says so and runs nothing where it is absent; the two
-`duckdb2-*` scripts start one child process per DuckDB version and skip a
-version the package cache directory does not hold.
+`duckdb2-*` scripts start one child process per DuckDB version and arm, and
+skip a version the package cache directory does not hold.
 
 | Boundary | Established effect | Script | Issue |
 | --- | --- | --- | --- |
-| An Arrow Dataset query in which the caller gave a column the name of a partition field, with no `arrange()`, `head()` or `compute()` after it | `summarise_with_margins()` and `expand_with_margins()` returned the partition's directory values in place of the caller's column, as a dimension, a fixed key, inside a summary and as a carried column. The same call on an Arrow Table and the native per-set composition on the same query returned the caller's values. | `arrow-partition-overwrite-summary.R`, `arrow-partition-overwrite-expansion.R` | [#1875](https://github.com/sayuks/marginplyr/issues/1875) |
-| A summary of a duckplyr frame that calls `dd$name()` on a `dd` the expression binds itself | Refused with "`dd` is not bound" and advice to call `name()` so that DuckDB evaluates it, for a `function` formal, a `dd <- ...` statement and a `for` index. duckplyr's own `summarise()` and the Margin verb on the plain data frame returned the result. | `duckplyr-dd-bound-in-expression.R` | [#1878](https://github.com/sayuks/marginplyr/issues/1878) |
+| An Arrow Dataset query in which the caller gave a column the name of a partition field, with no `arrange()`, `head()` or `compute()` after it | `summarise_with_margins()` and `expand_with_margins()` returned the partition's directory values in place of the caller's column, as a dimension, a fixed key and inside a summary. The same call on an Arrow Table and the native per-set composition on the same query returned the caller's values. | `arrow-partition-overwrite-summary.R`, `arrow-partition-overwrite-expansion.R` | [#1875](https://github.com/sayuks/marginplyr/issues/1875) |
+| A summary of a duckplyr frame that calls `dd$name()` on a `dd` the expression binds itself | Refused with "`dd` is not bound" and advice to call `name()` so that DuckDB evaluates it, for a `function` formal and a `dd <- ...` statement. duckplyr's own `summarise()` and the Margin verb on the plain data frame returned the result. | `duckplyr-dd-bound-in-expression.R` | [#1878](https://github.com/sayuks/marginplyr/issues/1878) |
 
 Both carry `bug` and `ready-for-agent`.
 
@@ -97,10 +98,10 @@ issue body carries the decision and its cost.
 | SQLite `compute()` of a direct result into a new persistent table returned one row for a summary and none for an expansion when creating the table changed what a bare source name resolved to (the source in an attached schema, the destination of the same name in `main`) | Extend #1282's delayed publication to a new persistent destination: fill a private table in the destination's schema and rename it last | One resolution probe and a rename inside a persistent schema; ADR 0031's sentence scoping the rename to a new temp name is amended. Refusing such a destination instead refused three calls that worked, one pinned by `test-sqlite-b-direct-compute.R`. | `sqlite-compute-persistent-rebinds-source.R` | [#1876](https://github.com/sayuks/marginplyr/issues/1876) |
 | On duckdb 2.0.0 and 2.0.1, the first share request of a session made inside a caller's `dbBegin()` transaction sent the share dialect question, whose binder error invalidated the transaction: the share was refused and the caller's earlier work was lost at commit. duckdb 1.5.6 was unaffected. | Ask the question on a private connection to the same driver | One connection opened and closed per unanswered question; a caller's `TEMP MACRO sum` no longer turns the answer into "converts" (#1857's shape from the other side); an ADR 0020 amendment. Bracketing with `SET` of the invalidation policy was visible on a sibling connection and aborted the transaction on 1.5.6. | `duckdb2-share-question-aborts-transaction.R` | [#1877](https://github.com/sayuks/marginplyr/issues/1877) |
 | On a dtplyr step with two or more grouping sets, both nesting verbs failed with data.table's "unsupported column type" for a raw or complex payload column, and for a complex dimension under the default label | Counted, against three earlier notes that had excluded the error as a native limitation: their control was `funion()` of the rows, and the per-set `tidyr::nest()` plus `union_all()` composition ADR 0044 names succeeded. Bind the per-set rows with `rbindlist()` on the nesting path when the input holds such a column. | A second code path on that condition, without `funion()`'s class-agreement check there; it also admits a complex outer key the native composition refuses | `dtplyr-nest-raw-complex-payload.R`, `dtplyr-nest-complex-dimension.R` | [#1879](https://github.com/sayuks/marginplyr/issues/1879) |
-| On a duckplyr frame, a call whose summaries were all named and share-free was computed by duckplyr's DuckDB translation, and the same summaries beside a share or an unnamed summary were computed by R, with other values and types (`any()` over `TRUE` and `NA`, `n_distinct()`, an empty `sum()`, a caller-bound `dd$sum()`) | R evaluates, always: NEWS, the guide and the package's own refusal text name R | `test-duckplyr-input.R`'s pin for a caller-bound `dd` changes from DuckDB's `sum` to the caller's function; a translatable summary is no longer computed by DuckDB; a sentence in ADR 0044 | `duckplyr-share-switches-evaluator.R`, `duckplyr-unnamed-summary-switches-evaluator.R` | [#1880](https://github.com/sayuks/marginplyr/issues/1880) |
+| On a duckplyr frame, a call whose summaries were all named and share-free was computed by duckplyr's DuckDB translation, and the same summaries beside a share or an unnamed summary were computed by R, with other values and types (`any()` over `TRUE` and `NA`, `n_distinct()`, a caller-bound `dd$sum()`) | R evaluates, always: NEWS, the guide and the package's own refusal text name R | `test-duckplyr-input.R`'s pin for a caller-bound `dd` changes from DuckDB's `sum` to the caller's function; a translatable summary is no longer computed by DuckDB; a sentence in ADR 0044 | `duckplyr-share-switches-evaluator.R`, `duckplyr-unnamed-summary-switches-evaluator.R` | [#1880](https://github.com/sayuks/marginplyr/issues/1880) |
 | On duckdb 2.0.0 and 2.0.1, the refusal of a dynamic `PIVOT` input was discovered by sending a statement that fails on the caller's connection, which invalidated a transaction the caller held; the refusal's own advice, `collect()`, then failed | Ask on a private, empty DuckDB database, where a dynamic `PIVOT` raises the same parser error before any catalog lookup | One statement there per typed read of SQL holding the word; the errored `selection_proxy` row leaves the record, so one test pin and #1461's fourth criterion are restated | `duckdb2-dynamic-pivot-aborts-transaction.R` | [#1881](https://github.com/sayuks/marginplyr/issues/1881) |
-| SQLite `compute()` of a result with a `true` or `false` column was refused with SQLite's bare error whenever the connection held a view or trigger SQLite could not resolve, in `temp` or in the destination's schema | Create the destination with its public column names in an explicit column list, so no column is renamed | One read of the anchor's declared types, and package-written DDL where ADR 0031's #826 paragraph delegates creation to dbplyr | `sqlite-compute-boolean-column-stale-view.R` | [#1882](https://github.com/sayuks/marginplyr/issues/1882) |
-| On dtplyr, `nest_by_with_margins()` failed with data.table's `by` refusal for a raw key or a list-based one (`numeric_version`, `blob`, a list column), which the collected frame grouped | Counted for this verb only, whose ADR 0044 reference collects first: collect the step first when a key or dimension is raw or a list | A second code path on that condition. Always collecting first changed unsorted row order and accepted steps the metadata refusal rejects. | `dtplyr-nest-by-raw-or-list-key.R` | [#1883](https://github.com/sayuks/marginplyr/issues/1883) |
+| SQLite `compute()` of a result with a `true` or `false` column was refused with SQLite's bare error whenever the connection held a view SQLite could not resolve, in `temp` or in the destination's schema | Create the destination with its public column names in an explicit column list, so no column is renamed | One read of the anchor's declared types, and package-written DDL where ADR 0031's #826 paragraph delegates creation to dbplyr | `sqlite-compute-boolean-column-stale-view.R` | [#1882](https://github.com/sayuks/marginplyr/issues/1882) |
+| On dtplyr, `nest_by_with_margins()` failed with data.table's `by` refusal for a raw key or a list-based one (`numeric_version`), which the collected frame grouped | Counted for this verb only, whose ADR 0044 reference collects first: collect the step first when a key or dimension is raw or a list | A second code path on that condition. Always collecting first changed unsorted row order and accepted steps the metadata refusal rejects. | `dtplyr-nest-by-raw-or-list-key.R` | [#1883](https://github.com/sayuks/marginplyr/issues/1883) |
 
 All seven carry `bug` and `ready-for-agent`.
 
@@ -121,13 +122,12 @@ all-named, share-free one.
 
 ## Rejected candidates
 
-- On SQLite, a rollup over a volatile lazy input (`slice_sample()`, a
-  `random()` column) returned subtotals that did not add up to the grand total
+- On SQLite, a rollup over a lazy input holding a `random()` column returned
+  subtotals that did not add up to the grand total
   (`sqlite-volatile-input-per-set-read.R`). The database guide says a summary
   reads its source once per grouping set, #919 withdrew the sentence that the
   grouping sets hold the same values, and a caller-written union re-evaluated
-  the input the same way on all three engines. `compute()` first gave one
-  sample.
+  the input the same way on SQLite and DuckDB.
 
 ## Second round
 
@@ -141,8 +141,9 @@ issues the first round had filed:
 | r2part | #1875: Arrow's partition guarantee under the other verbs and other stacked projections | claude-sonnet-5-5, high | 0 |
 | r2dtnest | #1879: dtplyr nesting against the reference that collects first | claude-sonnet-5-5, high | 2 |
 
-All six candidates reproduced. The two of r2dd were one question with two
-triggers and went to one refuter; the complex dimension of r2dtnest had the
+All six candidates reproduced. The two of r2dd, a share and an unnamed summary
+each switching the evaluator, were one question with two triggers, went to one
+refuter and were filed as #1880; the complex dimension of r2dtnest had the
 cause and the replayed repair of #1879 and became a comment there with one more
 acceptance criterion, with no refuter of its own, since the first round's
 refuter had judged that shape. That left four cause groups: two stood and two
@@ -182,13 +183,13 @@ verbs of #1875 reach the partition guarantee.
 - On a sorted PostgreSQL result, `distinct()` was refused because the `ORDER
   BY` names an internal alias outside the select list. #1816 documented the
   `count()` and `summarise()` faces of it.
-- `nest_by_with_margins()` and `nest_with_margins()` on a dtplyr step with a
-  list-column dimension under `.margin_label = NULL` failed with dtplyr's
-  "Invalid input", where `expand_with_margins()` succeeded and `?margin_verbs`
-  says such a dimension accepts a `NULL` label under dtplyr. The r2dtnest
-  refuter saw it outside its candidate; it was not replayed by the coordinator
-  and has no issue.
-- On a zero-row local input the Total share was 1 while its source was 0.
+- `nest_with_margins()` on a dtplyr step with a list-column dimension under
+  `.margin_label = NULL` failed with dtplyr's "Invalid input". The r2dtnest
+  refuter saw it outside its candidate and the coordinator replayed it: native
+  `tidyr::nest()` and `group_by()` on the same step refused the list column
+  with data.table's `by` error, so the refusal is the dependency's.
+  `nest_by_with_margins()` failed the same way, and #1883 covers a list
+  dimension for that verb.
 - `rollup()` written bare with data.table attached resolved to
   `data.table::rollup()`, and the refusal named that correctly.
 

@@ -235,8 +235,7 @@ Filed, open on that date:
   more such statement is that rule. `dbCommit()` returning `TRUE` on an
   invalidated transaction is duckdb's.
 - #1878 `dd$name()` refused on a duckplyr frame although the expression binds
-  `dd`. `quote(dd$f(v))`, a dead branch and `with(list(dd = ...), ...)` stay
-  refused: the walk is static.
+  `dd`. `quote(dd$f(v))` and a dead branch stay refused: the walk is static.
 - #1879 on dtplyr with two or more grouping sets, the nesting verbs refuse a
   raw or complex payload column and a complex dimension under the default
   label. A raw key or dimension stays refused for `nest_with_margins()`, whose
@@ -255,7 +254,4 @@ Filed, open on that date:
 
 Rejected, so not findings: on SQLite a summary over a volatile lazy input
 (`slice_sample()`, `random()`) whose subtotals do not add up to the grand
-total (#919, #1707; the guide documents one read per grouping set); DDL or
-changed rows between building and collecting a lazy result, where the result
-matches the new state or fails as native dbplyr does (ADR 0002's 2026-11-09
-amendment puts schema changes on the caller).
+total (#919, #1707; the guide documents one read per grouping set).
