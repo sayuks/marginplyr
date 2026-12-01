@@ -119,44 +119,48 @@ record_sent_query_condition <- function(entry, cnd, phase, handling) {
 # conditions stay local; the real operation owns delivery and warning
 # conversion under caller settings.
 render_sent_query_sql <- function(query, entry) {
-  # A pending cancellation must see both the saved values and their cleanup;
-  # cleanup itself must finish restoring every option before delivery resumes.
-  suspendInterrupts({
+  # The exit handler restoring the options belongs to `render()`, so it runs
+  # inside the one suspension below and a pending cancellation is delivered
+  # only after every option is restored. A handler on this frame would run
+  # after the suspension ends, and R can deliver the cancellation before that
+  # handler's own `suspendInterrupts()` takes effect.
+  render <- function() {
     old <- options(
       rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
       rlib_message_verbosity = "quiet"
     )
-    on.exit(suspendInterrupts(options(old)), add = TRUE)
-  })
-  # The error branch below would keep a time limit local (#1796); suspended
-  # for the reason `probe_share_dialect_answer()` suspends its question.
-  suspendInterrupts(withRestarts(
-    withCallingHandlers(
-      as.character(dbplyr::sql_render(query)),
-      condition = function(cnd) {
-        if (inherits(cnd, "marginplyr_render_refusal")) {
-          # record_sent_query() removes the row and raises the refusal.
-          NULL
-        } else if (inherits(cnd, "interrupt")) {
-          record_sent_query_condition(entry, cnd, "render", "propagated")
-        } else if (inherits(cnd, "warning")) {
-          record_sent_query_condition(entry, cnd, "render", "suppressed")
-          invokeRestart("muffleWarning")
-        } else if (inherits(cnd, "error")) {
-          record_sent_query_condition(entry, cnd, "render", "handled")
-          invokeRestart("sent_query_render_unavailable")
-        } else if (inherits(cnd, "message")) {
-          invokeRestart("muffleMessage")
-        } else {
-          invokeRestart("sent_query_render_unavailable")
+    on.exit(options(old), add = TRUE)
+    withRestarts(
+      withCallingHandlers(
+        as.character(dbplyr::sql_render(query)),
+        condition = function(cnd) {
+          if (inherits(cnd, "marginplyr_render_refusal")) {
+            # record_sent_query() removes the row and raises the refusal.
+            NULL
+          } else if (inherits(cnd, "interrupt")) {
+            record_sent_query_condition(entry, cnd, "render", "propagated")
+          } else if (inherits(cnd, "warning")) {
+            record_sent_query_condition(entry, cnd, "render", "suppressed")
+            invokeRestart("muffleWarning")
+          } else if (inherits(cnd, "error")) {
+            record_sent_query_condition(entry, cnd, "render", "handled")
+            invokeRestart("sent_query_render_unavailable")
+          } else if (inherits(cnd, "message")) {
+            invokeRestart("muffleMessage")
+          } else {
+            invokeRestart("sent_query_render_unavailable")
+          }
         }
-      }
-    ),
-    sent_query_render_unavailable = function() NA_character_,
-    # Bare signals end only this render, never a caller's condition handler.
-    muffleWarning = function() NA_character_,
-    muffleMessage = function() NA_character_
-  ))
+      ),
+      sent_query_render_unavailable = function() NA_character_,
+      # Bare signals end only this render, never a caller's condition handler.
+      muffleWarning = function() NA_character_,
+      muffleMessage = function() NA_character_
+    )
+  }
+  # The error branch above would keep a time limit local (#1796); suspended
+  # for the reason `probe_share_dialect_answer()` suspends its question.
+  suspendInterrupts(render())
 }
 
 # Prepares a lazy query or literal row and returns its private update handle.
