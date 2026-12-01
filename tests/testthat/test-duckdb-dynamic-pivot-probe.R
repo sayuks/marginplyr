@@ -157,6 +157,11 @@ test_that("other inputs read as before, and only PIVOT text opens a database", {
       audit$status[audit$purpose == "selection_proxy"], "returned",
       label = case
     )
+    # The empty database lacks each table these read.
+    expect_identical(
+      audit$status[audit$purpose == "dynamic_pivot"],
+      rep("errored", input[[3L]]), label = case
+    )
     expect_identical(
       audit$purpose[audit$purpose != "relation_catalog"],
       c(if (input[[3L]]) "dynamic_pivot", "selection_proxy"),

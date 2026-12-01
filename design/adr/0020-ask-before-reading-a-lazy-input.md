@@ -773,7 +773,8 @@ sibling connection because it never binds the caller's objects a second time.
 The statement is a Sent query under ADR 0027, purpose `"dynamic_pivot"`. A
 dynamic `PIVOT` therefore records that row as errored and handled and no
 `selection_proxy` row; a static one records it before its `selection_proxy`
-row. Exemption 1 is unchanged in what it reads: the extra statement reads no
+row. #1461's record of the handled refusal is therefore that row's,
+not a `selection_proxy` row's. Exemption 1 is unchanged in what it reads: the extra statement reads no
 data of the caller's. The cost is one private database per typed read whose
 SQL holds the word, a table merely named for it included.
 

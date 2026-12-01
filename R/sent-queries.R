@@ -389,7 +389,9 @@ with_sent_query <- function(purpose, query, expr,
 #' `PIVOT` first sends its zero-row statement to a private, empty database,
 #' recorded as `"dynamic_pivot"`: a dynamic `PIVOT` is refused there, with
 #' that row `"errored"` and its error `"handled"`, and no `"selection_proxy"`
-#' row is recorded, since nothing is sent on your connection.
+#' row is recorded, since nothing is sent on your connection. Any other
+#' statement there usually ends in an error too, since the database is empty,
+#' and the `"selection_proxy"` row that follows records your read.
 #'
 #' The record is a package environment, which is invisible across `fork`,
 #' PSOCK, and callr workers, so a read after a parallel run reports the last
