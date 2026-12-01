@@ -212,3 +212,50 @@ one-result driver, with the driver's warning muffled (`?last_sent_queries`);
 an unnamed top-level `across("sh", f)` after a share getting tidyselect's raw
 error (#1832's Decision names it as not repaired); a value derived from the
 share-name binding that does not hold its token (#1845, #1652).
+
+## The hunt of 2026-12-01
+
+Filed, open on that date:
+
+- #1875 an Arrow Dataset query that overwrites a partition column gets the
+  partition's stored values back from a summary or an expansion: the package's
+  own `collapse()` puts a second projection over the caller's. A `collapse()`
+  the caller writes after the overwrite is Arrow's own and is not a finding.
+  The nesting verbs and shares are refused on Arrow before a query is built,
+  so no other verb reaches it.
+- #1876 SQLite `compute()` into a new persistent table whose creation rebinds
+  a bare source name; decided: #1282's delayed publication extends to a new
+  persistent destination. Persistent self-overwrite of the input, with or
+  without a namesake in an attached schema, stays under ADR 0031's
+  self-overwrite text.
+- #1877 and #1881 are one family, with its rule in #1881: on DuckDB, a
+  statement the package sends expecting that it may fail (the share dialect
+  question, the dynamic-`PIVOT` wrapper) is not sent on the caller's
+  connection, since DuckDB 2.0 invalidates a transaction on any error. One
+  more such statement is that rule. `dbCommit()` returning `TRUE` on an
+  invalidated transaction is duckdb's.
+- #1878 `dd$name()` refused on a duckplyr frame although the expression binds
+  `dd`. `quote(dd$f(v))`, a dead branch and `with(list(dd = ...), ...)` stay
+  refused: the walk is static.
+- #1879 on dtplyr with two or more grouping sets, the nesting verbs refuse a
+  raw or complex payload column and a complex dimension under the default
+  label. A raw key or dimension stays refused for `nest_with_margins()`, whose
+  native composition fails alike; `expand_with_margins()` stays refused, as
+  native `union_all()` is. Three earlier notes excluded this error against a
+  control one step short of the composition ADR 0044 names.
+- #1880 on a duckplyr frame, R evaluates every summary; decided against
+  duckplyr's translation, which the all-named, share-free call was getting. A
+  value that equals the same call on the plain data frame is not a finding.
+  Every Margin call on a duckplyr frame materializes at `ungroup()` (#1868).
+- #1882 SQLite `compute()` of a result with a Boolean-word column refused
+  under an unresolvable view or trigger; decided: an explicit column list in
+  place of `RENAME COLUMN`.
+- #1883 on dtplyr, `nest_by_with_margins()` refuses a raw or list-based key
+  its collect-first reference groups; decided for that verb only.
+
+Rejected, so not findings: on SQLite a summary over a volatile lazy input
+(`slice_sample()`, `random()`) whose subtotals do not add up to the grand
+total (#919, #1707; the guide documents one read per grouping set); DDL or
+changed rows between building and collecting a lazy result, where the result
+matches the new state or fails as native dbplyr does (ADR 0002's 2026-11-09
+amendment puts schema changes on the caller).
