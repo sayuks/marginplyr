@@ -1059,6 +1059,11 @@ Arrow's tabular dplyr inputs and marginplyr's verb-specific contract are:
 A query is judged by its complete source graph, so its class alone does not
 tell you which row applies.
 
+Once a `mutate()` or `rename()` gives a column of a partitioned Dataset query
+a partition field's name, a `collapse()` you write after it makes Arrow read
+that name as the partition's stored value instead of your column, in
+marginplyr's result as in Arrow's own.
+
 `RecordBatchReader` is one-pass, while a Margin operation may build one branch
 per grouping set. Summary and expansion therefore refuse both a direct reader
 and a query whose source graph contains one. Use `arrow::as_arrow_table()` to
