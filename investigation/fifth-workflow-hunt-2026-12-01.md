@@ -155,7 +155,7 @@ a dtplyr step and their ADR 0044 reference takes. The reference is a
 mechanical oracle over a vocabulary of classes, so
 `tools/hunt/dtplyr-nest-sweep.R` was added. At the snapshot it ran 18 classes
 in three roles under one grouping set and two, for both verbs, and reported 20
-probes the reference took and the Margin verb did not: ten at the union
+probes its oracle took and the Margin verb did not: ten at the union
 #1879 repairs, for a complex or raw column, and ten at the `by` or the label
 step #1883 repairs, for a raw, list, `numeric_version` or `blob` key or
 dimension of `nest_by_with_margins()`. Its oracle for `nest_with_margins()`

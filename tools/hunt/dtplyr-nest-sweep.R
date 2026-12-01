@@ -1,18 +1,18 @@
 #!/usr/bin/env Rscript
-# Which column classes do the nesting verbs refuse on a dtplyr step where the
-# reference ADR 0044 names for each verb takes them?
+# Which column classes do the nesting verbs refuse on a dtplyr step and take on
+# the collected frame?
 # `design/agents/bug-hunt.md` says when to run it.
 #
 #   Rscript tools/hunt/dtplyr-nest-sweep.R LIBRARY
 #
 # LIBRARY is the private library holding the pinned build (step 1). Each probe
 # puts one class in one role (a payload column, a fixed `.by` key, a Margin
-# dimension) under one grouping set and under two. The reference for
-# `nest_by_with_margins()` collects first, so it is the same call on the
-# collected frame. The reference for `nest_with_margins()` nests each grouping
-# set on the step, so it is the call on the collected frame together with
-# native `tidyr::nest()` on the step at each set's keys. A miss is a probe the
-# Margin verb fails on the step and its reference takes.
+# dimension) under one grouping set and under two. ADR 0044's reference for
+# `nest_by_with_margins()` collects first, so the oracle is the same call on
+# the collected frame. Its reference for `nest_with_margins()` nests each
+# grouping set on the step, so the oracle adds native `tidyr::nest()` on the
+# step at each set's keys; it does not join the sets. A miss is a probe the
+# Margin verb fails on the step and the oracle takes.
 args <- commandArgs(trailingOnly = TRUE)
 .libPaths(c(args[[1L]], .libPaths()))
 suppressMessages({
@@ -106,21 +106,21 @@ for (class in names(classes)) {
       for (verb in names(verbs)) {
         call <- calls[[role]][[sets]]
         margin <- takes(call(verbs[[verb]], lazy_dt(local_frame)))
-        reference <- takes(call(verbs[[verb]], local_frame))
+        oracle <- takes(call(verbs[[verb]], local_frame))
         if (identical(verb, "nest_with_margins")) {
           for (keys in calls[[role]]$keys[[sets]]) {
             native <- takes(native_nest(lazy_dt(local_frame), keys))
-            if (!identical(native, "ok")) reference <- native
+            if (!identical(native, "ok")) oracle <- native
           }
         }
-        miss <- !identical(margin, "ok") && identical(reference, "ok")
+        miss <- !identical(margin, "ok") && identical(oracle, "ok")
         misses <- misses + miss
         cat(sprintf(
-          "%-15s %-9s %-3s %-20s | reference: %-60s | Margin verb: %-60s%s\n",
-          class, role, sets, verb, reference, margin, if (miss) " | MISS" else ""
+          "%-15s %-9s %-3s %-20s | oracle: %-60s | Margin verb: %-60s%s\n",
+          class, role, sets, verb, oracle, margin, if (miss) " | MISS" else ""
         ))
       }
     }
   }
 }
-cat(misses, "probes the reference takes and the Margin verb does not\n")
+cat(misses, "probes the oracle takes and the Margin verb does not\n")
