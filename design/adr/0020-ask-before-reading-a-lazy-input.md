@@ -736,3 +736,34 @@ a sibling connection and on DuckDB 1.5.6 the `SET` itself aborts the
 transaction; refusing a share inside a transaction, which contradicts the
 reference and needs the driver's unexported transaction-state reader; and
 deciding DuckDB by name, which *Considered options* rejected for #774.
+
+## Amendment (#1881): a dynamic PIVOT is identified on a private database
+
+The #1877 amendment's rule now governs a second statement: the zero-row read's
+`system.main.query()` wrapper, which identifies a dynamic `PIVOT` only by
+failing. Under DuckDB 2.0 that failure on the caller's connection aborted a
+transaction they held, so the refusal's own remedy, `collect()`, then failed
+there.
+
+When the rendered wrapper contains the word `pivot` in any case, it is first
+sent to a private, empty in-memory database that reads no file and loads no
+extension, opened for that one statement and closed on every exit of it.
+DuckDB raises the dynamic-`PIVOT` parser error before any catalog lookup, so an
+empty database gives that answer without binding the caller's objects; the
+error there becomes the existing Package refusal and nothing is sent on the
+caller's connection. Every other outcome, such as the catalog error a static
+`PIVOT` gives, leaves the zero-row read to proceed on the caller's connection
+as before. A database that cannot be opened raises its error rather than
+asking on the caller's connection. An empty database is preferred to #1877's
+sibling connection because it never binds the caller's objects a second time.
+
+The statement is a Sent query under ADR 0027, purpose `"dynamic_pivot"`. A
+dynamic `PIVOT` therefore records that row as errored and handled and no
+`selection_proxy` row; a static one records it before its `selection_proxy`
+row. Exemption 1 is unchanged in what it reads: the extra statement reads no
+data of the caller's. The cost is one private database per typed read whose
+SQL holds the word, a table merely named for it included.
+
+Rejected: a lexical test for a `PIVOT` without a literal `IN` list, which is a
+hand-kept parser that must also catch `IN (SELECT ...)`; and bracketing with
+`SET` of the invalidation policy, rejected for #1877.
