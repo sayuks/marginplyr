@@ -236,9 +236,9 @@ abort_invalid_grouping_spec <- function() {
 # The catch is narrow in what it decides and not in what it swallows, exactly
 # as the evaluation catch in `check_ambiguous_nested_name()` is: an object that
 # cannot produce a kind is not a specification of a readable one, whatever
-# stopped it producing one but R's time limit, which is re-signalled. Deciding that is not deciding what the object is,
-# which is where ADR 0015 puts the line -- the guard above says what it is, in
-# marginplyr's words.
+# stopped it producing one but R's time limit, which is re-signalled. Deciding
+# that is not deciding what the object is, which is where ADR 0015 puts the
+# line -- the guard above says what it is, in marginplyr's words.
 grouping_spec_kind <- function(spec) {
   tryCatch(spec$type, error = function(cnd) unless_time_limit(cnd, NULL))
 }
@@ -1960,8 +1960,8 @@ nested_arg_expr <- function(arg) {
 #
 # A specification reading this site cannot complete is not a reading the
 # position has, so the selection reading stands -- for a binding that raises
-# when it is read, other than with R's time limit, and for an object whose kind the shared readers answer
-# `NULL` for (ADR 0008).
+# when it is read, other than with R's time limit, and for an object whose kind
+# the shared readers answer `NULL` for (ADR 0008).
 #
 # `rule` is the parent's own, which the caller already holds because it
 # validates nested arguments with it; deriving it again here would be the same
