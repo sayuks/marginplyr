@@ -450,7 +450,8 @@ Config/testthat/start-first:
     unmarked-column-names,
     duckplyr-input,
     auto-name-option-unwind,
-    exit-actions
+    exit-actions,
+    time-limit-recognition
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
