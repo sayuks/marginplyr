@@ -69,12 +69,13 @@ abort_marginplyr <- function(message,
 # branch raised.
 #
 # The chain is the caller's, so it is read by a loop rather than one R call
-# per parent (ADR 0044's amendment, #1860).
+# per parent (ADR 0044's amendment, #1860), and each `parent` field without
+# dispatch: a condition class may define `$`.
 condition_chain <- function(cnd) {
   chain <- list()
   while (inherits(cnd, "condition")) {
     chain[[length(chain) + 1L]] <- cnd
-    cnd <- cnd$parent
+    cnd <- if (is.list(cnd)) .subset2(cnd, "parent")
   }
   chain
 }
@@ -100,7 +101,7 @@ is_time_limit_error <- function(cnd) {
     domain = "R"
   )
   any(vapply(condition_chain(cnd), function(link) {
-    message <- .subset2(link, "message")
+    message <- if (is.list(link)) .subset2(link, "message")
     inherits(link, "simpleError") && is.character(message) &&
       length(message) == 1L && message %in% messages
   }, logical(1)))

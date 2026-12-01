@@ -40,3 +40,21 @@ test_that("an error only containing the time-limit message is not one", {
 
   expect_false(is_time_limit_error(error))
 })
+
+# The chain is read without dispatch: a wrapper's own `$` method, which a
+# condition class is free to define, is code the predicate does not run.
+test_that("a wrapper's `$` method is not run reading its chain", {
+  local_mocked_s3_method(
+    "$", "marginplyr_test_guarded_wrapper",
+    function(x, name) stop("`$` was dispatched")
+  )
+  wrapper <- structure(
+    list(
+      message = "wrapper", call = NULL,
+      parent = simpleError(gettext("reached elapsed time limit", domain = "R"))
+    ),
+    class = c("marginplyr_test_guarded_wrapper", "error", "condition")
+  )
+
+  expect_true(is_time_limit_error(wrapper))
+})
