@@ -1683,3 +1683,16 @@ test_that("SQLite controls around a new persistent name keep their results", {
     DBI::dbDisconnect(con)
   }
 })
+
+test_that("SQLite compute names an unknown persistent destination schema", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- sqlite_attached_source()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  query <- sqlite_attached_queries(dplyr::tbl(con, "t"))$summary
+  expect_error(
+    dplyr::compute(
+      query, name = DBI::Id(schema = "nosuch", table = "t"), temporary = FALSE
+    ),
+    "unknown database"
+  )
+})

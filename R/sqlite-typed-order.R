@@ -525,6 +525,12 @@ sqlite_plan_destination <- function(con, destination, temporary,
   if (in_temp) schema <- "temp"
   # A temporary table can only be created in temp.
   if (temporary && !in_temp) return(NULL)
+  # An unknown schema is left for dbplyr's creation error to name. The list
+  # omits temp until temp storage is first used.
+  if (!in_temp) {
+    schemas <- DBI::dbGetQuery(con, "PRAGMA database_list")$name
+    if (!sql_ascii_lower(schema) %in% sql_ascii_lower(schemas)) return(NULL)
+  }
   table <- dbplyr::table_path_name(destination, con)
   catalog <- DBI::dbGetQuery(con, paste0(
     "SELECT type, tbl_name, rootpage FROM ",
