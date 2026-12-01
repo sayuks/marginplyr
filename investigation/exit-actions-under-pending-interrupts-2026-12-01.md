@@ -6,14 +6,14 @@ Issue #1871 asked whether an exit action on a package frame can be skipped by
 an interrupt or a time limit that R delivers as the action begins. Everything
 below was established on R 4.6.2 and macOS, on the same date, by three
 sessions: the triage session that wrote the issue's plan, at main `5df8ac66`;
-#1872's triage, where a row names it; and the implementation session that
+#1872's triage, where named; and the implementation session that
 wrote this note. Each section says which.
 
 ## What R does
 
 Established by the triage session, from experiment scripts that were not
-committed and are summarized in the plan comment on #1871, except where a row
-names #1872's triage.
+committed and are summarized in the plan comment on #1871, except where #1872's
+triage is named.
 
 | Fact | Evidence |
 | --- | --- |
