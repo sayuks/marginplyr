@@ -455,9 +455,10 @@ format.margin_grouping_spec <- function(x, ...) {
   # What is printed for an object that cannot be asked is the line an object
   # answering `NULL` already prints: the naming below answers nothing for a
   # kind that is absent, and a read that raised is absent for this line's
-  # purposes, whatever raised it. Reporting which of the two it was would be a
-  # printed line saying what the object is, and that is the guards' sentence to
-  # say -- the same distinction `grouping_spec_kind()` itself declines to draw.
+  # purposes, whatever raised it but R's time limit. Reporting which of the two
+  # it was would be a printed line saying what the object is, and that is the
+  # guards' sentence to say -- the same distinction `grouping_spec_kind()`
+  # itself declines to draw.
   #
   # Binding the kind is what makes the read one: what is named below is the
   # value the read returned, not the field asked a second time. ADR 0008's

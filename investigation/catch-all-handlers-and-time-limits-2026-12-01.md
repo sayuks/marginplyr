@@ -44,9 +44,9 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
 ## How each field was decided
 
 - **Suspended**: whether the handler runs inside `suspendInterrupts()`, read
-  from the call sites of its function. The verbs' own `suspendInterrupts()`
-  blocks were read and hold only their entry shields, so they suspend none of
-  these rows. A row reached both ways is given per caller.
+  from the call sites of its function. The five verbs' own
+  `suspendInterrupts()` blocks were read and hold only the reset of the
+  sent-query scope, so they suspend none of these rows. A row reached both ways is given per caller.
 - **Exposed**: whether the guarded call runs code marginplyr does not choose,
   as #1873's brief amendment defines it. Where it does not, the code it runs is
   named.
@@ -57,7 +57,8 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
   on with a fallback value and no limit), *wrong answer*, *cached verdict*, or
   *none* (the handler cannot catch a limit).
 - **Disposition**, for every *fallback* or *wrong answer* row and every
-  suspended exposed row: *Recognise* (re-signal a recognised limit), *Accept*
+  suspended exposed row whose handler does not pass the caught error on
+  unchanged: *Recognise* (re-signal a recognised limit), *Accept*
   (a comment at the site), or *#1872* for the two rows that issue fixed.
 - **Interrupt inside the suspension** is given for suspended rows only.
 
@@ -124,7 +125,7 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
 | 57 | share.R | `resolve_share_selection` | tryCatch: error | No | Yes | a refusal with it as parent | ends | — |
 | 58 | share.R | `scope_definition_value` | tryCatch: error | No | No: list assignment | definition unknown | fallback | Accept |
 | 59 | share.R | `scope_list_member_index` | tryCatch: error | No | No: base indexing | no member | fallback | Accept |
-| 60 | share.R | `template_component_symbols` | tryCatch: error | No | No: an export read of a package marginplyr names | no evaluator | fallback | Accept |
+| 60 | share.R | `template_component_symbols` | tryCatch: error | No | No: an export of a package marginplyr names, whose namespace the read can load | no evaluator | fallback | Accept |
 | 61 | share.R | `template_components` | tryCatch: error | No | No: glue's parser | template unparsed | fallback | Accept |
 | 62 | share.R | `template_components` | tryCatch: error | No | No: R's parser | component unparsed | fallback | Accept |
 | 63 | sqlite-typed-order.R | `collect.marginplyr_sqlite_typed_result` | withCallingHandlers: error | No | Yes | dbplyr's wrapper with it as parent | ends | — |
@@ -149,7 +150,7 @@ or `try_fetch()` call was found, and a grep of `R/` for `catch_cnd`,
 | 82 | summary-selections.R | `resolve_share_source_selection` | tryCatch: error | No | Yes | a refusal, or re-raised | ends | — |
 | 83 | summary-selections.R | `known_across_function_names` | tryCatch: error | No | No: an export read of a loaded namespace | no binding | fallback | Accept |
 | 84 | summary-selections.R | `binds_to_helper_formals` | tryCatch: error | No | No: `match.call()` | does not bind | fallback | Accept |
-| 85 | utils.R | `expression_label` | tryCatch: error | Per caller: yes under `dplyr_auto_name()`, no under `summary_argument_labels()` | Yes: `as_label()` over the caller's expression | label of the cut copy | fallback | Recognise |
+| 85 | utils.R | `expression_label` | tryCatch: error | Per caller: yes under `dplyr_auto_name()`, no under `summary_argument_labels()` | No: rlang's `as_label()`, over the caller's expression; *Recognise* was taken because the brief reproduced the site | label of the cut copy | fallback | Recognise |
 | 86 | utils.R | `parsed_language_values` | tryCatch: error | No | No: R's parser | value unknown | fallback | Accept |
 | 87 | utils.R | `static_matched_arguments` | tryCatch: error | No | No: `match.call()` | no match | fallback | Accept |
 
@@ -166,10 +167,10 @@ driver it runs is not code marginplyr fixes.
 | # | What the guarded call can receive inside the suspension | Cached before delivery |
 | --- | --- | --- |
 | 6 | Interrupts are the handler's subject. | Nothing. |
-| 39, 41 | Under DuckDB, the catalog read inside the render runs duckdb, whose own SIGINT handler turns an interrupt into the error "Query execution was interrupted" and leaves it pending (#1873's brief amendment). Row 41 records that error `"handled"`. | No verdict; the row's record. |
-| 53, 56 | RPostgres's `dbExecute()` and the value's `==` method. Neither was found to sleep or install a signal handler in what was read. | No verdict: it is written after `probe()` returns. |
+| 39, 41 | Under DuckDB, the catalog read inside the render runs duckdb, whose own SIGINT handler turns an interrupt into the error "Query execution was interrupted" and leaves it pending (#1873's brief amendment). From the code, row 41 would record that error `"handled"`; this was not run. | No verdict; the row's record. |
+| 53, 56 | RPostgres's `dbExecute()`, and the value's `==` method, which is the caller's. RPostgres's R functions were searched for `Sys.sleep()` and none called it; its compiled library references `signal` and `sigaction`, and which signals it handles was not examined. | No verdict: it is written after `probe()` returns. |
 | 54, 55 | #1872's subject. | — |
-| 64, 65, 66, 68, 69 | RSQLite, which was not found to reference `R_ProcessEvents` (#1872's note) or to install a signal handler. | Nothing. |
+| 64, 65, 66, 68, 69 | RSQLite. Its R functions were searched for `Sys.sleep()` and none called it; its compiled library references neither `signal` nor `sigaction`, and #1872's note found no reference to `R_ProcessEvents`. | Nothing. |
 | 85 | `rlang::as_label()` only. | Nothing. |
 
 ## Reproductions re-run at c39e42a5

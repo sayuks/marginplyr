@@ -9100,9 +9100,9 @@ template_component_symbols <- function(expr, call_name, scope, lookup) {
   }
   # A qualified call naming a package no library holds fails in its own
   # evaluation.
-  # A time limit is accepted as the fallback: only a read of a package
-  # marginplyr names runs here (`design/architecture.md`, *Exit actions and
-  # interrupt suspension*).
+  # A time limit is accepted as the fallback: only an export read of a package
+  # marginplyr names, which can load its namespace, runs here
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   fun <- tryCatch(getExportedValue(evaluator$package, call_name),
                   error = function(cnd) NULL)
   if (is.null(fun)) {

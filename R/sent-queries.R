@@ -71,6 +71,7 @@ empty_sent_query_conditions <- function() {
 # A scalar diagnostic without attributes. Formatting belongs to the condition's
 # class; a failing formatter falls back to its stored message without escaping
 # into the backend operation or delivering its own conditions to the caller.
+# R's time limit, raised while it formats, is re-signalled instead.
 sent_query_condition_message <- function(cnd) {
   fallback <- if (is.list(cnd)) .subset2(cnd, "message") else NULL
   if (!is.character(fallback) || length(fallback) != 1L) {

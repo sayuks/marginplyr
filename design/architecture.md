@@ -687,9 +687,12 @@ caller's expression, binding or method -- the call may be what is slow, so the
 limit is expected to land there and is re-signalled, inside a suspension or
 out of one. Where it runs only code marginplyr fixes -- R's
 parser, `match.call()`, a namespace read -- a limit lands there only by
-expiring within that step, and the comment says which code that is. A handler
+expiring within that step, so the handler may accept it, and its comment says
+which code that is. A handler
 whose reading ends the call regardless -- it re-raises what it caught, raises
 its own error with it as `parent`, or leads to a refusal -- needs neither.
+The inventory each handler was classified in is
+`investigation/catch-all-handlers-and-time-limits-2026-12-01.md`.
 
 `test-exit-actions.R` snapshots the functions that register an exit action or
 change the suspension, so a new one is placed under this section when the

@@ -454,7 +454,8 @@ duckdb_duckplyr_macros <- function(catalog) {
 # `macros`, named bodies as duckplyr writes them, in the normalized text
 # DuckDB stores as a macro's definition. They are defined as duckplyr defines
 # them, in a private in-memory database rather than on the caller's
-# connection; NULL when that fails.
+# connection; NULL when that fails, except by R's time limit, which is
+# re-signalled.
 duckdb_stored_macros <- function(macros) {
   tryCatch({
     con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE, config = list(
