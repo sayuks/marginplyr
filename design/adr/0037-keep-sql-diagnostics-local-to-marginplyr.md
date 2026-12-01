@@ -165,3 +165,25 @@ label count is outside that SQL row. The specification's detailed schema and
 status definitions, including the absence of a server-completion guarantee,
 remain the contract. ADR 0027 continues to own entry, replacement, and active
 parent restoration.
+
+## Amendment: an unwound invocation is read from its frame (#1871)
+
+`with_sent_query()` stores a terminal status from an exit handler, and R can
+deliver a pending interrupt or time limit before that store
+(`design/architecture.md`, *Exit actions and interrupt suspension*). The reader
+therefore reports `invoking` only for a row whose invocation frame is live,
+found as ADR 0027's 2026-10-25 amendment finds the recording owner, and reports
+`unknown` for an `invoking` row with no such frame. A read rewrites no stored
+row. An outcome that was observed but not stored also reads `unknown`.
+
+Two alternatives were rejected:
+
+- Storing each outcome where it is observed. A handler reading the record
+  during unwinding would see a terminal status for a live invocation, the final
+  `returned` store keeps the same window, and the reader-side rule is needed
+  either way.
+- Running the invocation inside one suspension and re-enabling interrupts
+  around the backend call with `allowInterrupts()`. The owned call must stay
+  interruptible for a caller that is not suspended, and `allowInterrupts()`
+  would lift the suspension of a caller that suspends it on purpose (#1782).
+  Base R has no supported way to ask whether the caller is suspended.

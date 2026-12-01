@@ -3565,60 +3565,64 @@ share_dialect_can_be_asked <- function(con) {
 # RPostgres caller transactions isolate these questions with the controls
 # authorized by ADR 0020's amendment for #774.
 probe_share_dialect <- function(con) {
-  savepoint <- NULL
-  on.exit({
-    if (!is.null(savepoint)) {
-      suspendInterrupts({
+  # The exit handler releasing the savepoint belongs to `probe()`, so it runs
+  # inside the one suspension below (`design/architecture.md`, *Exit actions
+  # and interrupt suspension*; ADR 0020, amendment for #1871).
+  probe <- function() {
+    savepoint <- NULL
+    on.exit({
+      if (!is.null(savepoint)) {
         execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
         execute_share_probe_control(con, "RELEASE SAVEPOINT", savepoint)
-      })
-    }
-  }, add = TRUE)
-  # A real RPostgres connection carries its loaded driver's transaction state.
-  # Simulators execute nothing; Redshift does not support PostgreSQL savepoints.
-  if (inherits(con, "PqConnection") &&
-        !inherits(con, c("TestConnection", "RedshiftConnection"))) {
-    established <- tryCatch(suspendInterrupts({
-      if (RPostgres::postgresIsTransacting(con)) {
-        name <- as.character(DBI::dbQuoteIdentifier(
-          con, basename(tempfile("marginplyr_share_"))
-        ))
-        execute_share_probe_control(
-          con, "SAVEPOINT", name, error_handling = "handled"
-        )
-        # Cleanup is armed before deferred interrupts can be delivered.
-        savepoint <- name
       }
-      TRUE
-    }), error = function(cnd) FALSE)
-    if (!established) {
+    }, add = TRUE)
+    # A real RPostgres connection carries its loaded driver's transaction
+    # state. Simulators execute nothing; Redshift does not support PostgreSQL
+    # savepoints.
+    if (inherits(con, "PqConnection") &&
+          !inherits(con, c("TestConnection", "RedshiftConnection"))) {
+      established <- tryCatch({
+        if (RPostgres::postgresIsTransacting(con)) {
+          name <- as.character(DBI::dbQuoteIdentifier(
+            con, basename(tempfile("marginplyr_share_"))
+          ))
+          execute_share_probe_control(
+            con, "SAVEPOINT", name, error_handling = "handled"
+          )
+          savepoint <- name
+        }
+        TRUE
+      }, error = function(cnd) FALSE)
+      if (!established) {
+        return("unknown")
+      }
+    }
+    answer <- probe_share_dialect_answer(
+      con,
+      quote(sum("x", na.rm = TRUE)),
+      purpose = "share_dialect"
+    )
+    if (identical(answer, "raised")) {
+      if (!is.null(savepoint)) {
+        execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
+      }
+      control <- probe_share_dialect_answer(
+        con,
+        quote(sum(z, na.rm = TRUE)),
+        purpose = "share_dialect_control",
+        control = TRUE
+      )
+      if (identical(control, "answered")) {
+        return("refuses")
+      }
       return("unknown")
     }
-  }
-  probe <- probe_share_dialect_answer(
-    con,
-    quote(sum("x", na.rm = TRUE)),
-    purpose = "share_dialect"
-  )
-  if (identical(probe, "raised")) {
-    if (!is.null(savepoint)) {
-      execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
+    if (identical(answer, "answered")) {
+      return("converts")
     }
-    control <- probe_share_dialect_answer(
-      con,
-      quote(sum(z, na.rm = TRUE)),
-      purpose = "share_dialect_control",
-      control = TRUE
-    )
-    if (identical(control, "answered")) {
-      return("refuses")
-    }
-    return("unknown")
+    "unknown"
   }
-  if (identical(probe, "answered")) {
-    return("converts")
-  }
-  "unknown"
+  suspendInterrupts(probe())
 }
 
 # Sends one PostgreSQL savepoint statement for an already quoted name. These
@@ -3664,8 +3668,8 @@ probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
   }
   # R delivers a time limit as an unclassed error, which this handler would
   # read as the dialect's answer, clearing the limit for the rest of the call
-  # (#1782). Suspended, R delivers neither a limit nor an interrupt inside it,
-  # so both reach the caller after the question instead.
+  # (#1782). The question is suspended for that reason
+  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   answer <- suspendInterrupts(tryCatch(
     list(value = suppressMessages(suppressWarnings(with_sent_query(
       purpose, query, dplyr::collect(query),

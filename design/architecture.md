@@ -621,6 +621,58 @@ signature rather than independent entry points. This boundary lets the
 operation, Grouping plan, and backend representations change without spreading
 field access through public verbs or adapters.
 
+## Exit actions and interrupt suspension
+
+R's evaluator delivers an interrupt or a time limit at a poll
+(`R_CheckUserInterrupt()`), and only while interrupts are not suspended. An
+exit action -- `on.exit()`, `tryCatch(finally = )`, a scoped helper such as
+`rlang::local_options()` -- is evaluated like any other code, under the
+suspension its frame was entered with. One on a frame entered with interrupts
+enabled can therefore be left before its first statement, and a
+`suspendInterrupts()` written inside the action is entered too late to prevent
+that.
+
+Where something relies on an exit action having run, one of two shapes holds
+it:
+
+- **The action's frame runs inside the suspension.** The function calls an
+  inner function as `suspendInterrupts(inner())`, and `inner()` registers the
+  action. `render_sent_query_sql()`, `probe_share_dialect()` and
+  `dplyr_auto_name()` are written this way: a skipped action would leave an
+  option changed, or a savepoint open in the caller's transaction, after the
+  call. `sqlite_publish_destination()` holds its `tryCatch(finally = )` the
+  same way, calling `tryCatch()` inside `suspendInterrupts()`.
+- **The state belongs to a live frame.** A reader derives it from the frames
+  that are live. The recording scope (ADR 0027, *ownership follows live
+  recording frames*) and an invocation's `invoking` status (ADR 0037,
+  amendment for #1871) are held this way, because the code between entry and
+  exit must stay interruptible. `with_sent_query()`'s exit store of a terminal
+  status is an attempt the reader does not depend on.
+
+Every other exit action is an attempt, and no comment or contract says more
+of it: the warning replays in `summarize_margin_union()`,
+`plan_summary_expressions()` and `plan_first_local_across()`, which ADR 0035
+leaves interruptible; the resumption observer `observe_sent_query_resumption()`
+injects; and the private DuckDB connection `duckdb_stored_macros()` closes,
+which DuckDB's finalizer closes too.
+
+The remaining functions that change the suspension register no exit action:
+the five tracked calls' entry shields (ADR 0027),
+`sqlite_with_compute_savepoint()`, `sqlite_compute_name_resolves()`,
+`sqlite_virtual_sources_clear()`, `coalesce_margin_interrupts()` and
+`probe_share_dialect_answer()`.
+
+A suspension covers only those polls. A non-zero `Sys.sleep()` on Unix
+delivers a pending interrupt inside it. `R_ProcessEvents()` raises an expired
+time limit inside it on every platform (#1872). A driver may also install its
+own signal handler. So code inside a suspension does not take "nothing was
+delivered here" as a fact about a backend call.
+
+`test-exit-actions.R` snapshots the functions that register an exit action or
+change the suspension, so a new one is placed under this section when the
+snapshot moves. The measurements are in
+`investigation/exit-actions-under-pending-interrupts-2026-12-01.md`.
+
 ## Test seams
 
 The primary compatibility seam is the four exported verbs:

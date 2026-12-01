@@ -905,8 +905,15 @@ new_summary_arguments <- function(dots,
 # the other branch of `expr_as_label()` deparses a bare data pronoun, which no
 # expression reaching the one caller here can be (ADR 0022, amended).
 dplyr_auto_name <- function(expr) {
-  rlang::local_options(`rlang:::use_as_label_infix` = FALSE)
-  expression_label(expr)
+  # The exit handler restoring the option belongs to `label()`, so it runs
+  # inside the suspension below (`design/architecture.md`, *Exit actions and
+  # interrupt suspension*).
+  label <- function() {
+    old <- options(`rlang:::use_as_label_infix` = FALSE)
+    on.exit(options(old), add = TRUE)
+    expression_label(expr)
+  }
+  suspendInterrupts(label())
 }
 
 # The name dplyr would have given each unnamed summary marginplyr rewrites,

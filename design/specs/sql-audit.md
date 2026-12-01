@@ -183,7 +183,9 @@ objects, backtrace environments, database results, or connection objects.
 | `unknown` | The owning call has unwound without an established terminal observation for an invocation attempt |
 
 Record the row before the owned invocation and update its observed status when
-that operation exits. A recorded render is not an actual-send acknowledgement.
+that operation exits. A reader reports an invocation whose frame unwound without
+that update as `unknown` (ADR 0037, amendment for #1871).
+A recorded render is not an actual-send acknowledgement.
 Likewise, `invoking` marks an attempt at the package-owned boundary, not proof
 that a driver body ran or a request reached the server.
 For the compatibility `result` row, status is prepared, never executed merely
