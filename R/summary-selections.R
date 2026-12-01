@@ -2025,9 +2025,6 @@ is_context_name_template <- function(template, lookup) {
     return(FALSE)
   }
   expressions <- list()
-  # A time limit is accepted as the fallback: only glue's and rlang's parsers
-  # run here (`design/architecture.md`, *Exit actions and interrupt
-  # suspension*).
   tryCatch({
     glue::glue(
       template, .envir = emptyenv(), .transformer = function(text, envir) {
@@ -2037,7 +2034,7 @@ is_context_name_template <- function(template, lookup) {
     )
     all(vapply(expressions, is_context_only_name_expr,
                logical(1), lookup = lookup))
-  }, error = function(cnd) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
 }
 
 # Accepts only naming vectors, constants and these base operations on them.

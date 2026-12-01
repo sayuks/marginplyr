@@ -389,13 +389,10 @@ is_captured_grouping_quosure <- function(written, captured) {
 
 # Defuse a non-active binding, retaining its raw syntax and captured scope.
 capture_grouping_binding <- function(expr, env) {
-  # A time limit is accepted as the fallback: only defusal of a plain binding
-  # runs here (`design/architecture.md`, *Exit actions and interrupt
-  # suspension*).
   tryCatch(list(
     written = list(rlang::eval_bare(rlang::call2(base::substitute, expr), env)),
     quo = rlang::eval_bare(rlang::call2(rlang::enquo0, expr), env)
-  ), error = function(cnd) NULL)
+  ), error = function(cnd) unless_time_limit(cnd, NULL))
 }
 
 # Keep quosures and empty constructor syntax opaque to another injection pass.
@@ -488,7 +485,8 @@ grouping_spec_call_lines <- function(x, kind) {
 }
 
 # The constructor call `x` was written as, or `NULL` where no rule names `kind`
-# or its argument list cannot be read. `kind` is a value already read from `x`.
+# or its argument list cannot be read, except by R's time limit, which is
+# re-signalled. `kind` is a value already read from `x`.
 grouping_spec_call <- function(x, kind) {
   rule <- find_grouping_kind_rule(kind)
   if (is.null(rule)) {

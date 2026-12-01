@@ -2556,9 +2556,10 @@ preceding_summary_names <- function(dots, dot_names, analyses, position) {
 
 # The names of the columns `cols`, evaluated in `env`, selects among `columns`,
 # where tidyselect settles it from the column names alone without caller code;
-# `NULL` where that is not known, and `failed` where settling it errors. A
-# warning settling it raises, as `one_of()` of an absent column does, is
-# muffled: it is the execution's to raise.
+# `NULL` where that is not known, and `failed` where settling it errors other
+# than with R's time limit, which is re-signalled. A warning settling it
+# raises, as `one_of()` of an absent column does, is muffled: it is the
+# execution's to raise.
 settled_selection_names <- function(cols, env, columns, failed = NULL) {
   if (rlang::is_quosure(cols)) {
     env <- rlang::quo_get_env(cols)
@@ -2568,8 +2569,6 @@ settled_selection_names <- function(cols, env, columns, failed = NULL) {
         !is_name_only_expr(cols, env, columns, allow_caller_code = FALSE)) {
     return(NULL)
   }
-  # A time limit is accepted as the fallback: only tidyselect over names runs
-  # here (`design/architecture.md`, *Exit actions and interrupt suspension*).
   tryCatch(
     withCallingHandlers(
       names(tidyselect::eval_select(
@@ -2577,7 +2576,7 @@ settled_selection_names <- function(cols, env, columns, failed = NULL) {
       )),
       warning = function(cnd) invokeRestart("muffleWarning")
     ),
-    error = function(cnd) failed
+    error = function(cnd) unless_time_limit(cnd, failed)
   )
 }
 
@@ -2617,8 +2616,6 @@ across_template_pattern <- function(template, columns = NULL) {
         grepl(column, template, fixed = TRUE)) {
     return(NULL)
   }
-  # A time limit is accepted as the fallback: only glue's parser runs here
-  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   expanded <- tryCatch(
     glue::glue(template, .envir = emptyenv(),
                .transformer = function(text, envir) {
@@ -2628,7 +2625,7 @@ across_template_pattern <- function(template, columns = NULL) {
                    marker
                  }
                }),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   if (is.null(expanded)) {
     return(NULL)
@@ -9096,11 +9093,8 @@ template_component_symbols <- function(expr, call_name, scope, lookup) {
   }
   # A qualified call naming a package no library holds fails in its own
   # evaluation.
-  # A time limit is accepted as the fallback: only an export read of a package
-  # marginplyr names, which can load its namespace, runs here
-  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   fun <- tryCatch(getExportedValue(evaluator$package, call_name),
-                  error = function(cnd) NULL)
+                  error = function(cnd) unless_time_limit(cnd, NULL))
   if (is.null(fun)) {
     return(NULL)
   }
@@ -9157,12 +9151,10 @@ template_components <- function(template, markup) {
     collected$texts <- c(collected$texts, text)
     ""
   }
-  # A time limit is accepted as the fallback: only glue's parser runs here
-  # (`design/architecture.md`, *Exit actions and interrupt suspension*).
   parsed <- tryCatch({
     glue::glue(template, .envir = emptyenv(), .transformer = collect)
     TRUE
-  }, error = function(cnd) FALSE)
+  }, error = function(cnd) unless_time_limit(cnd, FALSE))
   if (!parsed) {
     return(NULL)
   }

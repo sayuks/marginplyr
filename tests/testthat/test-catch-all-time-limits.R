@@ -193,3 +193,94 @@ test_that("a limit raised probing SQLite virtual reads reaches the caller", {
 
   expect_true(is_time_limit_error(error))
 })
+
+# Makes `package`'s `name` let a time limit expire on its first call and
+# behave as itself after, so a fallback calling it again cannot raise a second
+# limit past the handler under test.
+local_slow_first_call <- function(name, package, frame = parent.frame()) {
+  original <- get(name, envir = asNamespace(package), inherits = FALSE)
+  first <- TRUE
+  mock <- function(...) {
+    if (first) {
+      first <<- FALSE
+      expire_time_limit()
+    }
+    original(...)
+  }
+  do.call(local_mocked_bindings, c(
+    stats::setNames(list(mock), name), list(.package = package, .env = frame)
+  ))
+}
+
+test_that("a limit reading dtplyr's registration promise reaches the caller", {
+  local_slow_first_call("env_binding_delayed_env", "rlang")
+  registry <- new.env()
+  delayedAssign("m", get(method, envir = home), assign.env = registry)
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    dtplyr_standard_method_promise("m", registry, NULL, NULL)
+  )))
+})
+
+test_that("a limit capturing a grouping binding reaches the caller", {
+  local_slow_first_call("enquo0", "rlang")
+  env <- rlang::env(x = 1)
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    capture_grouping_binding(quote(x), env)
+  )))
+})
+
+test_that("a limit settling a selection's names reaches the caller", {
+  local_slow_first_call("eval_select", "tidyselect")
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    settled_selection_names(quote(a), rlang::env(), "a")
+  )))
+})
+
+test_that("a limit reading an `across()` names template reaches the caller", {
+  local_slow_first_call("glue", "glue")
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    across_template_pattern("{.col}_x", columns = "a")
+  )))
+})
+
+test_that("a limit splitting a template's components reaches the caller", {
+  local_slow_first_call("glue", "glue")
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    template_components("{x}", markup = FALSE)
+  )))
+})
+
+test_that("a limit reading a context name template reaches the caller", {
+  local_slow_first_call("glue", "glue")
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    is_context_name_template("{.col}", lookup = NULL)
+  )))
+})
+
+# Reading a template evaluator's export can load its package's namespace,
+# whose `.onLoad` is that package's code. The trace stands in for a load that
+# outlasts the limit; its package is one no library holds.
+test_that("a limit reading a template evaluator reaches the caller", {
+  package <- "marginplyrtestslowpackage"
+  local_mocked_bindings(
+    template_evaluators = function() {
+      list(slow = list(package = package, template = "...", bind = FALSE))
+    },
+    is_known_package_frame_call = function(...) TRUE
+  )
+  suppressMessages(trace(
+    "getExportedValue", where = baseenv(), print = FALSE,
+    tracer = bquote(if (identical(ns, .(package))) expire_time_limit())
+  ))
+  on.exit(suppressMessages(untrace("getExportedValue", where = baseenv())))
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    template_component_symbols(quote(slow("x")), "slow", list(), NULL)
+  )))
+})
