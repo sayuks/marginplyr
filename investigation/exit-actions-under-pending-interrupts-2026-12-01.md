@@ -56,7 +56,14 @@ against main `5df8ac66`:
 
 - the probe regression test in `test-postgres-share-probe.R` failed: the last
   statement sent was `SAVEPOINT "marginplyr_share_…"`, with no rollback or
-  release after it.
+  release after it;
+- the invocation regression test in `test-sent-query-status-unwind.R` failed:
+  the stored status stayed `"invoking"` after the call left, and
+  `last_sent_queries(FALSE, TRUE)` returned it as `"invoking"`;
+- the label regression test in `test-auto-name-option-unwind.R` passed, as
+  expected: rlang's `local_options()` restores from rlang's own handler
+  runner, where no shadow reaches. With the restore moved to a base `on.exit()`
+  on `dplyr_auto_name()`'s own frame, it failed with the option left `FALSE`.
 
 ## Not run
 
