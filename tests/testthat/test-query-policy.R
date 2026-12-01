@@ -941,6 +941,28 @@ test_that("a dtplyr materialization through the as_tibble family is counted", {
   )
 })
 
+# A raw key is collected before nesting and a character key after the deferred
+# fold (#1883); the counter sees the two reads alike.
+test_that("dtplyr nest_by_with_margins() reads a raw-keyed step as any other", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(
+    k = c("E", "E", "W"),
+    z = as.raw(c(1, 1, 2)),
+    v = c(1, 2, 3),
+    stringsAsFactors = FALSE
+  )
+  raw <- count_entry_point_invocations(
+    nest_by_with_margins(dtplyr::lazy_dt(data), .grouping = rollup(z))
+  )
+  expect_gt(raw, 0L)
+  expect_identical(
+    raw,
+    count_entry_point_invocations(
+      nest_by_with_margins(dtplyr::lazy_dt(data), .grouping = rollup(k))
+    )
+  )
+})
+
 test_that("inspection of a Mutable step invokes no execution entry point", {
   skip_if_suggest_absent("dtplyr")
   data <- data.table::data.table(

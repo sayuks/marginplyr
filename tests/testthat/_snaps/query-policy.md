@@ -31,6 +31,7 @@
       check_dialect_share_sources
       check_observed_label_collision
       collect.marginplyr_sqlite_typed_result
+      collect_dtplyr_operation
       compute.marginplyr_duckdb_env
       compute.marginplyr_sqlite_typed_result
       duckdb_duckplyr_macros

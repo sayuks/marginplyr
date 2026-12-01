@@ -257,6 +257,74 @@ test_that("a dd$ summary of a duckplyr frame points at as_tbl()", {
   )
 })
 
+test_that("a dd the summary binds itself is ordinary R on a duckplyr frame", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  summaries <- rlang::exprs(
+    (function(dd) dd$f(v))(list(f = max)),
+    (\(dd) dd$f(v))(list(f = max)),
+    vapply(list(list(f = max)), \(dd) dd$f(v), numeric(1)),
+    (function(dd = list(f = max)) dd$f(v))(),
+    local({
+      dd <- list(f = max)
+      dd$f(v)
+    }),
+    {
+      dd <- list(f = max)
+      dd$f(v)
+    },
+    {
+      for (dd in list(list(f = max))) w <- dd$f(v)
+      w
+    }
+  )
+  for (prudence in list("lavish", c(cells = 1000))) {
+    frame <- duckplyr::as_duckdb_tibble(duckplyr_rows(), prudence = prudence)
+    for (summary in summaries) {
+      expect_equal(
+        as.data.frame(summarize_with_margins(
+          frame, w = !!summary, .grouping = rollup(g), .sort = "last"
+        ))$w,
+        c(2, 4, 4)
+      )
+    }
+  }
+})
+
+test_that("a dd the summary does not bind where it calls it is refused", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  frame <- duckplyr::as_duckdb_tibble(duckplyr_rows())
+  summaries <- rlang::exprs(
+    dd$max(v),
+    (function(x) dd$max(x))(v),
+    (function(dd) 1)(1) + dd$max(v),
+    (function(x = dd$max(v)) x)(),
+    {
+      w <- dd$max(v)
+      dd <- list(max = max)
+      w
+    },
+    local({
+      local({
+        dd <- list(max = max)
+      })
+      dd$max(v)
+    }),
+    {
+      for (dd in dd$list(1)) NULL
+      dd
+    }
+  )
+  for (summary in summaries) {
+    expect_error(
+      summarize_with_margins(frame, w = !!summary, .grouping = rollup(g)),
+      "as_tbl",
+      class = "marginplyr_error"
+    )
+  }
+})
+
 test_that("a summary of a duckplyr frame is evaluated in R", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()

@@ -681,14 +681,14 @@ A Margin result over the converted table carries the input's
 `duckplyr_scope_guard` attribute, since `as_tbl()` drops its view once that
 guard is collected.
 
-On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound is
-refused before any work, and a refusal duckplyr raises while
-`summarize_with_margins()`, `expand_with_margins()` or `inspect_grouping()`
-computes a prudent frame is restated as a Package condition naming `as_tbl()`,
-with duckplyr's condition as its parent. That refusal answers a
-materialization the verb's local path asked for, not the caller's expression,
-so the caller avoids it by converting. The nesting verbs keep duckplyr's
-condition, since they refuse the converted table.
+On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound
+where it is called is refused before any work, and a refusal duckplyr raises
+while `summarize_with_margins()`, `expand_with_margins()` or
+`inspect_grouping()` computes a prudent frame is restated as a Package
+condition naming `as_tbl()`, with duckplyr's condition as its parent. That
+refusal answers a materialization the verb's local path asked for, not the
+caller's expression, so the caller avoids it by converting. The nesting verbs
+keep duckplyr's condition, since they refuse the converted table.
 
 Rejected: a `"duckplyr"` backend kind, an internal bridge, or an option that
 converts for the caller, since the conversion is the request this amendment
@@ -736,3 +736,16 @@ a sibling connection and on DuckDB 1.5.6 the `SET` itself aborts the
 transaction; refusing a share inside a transaction, which contradicts the
 reference and needs the driver's unexported transaction-state reader; and
 deciding DuckDB by name, which *Considered options* rejected for #774.
+
+## Amendment (#1883): the row-wise nest collects an ungroupable dtplyr step first
+
+When a fixed key or Margin dimension of a dtplyr step is raw or list-based,
+which data.table cannot group, `nest_by_with_margins()` collects the step and
+nests the collected rows locally, instead of folding on the step and
+collecting the result. No read is added: this verb already collects (the
+exception the opening paragraph names), the step is read once either way, and
+the collection happens only after the step has been admitted, so the #625
+refusal of a step whose metadata cannot be obtained safely still applies.
+ADR 0044 names collecting first as this verb's dtplyr reference. Every other
+dtplyr call keeps the deferred fold, and `nest_with_margins()` never
+collects.

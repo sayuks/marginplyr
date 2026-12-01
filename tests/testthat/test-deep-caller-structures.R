@@ -123,3 +123,15 @@ test_that("a caller's error under 6,000 parents reaches the caller whole", {
     expect_identical(caller_chain_depth(actual, token), 6000L, label = site)
   }
 })
+
+test_that("a summary nested 2,000 calls deep is kept on a duckplyr frame", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  wide <- deep_sum_input()
+  total <- deep_sum(wide)
+  rolled <- caught(summarize_with_margins(
+    duckplyr::as_duckdb_tibble(wide), t = sum(!!total), .grouping = rollup(g)
+  ))
+  expect_s3_class(rolled, "data.frame")
+  expect_identical(rolled$t, c(6003, 8004, 14007))
+})
