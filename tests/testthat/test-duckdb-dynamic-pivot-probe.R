@@ -172,3 +172,49 @@ test_that("other inputs read as before, and only PIVOT text opens a database", {
   }
   expect_identical(marker_count(con), 3)
 })
+
+test_that("a private database that cannot be restricted is closed", {
+  con <- duckdb_pivot_fixture()
+  private <- NULL
+  connect <- DBI::dbConnect
+  execute <- DBI::dbExecute
+  local_mocked_bindings(
+    dbConnect = function(drv, ...) {
+      private <<- connect(drv, ...)
+      private
+    },
+    dbExecute = function(conn, statement, ...) {
+      if (identical(statement, "SET enable_external_access = false")) {
+        stop("cannot restrict")
+      }
+      execute(conn, statement, ...)
+    },
+    .package = "DBI"
+  )
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  expect_error(
+    typed_pivot_reads$inspect(dynamic_pivot(con)), "cannot restrict",
+    fixed = TRUE
+  )
+  expect_false(DBI::dbIsValid(private))
+  expect_false(any(
+    c("dynamic_pivot", "selection_proxy") %in%
+      last_sent_queries(details = TRUE)$purpose
+  ))
+})
+
+# DuckDB refuses a dynamic PIVOT in a view or a table macro, so no known input
+# reaches the caller's read with one; the refusal there is the backstop for a
+# probe that missed it.
+test_that("the caller's read refuses a dynamic PIVOT the probe missed", {
+  con <- duckdb_pivot_fixture()
+  local_mocked_bindings(duckdb_dynamic_pivot_probe = function(query) NULL)
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  expect_dynamic_pivot_refusal(typed_pivot_reads$inspect(dynamic_pivot(con)))
+  audit <- last_sent_queries(details = TRUE)
+  proxy <- audit[audit$purpose == "selection_proxy", ]
+  expect_identical(proxy$status, "errored")
+  expect_identical(proxy$conditions[[1L]]$handling, "handled")
+})
