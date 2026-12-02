@@ -169,7 +169,9 @@ and a factor's `NA` level back in DuckDB's representation.
 
 The class follows duckplyr's methods as before: a summary is a lavish duckplyr
 frame, and an expansion keeps the input's duckplyr classes and prudence and is
-refused, as before, when that prudence refuses to materialize its rows. The
+refused when that prudence refuses to materialize its rows. A sorted expansion
+now has the unsorted one's boundary: before, `.sort = "last"` or `"first"` was
+also refused under cell budgets the unsorted call met. The
 result is not `duckplyr::as_duckdb_tibble()` of the plain result, and a
 caller's next duckplyr verb converts its columns as duckplyr always does, which
 the output boundary above covers. The nesting verbs and `inspect_grouping()`
