@@ -242,7 +242,7 @@ test_that("failed Boolean-word materialization restores an overwritten table", {
                    data.frame(saved = 9L))
 })
 
-test_that("SQLite Boolean-word compute leaves missing index columns to dbplyr", {
+test_that("SQLite Boolean-word compute leaves index checks to dbplyr", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
