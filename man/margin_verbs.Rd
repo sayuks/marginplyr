@@ -237,7 +237,8 @@ to \code{v * 2} from a label on \code{v}, follows evaluation instead. It is abse
 from the single cell that \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows
 with no key, and from the dimension in \code{\link[=expand_with_margins]{expand_with_margins()}},
 \code{\link[=nest_with_margins]{nest_with_margins()}} and \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} when the first grouping
-set omits it, as \code{grouping_sets(g, v2)} does.
+set omits it, as \code{grouping_sets(g, v2)} does, under a non-missing
+\code{.margin_label}.
 }
 
 \section{Arrow inputs}{

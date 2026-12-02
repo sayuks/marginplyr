@@ -227,7 +227,8 @@
 #' from the single cell that [nest_by_with_margins()] returns over zero rows
 #' with no key, and from the dimension in [expand_with_margins()],
 #' [nest_with_margins()] and [nest_by_with_margins()] when the first grouping
-#' set omits it, as `grouping_sets(g, v2)` does.
+#' set omits it, as `grouping_sets(g, v2)` does, under a non-missing
+#' `.margin_label`.
 #'
 #' @section Arrow inputs:
 #' Arrow's tabular dplyr inputs are a `Table`, `RecordBatch`, `Dataset`,
