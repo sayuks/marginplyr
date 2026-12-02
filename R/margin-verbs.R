@@ -213,9 +213,9 @@
 #' result uses the input schema captured when it was built, so rebuild it
 #' after changing column types, factor definitions, or labels. A label the
 #' input schema lacks but evaluation produces, such as the one dtplyr carries
-#' from a labelled operand of `v * 2`, follows evaluation instead, and is
-#' absent from a value built from the schema alone: the single cell of a
-#' keyless [nest_by_with_margins()] over zero rows.
+#' to `v * 2` from a label on `v`, follows evaluation instead, and is absent
+#' from a value built from the schema alone: the single cell that
+#' [nest_by_with_margins()] returns over zero rows with no key.
 #'
 #' @section Arrow inputs:
 #' Arrow's tabular dplyr inputs are a `Table`, `RecordBatch`, `Dataset`,

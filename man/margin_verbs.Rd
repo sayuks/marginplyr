@@ -223,9 +223,9 @@ Later verbs and \code{\link[dplyr:compute]{dplyr::compute()}} follow native back
 result uses the input schema captured when it was built, so rebuild it
 after changing column types, factor definitions, or labels. A label the
 input schema lacks but evaluation produces, such as the one dtplyr carries
-from a labelled operand of \code{v * 2}, follows evaluation instead, and is
-absent from a value built from the schema alone: the single cell of a
-keyless \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} over zero rows.
+to \code{v * 2} from a label on \code{v}, follows evaluation instead, and is absent
+from a value built from the schema alone: the single cell that
+\code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows with no key.
 }
 
 \section{Arrow inputs}{
