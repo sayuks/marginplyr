@@ -197,8 +197,8 @@ test_that("the readings behind the coverage gate", {
   # is a call that is not `stop()` at all.
   expect_identical(invariant_plural_sites(body(invariants)), 1L)
 
-  # The arms read through `strip_coverage_wrapper()`, in each shape covr gives
-  # the first one.
+  # The arms read through covr's wrapper, in each shape covr gives the first
+  # one.
   for (generation in names(coverage_counters)) {
     counter <- coverage_counters[[generation]]
     for (shape in names(coverage_first_branches)) {
