@@ -95,6 +95,22 @@ test_that("dtplyr nesting keeps the native union for other columns", {
   expect_no_match(rendered(df), "funion(", fixed = TRUE)
 })
 
+# The whole generated call for an input with no raw or complex column, which
+# #1879 leaves as it was. dtplyr's session counter in the source name is
+# normalized.
+test_that("dtplyr nesting generates the native call for other columns", {
+  skip_if_suggest_absent("dtplyr")
+  dt_call <- utils::getFromNamespace("dt_call", "dtplyr")
+  df <- data.frame(g = c("a", "b"), h = c("x", "y"), v = c(1.5, 2.5))
+  step <- nest_with_margins(
+    dtplyr::lazy_dt(df, "df"), .grouping = cube(g, h), .keep = TRUE
+  )
+  expect_snapshot(
+    writeLines(deparse(dt_call(step), width.cutoff = 80L)),
+    transform = function(lines) gsub("_DT[0-9]+_", "_DT_", lines)
+  )
+})
+
 test_that("bound dtplyr branches still refuse disagreeing column classes", {
   # Disagreeing branches are a construction defect, so the check is exercised
   # on the replacement for `funion()` directly.
