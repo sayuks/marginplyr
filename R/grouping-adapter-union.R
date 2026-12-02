@@ -727,9 +727,9 @@ abort_absorbed_summary <- function(labels) {
 # maintainer's signal is `test-query-policy.R`, which fails when a read
 # happens at all.
 #
-# `placeholder_name` names one aggregate column the branch summarizes for
-# itself. `summarize_margin_union()` decides when it is needed and drops it
-# after the result columns are in place.
+# `placeholder_name` names one column the branch adds to its own summary.
+# `summarize_margin_union()` decides when it is needed and drops it after the
+# result columns are in place.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
