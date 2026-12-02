@@ -128,11 +128,12 @@ evaluates.
 
 Its cases are the value walk for a share marker (#1851), the expression walks
 of the summary path in `R/summary-selections.R`, `R/share.R`,
-`R/grouping-context.R` and `R/static-bindings.R`, which read through
-`search_language()` and `rewrite_language()`, and the condition-chain walks
-`condition_chain()` and `restate_selection_layers()` (#1860). A label
-`rlang::as_label()` cannot reach is the label of the expression cut at a
-depth it does reach, through `expression_label()`, rather than a refusal.
+`R/grouping-context.R`, `R/static-bindings.R` and `R/duckplyr-input.R`, which
+read through `search_language()` and `rewrite_language()`, and the
+condition-chain walks `condition_chain()` and `restate_selection_layers()`
+(#1860). A label `rlang::as_label()` cannot reach is the label of the
+expression cut at a depth it does reach, through `expression_label()`, rather
+than a refusal.
 
 Catching the stack error and raising a Package condition instead was
 rejected: for an expression it refuses calls the reference runs, and for a
