@@ -373,8 +373,11 @@ last by default or first with `.margin_label_position = "first"`.
 ## duckplyr frames
 
 A [duckplyr](https://duckplyr.tidyverse.org/) frame is a data frame, so a
-Margin verb computes it locally, on the plain data frame it holds, and returns
-a duckplyr frame whose columns are those of the same call on that data frame.
+Margin verb computes it locally, on the plain data frame it holds.
+`summarize_with_margins()` and `expand_with_margins()` return a duckplyr frame
+whose columns are those of the same call on that data frame, while
+`nest_with_margins()` and `nest_by_with_margins()` return a tibble and a
+rowwise tibble.
 Its summaries are R expressions. To use DuckDB's own functions, such as
 `arg_max()` or `string_agg()`, convert the frame with `duckplyr::as_tbl()`
 first. The converted table is an ordinary DuckDB input: the summary is a lazy
