@@ -211,6 +211,10 @@
 #'   each group's geometry, as the grouped `summarise()` method of sf does, so
 #'   a grouping set needs no geometry summary of its own. The Grand total row
 #'   unions every geometry, and on zero rows it holds an empty geometry.
+#'   The `do_union` and `is_coverage` arguments of sf are not arguments of a
+#'   Margin verb: a summary of either name, as of `.dots`, is an output
+#'   column, where the `summarise()` method of sf consumes a literal one. Write
+#'   `geometry = sf::st_combine(geometry)` to combine rather than union.
 #'
 #' These guarantees cover the returned result and direct [dplyr::collect()].
 #' Later verbs and [dplyr::compute()] follow native backend rules. A lazy
