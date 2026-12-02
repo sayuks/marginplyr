@@ -720,12 +720,10 @@ their purposes though they ran on the private connection; that connection is
 the one `DBI::dbConnect()` has just returned, so ADR 0027's reading of those
 rows as SQL by construction holds.
 
-Which connection of a dialect answers was never part of the contract: the
-answer is recorded per dialect class, and #1857 kept that. The cost is the
-same decision seen from the other side. A caller's `TEMP MACRO sum` on their
-own connection no longer reaches the question, so the share that it turned
-into a "converts" refusal there is now calculated, as it already was when
-another connection of the dialect answered first.
+A caller's `TEMP MACRO sum` on their own connection no longer reaches the
+question, so the share that it turned into a "converts" refusal there is now
+calculated, as it already was when another connection of the dialect answered
+first.
 
 Rejected: bracketing the question with
 `SET current_transaction_invalidation_policy`, since the setting was visible on
