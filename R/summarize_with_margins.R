@@ -540,6 +540,7 @@ summarize_with_margins <- function(.data,
     # A summary's rows do not depend on an unlimited input ordering.
     keeps_input_order = FALSE,
     .id = .id,
+    local_duckplyr = TRUE,
     validate_grouping = share_grouping_spec_validator(share_kinds),
     validate_plan_names = function(fixed, dimensions, data_vars, complete) {
       if (
@@ -625,11 +626,12 @@ summarize_with_margins <- function(.data,
   } else {
     character()
   }
-  with_duckplyr_prudence(.data, call, finalize_margin_operation(
+  result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
     operation, execution, type_anchor_columns = final_type_anchor,
     anchor_query = !companion_anchor_needed,
     sql_env_column = sql_env_column
   ))
+  as_duckplyr_result(result, .data, expansion = FALSE, call = call)
 }
 
 execute_margin_summary <- function(operation, dots, check_share_source) {

@@ -358,6 +358,8 @@ fixed_keys <- function(columns = character(), from_groups = FALSE) {
 # and source names before metadata, then canonical names after compilation.
 # `complete` means both keys and dimensions are fully resolved; NULL columns
 # are unresolved, while character() means a selection settled on no columns.
+# `local_duckplyr = TRUE` strips a duckplyr frame's classes once it has
+# materialized, through `plain_duckplyr_frame()`.
 prepare_grouping_plan <- function(.data,
                                   by_quo,
                                   grouping_quo,
@@ -367,9 +369,11 @@ prepare_grouping_plan <- function(.data,
                                   validate_grouping = NULL,
                                   validate_names = NULL,
                                   validate_plan_names = NULL,
+                                  local_duckplyr = FALSE,
                                   call = rlang::caller_call()) {
   stopifnot(rlang::is_quosure(by_quo), rlang::is_quosure(grouping_quo))
   stopifnot(rlang::is_bool(builds_margin_branches))
+  stopifnot(rlang::is_bool(local_duckplyr))
   stopifnot(is.null(validate_grouping) || is.function(validate_grouping))
   stopifnot(is.null(validate_names) || is.function(validate_names))
   stopifnot(is.null(validate_plan_names) || is.function(validate_plan_names))
@@ -403,6 +407,9 @@ prepare_grouping_plan <- function(.data,
 
       input <- normalize_grouping_input(.data, by_quo)
       data <- input$data
+      if (local_duckplyr) {
+        data <- plain_duckplyr_frame(data)
+      }
       backend <- grouping_backend(data)
       mutable_step <- mutable_dtplyr_step(data)
       # A Mutable step is unsafe only for a caller that builds grouping-set

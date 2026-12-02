@@ -772,7 +772,7 @@ summarize_margin_branch <- function(.data,
     ))
   }
   result <- withCallingHandlers(
-    summarize_duckplyr_locally(.data, run_summary),
+    run_summary(.data),
     warning = function(cnd) {
       if (is_absorbing_backend_warning(cnd, .data)) {
         abort_absorbed_summary(
