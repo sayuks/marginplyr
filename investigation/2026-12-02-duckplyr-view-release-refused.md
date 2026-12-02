@@ -89,21 +89,30 @@ and not of the suite.
 
 ## Package exposure
 
-marginplyr never calls `as_tbl()`. The caller converts, and a Margin result
-only carries the caller's guard (`finalize_margin_operation()` in
-`R/margin-operation.R`). marginplyr does send statements that are expected to
-fail. Under the same `rapi_error` probe, a share helper over an `as_tbl()`
-input sent one: the dialect probe's `rapi_prepare` Binder Error ("Could not
-choose a best candidate function for the function call sum(STRING...)"). It
-refused the drop of an unrelated `as_tbl()` view that the caller had already
-dropped, and that view stayed until the end of the session.
+As of merge-base 58c54de7, no function under `R/` called `as_tbl()`. The
+caller converted, and a Margin result only carried the caller's guard
+(`finalize_margin_operation()` in `R/margin-operation.R`). marginplyr did send
+statements it expected to fail. Under the same `rapi_error` probe, a
+`summarize_with_margins()` call with `share_of_total()` over an `as_tbl()`
+input raised one Binder Error, "Could not choose a best candidate function for
+the function call sum(STRING...)". Its call stack ran through
+`share_dialect_verdict()`, `probe_share_dialect()` and
+`probe_share_dialect_answer()`. That error refused the drop of an unrelated
+`as_tbl()` view the caller had already let go of, and the view stayed until
+the session ended.
 
-The effect is a leaked temporary view and a JSON line on the caller's
-console. Results are unaffected. A leaked `as_tbl_duckplyr_*` view is admitted
-only when a query references it (`validate_duckdb_view_metadata()`), and
-nothing references a view whose guard is gone. In practice the window needs a
-garbage collection to land inside that error path while a guard is
-unreachable.
+The observed effect was a leaked temporary view and a JSON line on the
+caller's console. The verb's results matched. At that commit
+`validate_duckdb_view_metadata()` admitted an `as_tbl_duckplyr_*` view only
+when a query referenced it, and nothing referenced a view whose guard was
+gone. A natural occurrence also needs a garbage collection to land inside that
+error path while a guard is unreachable. The probe forced that collection
+instead, so this measures exposure and not frequency.
+
+What was not observed: the CI worker's own call site. The run's
+suite-coverage artifact was not downloaded, so the CI failure is attributed to
+this mechanism by its message and its outcome (failed, not errored), not by a
+captured stack.
 
 ## Upstream search
 
