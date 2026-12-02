@@ -21,13 +21,14 @@ sorted_rows <- function(x) {
 test_that("duckplyr's connection stores its files under tempdir()", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  con <- dbplyr::remote_con(
-    duckplyr::as_tbl(duckplyr::as_duckdb_tibble(duckplyr_rows()))
-  )
-  directories <- unlist(DBI::dbGetQuery(con, paste(
-    "SELECT current_setting('extension_directory') AS e,",
-    "current_setting('secret_directory') AS s"
-  )))
+  directories <- local({
+    input <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(duckplyr_rows()))
+    unlist(DBI::dbGetQuery(dbplyr::remote_con(input), paste(
+      "SELECT current_setting('extension_directory') AS e,",
+      "current_setting('secret_directory') AS s"
+    )))
+  })
+  expect_duckplyr_views_released()
   root <- sub("/?$", "/", gsub("\\\\", "/", tempdir()))
   for (directory in directories) {
     expect_true(startsWith(gsub("\\\\", "/", directory), root))
@@ -39,66 +40,71 @@ test_that("an as_tbl() view and duckplyr's macros are admitted", {
   local_duckplyr()
   old <- options(marginplyr.audit_sql = TRUE)
   on.exit(options(old), add = TRUE)
-  frame <- duckplyr::as_duckdb_tibble(duckplyr_rows(), prudence = "stingy")
-  input <- duckplyr::as_tbl(frame)
-  result <- summarize_with_margins(
-    input,
-    top = arg_max(s, v), sv = sum(v), sh = share_of_total(sv),
-    .grouping = rollup(g, h)
-  )
-  expect_identical(
-    last_sent_queries(details = TRUE)$purpose[1:2],
-    c("relation_catalog", "selection_proxy")
-  )
-  expect_match(dbplyr::sql_render(result), "GROUPING SETS", fixed = TRUE)
-  expected <- summarize_with_margins(
-    duckplyr_rows(),
-    top = s[which.max(v)], sv = sum(v), sh = share_of_total(sv),
-    .grouping = rollup(g, h)
-  )
-  expect_equal(sorted_rows(result), sorted_rows(expected))
-  expect_s3_class(duckplyr::as_duckdb_tibble(result), "duckplyr_df")
-  expect_identical(
-    sort(strsplit(dplyr::collect(summarize_with_margins(
-      input, all = string_agg(s, ","), .grouping = rollup(g)
-    ))$all[[3L]], ",")[[1L]]),
-    c("p", "q", "r", "t")
-  )
-  expect_equal(
-    sorted_rows(expand_with_margins(input, .grouping = rollup(g, h))),
-    sorted_rows(expand_with_margins(duckplyr_rows(), .grouping = rollup(g, h)))
-  )
-  expect_identical(
-    inspect_grouping(input, .grouping = rollup(where(is.character))),
-    inspect_grouping(duckplyr_rows(), .grouping = rollup(where(is.character)))
-  )
+  local({
+    frame <- duckplyr::as_duckdb_tibble(duckplyr_rows(), prudence = "stingy")
+    input <- duckplyr::as_tbl(frame)
+    result <- summarize_with_margins(
+      input,
+      top = arg_max(s, v), sv = sum(v), sh = share_of_total(sv),
+      .grouping = rollup(g, h)
+    )
+    expect_identical(
+      last_sent_queries(details = TRUE)$purpose[1:2],
+      c("relation_catalog", "selection_proxy")
+    )
+    expect_match(dbplyr::sql_render(result), "GROUPING SETS", fixed = TRUE)
+    expected <- summarize_with_margins(
+      duckplyr_rows(),
+      top = s[which.max(v)], sv = sum(v), sh = share_of_total(sv),
+      .grouping = rollup(g, h)
+    )
+    expect_equal(sorted_rows(result), sorted_rows(expected))
+    expect_s3_class(duckplyr::as_duckdb_tibble(result), "duckplyr_df")
+    expect_identical(
+      sort(strsplit(dplyr::collect(summarize_with_margins(
+        input, all = string_agg(s, ","), .grouping = rollup(g)
+      ))$all[[3L]], ",")[[1L]]),
+      c("p", "q", "r", "t")
+    )
+    expect_equal(
+      sorted_rows(expand_with_margins(input, .grouping = rollup(g, h))),
+      sorted_rows(
+        expand_with_margins(duckplyr_rows(), .grouping = rollup(g, h))
+      )
+    )
+    expect_identical(
+      inspect_grouping(input, .grouping = rollup(where(is.character))),
+      inspect_grouping(duckplyr_rows(), .grouping = rollup(where(is.character)))
+    )
 
-  # duckplyr translates `dd$` upstream of as_tbl(); the view it binds is
-  # admitted as any other.
-  derived <- duckplyr::as_tbl(dplyr::mutate(frame, w = dd$sqrt(v)))
-  expect_equal(
-    sorted_rows(summarize_with_margins(
-      derived, w = sum(w), .grouping = rollup(g)
-    )),
-    sorted_rows(summarize_with_margins(
-      duckplyr_rows(), w = sum(sqrt(v)), .grouping = rollup(g)
-    ))
-  )
+    # duckplyr translates `dd$` upstream of as_tbl(); the view it binds is
+    # admitted as any other.
+    derived <- duckplyr::as_tbl(dplyr::mutate(frame, w = dd$sqrt(v)))
+    expect_equal(
+      sorted_rows(summarize_with_margins(
+        derived, w = sum(w), .grouping = rollup(g)
+      )),
+      sorted_rows(summarize_with_margins(
+        duckplyr_rows(), w = sum(sqrt(v)), .grouping = rollup(g)
+      ))
+    )
 
-  # A CSV-backed frame's view re-reads its file, which the caller's as_tbl()
-  # already asked for.
-  path <- tempfile(fileext = ".csv")
-  on.exit(unlink(path), add = TRUE)
-  utils::write.csv(duckplyr_rows(), path, row.names = FALSE)
-  csv <- duckplyr::as_tbl(duckplyr::read_csv_duckdb(path))
-  expect_equal(
-    sorted_rows(summarize_with_margins(
-      csv, sv = sum(v), .grouping = rollup(g)
-    )),
-    sorted_rows(summarize_with_margins(
-      duckplyr_rows(), sv = sum(v), .grouping = rollup(g)
-    ))
-  )
+    # A CSV-backed frame's view re-reads its file, which the caller's as_tbl()
+    # already asked for.
+    path <- tempfile(fileext = ".csv")
+    withr::defer(unlink(path))
+    utils::write.csv(duckplyr_rows(), path, row.names = FALSE)
+    csv <- duckplyr::as_tbl(duckplyr::read_csv_duckdb(path))
+    expect_equal(
+      sorted_rows(summarize_with_margins(
+        csv, sv = sum(v), .grouping = rollup(g)
+      )),
+      sorted_rows(summarize_with_margins(
+        duckplyr_rows(), sv = sum(v), .grouping = rollup(g)
+      ))
+    )
+  })
+  expect_duckplyr_views_released()
 })
 
 test_that("duckplyr's macros are recognized by name and stored definition", {
@@ -160,54 +166,60 @@ test_that("duckplyr's macros are recognized by name and stored definition", {
 test_that("other views and macros on duckplyr's connection still refuse", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  input <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(duckplyr_rows()))
-  con <- dbplyr::remote_con(input)
-  path <- tempfile(fileext = ".csv")
-  on.exit(unlink(path), add = TRUE)
-  utils::write.csv(duckplyr_rows(), path, row.names = FALSE)
-  # A stored view named as duckplyr names its own is followed, not admitted.
-  name <- "as_tbl_duckplyr_stored"
-  DBI::dbExecute(con, sprintf(
-    "CREATE TEMP VIEW %s AS SELECT * FROM read_csv('%s')", name, path
-  ))
-  on.exit(DBI::dbExecute(con, paste("DROP VIEW", name)), add = TRUE)
-  expect_error(
-    inspect_grouping(
-      dplyr::tbl(con, name), .grouping = rollup(where(is.numeric))
-    ),
-    "CSV auto-detection", fixed = TRUE, class = "marginplyr_error"
-  )
-  DBI::dbExecute(con, "CREATE MACRO marginplyr_add_one(x) AS x + 1")
-  on.exit(DBI::dbExecute(con, "DROP MACRO marginplyr_add_one"), add = TRUE)
-  expect_error(
-    summarize_with_margins(
-      dplyr::mutate(input, w = marginplyr_add_one(v)), sw = sum(w),
-      .grouping = rollup(g)
-    ),
-    "Can't safely determine column metadata for this DuckDB call",
-    fixed = TRUE, class = "marginplyr_error"
-  )
+  local({
+    input <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(duckplyr_rows()))
+    con <- dbplyr::remote_con(input)
+    path <- tempfile(fileext = ".csv")
+    withr::defer(unlink(path))
+    utils::write.csv(duckplyr_rows(), path, row.names = FALSE)
+    # A stored view named as duckplyr names its own is followed, not admitted.
+    name <- "as_tbl_duckplyr_stored"
+    DBI::dbExecute(con, sprintf(
+      "CREATE TEMP VIEW %s AS SELECT * FROM read_csv('%s')", name, path
+    ))
+    withr::defer(DBI::dbExecute(con, paste("DROP VIEW", name)))
+    expect_error(
+      inspect_grouping(
+        dplyr::tbl(con, name), .grouping = rollup(where(is.numeric))
+      ),
+      "CSV auto-detection", fixed = TRUE, class = "marginplyr_error"
+    )
+    DBI::dbExecute(con, "CREATE MACRO marginplyr_add_one(x) AS x + 1")
+    withr::defer(DBI::dbExecute(con, "DROP MACRO marginplyr_add_one"))
+    expect_error(
+      summarize_with_margins(
+        dplyr::mutate(input, w = marginplyr_add_one(v)), sw = sum(w),
+        .grouping = rollup(g)
+      ),
+      "Can't safely determine column metadata for this DuckDB call",
+      fixed = TRUE, class = "marginplyr_error"
+    )
+  })
+  expect_duckplyr_views_released()
 })
 
 test_that("each lazy Margin result keeps the as_tbl() view alive", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  frame <- duckplyr::as_duckdb_tibble(duckplyr_rows())
-  # No binding holds the converted table, so only the result keeps its guard.
-  summary <- summarize_with_margins(
-    duckplyr::as_tbl(frame), sv = sum(v), .grouping = rollup(g, h)
-  )
-  expansion <- expand_with_margins(
-    duckplyr::as_tbl(frame), .grouping = rollup(g, h), .sort = "last"
-  )
-  gc()
-  expect_equal(
-    sorted_rows(summary),
-    sorted_rows(summarize_with_margins(
-      duckplyr_rows(), sv = sum(v), .grouping = rollup(g, h)
-    ))
-  )
-  expect_identical(nrow(dplyr::collect(expansion)), 12L)
+  local({
+    frame <- duckplyr::as_duckdb_tibble(duckplyr_rows())
+    # No binding holds the converted table, so only the result keeps its guard.
+    summary <- summarize_with_margins(
+      duckplyr::as_tbl(frame), sv = sum(v), .grouping = rollup(g, h)
+    )
+    expansion <- expand_with_margins(
+      duckplyr::as_tbl(frame), .grouping = rollup(g, h), .sort = "last"
+    )
+    gc()
+    expect_equal(
+      sorted_rows(summary),
+      sorted_rows(summarize_with_margins(
+        duckplyr_rows(), sv = sum(v), .grouping = rollup(g, h)
+      ))
+    )
+    expect_identical(nrow(dplyr::collect(expansion)), 12L)
+  })
+  expect_duckplyr_views_released()
 })
 
 test_that("a dd$ summary of a duckplyr frame points at as_tbl()", {
@@ -418,6 +430,17 @@ test_that("duckplyr refusing a prudent frame points at as_tbl()", {
     "boom", fixed = TRUE
   )
   expect_no_match(conditionMessage(error), "as_tbl", fixed = TRUE)
+})
+
+test_that("the view-release check fails while a view is held", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  local({
+    held <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(duckplyr_rows()))
+    expect_failure(expect_duckplyr_views_released())
+    expect_s3_class(held, "tbl_duckdb_connection")
+  })
+  expect_duckplyr_views_released()
 })
 
 # Runs last, once every earlier test's references are gone.
