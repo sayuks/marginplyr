@@ -216,6 +216,10 @@ as \link{Date} and \link{POSIXct}, including its \code{tzone}, are carried uncha
 \item A dimension's margin rows hold the label, or a typed missing value,
 without element names; its other rows keep the names the native
 operation keeps.
+\item An sf summary with no geometry key unions each group's geometry, as
+sf's grouped \code{summarise()} does, so a grouping set needs no geometry
+summary of its own. The Grand total row unions every geometry, and on
+zero rows it holds an empty geometry.
 }
 
 These guarantees cover the returned result and direct \code{\link[dplyr:collect]{dplyr::collect()}}.
