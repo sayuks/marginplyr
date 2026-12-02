@@ -229,6 +229,14 @@ test_that("SQLite joined Boolean-word results compute what collect reads", {
   )
   expect_identical(canonical(dplyr::collect(with_cte)),
                    canonical(dplyr::collect(shapes$full_join(margin, lk))))
+  # A refused persistent self-overwrite leaves the joined table and catalog.
+  catalog <- DBI::dbGetQuery(con, "SELECT * FROM sqlite_master")
+  expect_error(dplyr::compute(
+    shapes$left_join(margin, lk), name = "lk", temporary = FALSE,
+    overwrite = TRUE, analyze = FALSE
+  ))
+  expect_identical(DBI::dbGetQuery(con, "SELECT * FROM sqlite_master"),
+                   catalog)
   # A temporary name shadowing the joined table is published after the read.
   expected <- canonical(dplyr::collect(shapes$left_join(margin, lk)))
   published <- dplyr::compute(

@@ -16,7 +16,8 @@ sqlite_boolean_input_relation <- function(data, aliases) {
 }
 
 # Name the outputs of rendered SQLite `input` by position as `columns`, through
-# a CTE whose name occurs nowhere in `input`, optionally filtered by `where`.
+# a CTE whose name occurs nowhere in `input`. The caller supplies one name per
+# output of `input`, and `where`, when given, as package-written SQL.
 sqlite_positional_relation <- function(con, input, columns, where = NULL) {
   key <- sql_ascii_lower(as.character(input))
   suffix <- 1L
