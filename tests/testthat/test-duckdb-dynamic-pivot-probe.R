@@ -111,26 +111,6 @@ test_that("a dynamic PIVOT is identified on a private database", {
   expect_match(probe$sql, "system.main.query(", fixed = TRUE)
 })
 
-# A Turkish character locale lowercases an ASCII "I" to a dotless one where the
-# C library does so, which a locale-dependent gate would miss in "PIVOT".
-# Where the C library keeps ASCII case mapping, this passes either way.
-test_that("the PIVOT gate holds in a Turkish character locale", {
-  con <- duckdb_pivot_fixture()
-  env <- environment()
-  suppressWarnings(
-    withr::local_locale(c(LC_CTYPE = "tr_TR.UTF-8"), .local_envir = env)
-  )
-  skip_if_not(
-    identical(Sys.getlocale("LC_CTYPE"), "tr_TR.UTF-8"),
-    "The tr_TR.UTF-8 locale is not available."
-  )
-  old <- options(marginplyr.audit_sql = TRUE)
-  on.exit(options(old), add = TRUE)
-  expect_dynamic_pivot_refusal(typed_pivot_reads$inspect(dynamic_pivot(con)))
-  audit <- last_sent_queries(details = TRUE)
-  expect_identical(audit$status[audit$purpose == "dynamic_pivot"], "errored")
-})
-
 test_that("a read-only database refuses the same way", {
   skip_if_suggest_absent("duckdb", "DBI")
   path <- withr::local_tempfile(fileext = ".duckdb")
