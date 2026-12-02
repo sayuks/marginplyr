@@ -618,11 +618,10 @@ is_duckdb_dynamic_pivot <- function(cnd) {
 # The parser's dynamic-PIVOT condition for `query`, a classed DuckDB zero-row
 # read, or NULL when its rendered statement is not one. The wrapper is asked on
 # a private, empty database, never on the caller's connection (ADR 0020,
-# amendments for #1877 and #1881): DuckDB raises the parser error before any
-# catalog lookup, so the empty database answers without the caller's objects.
-# Every other outcome there, a catalog error included, is NULL, and the
-# caller's read proceeds. A render that fails is also NULL: the caller's read
-# renders again and raises or records it there, its warnings included.
+# amendments for #1877 and #1881). Every other outcome there, a catalog error
+# included, is NULL, and the caller's read proceeds. A render that fails is
+# also NULL: the caller's read renders again and raises or records it there,
+# its warnings included.
 duckdb_dynamic_pivot_probe <- function(query) {
   sql <- tryCatch(
     suppressMessages(suppressWarnings(

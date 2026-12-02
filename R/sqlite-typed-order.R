@@ -636,8 +636,7 @@ sqlite_create_compute_indexes <- function(con, destination, unique_indexes,
 # Replace an empty table by one with the same declared types under `columns`.
 # The caller owns the compute savepoint and supplies the schema-qualified path
 # of a table created from a query whose columns are `physical`, in that order.
-# SQLite revalidates every view and trigger of the schema and of temp on
-# RENAME COLUMN; CREATE and DROP leave them alone (ADR 0031, #1882).
+# The table is dropped and created again rather than renamed (ADR 0031, #1882).
 sqlite_rename_empty_columns <- function(con, destination, physical, columns) {
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
   info <- DBI::dbGetQuery(con, paste0(
