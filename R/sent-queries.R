@@ -387,7 +387,8 @@ with_sent_query <- function(purpose, query, expr,
 #' opened from your connection's driver, not on your connection itself, and
 #' are recorded all the same. A typed read of DuckDB SQL containing the word
 #' `PIVOT` first sends its zero-row statement to a private, empty database,
-#' recorded as `"dynamic_pivot"`: a dynamic `PIVOT` is refused there, with
+#' recorded as `"dynamic_pivot"` after the `"dynamic_pivot_setup"` row of
+#' the statement that turns off that database's file access: a dynamic `PIVOT` is refused there, with
 #' that row `"errored"` and its error `"handled"`, and no `"selection_proxy"`
 #' row is recorded, since nothing is sent on your connection. Any other
 #' statement there usually ends in an error too, since the database is empty,

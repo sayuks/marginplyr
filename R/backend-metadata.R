@@ -664,8 +664,11 @@ open_private_duckdb <- function() {
     autoload_known_extensions = "false"
   )))
   # As a startup option it conflicts with the driver's own temp_directory.
+  setup <- dbplyr::sql("SET enable_external_access = false")
   tryCatch(
-    DBI::dbExecute(private, "SET enable_external_access = false"),
+    with_sent_query(
+      "dynamic_pivot_setup", setup, DBI::dbExecute(private, setup)
+    ),
     error = function(cnd) {
       DBI::dbDisconnect(private, shutdown = TRUE)
       stop(cnd)
