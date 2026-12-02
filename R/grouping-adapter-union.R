@@ -1537,8 +1537,10 @@ prepare_packed_union_input <- function(operation) {
 # rather than after the optional one so that no positional call can reach a
 # different arrangement than the two callers write.
 # Nesting supplies typed `identity_cols` and the missing values to write for
-# dimensions omitted from a branch, and sets `rbind_branches` to join a dtplyr step's
-# branches by `rbindlist()`; other Margin verbs leave them empty.
+# dimensions omitted from a branch, which other Margin verbs leave empty. A
+# TRUE `rbind_branches` joins a dtplyr step's branches by `rbindlist()`
+# rather than `funion()`; nesting sets it when the input has a raw or complex
+# column, and other Margin verbs leave it FALSE.
 expand_margin_union <- function(.data,
                                 plan,
                                 margin_labels,
