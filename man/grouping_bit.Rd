@@ -146,6 +146,13 @@ whose entire result is the helper. Direct \code{collect()} and supported direct
 \code{compute()} retain the type; backends may return integer or double.
 Expressions around a helper, ordinary summaries, and later lazy dplyr
 transformations follow the type rules of their backend.
+
+Where a database runs \verb{GROUP BY GROUPING SETS}, \code{\link[=grouping_id]{grouping_id()}} of two
+or more columns is a numeric expression rather than an integer one.
+PostgreSQL refuses a bit operator on it, so write
+\code{bitwAnd(as.integer(grouping_id(a, b)), 1L)} rather than
+\code{bitwAnd(grouping_id(a, b), 1L)}; the same applies to \code{bitwOr()},
+\code{bitwXor()}, \code{bitwShiftL()} and \code{bitwShiftR()}.
 }
 
 \examples{
