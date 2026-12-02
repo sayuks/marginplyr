@@ -123,6 +123,11 @@ test_that("an sf summary named like sf's arguments is an output", {
       expect_identical(
         as.integer(lengths(sf::st_geometry(result))), c(4L, 2L, 6L)
       )
+      # A union of one point is a POINT, where a combination is a MULTIPOINT.
+      expect_identical(
+        as.character(sf::st_geometry_type(result)),
+        c("MULTIPOINT", "POINT", "MULTIPOINT")
+      )
     }
 
     result <- summarise_with_margins(
