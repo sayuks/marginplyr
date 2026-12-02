@@ -174,3 +174,21 @@ result is not `duckplyr::as_duckdb_tibble()` of the plain result, and a
 caller's next duckplyr verb converts its columns as duckplyr always does, which
 the output boundary above covers. The nesting verbs and `inspect_grouping()`
 are unchanged.
+
+## Amendment: an sf summary is evaluated through sf's grouped method (#1891)
+
+This is the individual support decision *Supported inputs and uses* asks for,
+for an sf input to `summarize_with_margins()`. A grouping set with no geometry
+key is evaluated as `group_by()` followed by `summarise(.groups = "drop")`, sf's
+grouped method, which unions each group's geometry. sf's `.by` path refuses
+more than one row when no geometry is returned, so the reference the table
+names would otherwise depend on how many groups the data holds. A set with a
+geometry key, and the Grand total set, keep `.by`.
+
+Accepted costs: a caller-written `.by` with a grouping on an sf input succeeds
+where native `summarise(.by = )` on sf refuses; under `.sort = "none"` a
+summary with an explicit geometry output comes back in key order rather than
+first appearance, an order the help page leaves unspecified; and the branch is
+specific to one class. Grouping every local frame instead would change row
+order and turn data frames into tibbles, and injecting a geometry union would
+add an output the caller did not write.

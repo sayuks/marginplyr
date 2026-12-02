@@ -754,22 +754,53 @@ summarize_margin_branch <- function(.data,
   # literal walks into it and evaluates an injected `.data[[key]]` subscript in
   # this frame rather than the quosure's environment; dplyr's own `!!` returns
   # the quosure whole (ADR 0007, #1665).
+  #
+  # An sf set with no geometry key is grouped rather than passed as `.by`:
+  # sf's grouped method unions each group's geometry, where its `.by` path
+  # refuses more than one row (ADR 0044, #1891). Keys arrive under private
+  # names, so a geometry key is recognised by its class, not its name. The
+  # Grand total set stays on `.by`, which gives it its one row. Grouping turns
+  # a data-frame-backed sf into a tibble-backed one, so that class is dropped
+  # again to match what `.by` returns.
   run_summary <- function(summary_input) {
+    summary_by <- rlang::expr(dplyr::all_of(!!.by))
+    groups <- NULL
+    sf_set <- inherits(summary_input, "sf") && length(.by) > 0L
+    if (sf_set) {
+      sf_set <- !any(vapply(.by, function(key) {
+        inherits(summary_input[[key]], "sfc")
+      }, logical(1)))
+    }
+    tibble_input <- inherits(summary_input, "tbl_df")
+    if (sf_set) {
+      summary_input <- dplyr::group_by(
+        summary_input, dplyr::across(dplyr::all_of(.by))
+      )
+      summary_by <- NULL
+      groups <- "drop"
+    }
     if (any(names(summarize_dots) %in% c(".", ".d", ".da", ".dat", ".data"))) {
-      return(dplyr::summarize(
+      result <- dplyr::summarize(
         .data = summary_input,
         !!!summarize_dots,
-        .by = dplyr::all_of(.by)
+        .by = !!summary_by,
+        .groups = groups
+      )
+    } else {
+      unquoted_dots <- lapply(summarize_dots, function(dot) {
+        call("!", call("!", dot))
+      })
+      result <- rlang::inject(dplyr::summarize(
+        .data = summary_input,
+        !!!unquoted_dots,
+        .by = !!summary_by,
+        .groups = groups
       ))
     }
-    unquoted_dots <- lapply(summarize_dots, function(dot) {
-      call("!", call("!", dot))
-    })
-    rlang::inject(dplyr::summarize(
-      .data = summary_input,
-      !!!unquoted_dots,
-      .by = dplyr::all_of(.by)
-    ))
+    if (sf_set && !tibble_input) {
+      class(result) <- setdiff(class(result), c("tbl_df", "tbl"))
+    }
+    result
   }
   result <- withCallingHandlers(
     run_summary(.data),
