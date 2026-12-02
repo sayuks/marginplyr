@@ -153,15 +153,15 @@ test_that("an sf summary named like sf's arguments is an output", {
 })
 
 # A share `across()` whose `.names` generates `.by` or `.groups` is an output
-# on the lazy inputs whose method has those formals.
-check_share_names_like_formals <- function(source) {
+# on the lazy inputs whose method has those formals. `...` reaches each call.
+check_share_names_like_formals <- function(source, ...) {
   keys_g <- rollup(tidyselect::all_of("g"))
   for (name in c(".by", ".groups")) {
     for (share in rlang::syms(c("share_of_total", "share_of_parent"))) {
       result <- dplyr::collect(summarize_with_margins(
         source, total = sum(.data$v, na.rm = TRUE),
         dplyr::across(tidyselect::all_of("total"), !!share, .names = name),
-        .grouping = keys_g, .check_share_source = FALSE
+        .grouping = keys_g, ...
       ))
       expect_identical(names(result), c("g", "total", name))
       expect_equal(
@@ -172,8 +172,7 @@ check_share_names_like_formals <- function(source) {
       result <- dplyr::collect(summarize_with_margins(
         source, total = sum(.data$v, na.rm = TRUE),
         dplyr::across(tidyselect::all_of("total"), !!share, .names = name),
-        .by = tidyselect::all_of("k"), .grouping = keys_g,
-        .check_share_source = FALSE
+        .by = tidyselect::all_of("k"), .grouping = keys_g, ...
       ))
       expect_identical(names(result), c("k", "g", "total", name))
       keys <- paste(result$k, result$g)
@@ -202,5 +201,9 @@ test_that("SQLite returns a share generated as `.by` or `.groups`", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  check_share_names_like_formals(dplyr::copy_to(con, share_name_frame()))
+  # SQLite's dialect has every share source refused unless the caller
+  # establishes it, whatever the output name.
+  check_share_names_like_formals(
+    dplyr::copy_to(con, share_name_frame()), .check_share_source = FALSE
+  )
 })
