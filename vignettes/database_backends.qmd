@@ -880,10 +880,12 @@ types only of steps whose output types follow from their input types alone:
 `head()`, `distinct()`, `tidyr::drop_na()`, a join whose keys are plain
 logical, integer, double or character columns of the same type on both sides,
 and a `transmute()` or a `mutate()` directly on `lazy_dt()` that adds
-constants, column copies, or arithmetic on numeric columns. Any other step is
-refused before processing source rows, including an aggregate such as
-`summarise()` or `count()`, a join on a `Date` or factor key, and a `mutate()`
-that calls another function:
+constants, column copies, or arithmetic on numeric columns. On a `lazy_dt()`
+of a grouped data frame, that `mutate()` may not write over an existing factor
+column: data.table appends the levels the written values bring, which only the
+rows can show. Any other step is refused before processing source rows,
+including an aggregate such as `summarise()` or `count()`, a join on a `Date`
+or factor key, and a `mutate()` that calls another function:
 
 ```{r}
 #| label: dtplyr-unsafe-metadata
