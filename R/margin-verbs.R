@@ -210,8 +210,7 @@
 #' - An sf summary with neither a geometry key nor a geometry output unions
 #'   each group's geometry, as the grouped `summarise()` method of sf does, so
 #'   a grouping set needs no geometry summary of its own. Without a fixed
-#'   `.by`, the Grand total row unions every geometry, and on zero rows it
-#'   holds an empty geometry; with one, each partition's Grand total row
+#'   `.by`, the Grand total row unions every geometry; with one, each partition's Grand total row
 #'   unions that partition's geometry.
 #'   The `do_union` and `is_coverage` arguments of sf are not arguments of a
 #'   Margin verb: a summary of either name, as of `.dots`, is an output
