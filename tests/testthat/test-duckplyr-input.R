@@ -377,7 +377,7 @@ test_that("a summary of a duckplyr frame is evaluated in R", {
   }
 })
 
-test_that("a Margin verb on a duckplyr frame returns the plain frame's columns", {
+test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
   # The class is built rather than taken from hms, so the test needs no second
