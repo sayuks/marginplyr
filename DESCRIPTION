@@ -458,7 +458,8 @@ Config/testthat/start-first:
     arrow-partition-overwrite,
     dtplyr-nest-by-collected-keys,
     duckdb-dynamic-pivot-probe,
-    dtplyr-evaluated-labels
+    dtplyr-evaluated-labels,
+    method-formal-summary-names
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

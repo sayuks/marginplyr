@@ -746,14 +746,17 @@ summarize_margin_branch <- function(.data,
     summarize_dots[[placeholder_name]] <- rlang::quo(dplyr::n())
   }
 
-  # Outputs matching all or part of `.data` must reach dynamic dots before
-  # backend argument matching. Other calls keep early injection so Arrow can
-  # recover the originating call when reporting an absorbing summary.
+  # A summary's name is an output name, so the summaries reach dplyr's dynamic
+  # dots and no name is matched to a formal of the dispatched method, such as
+  # sf's `do_union` or a generated `.by` (#1892, #970). Arrow keeps early
+  # injection, which lets it recover the originating call when reporting an
+  # absorbing summary; its method has no formal a summary name could match
+  # but a partial `.data`, which still takes dynamic dots.
   #
-  # Each quosure is spliced as `!!quosure`, not bare. Capturing a bare quosure
-  # literal walks into it and evaluates an injected `.data[[key]]` subscript in
-  # this frame rather than the quosure's environment; dplyr's own `!!` returns
-  # the quosure whole (ADR 0007, #1665).
+  # Under early injection each quosure is spliced as `!!quosure`, not bare.
+  # Capturing a bare quosure literal walks into it and evaluates an injected
+  # `.data[[key]]` subscript in this frame rather than the quosure's
+  # environment; dplyr's own `!!` returns the quosure whole (ADR 0007, #1665).
   #
   # An sf set with no geometry key is grouped rather than passed as `.by`:
   # sf's grouped method unions each group's geometry, where its `.by` path
@@ -779,7 +782,9 @@ summarize_margin_branch <- function(.data,
       summary_by <- NULL
       groups <- "drop"
     }
-    if (any(names(summarize_dots) %in% c(".", ".d", ".da", ".dat", ".data"))) {
+    data_prefixes <- c(".", ".d", ".da", ".dat", ".data")
+    if (!inherits(summary_input, arrow_input_classes()) ||
+          any(names(summarize_dots) %in% data_prefixes)) {
       result <- dplyr::summarize(
         .data = summary_input,
         !!!summarize_dots,
@@ -790,11 +795,13 @@ summarize_margin_branch <- function(.data,
       unquoted_dots <- lapply(summarize_dots, function(dot) {
         call("!", call("!", dot))
       })
+      # Arrow evaluates the call it recovers outside this frame, so `groups`
+      # is injected as a value, as `.by` is.
       result <- rlang::inject(dplyr::summarize(
         .data = summary_input,
         !!!unquoted_dots,
         .by = !!summary_by,
-        .groups = groups
+        .groups = !!groups
       ))
     }
     if (sf_set && !tibble_input) {
