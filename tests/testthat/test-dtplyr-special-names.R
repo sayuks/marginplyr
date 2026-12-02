@@ -830,26 +830,22 @@ test_that("dtplyr summaries named .N reach the Grand total set", {
   input <- tibble::tibble(
     g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"), v = c(1, 2, 3, 4)
   )
-  calls <- list(
-    rollup = function(x) summarize_with_margins(
-      x, .N = sum(v), .grouping = rollup(g)
-    ),
-    count = function(x) summarize_with_margins(
+  calls <- rlang::exprs(
+    rollup = summarize_with_margins(x, .N = sum(v), .grouping = rollup(g)),
+    count = summarize_with_margins(
       x, .N = dplyr::n(), .grouping = rollup(g)
     ),
-    ungrouped = function(x) summarize_with_margins(
-      x, .N = sum(v), .grouping = NULL
-    ),
-    share = function(x) summarize_with_margins(
+    ungrouped = summarize_with_margins(x, .N = sum(v), .grouping = NULL),
+    share = summarize_with_margins(
       x, .N = sum(v), p = share_of_total(.N), .grouping = rollup(g)
     ),
-    across = function(x) summarize_with_margins(
+    across = summarize_with_margins(
       x, dplyr::across(v, sum, .names = ".N"), .grouping = rollup(g)
     ),
-    unlabelled = function(x) summarize_with_margins(
+    unlabelled = summarize_with_margins(
       x, .N = sum(v), .grouping = cube(g), .margin_label = NULL
     ),
-    parent = function(x) summarize_with_margins(
+    parent = summarize_with_margins(
       x, .N = sum(v), p = share_of_parent(.N), .grouping = rollup(g, h)
     )
   )
@@ -857,9 +853,11 @@ test_that("dtplyr summaries named .N reach the Grand total set", {
     for (rows in list(seq_len(nrow(input)), integer())) {
       info <- paste(name, length(rows))
       local <- input[rows, ]
-      expected <- tibble::as_tibble(calls[[name]](local))
-      actual <- dplyr::collect(calls[[name]](dtplyr::lazy_dt(local)))
-      expect_equal(actual, expected, info = info)
+      expected <- eval(calls[[name]], list(x = local))
+      actual <- eval(calls[[name]], list(x = dtplyr::lazy_dt(local)))
+      expect_equal(
+        dplyr::collect(actual), tibble::as_tibble(expected), info = info
+      )
     }
   }
 })
