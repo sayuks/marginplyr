@@ -218,8 +218,8 @@ without element names; its other rows keep the names the native
 operation keeps.
 \item An sf summary with no geometry key unions each group's geometry, as
 the grouped \code{summarise()} method of sf does, so a grouping set needs no
-geometry summary of its own. The Grand total row unions every geometry, and on
-zero rows it holds an empty geometry.
+geometry summary of its own. The Grand total row unions every geometry,
+and on zero rows it holds an empty geometry.
 }
 
 These guarantees cover the returned result and direct \code{\link[dplyr:collect]{dplyr::collect()}}.

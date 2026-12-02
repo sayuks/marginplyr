@@ -209,8 +209,8 @@
 #'   operation keeps.
 #' - An sf summary with no geometry key unions each group's geometry, as
 #'   the grouped `summarise()` method of sf does, so a grouping set needs no
-#'   geometry summary of its own. The Grand total row unions every geometry, and on
-#'   zero rows it holds an empty geometry.
+#'   geometry summary of its own. The Grand total row unions every geometry,
+#'   and on zero rows it holds an empty geometry.
 #'
 #' These guarantees cover the returned result and direct [dplyr::collect()].
 #' Later verbs and [dplyr::compute()] follow native backend rules. A lazy
