@@ -268,7 +268,7 @@ Filed, open on that date:
   Margin verb computes on the plain data frame and the class is restored once
   (ADR 0044, extending #1880). One more class, unit, level or order that the
   plain data frame keeps and the duckplyr frame's result does not is that
-  issue.
+  issue. `tools/hunt/duckplyr-class-sweep.R` sweeps this family.
 - #1889 the share dialect question on DuckDB is rendered in the caller's
   dialect and sent on the private connection. The answer stays recorded per
   dialect class (#1857).

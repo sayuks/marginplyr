@@ -35,7 +35,13 @@ fresh-context refuter on a model other than its finder's (claude-fable-5-2
 for a candidate found on claude-opus-5-5 or claimed at P2, claude-opus-5-5 for
 the one remaining), which argued that the candidate was not a defect and
 judged the hits `tools/hunt/known-issues.R` had attached. The coordinator
-replayed each refuter's in-memory remedy before deciding.
+replayed in memory the remedy each decision adopted. For #1888 that was not a
+refuter's: both refuters stripped the duckplyr classes before the frame
+materialized, which turned a prudent frame's Package condition into duckdb's
+raw error. The order the issue decides, materialize under the prudence
+wrapper and then strip, returned the plain frame's columns for the nine
+failing shapes and kept the Package condition for a stingy frame and a
+`cells` limit.
 
 No lane used `setTimeLimit()` or an interrupt: #1871, #1872 and #1873 had
 audited that family on 2026-12-01.
@@ -59,6 +65,14 @@ missed:
 | Reads of an earlier share by a name not written (`tools/hunt/share-reader-sweep.R`) | 17 packages, 21 argument shapes | 466 reading calls: 71 refused, 319 ended in an error, 76 returned a value that did not follow the input column, none followed it |
 | Depth of what a caller supplies (`tools/hunt/depth-sweep.R`) | The installed build | No depth plain dplyr took and the Margin verb did not |
 | Column classes under the nesting verbs on a dtplyr step (`tools/hunt/dtplyr-nest-sweep.R`) | The installed build | No probe the oracle took and the Margin verb did not |
+
+The duckcols lane then returned four candidates with one cause and a
+mechanical oracle, `identical()` to the same call on the plain data frame, so
+the family got a sweep of its own, `tools/hunt/duckplyr-class-sweep.R`, and no
+second-round lane. Run against the snapshot's build it reported 27 of 156
+probes whose result on the duckplyr frame was not the plain frame's: the
+factor, `NA`-level factor, difftime, hms and latin1 rows, as a dimension, a
+fixed key, a summary value and a carried column. All 27 are #1888.
 
 ## Confirmed findings
 

@@ -32,6 +32,7 @@ pinned commit, on every engine version available:
 | Reads of an earlier share by a name not written | `Rscript tools/hunt/share-reader-sweep.R . <out>` | A call whose value follows a same-named input column |
 | Depth of what a caller supplies: a summary expression, a list value beside a share, a caller error's parent chain | `Rscript tools/hunt/depth-sweep.R <private library>` | A depth plain dplyr takes and the Margin verb does not |
 | Column classes under the nesting verbs on a dtplyr step: a payload column, a fixed key, a dimension, under one grouping set and two | `Rscript tools/hunt/dtplyr-nest-sweep.R <private library>` | A probe the verb fails on the step and takes on the collected frame, where native `tidyr::nest()` on the step takes each set's keys |
+| Column classes on a duckplyr frame: a dimension under the default and a typed-missing label, a fixed key, a summary value, a carried column | `Rscript tools/hunt/duckplyr-class-sweep.R <private library>` | A probe whose columns are not `identical()` to the same call on the plain data frame of those rows |
 
 Add a sweep when a family yields three findings in one hunt and an oracle
 exists: a list copied from a dependency's vocabulary is the usual sign. A
