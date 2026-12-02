@@ -95,6 +95,8 @@ main <- function() {
   module <- new.env(parent = globalenv())
   sys.source('tools/duckdb-json.R', envir = module)
   repair_started <- FALSE
+  attempts <- 0L
+  module$duckdb_json_wait <- function(attempt) invisible(NULL)
   wait_for_file <- function(path) {
     deadline <- Sys.time() + 30
     while (!file.exists(path)) {
@@ -106,6 +108,11 @@ main <- function() {
     stopifnot(startsWith(url, 'https://extensions.duckdb.org/'))
     repair_started <<- TRUE
     write(url, file = args$log, append = TRUE)
+    attempts <<- attempts + 1L
+    if (args$download == 'flaky' && attempts == 1L) {
+      writeBin(charToRaw('incomplete download'), destination)
+      stop('fixture transient download failure')
+    }
     if (args$download %in% c('fail', 'interrupt', 'pause')) {
       writeBin(charToRaw('incomplete download'), destination)
     }
@@ -298,6 +305,11 @@ main()
     }
   }
 
+  download_attempts <- local({
+    module <- new.env(parent = globalenv())
+    sys.source("tools/duckdb-json.R", envir = module)
+    module$duckdb_json_attempts()
+  })
   cache <- file.path(workspace, "persistent cache's 日本語")
   initial <- new_args(cache)
   first <- run_worker(initial)$value
@@ -368,9 +380,15 @@ main()
             length(downloads(absent$log)) == 0L)
   failed <- new_args(file.path(workspace, "failed-download"), download = "fail")
   diagnostic <- run_worker(failed, status = NULL)$result
-  stopifnot(grepl("fixture download failed", diagnostic$stderr, fixed = TRUE))
+  stopifnot(grepl("fixture download failed", diagnostic$stderr, fixed = TRUE),
+            grepl("https://extensions.duckdb.org/", diagnostic$stderr, fixed = TRUE))
   expected <- file.path(failed$cache, first$version, first$platform, "json.duckdb_extension")
-  stopifnot(!file.exists(expected), length(downloads(failed$log)) == 1L)
+  stopifnot(!file.exists(expected), length(downloads(failed$log)) == download_attempts)
+  flaky <- new_args(file.path(workspace, "flaky-download"), download = "flaky")
+  stopifnot(identical(run_worker(flaky)$value$hash, expected_hash),
+            length(downloads(flaky$log)) == 2L,
+            !any(grepl("-stage-", list.files(flaky$cache, recursive = TRUE,
+              include.dirs = TRUE, all.files = TRUE), fixed = TRUE)))
   interrupted <- new_args(file.path(workspace, "interrupted-download"), download = "interrupt")
   run_worker(interrupted, status = NULL)
   stopifnot(!file.exists(file.path(interrupted$cache, first$version, first$platform,
@@ -384,9 +402,9 @@ main()
   damaged <- fingerprint(first$path)
   run_worker(new_args(cache, download = "fail"), status = NULL)
   stopifnot(!file.exists(first$path) || identical(fingerprint(first$path), damaged),
-            length(downloads(repair$log)) == 3L)
+            length(downloads(repair$log)) == 2L + download_attempts)
   run_worker(new_args(cache))
-  cat("JSON preparation failures, interruption and repair passed.\n")
+  cat("JSON preparation retries, failures, interruption and repair passed.\n")
 
   seed_signed_cache <- function(directory) {
     path <- file.path(directory, first$version, first$platform, "json.duckdb_extension")
