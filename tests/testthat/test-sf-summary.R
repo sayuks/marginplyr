@@ -18,8 +18,8 @@ test_that("summary restores active geometry fixed keys across Margin orders", {
             input <- dplyr::group_by(input, dplyr::across(dplyr::all_of(fixed)))
           }
           before <- serialize(input, NULL)
-          # An active geometry key is admitted by sf's own summary, including
-          # zero rows. Its non-geometry-key restrictions are a separate seam.
+          # An active geometry key is admitted by sf's own `.by` summary,
+          # including zero rows; a set without one is grouped instead.
           ordinary <- dplyr::summarize(
             source[rows, ], total = sum(value), .by = dplyr::all_of(fixed)
           )
@@ -88,4 +88,114 @@ test_that("geometry-key summaries retain supported special output names", {
       expect_identical(serialize(input, NULL), before)
     }
   }
+})
+
+test_that("non-geometry sets union geometry as sf's grouped summary does", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), h = c("x", "y", "x"), value = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  # sf's grouped method is the reference for each set.
+  by_g <- dplyr::summarize(dplyr::group_by(source, g), total = sum(value))
+  by_h <- dplyr::summarize(dplyr::group_by(source, h), total = sum(value))
+  all <- dplyr::summarize(source, total = sum(value))
+  geometry_of <- function(reference, rows) sf::st_geometry(reference)[rows]
+  check <- function(result, total, geometry) {
+    expect_s3_class(result, "sf")
+    expect_identical(result$total, total)
+    expect_true(all(sf::st_equals(
+      sf::st_geometry(result), geometry, sparse = FALSE
+    )[cbind(seq_along(geometry), seq_along(geometry))]))
+  }
+  rollup_geometry <- c(geometry_of(by_g, 1:2), geometry_of(all, 1))
+  check(
+    summarize_with_margins(source, total = sum(value), .grouping = rollup(g)),
+    c(3, 4, 7), rollup_geometry
+  )
+  grouped <- summarize_with_margins(
+    dplyr::group_by(source, g), total = sum(value)
+  )
+  check(grouped, c(3, 4), geometry_of(by_g, 1:2))
+  expect_identical(grouped$g, c("a", "b"))
+  shared <- summarize_with_margins(
+    source, total = sum(value), p = share_of_total(total),
+    .grouping = rollup(g)
+  )
+  check(shared, c(3, 4, 7), rollup_geometry)
+  expect_identical(shared$p, c(3, 4, 7) / 7)
+  sets <- summarize_with_margins(
+    source, total = sum(value), .grouping = grouping_sets(g, h),
+    .margin_label = NULL, .id = "sid"
+  )
+  check(
+    sets, c(3, 4, 5, 2),
+    c(geometry_of(by_g, 1:2), geometry_of(by_h, 1:2))
+  )
+  cubed <- summarize_with_margins(
+    source, total = sum(value), .grouping = cube(g),
+    .margin_label = NULL
+  )
+  check(cubed, c(3, 4, 7), rollup_geometry)
+})
+
+test_that("a zero-row sf summary returns its Grand total row", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = character(), value = numeric(), geometry = sf::st_sfc(crs = 4326)
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    result <- summarize_with_margins(
+      input, total = sum(value), .grouping = rollup(g)
+    )
+    expect_s3_class(result, "sf")
+    expect_identical(result$g, "Total")
+    expect_identical(result$total, 0)
+    expect_true(sf::st_is_empty(sf::st_geometry(result)))
+  }
+})
+
+test_that("an sf summary keeps its frame class and explicit geometry outputs", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), h = c("x", "y", "x"), value = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0))
+    )
+  )
+  # A single set keeps either backing. Combining several sets is outside this
+  # pin: it returns a data-frame-backed sf for both.
+  tibble_source <- sf::st_as_sf(dplyr::as_tibble(source))
+  for (input in list(source, tibble_source)) {
+    for (grouping in list(NULL, grouping_sets(g))) {
+      result <- summarize_with_margins(
+        input, total = sum(value), .grouping = grouping
+      )
+      expect_identical(class(result), class(input))
+    }
+    fixed_only <- summarize_with_margins(input, total = sum(value), .by = g)
+    expect_identical(class(fixed_only), class(input))
+    expect_identical(fixed_only$total, c(3, 4))
+  }
+  expect_identical(
+    class(summarize_with_margins(
+      source, total = sum(value), .grouping = rollup(g)
+    )),
+    class(source)
+  )
+  # A caller-written fixed key reaches sf's grouped method too.
+  fixed <- summarize_with_margins(
+    source, total = sum(value), .by = g, .grouping = rollup(h),
+    .margin_label = NULL
+  )
+  expect_identical(fixed$total, c(1, 2, 4, 3, 4))
+  explicit <- summarize_with_margins(
+    source, total = sum(value), geometry = sf::st_union(geometry),
+    .grouping = rollup(g), .sort = "last"
+  )
+  expect_identical(explicit$g, c("a", "b", "Total"))
+  expect_identical(explicit$total, c(3, 4, 7))
 })

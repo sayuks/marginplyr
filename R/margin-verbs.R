@@ -207,11 +207,23 @@
 #' - A dimension's margin rows hold the label, or a typed missing value,
 #'   without element names; its other rows keep the names the native
 #'   operation keeps.
+#' - An sf summary with neither a geometry key nor a geometry output unions
+#'   each group's geometry, as the grouped `summarise()` method of sf does, so
+#'   a grouping set needs no geometry summary of its own. The Grand total row
+#'   unions every geometry, and on zero rows it holds an empty geometry.
+#'   The `do_union` and `is_coverage` arguments of sf are not arguments of a
+#'   Margin verb: a summary of either name, as of `.dots`, is an output
+#'   column, where the `summarise()` method of sf consumes a literal one. Write
+#'   `geometry = sf::st_combine(geometry)` to combine rather than union.
 #'
 #' These guarantees cover the returned result and direct [dplyr::collect()].
 #' Later verbs and [dplyr::compute()] follow native backend rules. A lazy
 #' result uses the input schema captured when it was built, so rebuild it
-#' after changing column types, factor definitions, or labels.
+#' after changing column types, factor definitions, or labels. A label the
+#' input schema lacks but evaluation produces, such as the one dtplyr carries
+#' to `v * 2` from a label on `v`, follows evaluation instead, and is absent
+#' from a value built from the schema alone: the single cell that
+#' [nest_by_with_margins()] returns over zero rows with no key.
 #'
 #' @section Arrow inputs:
 #' Arrow's tabular dplyr inputs are a `Table`, `RecordBatch`, `Dataset`,

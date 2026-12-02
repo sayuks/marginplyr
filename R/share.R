@@ -3626,19 +3626,21 @@ probe_share_dialect <- function(con) {
       }
     }
     answer <- probe_share_dialect_answer(
-      asked,
+      con,
       quote(sum("x", na.rm = TRUE)),
-      purpose = "share_dialect"
+      purpose = "share_dialect",
+      asked = asked
     )
     if (identical(answer, "raised")) {
       if (!is.null(savepoint)) {
         execute_share_probe_control(con, "ROLLBACK TO SAVEPOINT", savepoint)
       }
       control <- probe_share_dialect_answer(
-        asked,
+        con,
         quote(sum(z, na.rm = TRUE)),
         purpose = "share_dialect_control",
-        control = TRUE
+        control = TRUE,
+        asked = asked
       )
       if (identical(control, "answered")) {
         return("refuses")
@@ -3681,17 +3683,26 @@ execute_share_probe_control <- function(con, command, name,
 #
 # `purpose` is the name this query is recorded under (ADR 0027). `control` says
 # which of the two questions this is, which is what decides the reading below.
-probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE) {
+# The question is rendered on `con`, the caller's connection, because the
+# answer is recorded under its dialect, and sent on `asked`, which differs from
+# `con` only for DuckDB's private connection (ADR 0020, amendment for #1877).
+probe_share_dialect_answer <- function(con, expr, purpose, control = FALSE,
+                                       asked = con) {
   # Bound outside the wraps below for the reason `probe_share_dialect_holds()`
   # binds its number outside its own: what each of them reads as something the
   # connection did is an error.
   scaffold <- share_probe_scaffold()$sql
   # Suspended, and its handler written, for the reasons the question's
   # below is.
-  query <- suspendInterrupts(tryCatch(
-    dplyr::summarize(dplyr::tbl(con, scaffold, vars = "z"), p = !!expr),
-    error = function(cnd) unless_time_limit(cnd, NULL)
-  ))
+  query <- suspendInterrupts(tryCatch({
+    query <- dplyr::summarize(dplyr::tbl(con, scaffold, vars = "z"), p = !!expr)
+    if (!identical(asked, con)) {
+      # A literal `tbl()` renders verbatim, so the text sent and recorded is
+      # the caller's dialect's rendering.
+      query <- dplyr::tbl(asked, dbplyr::sql_render(query), vars = "p")
+    }
+    query
+  }, error = function(cnd) unless_time_limit(cnd, NULL)))
   if (is.null(query)) {
     return("unanswerable")
   }
@@ -4131,9 +4142,13 @@ apply_share_ratios <- function(result, pairs, sources, denominator_names,
               NA_real_,
               # The denominator holds the source type, so only the
               # numerator needs the binding check. The cast makes the ratio
-              # a double.
+              # a double. Both operands take `* 1L` so they reach the cast at
+              # one type: PostgreSQL promotes `real * integer` to double
+              # precision, and casts a bare `real` to NUMERIC at six digits
+              # (#1887). An integer literal leaves DuckDB's DECIMAL scale
+              # unchanged, so neither maximum overflows (#429).
               as.double(!!numerator) /
-                as.double(!!margin_column_pronoun(denominator))
+                as.double((!!margin_column_pronoun(denominator)) * 1L)
             )
           )
         )

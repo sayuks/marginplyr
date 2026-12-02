@@ -103,3 +103,40 @@ test_that("bare masks and one-term helpers keep their native values and type", {
     expect_type(result[[name]], "double")
   }
 })
+
+# On native grouping sets a multi-column mask is numeric, which PostgreSQL's
+# bit operators refuse (#1897); `as.integer()` around the helper is the
+# documented remedy, so it is held to the local result.
+test_that("a bit operator on an integer-cast mask matches the local result", {
+  input <- data.frame(a = c("x", "x", "y"), b = c("p", "q", "p"), v = 1:3)
+  summarize_low <- function(source) {
+    summarize_with_margins(
+      source, n = sum(v, na.rm = TRUE),
+      low = bitwAnd(as.integer(grouping_id(a, b)), 1L),
+      .grouping = rollup(a, b)
+    )
+  }
+  local <- summarize_low(input)
+  # `rollup(a, b)` has the masks 0 (three detail rows), 1 (two `a` rows) and
+  # 3 (the grand total), so their low bits are 0, 1 and 1.
+  expect_identical(local$low, c(0L, 0L, 0L, 1L, 1L, 1L))
+
+  sql <- as.character(dbplyr::sql_render(summarize_low(
+    dbplyr::tbl_lazy(input, con = dbplyr::simulate_postgres())
+  )))
+  expect_match(
+    sql, "CAST((GROUPING(\"a\") * 2.0 + GROUPING(\"b\")) AS INTEGER) & 1",
+    fixed = TRUE
+  )
+
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  remote <- dplyr::collect(summarize_low(
+    dplyr::copy_to(con, input, "bit_mask_input")
+  ))
+  expect_equal(
+    dplyr::arrange(remote, a, b), dplyr::arrange(local, a, b),
+    ignore_attr = TRUE
+  )
+})
