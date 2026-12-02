@@ -96,8 +96,8 @@ test_that("dtplyr nesting keeps the native union for other columns", {
 })
 
 # The whole generated call for an input with no raw or complex column, which
-# #1879 leaves as it was. dtplyr's session counter in the source name is
-# normalized.
+# joins its branches by `funion()`. dtplyr's session counter in the source name
+# is normalized.
 test_that("dtplyr nesting generates the native call for other columns", {
   skip_if_suggest_absent("dtplyr")
   dt_call <- utils::getFromNamespace("dt_call", "dtplyr")

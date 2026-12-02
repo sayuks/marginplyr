@@ -112,7 +112,7 @@ test_that("SQLite Boolean-word summaries keep values and compute options", {
   })
   expect_true(any(vapply(indexed, identical, logical(1), "TRUE")))
   expect_true(any(vapply(indexed, identical, logical(1), c("g", "FALSE"))))
-  # Index names keep the private spelling dbplyr gave them before #1882.
+  # An index is named from the table and its columns' private aliases.
   expect_identical(
     sort(index$name, method = "radix"),
     c("boolean_options_result_..marginplyr_boolean_1_",
