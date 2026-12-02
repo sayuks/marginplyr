@@ -750,24 +750,24 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     anchor <- attr(x, "marginplyr_public_anchor")
     boolean_aliases <- attr(x, "marginplyr_boolean_aliases")
     sorted <- length(attr(x, "marginplyr_order_keys")) > 0L
+    # The zero-row anchor only creates the table. A direct anchor still
+    # carries the input's window ordering, which dbplyr's compute() would
+    # replay; the result's grouping and window ordering are restored below.
+    anchor$lazy_query$order_vars <- list()
   } else {
     public_query <- sqlite_boolean_derived_query(x)
     class(public_query) <- setdiff(class(public_query),
                                    "marginplyr_sqlite_typed_result")
-    aliases <- sqlite_boolean_query_aliases(public_query)
-    boolean_aliases <- aliases[intersect(public, names(aliases))]
-    anchor <- sqlite_boolean_query(
-      dplyr::filter(public_query, FALSE), NULL, aliases, public = FALSE
-    )
-    # This projection returns no rows. Public ORDER BY aliases are no longer
-    # available after its columns become private; only the INSERT needs order.
-    anchor$lazy_query$order_by <- NULL
+    # A Boolean-word output may come from a joined table, below no alias.
+    boolean <- sqlite_boolean_columns(public)
+    boolean_aliases <- stats::setNames(new_margin_internal_names(
+      length(boolean), public, prefix = "..marginplyr_boolean_",
+      backend = grouping_backend(x)
+    ), boolean)
     sorted <- FALSE
   }
-  # The zero-row anchor only creates the table. A direct anchor still carries
-  # the input's window ordering, which dbplyr's compute() would replay; the
-  # result's own grouping and window ordering are restored after the INSERT.
-  anchor$lazy_query$order_vars <- list()
+  physical <- public
+  physical[match(names(boolean_aliases), public)] <- unname(boolean_aliases)
   if (!rlang::is_bool(temporary)) {
     abort_marginplyr("{.arg temporary} must be TRUE or FALSE.",
                      call = rlang::current_env())
@@ -823,6 +823,17 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
   insert_from <- sqlite_direct_execution_sql(
     public_query, sql_options = sql_options
   )
+  anchor_options <- sql_options
+  if (!direct) {
+    # Bind the INSERT's own outputs by position: SQLite renames a
+    # Boolean-word output read from a subquery or join (#1893). That SQL is
+    # rendered already; dbplyr's CTE rendering cannot take a bare SQL table.
+    anchor <- dplyr::tbl(
+      con, sqlite_positional_relation(con, insert_from, physical, "0"),
+      vars = physical
+    )
+    anchor_options <- NULL
+  }
   call <- rlang::current_env()
   sqlite_with_compute_savepoint(con, destination, function(destination) {
     # Delay the public name until the last source read has finished. The
@@ -866,7 +877,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     if (pronoun_output) {
       # dbplyr's compute() selects every column by symbol before creating the
       # table; tidyselect reads generated `.data` and `.env` as pronouns.
-      anchor_sql <- dbplyr::sql_render(anchor, sql_options = sql_options)
+      anchor_sql <- dbplyr::sql_render(anchor, sql_options = anchor_options)
       dbplyr::db_compute(
         con, destination, anchor_sql, temporary = create_temporary,
         overwrite = overwrite && !publish,
@@ -883,7 +894,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         overwrite = overwrite && !publish,
         unique_indexes = create_unique_indexes,
         indexes = create_indexes, analyze = FALSE, ...,
-        sql_options = sql_options,
+        sql_options = anchor_options,
         in_transaction = FALSE
       )
     }
@@ -900,8 +911,6 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       )
     }
     if (explicit_columns) {
-      physical <- public
-      physical[match(names(boolean_aliases), public)] <- unname(boolean_aliases)
       sqlite_recreate_empty_table(con, destination, physical, public)
       if (!publish) {
         sqlite_create_compute_indexes(

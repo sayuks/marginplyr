@@ -157,3 +157,91 @@ test_that("SQLite binary inputs cover public column roles and Margin choices", {
     }
   }
 })
+
+test_that("SQLite joined Boolean-word results compute what collect reads", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(g = c("a", "a", "b"),
+                                         v = c(1.5, 2.5, 3.5)))
+  DBI::dbWriteTable(con, "lk", data.frame(g = c("a", "b"), w = c(10, 20)))
+  DBI::dbWriteTable(con, "lk_true", data.frame(
+    g = c("a", "b"), `True` = c(10, 20), check.names = FALSE
+  ))
+  facts <- dplyr::tbl(con, "t")
+  margin <- summarise_with_margins(facts, true = sum(v),
+                                   .grouping = rollup(g))
+  plain <- summarise_with_margins(facts, tot = sum(v), .grouping = rollup(g))
+  lk <- dplyr::tbl(con, "lk")
+  lk_true <- dplyr::tbl(con, "lk_true")
+  canonical <- function(x) {
+    x <- as.data.frame(x)
+    x <- x[vctrs::vec_order(x), , drop = FALSE]
+    rownames(x) <- NULL
+    x
+  }
+  # The Boolean word reaches the result from the Margin side in every shape;
+  # from the joined table only where the joined table's columns are kept.
+  shapes <- list(
+    left_join = function(x, y) dplyr::left_join(x, y, by = "g"),
+    inner_join = function(x, y) dplyr::inner_join(x, y, by = "g"),
+    right_join = function(x, y) dplyr::right_join(x, y, by = "g"),
+    full_join = function(x, y) dplyr::full_join(x, y, by = "g"),
+    semi_join = function(x, y) dplyr::semi_join(x, y, by = "g"),
+    anti_join = function(x, y) dplyr::anti_join(x, y, by = "g"),
+    cross_join = function(x, y) dplyr::cross_join(x, dplyr::select(y, -g)),
+    intersect = function(x, y) dplyr::intersect(x, x),
+    setdiff = function(x, y) {
+      dplyr::setdiff(x, dplyr::filter(x, g == "b"))
+    }
+  )
+  cases <- c(
+    lapply(shapes, function(shape) shape(margin, lk)),
+    lapply(shapes[1:4], function(shape) shape(plain, lk_true)),
+    list(cross_join_true = shapes$cross_join(plain, lk_true))
+  )
+  for (i in seq_along(cases)) {
+    case <- cases[[i]]
+    label <- names(cases)[[i]]
+    expected <- canonical(dplyr::collect(case))
+    expect_true(any(tolower(names(expected)) == "true"), label = label)
+    for (temporary in c(TRUE, FALSE)) {
+      saved <- dplyr::compute(
+        case, name = paste0("out_", i, "_", temporary),
+        temporary = temporary, analyze = FALSE
+      )
+      expect_identical(canonical(dplyr::collect(saved)), expected,
+                       label = paste(label, temporary))
+    }
+  }
+  indexed <- dplyr::compute(
+    shapes$left_join(margin, lk), name = "indexed", temporary = FALSE,
+    indexes = "true", analyze = FALSE
+  )
+  expect_identical(names(dplyr::collect(indexed)), c("g", "true", "w"))
+  expect_identical(
+    DBI::dbGetQuery(con, "PRAGMA index_list(indexed)")$name,
+    "indexed_..marginplyr_boolean_1"
+  )
+  with_cte <- dplyr::compute(
+    shapes$full_join(margin, lk), name = "with_cte",
+    sql_options = dbplyr::sql_options(cte = TRUE), analyze = FALSE
+  )
+  expect_identical(canonical(dplyr::collect(with_cte)),
+                   canonical(dplyr::collect(shapes$full_join(margin, lk))))
+  # A temporary name shadowing the joined table is published after the read.
+  expected <- canonical(dplyr::collect(shapes$left_join(margin, lk)))
+  published <- dplyr::compute(
+    shapes$left_join(margin, lk), name = "lk", indexes = "true",
+    analyze = FALSE
+  )
+  expect_identical(canonical(dplyr::collect(published)), expected)
+  expect_identical(
+    DBI::dbGetQuery(con, "PRAGMA temp.index_list(lk)")$name,
+    "lk_..marginplyr_boolean_1"
+  )
+  expect_identical(
+    DBI::dbReadTable(con, DBI::Id(schema = "main", table = "lk")),
+    data.frame(g = c("a", "b"), w = c(10, 20))
+  )
+})
