@@ -433,3 +433,25 @@ test_that("a duckplyr as_tbl() table sends only its metadata reads", {
   })
   expect_duckplyr_views_released()
 })
+
+# A query sent while a row's SQL is rendered, as DuckDB's catalog read can be,
+# is recorded before that row: the record lists queries in the order sent.
+test_that("a query sent during an audited render precedes its row", {
+  with_detail_source(function(remote) {
+    con <- dbplyr::remote_con(remote)
+    nested <- dbplyr::sql("SELECT 1 AS nested")
+    deliver_in_audit_render("observed_label_collision", function() {
+      with_sent_query("relation_catalog", nested, DBI::dbGetQuery(con, nested))
+    })
+    detail_label_check(remote)
+    purposes <- last_sent_queries()$purpose
+    expect_identical(
+      purposes[match("observed_label_collision", purposes) - 1L],
+      "relation_catalog"
+    )
+    expect_identical(
+      last_sent_queries()$sql[[match("relation_catalog", purposes)]],
+      "SELECT 1 AS nested"
+    )
+  })
+})
