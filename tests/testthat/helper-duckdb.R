@@ -44,9 +44,15 @@ local_duckplyr <- function(env = parent.frame()) {
 # `duckplyr::as_tbl()` drops its view from a finalizer through
 # `DBI::dbExecute()`. A finalizer left to a later garbage collection runs
 # inside whichever test that collection lands in, where a test counting DBI
-# calls sees it. This runs `gc()` and asserts that no as_tbl() view remains on
-# duckplyr's connection. The caller is under `local_duckplyr()` and holds no
-# converted table.
+# calls sees it. One that lands while duckdb-r is inside a statement on any
+# connection -- building in R the condition a failed statement raises, say --
+# has its `DROP VIEW` refused, which duckplyr only reports as a message, so the
+# view outlives its guard
+# (`investigation/2026-12-02-duckplyr-view-release-refused.md`).
+# A test therefore converts inside `local()` and calls this right after, before
+# anything else can collect its guard. This runs `gc()` and asserts that no
+# as_tbl() view remains on duckplyr's connection. The caller is under
+# `local_duckplyr()` and holds no converted table.
 expect_duckplyr_views_released <- function() {
   gc()
   # duckplyr exports no accessor for its connection, and reaching it through
