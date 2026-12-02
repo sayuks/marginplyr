@@ -112,6 +112,12 @@ test_that("SQLite Boolean-word summaries keep values and compute options", {
   })
   expect_true(any(vapply(indexed, identical, logical(1), "TRUE")))
   expect_true(any(vapply(indexed, identical, logical(1), c("g", "FALSE"))))
+  # Index names keep the private spelling dbplyr gave them before #1882.
+  expect_identical(
+    sort(index$name, method = "radix"),
+    c("boolean_options_result_..marginplyr_boolean_1_",
+      "boolean_options_result_g_..marginplyr_boolean_2")
+  )
 })
 
 test_that("SQLite Boolean-word names retain empty declared types", {
@@ -393,9 +399,13 @@ test_that("SQLite Boolean-word compute adds only its destination", {
   expect_identical(
     added,
     data.frame(db = "temp",
-               name = c("facts", "facts_true", "sqlite_stat1", "sqlite_stat4"))
+               name = c("facts", "facts_..marginplyr_boolean_1", "sqlite_stat1",
+                        "sqlite_stat4"))
   )
   expect_identical(
-    DBI::dbGetQuery(con, "PRAGMA temp.index_info(facts_true)")$name, "true"
+    DBI::dbGetQuery(
+      con, "PRAGMA temp.index_info(`facts_..marginplyr_boolean_1`)"
+    )$name,
+    "true"
   )
 })

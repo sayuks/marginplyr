@@ -305,7 +305,9 @@ No column is renamed: SQLite revalidates every view and trigger of the
 destination's schema and of temp on `RENAME COLUMN`, `legacy_alter_table`
 does not exempt it, and an unrelated view or trigger that no longer resolves
 must not refuse this `compute()`, as for the table rename above (#1882). The
-package creates the requested indexes on that table, under the public names.
+package creates the requested indexes on that table over the public columns,
+naming each as dbplyr names it from the private aliases, so index names are
+those dbplyr gave before #1882.
 When publication is delayed, the private table is created the same way
 before the insert and is renamed and indexed afterwards. All these writes
 remain inside the existing owned savepoint and introduce no construction-time

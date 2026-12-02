@@ -586,7 +586,8 @@ sqlite_check_compute_indexes <- function(anchor, indexes, arg, call) {
 # The caller owns a savepoint, holds `private` qualified by `schema`, and has
 # checked the requested name is vacant in that schema.
 sqlite_publish_destination <- function(con, private, destination, schema,
-                                       legacy, unique_indexes, indexes) {
+                                       legacy, unique_indexes, indexes,
+                                       aliases) {
   table <- dbplyr::table_path_name(destination, con)
   # This table has no dependents. Avoid revalidating unrelated schema objects
   # and restore the connection setting even if the rename fails.
@@ -599,19 +600,27 @@ sqlite_publish_destination <- function(con, private, destination, schema,
   }, finally = {
     if (!legacy) DBI::dbExecute(con, "PRAGMA legacy_alter_table = OFF")
   }))
-  sqlite_create_compute_indexes(con, destination, unique_indexes, indexes)
+  sqlite_create_compute_indexes(
+    con, destination, unique_indexes, indexes, aliases
+  )
   dbplyr::as_table_path(DBI::Id(schema = schema, table = table), con)
 }
 
 # Create the requested indexes on a materialized destination.
 # The caller owns the compute savepoint and has checked the index columns.
+# Each index is named as dbplyr names it, from the columns spelled by their
+# private `aliases`, the public names they replace, where they have one.
 sqlite_create_compute_indexes <- function(con, destination, unique_indexes,
-                                          indexes) {
+                                          indexes, aliases = character()) {
   table <- dbplyr::table_path_name(destination, con)
   create_index <- function(index, unique) {
+    spelling <- index
+    positions <- match(index, names(aliases))
+    spelling[!is.na(positions)] <- aliases[positions[!is.na(positions)]]
     tryCatch(
       DBI::dbExecute(con, dbplyr::sql_table_index(
-        con, destination, index, unique = unique
+        con, destination, index,
+        name = paste0(c(table, spelling), collapse = "_"), unique = unique
       )),
       error = function(cnd) {
         rlang::abort(
@@ -896,7 +905,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       sqlite_rename_empty_columns(con, destination, physical, public)
       if (!publish) {
         sqlite_create_compute_indexes(
-          con, created, unique_indexes, indexes
+          con, created, unique_indexes, indexes, boolean_aliases
         )
       }
     }
@@ -908,7 +917,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     if (publish) {
       destination <- sqlite_publish_destination(
         con, destination, requested, publish_schema, legacy,
-        unique_indexes, indexes
+        unique_indexes, indexes, boolean_aliases
       )
     }
     table_sql <- as.character(destination)
