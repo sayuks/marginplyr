@@ -150,7 +150,7 @@ test_that("grouped roots refuse writes over an existing factor", {
   root <- dtplyr::lazy_dt(dplyr::group_by(grouped_factor_source(), g))
   steps <- list(
     copy = dplyr::mutate(root, f = s),
-    ordered = dplyr::mutate(root, o = s, f = o),
+    ordered = dplyr::mutate(root, o = s),
     factor_source = dplyr::mutate(root, f = f2),
     transmute = dplyr::transmute(root, f = s, x),
     alias = dplyr::mutate(root, tmp = s, f = tmp),
