@@ -63,7 +63,7 @@ single cell of a keyless `nest_by_with_margins()` over zero rows has none for
 these columns. Nor does the dimension in `expand_with_margins()`,
 `nest_with_margins()` or `nest_by_with_margins()` when the first grouping set
 omits it, as in `grouping_sets(g, v2)`: their native `funion()` keeps the
-first branch's attributes, where that dimension holds the Margin label.
+first branch's attributes.
 
 ## Rationale
 
