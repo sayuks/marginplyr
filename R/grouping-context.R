@@ -131,6 +131,13 @@
 #' `compute()` retain the type; backends may return integer or double.
 #' Expressions around a helper, ordinary summaries, and later lazy dplyr
 #' transformations follow the type rules of their backend.
+#'
+#' Where a database runs `GROUP BY GROUPING SETS`, [grouping_id()] of two
+#' or more columns is a numeric expression rather than an integer one.
+#' PostgreSQL refuses a bit operator on it, so write
+#' `bitwAnd(as.integer(grouping_id(a, b)), 1L)` rather than
+#' `bitwAnd(grouping_id(a, b), 1L)`; the same applies to `bitwOr()`,
+#' `bitwXor()`, `bitwShiftL()` and `bitwShiftR()`.
 #' @family grouping plans and grouping identity
 #' @family contextual summary helpers
 #' @export

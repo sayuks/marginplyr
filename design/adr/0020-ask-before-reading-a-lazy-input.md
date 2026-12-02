@@ -716,9 +716,16 @@ marginplyr sends no statement to open or close it, and a recorded answer opens
 none. A connection that cannot be opened leaves the question unanswered, so
 nothing is recorded and the share is refused. The bounds above are unchanged,
 and the two questions are still Sent queries under ADR 0027, recorded under
-their purposes though they ran on the private connection; that connection is
-the one `DBI::dbConnect()` has just returned, so ADR 0027's reading of those
-rows as SQL by construction holds.
+their purposes though they ran on the private connection.
+
+Each question is rendered on the caller's connection and its text is sent on
+the private one (#1889). The answer is recorded under the caller's dialect, and
+the private connection carries the driver's dialect, which an S4 subclass with
+its own `sql_translation()` or `dbplyr::with_dialect()` makes differ; asked in
+the driver's dialect, a converting caller dialect was recorded as refusing.
+Rendering with `vars` given sends no statement on the caller's connection. A
+recorded row is therefore the caller's dialect's rendering, the text sent on
+the private connection, which is what ADR 0027 reads as SQL by construction.
 
 A caller's `TEMP MACRO sum` on their own connection no longer reaches the
 question, so the share that it turned into a "converts" refusal there is now
