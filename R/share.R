@@ -4142,11 +4142,11 @@ apply_share_ratios <- function(result, pairs, sources, denominator_names,
               NA_real_,
               # The denominator holds the source type, so only the
               # numerator needs the binding check. The cast makes the ratio
-              # a double. Both operands take `* 1L` so they reach the cast at
-              # one type: PostgreSQL promotes `real * integer` to double
-              # precision, and casts a bare `real` to NUMERIC at six digits
-              # (#1887). An integer literal leaves DuckDB's DECIMAL scale
-              # unchanged, so neither maximum overflows (#429).
+              # a double. Both operands take `* 1L`: PostgreSQL promotes
+              # `real * integer` to double precision, and casts a bare `real`
+              # to NUMERIC at six digits (#1887). An integer literal leaves
+              # DuckDB's DECIMAL scale unchanged, so neither maximum overflows
+              # (#429).
               as.double(!!numerator) /
                 as.double((!!margin_column_pronoun(denominator)) * 1L)
             )

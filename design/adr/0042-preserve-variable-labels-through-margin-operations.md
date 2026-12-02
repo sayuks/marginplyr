@@ -60,7 +60,10 @@ captured schema holds none for that column, and a captured label still wins
 (#1890). For those columns the label follows evaluation time, not
 construction. A value built from the schema alone carries no such label: the
 single cell of a keyless `nest_by_with_margins()` over zero rows has none for
-these columns.
+these columns. Nor does the dimension in `expand_with_margins()`,
+`nest_with_margins()` or `nest_by_with_margins()` when the first grouping set
+omits it, as in `grouping_sets(g, v2)`: their native `funion()` keeps the
+first branch's attributes.
 
 ## Rationale
 

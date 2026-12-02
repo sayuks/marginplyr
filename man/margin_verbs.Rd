@@ -218,8 +218,10 @@ without element names; its other rows keep the names the native
 operation keeps.
 \item An sf summary with neither a geometry key nor a geometry output unions
 each group's geometry, as the grouped \code{summarise()} method of sf does, so
-a grouping set needs no geometry summary of its own. The Grand total row
-unions every geometry, and on zero rows it holds an empty geometry.
+a grouping set needs no geometry summary of its own. Without a fixed
+\code{.by}, the Grand total row unions every geometry, and on zero rows it
+holds an empty geometry; with one, each partition's Grand total row
+unions that partition's geometry.
 The \code{do_union} and \code{is_coverage} arguments of sf are not arguments of a
 Margin verb: a summary of either name, as of \code{.dots}, is an output
 column, where the \code{summarise()} method of sf consumes a literal one. Write
@@ -231,9 +233,11 @@ Later verbs and \code{\link[dplyr:compute]{dplyr::compute()}} follow native back
 result uses the input schema captured when it was built, so rebuild it
 after changing column types, factor definitions, or labels. A label the
 input schema lacks but evaluation produces, such as the one dtplyr carries
-to \code{v * 2} from a label on \code{v}, follows evaluation instead, and is absent
-from a value built from the schema alone: the single cell that
-\code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows with no key.
+to \code{v * 2} from a label on \code{v}, follows evaluation instead. It is absent
+from the single cell that \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows
+with no key, and from the dimension in \code{\link[=expand_with_margins]{expand_with_margins()}},
+\code{\link[=nest_with_margins]{nest_with_margins()}} and \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} when the first grouping
+set omits it, as \code{grouping_sets(g, v2)} does.
 }
 
 \section{Arrow inputs}{

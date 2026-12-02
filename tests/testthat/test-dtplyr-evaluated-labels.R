@@ -58,7 +58,7 @@ test_that("a label the schema captured still wins over the evaluated one", {
   input <- dplyr::mutate(dtplyr::lazy_dt(source), v3 = -v)
   bare <- expand_with_margins(input, .grouping = rollup(v))
   derived <- expand_with_margins(input, .grouping = rollup(v3))
-  data.table::setattr(input$parent$v, "label", "Changed value")
+  data.table::setattr(source$v, "label", "Changed value")
   expect_identical(attr(dplyr::collect(bare)$v, "label"), "Value")
   expect_identical(attr(dplyr::collect(derived)$v3, "label"), "Value")
 })

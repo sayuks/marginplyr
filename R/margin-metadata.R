@@ -1,4 +1,5 @@
-# Read standard variable labels from the operation's existing schema snapshot.
+# Read standard variable labels from a list of columns the caller holds: the
+# operation's schema snapshot, or a column evaluation has produced.
 margin_variable_labels <- function(columns) {
   labels <- lapply(columns, attr, which = "label", exact = TRUE)
   labels[vapply(labels, function(label) {

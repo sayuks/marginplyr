@@ -727,9 +727,9 @@ abort_absorbed_summary <- function(labels) {
 # maintainer's signal is `test-query-policy.R`, which fails when a read
 # happens at all.
 #
-# `placeholder_name` names one aggregate column the branch summarizes for
-# itself. `summarize_margin_union()` decides when it is needed and drops it
-# after the result columns are in place.
+# `placeholder_name` names one column the branch adds to its own summary.
+# `summarize_margin_union()` decides when it is needed and drops it after the
+# result columns are in place.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
@@ -769,8 +769,8 @@ summarize_margin_branch <- function(.data,
   # An sf set with no geometry key is grouped rather than passed as `.by`:
   # sf's grouped method unions each group's geometry, where its `.by` path
   # refuses more than one row (ADR 0044, #1891). Keys arrive under private
-  # names, so a geometry key is recognised by its class, not its name. The
-  # Grand total set stays on `.by`, which gives it its one row. Grouping turns
+  # names, so a geometry key is recognised by its class, not its name. A set
+  # with no key stays on `.by`, which gives it its one row. Grouping turns
   # a data-frame-backed sf into a tibble-backed one, so that class is dropped
   # again to match what `.by` returns.
   run_summary <- function(summary_input) {

@@ -392,8 +392,9 @@ test_that("a summary of a duckplyr frame is evaluated in R", {
 test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  # The class is built rather than taken from hms, so the test needs no second
-  # optional package.
+  # `t` is classed hms by hand, since hms is a second optional backend this
+  # test may not require, so it is no evidence about hms's own methods.
+  # `tools/hunt/duckplyr-class-sweep.R` puts a real hms column in each role.
   as_hms <- function(x) {
     structure(x, units = "secs", class = c("hms", "difftime"))
   }
@@ -457,7 +458,15 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
       )
     },
     function(x) expand_with_margins(x, .grouping = rollup(na)),
-    function(x) expand_with_margins(x, .grouping = rollup(g))
+    function(x) expand_with_margins(x, .grouping = rollup(g)),
+    # Fixed `.by` keys, then a latin1 dimension.
+    function(x) {
+      summarize_with_margins(x, sv = sum(v), .by = days, .grouping = rollup(g))
+    },
+    function(x) {
+      summarize_with_margins(x, sv = sum(v), .by = na, .grouping = rollup(g))
+    },
+    function(x) summarize_with_margins(x, sv = sum(v), .grouping = rollup(s))
   )
   # identical() compares strings after translation, so a column's marked
   # encodings are compared beside it.
