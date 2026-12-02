@@ -392,8 +392,9 @@ test_that("a summary of a duckplyr frame is evaluated in R", {
 test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
-  # The class is built rather than taken from hms, so the test needs no second
-  # optional package.
+  # `t` is classed hms by hand, since hms is a second optional backend this
+  # test may not require. Unless another test has loaded hms, difftime's
+  # methods evaluate it, so it is no evidence about hms's own.
   as_hms <- function(x) {
     structure(x, units = "secs", class = c("hms", "difftime"))
   }
