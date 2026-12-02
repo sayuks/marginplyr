@@ -669,6 +669,11 @@ other names describe today's internal work and may change:
   no source work behind a view or macro.
 - `"selection_proxy"`: the zero-row read of the input that recovers column
   types and factor levels.
+- `"dynamic_pivot"`: on DuckDB, when the input's SQL contains the word
+  `PIVOT`, that zero-row read sent first to a private, empty database, which
+  identifies a `PIVOT` without a literal `IN` list without touching yours.
+- `"dynamic_pivot_setup"`: the statement that turns off file access on that
+  private database before it is asked.
 - `"observed_label_collision"`: the label check `.check_margin_label = TRUE`
   requests.
 - `"share_dialect"`: the table-free question a contextual share —
