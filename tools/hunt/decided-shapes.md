@@ -257,3 +257,56 @@ Filed, open on that date:
 Rejected, so not findings: on SQLite a summary over a volatile lazy input (a
 `random()` column) whose subtotals do not add up to the grand
 total (#919, #1707; the guide documents one read per grouping set).
+
+## The hunt of 2026-12-02
+
+Filed, open on that date:
+
+- #1887 on PostgreSQL a share over a `real` summary divides operands
+  converted at different precisions; decided: the same `* 1L` on both.
+- #1888 is the rule for a duckplyr frame: after the materializing step every
+  Margin verb computes on the plain data frame and the class is restored once
+  (ADR 0044, extending #1880). One more class, unit, level or order that the
+  plain data frame keeps and the duckplyr frame's result does not is that
+  issue.
+- #1889 the share dialect question on DuckDB is rendered in the caller's
+  dialect and sent on the private connection. The answer stays recorded per
+  dialect class (#1857).
+- #1890 on dtplyr a dimension derived by arithmetic from a labelled column
+  keeps the evaluated column's label through the display conversion. The
+  keyless empty cell of `nest_by_with_margins()` on such a step is built from
+  the zero-row proxy and keeps none; the proxy stays a zero-row evaluation.
+- #1891 an sf input's grouping sets are evaluated through `group_by()`, sf's
+  grouped method.
+- #1892 a name the caller chose or generated is an output on every input but
+  Arrow and is never matched to a formal of the dispatched method (sf's
+  `do_union`, `is_coverage`, `.dots`; a share `across()` generating `.by` or
+  `.groups` on SQLite and dtplyr). One more such name is that issue. sf's
+  combine-or-union switch is not an argument of the Margin verb.
+- #1893 SQLite `compute()` of a joined or set-operated result with a
+  Boolean-word column; decided: a positional zero-row anchor.
+- #1895 a `mutate()` on a grouped `lazy_dt()` root that writes an existing
+  factor or ordered column is refused at construction. A new column, a
+  non-factor target and an ungrouped root stay admitted.
+- #1896 on dtplyr the empty-set placeholder is a constant, so a summary named
+  `.N` is not read as a reference to it.
+- #1897 documentation: on PostgreSQL's native grouping sets `grouping_id()` of
+  two or more columns is numeric and a bit operator needs `as.integer()`
+  (ADR 0033, #1569).
+
+Decided and closed as not planned:
+
+- #1894: every Grouping-plan refusal on a DuckDB input follows the metadata
+  statements (#1785), so a failure of those statements replaces it.
+- #1898: on PostgreSQL a share is divided as `NUMERIC`, dbplyr's rendering of
+  `as.double()`, and is exact to 15 significant digits; no cast is written per
+  dialect.
+
+Rejected, so not findings: an aggregate or operator the PostgreSQL session
+defines ahead of `pg_catalog` on `search_path` changing labels and shares
+(dbplyr's and tidyr's own SQL is captured alike); a Parent share under
+`cube()` or a nested specification (refused by the Rd and ADRs 0010 and 0017);
+the statement `SELECT keyword_name FROM duckdb_keywords()` beside the share
+dialect question, which duckdb's own `dbConnect()` sends for the private
+connection; a dictionary-typed Arrow partition field, which arrow 26.0.1.1
+cannot build from R.
