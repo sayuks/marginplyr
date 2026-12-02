@@ -452,7 +452,12 @@ Config/testthat/start-first:
     auto-name-option-unwind,
     exit-actions,
     time-limit-recognition,
-    catch-all-time-limits
+    catch-all-time-limits,
+    dtplyr-raw-complex-nesting,
+    duckdb-share-probe,
+    arrow-partition-overwrite,
+    dtplyr-nest-by-collected-keys,
+    duckdb-dynamic-pivot-probe
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

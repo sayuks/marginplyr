@@ -326,6 +326,14 @@ nest_margin_pipeline <- function(.data,
     },
     call = call
   )
+  # data.table cannot group a raw or list-based key or dimension, which this
+  # verb's reference groups after collecting the step (ADR 0044). Such a step
+  # is collected here, after admission; every other keeps the deferred fold
+  # (ADR 0042). The read is the verb's documented collection (ADR 0020).
+  collected_dtplyr <- rowwise && dtplyr_ungroupable_keys(operation)
+  if (collected_dtplyr) {
+    operation <- collect_dtplyr_operation(operation)
+  }
   execution <- execute_margin_nest(
     operation,
     .key = .key,
@@ -375,11 +383,57 @@ nest_margin_pipeline <- function(.data,
       nrow = 1L
     )
   }
+  if (collected_dtplyr) {
+    result[[.key]] <- lapply(result[[.key]], dtplyr_nest_cell)
+  }
   group_cols <- setdiff(colnames(result), .key)
   with_margin_column_aliases(result, names(result), function(data, safe_name) {
     columns <- vapply(group_cols, safe_name, character(1), USE.NAMES = FALSE)
     dplyr::rowwise(data, dplyr::all_of(columns))
   })
+}
+
+# Whether a prepared dtplyr operation has a fixed key or Margin dimension
+# whose type data.table cannot group.
+dtplyr_ungroupable_keys <- function(operation) {
+  if (!identical(operation$backend$kind, "dtplyr")) {
+    return(FALSE)
+  }
+  keys <- c(operation$plan$by, operation$plan$dimensions)
+  types <- vapply(
+    keys, function(col) typeof(operation$data_proxy[[col]]), character(1)
+  )
+  any(types %in% c("raw", "list"))
+}
+
+# The same prepared operation over the collected rows of its dtplyr step, so
+# that label validation and nesting run on the local path. The plan and labels
+# were resolved from the step's schema, which the collected frame shares; the
+# column information is backend-specific, so it is read again locally. Every
+# input column is carried, as `nest_margin_pipeline()` prepares it.
+collect_dtplyr_operation <- function(operation) {
+  # dtplyr's collect() does not forward name repair to its tibble conversion.
+  data <- tibble::as_tibble(operation$data, .name_repair = "minimal")
+  operation$data <- data
+  operation$data_proxy <- data
+  operation$backend <- grouping_backend(data)
+  operation$column_info <- margin_column_info(
+    data, operation$plan$dimensions,
+    backend = operation$backend, carried = operation$data_vars
+  )
+  operation
+}
+
+# A cell nested on the local path as the deferred dtplyr fold builds one: a
+# data.table, or a zero-column tibble for an empty payload.
+dtplyr_nest_cell <- function(cell) {
+  if (length(cell) == 0L) {
+    return(cell)
+  }
+  # The stock data.frame converter keeps generated conversion out of caller S3
+  # lookup (ADR 0016).
+  converter <- utils::getFromNamespace("as.data.table.data.frame", "data.table")
+  restore_margin_frame_metadata(converter(cell), margin_frame_metadata(cell))
 }
 
 # Check known outer names before typed metadata, then again after selections
@@ -586,7 +640,12 @@ execute_margin_nest <- function(operation, .key, .keep, rowwise = FALSE) {
         backend = operation$backend,
         set_id_name = set_col,
         identity_cols = identity_cols,
-        identity_missing = identity_missing
+        identity_missing = identity_missing,
+        # Rows that will be folded into cells may carry a type data.table's
+        # `funion()` refuses (#1879); any other input keeps the native union.
+        rbind_branches = any(vapply(
+          operation$data_proxy, typeof, character(1)
+        ) %in% c("raw", "complex"))
       )
 
       # Nesting always expands through the portable adapter and already carries

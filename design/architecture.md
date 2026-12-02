@@ -638,11 +638,12 @@ it:
 
 - **The action's frame runs inside the suspension.** The function calls an
   inner function as `suspendInterrupts(inner())`, and `inner()` registers the
-  action. `render_sent_query_sql()`, `probe_share_dialect()` and
-  `dplyr_auto_name()` are written this way: a skipped action would leave an
-  option changed, or a savepoint open in the caller's transaction, after the
-  call. `sqlite_publish_destination()` holds its `tryCatch(finally = )` the
-  same way, calling `tryCatch()` inside `suspendInterrupts()`.
+  action. `render_sent_query_sql()`, `probe_share_dialect()`,
+  `duckdb_dynamic_pivot_probe()` and `dplyr_auto_name()` are written this way:
+  a skipped action would leave an option changed, a savepoint open in the
+  caller's transaction, or a private database open, after the call.
+  `sqlite_publish_destination()` holds its `tryCatch(finally = )` the same
+  way, calling `tryCatch()` inside `suspendInterrupts()`.
 - **The state belongs to a live frame.** A reader derives it from the frames
   that are live. The recording scope (ADR 0027, *ownership follows live
   recording frames*) and an invocation's `invoking` status (ADR 0037,

@@ -71,6 +71,15 @@ Two identical calls need not produce identical records: the answer to
 whether a backend can compute a contextual share is cached per SQL dialect
 for the session, so the query that asks it is sent once.
 Savepoint controls used during RPostgres dialect detection are recorded too.
+On DuckDB the dialect question and its control run on a private connection
+opened from your connection's driver, not on your connection itself, and
+are recorded all the same. A typed read of DuckDB SQL containing the word
+\code{PIVOT} first sends its zero-row statement to a private, empty database,
+recorded as \code{"dynamic_pivot"}: a dynamic \code{PIVOT} is refused there, with
+that row \code{"errored"} and its error \code{"handled"}, and no \code{"selection_proxy"}
+row is recorded, since nothing is sent on your connection. Any other
+statement there usually ends in an error too, since the database is empty,
+and the \code{"selection_proxy"} row that follows records your read.
 
 The record is a package environment, which is invisible across \code{fork},
 PSOCK, and callr workers, so a read after a parallel run reports the last

@@ -399,10 +399,10 @@ sales_frame |>
 Calling `as_tbl()` is what asks DuckDB to read the frame's source, and
 marginplyr never calls it for you. On the converted table a function is
 written as dbplyr expects, without duckplyr's `dd$` prefix; a summary of the
-frame itself that calls `dd$name()` is refused with a pointer to `as_tbl()`,
-since the local computation cannot evaluate it. A summary, expansion or
-`inspect_grouping()` of a stingy or thrifty frame duckplyr refuses to
-materialize is refused with the same pointer.
+frame itself that calls `dd$name()` where `dd` is unbound is refused with a
+pointer to `as_tbl()`, since the local computation cannot evaluate it. A
+summary, expansion or `inspect_grouping()` of a stingy or thrifty frame
+duckplyr refuses to materialize is refused with the same pointer.
 
 The view `as_tbl()` binds reads the frame's source each time it is bound. For
 a frame from `duckplyr::read_csv_duckdb()`, DuckDB sniffs the file again on
@@ -669,13 +669,17 @@ other names describe today's internal work and may change:
   no source work behind a view or macro.
 - `"selection_proxy"`: the zero-row read of the input that recovers column
   types and factor levels.
+- `"dynamic_pivot"`: on DuckDB, when the input's SQL contains the word
+  `PIVOT`, that zero-row read sent first to a private, empty database, which
+  identifies a `PIVOT` without a literal `IN` list without touching yours.
 - `"observed_label_collision"`: the label check `.check_margin_label = TRUE`
   requests.
 - `"share_dialect"`: the table-free question a contextual share —
   `share_of_parent()` or `share_of_total()` — asks, whether the dialect
   refuses a summary that is not a number.
 - `"share_dialect_control"`: the numeric query sent after that question
-  raised, confirming the connection could be asked at all.
+  raised, confirming the connection could be asked at all. On DuckDB both run
+  on a private connection to the same database, not on yours.
 - `"share_dialect_transaction"`: on RPostgres within a caller's transaction,
   a savepoint statement isolating those two questions.
 
@@ -813,7 +817,11 @@ remembered, so the next share request asks again. Inside a transaction begun
 through DBI with RPostgres, a savepoint isolates the two questions; up to four
 transaction control statements preserve earlier work, leave commit or
 rollback to you, read none of your tables, and are recorded by
-`last_sent_queries()` as `share_dialect_transaction` rows.
+`last_sent_queries()` as `share_dialect_transaction` rows. On DuckDB, which
+has no savepoints, the two questions are asked instead on a private connection
+opened from your connection's driver and closed after it, so a transaction you
+began is never touched; they are still recorded as `share_dialect` and
+`share_dialect_control` rows.
 
 A dialect is asked about type alone; *[Lazy execution
 boundaries][share-boundaries]* says which summary that is not one value per
@@ -1058,6 +1066,11 @@ Arrow's tabular dplyr inputs and marginplyr's verb-specific contract are:
 
 A query is judged by its complete source graph, so its class alone does not
 tell you which row applies.
+
+Once a `mutate()` or `rename()` gives a column of a partitioned Dataset query
+a partition field's name, a verb that follows a `collapse()` you write after it
+reads that name as the partition's stored value instead of your column, in
+marginplyr's summaries and expansions as in Arrow's own verbs.
 
 `RecordBatchReader` is one-pass, while a Margin operation may build one branch
 per grouping set. Summary and expansion therefore refuse both a direct reader

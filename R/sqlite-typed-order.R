@@ -509,23 +509,35 @@ sqlite_temp_overwrite_safe <- function(con, catalog, insert_from) {
   sqlite_temp_virtual_safe(con, catalog$tbl_name[[1L]], roots, virtual_reads)
 }
 
-# Admit a temporary destination and decide if its name must be published last.
+# Admit a destination and return the schema in which its name must be
+# published last, or NULL when the table is created under its own name.
 # The caller owns a savepoint and supplies a resolved destination and SELECT.
-sqlite_plan_temp_destination <- function(con, destination, temporary,
-                                         overwrite, insert_from, call) {
-  if (is.null(destination)) return(FALSE)
+sqlite_plan_destination <- function(con, destination, temporary,
+                                    overwrite, insert_from, call) {
+  if (is.null(destination)) return(NULL)
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
-  if (length(parts) == 1L) {
-    if (!temporary) return(FALSE)
-  } else if (!identical(sql_ascii_lower(parts[[1L]]), "temp")) {
-    return(FALSE)
+  schema <- if (length(parts) == 1L) {
+    if (temporary) "temp" else "main"
+  } else {
+    parts[[1L]]
+  }
+  in_temp <- identical(sql_ascii_lower(schema), "temp")
+  if (in_temp) schema <- "temp"
+  # A temporary table can only be created in temp.
+  if (temporary && !in_temp) return(NULL)
+  # An unknown schema is left for dbplyr's creation error to name. The list
+  # omits temp until temp storage is first used.
+  if (!in_temp) {
+    schemas <- DBI::dbGetQuery(con, "PRAGMA database_list")$name
+    if (!sql_ascii_lower(schema) %in% sql_ascii_lower(schemas)) return(NULL)
   }
   table <- dbplyr::table_path_name(destination, con)
-  catalog <- DBI::dbGetQuery(con, paste(
-    "SELECT type, tbl_name, rootpage FROM temp.sqlite_master",
+  catalog <- DBI::dbGetQuery(con, paste0(
+    "SELECT type, tbl_name, rootpage FROM ",
+    DBI::dbQuoteIdentifier(con, schema), ".sqlite_master ",
     "WHERE tbl_name = ? COLLATE NOCASE AND type IN ('table', 'index', 'view')"
   ), params = list(table))
-  if (overwrite && "table" %in% catalog$type &&
+  if (in_temp && overwrite && "table" %in% catalog$type &&
         !sqlite_temp_overwrite_safe(con, catalog, insert_from)) {
     abort_marginplyr(
       paste0(
@@ -535,17 +547,22 @@ sqlite_plan_temp_destination <- function(con, destination, temporary,
       call = call
     )
   }
-  nrow(catalog) == 0L && sqlite_compute_name_resolves(
-    con, table, conservative = TRUE
-  )
+  # A name absent from its schema and resolving elsewhere may be read by the
+  # SELECT; creating it first would rebind that read (#1282, #1876).
+  if (nrow(catalog) == 0L &&
+        sqlite_compute_name_resolves(con, table, conservative = TRUE)) {
+    schema
+  }
 }
 
-# Allocate a temp name that cannot replace an existing source binding.
+# Allocate a name that cannot replace an existing source binding, bare for
+# temp or qualified by a persistent `schema`.
 # The caller owns the compute savepoint.
-sqlite_new_compute_name <- function(con) {
+sqlite_new_compute_name <- function(con, schema = NULL) {
   repeat {
     table <- basename(tempfile("marginplyr_result_"))
     if (!sqlite_compute_name_resolves(con, table)) {
+      if (!is.null(schema)) table <- DBI::Id(schema = schema, table = table)
       return(dbplyr::as_table_path(table, con))
     }
   }
@@ -565,11 +582,12 @@ sqlite_check_compute_indexes <- function(anchor, indexes, arg, call) {
   }
 }
 
-# Publish the filled temp destination and return its qualified path.
-# The caller owns a savepoint and has checked the requested name is vacant
-# in temp. Boolean columns still have their private aliases.
-sqlite_publish_destination <- function(con, private, destination,
-                                       legacy, unique_indexes, indexes) {
+# Publish the filled destination and return its qualified path.
+# The caller owns a savepoint, holds `private` qualified by `schema`, and has
+# checked the requested name is vacant in that schema.
+sqlite_publish_destination <- function(con, private, destination, schema,
+                                       legacy, unique_indexes, indexes,
+                                       aliases) {
   table <- dbplyr::table_path_name(destination, con)
   # This table has no dependents. Avoid revalidating unrelated schema objects
   # and restore the connection setting even if the rename fails.
@@ -582,10 +600,27 @@ sqlite_publish_destination <- function(con, private, destination,
   }, finally = {
     if (!legacy) DBI::dbExecute(con, "PRAGMA legacy_alter_table = OFF")
   }))
+  sqlite_create_compute_indexes(
+    con, destination, unique_indexes, indexes, aliases
+  )
+  dbplyr::as_table_path(DBI::Id(schema = schema, table = table), con)
+}
+
+# Create the requested indexes on a materialized destination.
+# The caller owns the compute savepoint and has checked the index columns.
+# Each index is named as dbplyr names it, from the columns spelled by their
+# private `aliases`, the public names they replace, where they have one.
+sqlite_create_compute_indexes <- function(con, destination, unique_indexes,
+                                          indexes, aliases = character()) {
+  table <- dbplyr::table_path_name(destination, con)
   create_index <- function(index, unique) {
+    spelling <- index
+    positions <- match(index, names(aliases))
+    spelling[!is.na(positions)] <- aliases[positions[!is.na(positions)]]
     tryCatch(
       DBI::dbExecute(con, dbplyr::sql_table_index(
-        con, destination, index, unique = unique
+        con, destination, index,
+        name = paste0(c(table, spelling), collapse = "_"), unique = unique
       )),
       error = function(cnd) {
         rlang::abort(
@@ -596,19 +631,29 @@ sqlite_publish_destination <- function(con, private, destination,
   }
   for (index in unique_indexes) create_index(index, unique = TRUE)
   for (index in indexes) create_index(index, unique = FALSE)
-  dbplyr::as_table_path(DBI::Id(schema = "temp", table = table), con)
 }
 
-# Restore Boolean output names after indexes have used the private aliases.
-# The caller owns the destination and the materialization savepoint.
-sqlite_restore_compute_names <- function(con, destination, aliases) {
-  for (column in names(aliases)) {
-    DBI::dbExecute(con, paste(
-      "ALTER TABLE", as.character(destination), "RENAME COLUMN",
-      DBI::dbQuoteIdentifier(con, aliases[[column]]), "TO",
-      DBI::dbQuoteIdentifier(con, column)
-    ))
+# Replace an empty table by one with the same declared types under `columns`.
+# The caller owns the compute savepoint and supplies the schema-qualified path
+# of a table created from a query whose columns are `physical`, in that order.
+# The table is dropped and created again rather than renamed (ADR 0031, #1882).
+sqlite_recreate_empty_table <- function(con, destination, physical, columns) {
+  parts <- dbplyr::table_path_components(destination, con)[[1L]]
+  info <- DBI::dbGetQuery(con, paste0(
+    "PRAGMA ", DBI::dbQuoteIdentifier(con, parts[[1L]]), ".table_xinfo(",
+    DBI::dbQuoteIdentifier(con, parts[[2L]]), ")"
+  ))
+  types <- info$type[match(physical, info$name)]
+  if (anyNA(types)) {
+    stop("SQLite did not report a declared type for every column.")
   }
+  # CREATE TABLE AS declares only affinity names, or none.
+  definitions <- trimws(paste(DBI::dbQuoteIdentifier(con, columns), types))
+  DBI::dbExecute(con, paste("DROP TABLE", as.character(destination)))
+  DBI::dbExecute(con, paste0(
+    "CREATE TABLE ", as.character(destination), " (",
+    paste(definitions, collapse = ", "), ")"
+  ))
 }
 
 # Apply materialization within one owned SQLite savepoint (ADR 0031).
@@ -745,15 +790,25 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     abort_marginplyr("`name` must be provided when `temporary = FALSE`.",
                      call = rlang::current_env())
   }
-  private_indexes <- function(index) {
-    positions <- match(sql_ascii_lower(index),
-                       sql_ascii_lower(names(boolean_aliases)))
-    matched <- !is.na(positions)
-    index[matched] <- unname(boolean_aliases[positions[matched]])
-    index
+  # Spell index columns naming a Boolean output privately, as the anchor
+  # does, or publicly, as the destination does.
+  boolean_indexes <- function(requested, spelling) {
+    lapply(requested, function(index) {
+      positions <- match(sql_ascii_lower(index),
+                         sql_ascii_lower(names(boolean_aliases)))
+      matched <- !is.na(positions)
+      index[matched] <- spelling[positions[matched]]
+      index
+    })
   }
-  unique_indexes <- lapply(unique_indexes, private_indexes)
-  indexes <- lapply(indexes, private_indexes)
+  private_unique_indexes <- boolean_indexes(
+    unique_indexes, unname(boolean_aliases)
+  )
+  private_indexes <- boolean_indexes(indexes, unname(boolean_aliases))
+  unique_indexes <- boolean_indexes(unique_indexes, names(boolean_aliases))
+  indexes <- boolean_indexes(indexes, names(boolean_aliases))
+  # Package DDL creates a destination with Boolean-word columns (#1882).
+  explicit_columns <- length(boolean_aliases) > 0L
   rowid_alias <- setdiff(c("rowid", "oid", "_rowid_"), sql_ascii_lower(public))
   if (sorted && length(rowid_alias) == 0L) {
     abort_marginplyr(
@@ -772,9 +827,11 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
   sqlite_with_compute_savepoint(con, destination, function(destination) {
     # Delay the public name until the last source read has finished. The
     # populated table itself is renamed, so rows are inserted only once.
-    publish <- sqlite_plan_temp_destination(
+    publish_schema <- sqlite_plan_destination(
       con, destination, temporary, overwrite, insert_from, call
     )
+    publish <- !is.null(publish_schema)
+    publish_temp <- identical(publish_schema, "temp")
     requested <- destination
     if (publish) {
       rename_mode <- DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")
@@ -782,23 +839,30 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       if (length(legacy) != 1L) {
         abort_marginplyr(
           paste0(
-            "Can't preserve the SQLite source under this temporary name. ",
+            "Can't preserve the SQLite source under this name. ",
             "Choose a different destination name."
           ),
           call = call
         )
       }
-      sqlite_check_compute_indexes(anchor, indexes, "indexes", call)
-      sqlite_check_compute_indexes(
-        anchor, unique_indexes, "unique_indexes", call
+      # ALTER TABLE RENAME stays within one schema.
+      destination <- sqlite_new_compute_name(
+        con, if (!publish_temp) publish_schema
       )
-      destination <- sqlite_new_compute_name(con)
     } else if (temporary && is.null(destination)) {
       destination <- sqlite_new_compute_name(con)
     }
-    create_temporary <- temporary || publish
-    create_unique_indexes <- if (publish) list() else unique_indexes
-    create_indexes <- if (publish) list() else indexes
+    if (publish) {
+      sqlite_check_compute_indexes(anchor, private_indexes, "indexes", call)
+      sqlite_check_compute_indexes(
+        anchor, private_unique_indexes, "unique_indexes", call
+      )
+    }
+    create_temporary <- temporary || publish_temp
+    # On the ordinary route dbplyr creates the indexes; a recreated
+    # Boolean-word table loses them and creates them again below.
+    create_unique_indexes <- if (publish) list() else private_unique_indexes
+    create_indexes <- if (publish) list() else private_indexes
     if (pronoun_output) {
       # dbplyr's compute() selects every column by symbol before creating the
       # table; tidyselect reads generated `.data` and `.env` as pronouns.
@@ -823,6 +887,8 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         in_transaction = FALSE
       )
     }
+    # dbplyr writes index DDL for the path as compute() received it.
+    created <- destination
     parts <- dbplyr::table_path_components(destination, con)[[1L]]
     if (length(parts) == 1L) {
       destination <- dbplyr::as_table_path(
@@ -833,23 +899,26 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
         con
       )
     }
-    physical <- public
-    if (publish) {
-      positions <- match(names(boolean_aliases), public)
-      physical[positions] <- unname(boolean_aliases)
-    } else {
-      sqlite_restore_compute_names(con, destination, boolean_aliases)
+    if (explicit_columns) {
+      physical <- public
+      physical[match(names(boolean_aliases), public)] <- unname(boolean_aliases)
+      sqlite_recreate_empty_table(con, destination, physical, public)
+      if (!publish) {
+        sqlite_create_compute_indexes(
+          con, created, unique_indexes, indexes, boolean_aliases
+        )
+      }
     }
-    columns <- paste(DBI::dbQuoteIdentifier(con, physical), collapse = ", ")
+    columns <- paste(DBI::dbQuoteIdentifier(con, public), collapse = ", ")
     DBI::dbExecute(con, paste0(
       "INSERT INTO ", as.character(destination),
       " (", columns, ") ", as.character(insert_from)
     ))
     if (publish) {
       destination <- sqlite_publish_destination(
-        con, destination, requested, legacy, unique_indexes, indexes
+        con, destination, requested, publish_schema, legacy,
+        unique_indexes, indexes, boolean_aliases
       )
-      sqlite_restore_compute_names(con, destination, boolean_aliases)
     }
     table_sql <- as.character(destination)
     if (analyze) {

@@ -681,14 +681,14 @@ A Margin result over the converted table carries the input's
 `duckplyr_scope_guard` attribute, since `as_tbl()` drops its view once that
 guard is collected.
 
-On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound is
-refused before any work, and a refusal duckplyr raises while
-`summarize_with_margins()`, `expand_with_margins()` or `inspect_grouping()`
-computes a prudent frame is restated as a Package condition naming `as_tbl()`,
-with duckplyr's condition as its parent. That refusal answers a
-materialization the verb's local path asked for, not the caller's expression,
-so the caller avoids it by converting. The nesting verbs keep duckplyr's
-condition, since they refuse the converted table.
+On a duckplyr frame itself, a summary calling `dd$name()` with `dd` unbound
+where it is called is refused before any work, and a refusal duckplyr raises
+while `summarize_with_margins()`, `expand_with_margins()` or
+`inspect_grouping()` computes a prudent frame is restated as a Package
+condition naming `as_tbl()`, with duckplyr's condition as its parent. That
+refusal answers a materialization the verb's local path asked for, not the
+caller's expression, so the caller avoids it by converting. The nesting verbs
+keep duckplyr's condition, since they refuse the converted table.
 
 Rejected: a `"duckplyr"` backend kind, an internal bridge, or an option that
 converts for the caller, since the conversion is the request this amendment
@@ -696,3 +696,83 @@ reads; accepting duckplyr's `dd$` spelling on a DuckDB table, which dbplyr's
 own `summarise()` does not, and ADR 0044 makes that the reference; admitting
 duckplyr's macros by name alone, which a caller macro of the same name would
 pass.
+
+## Amendment (#1877): on DuckDB, the questions run on a private connection
+
+**On DuckDB, a statement marginplyr sends expecting that it may fail is not
+sent on the caller's connection.** The rule covers every such statement; the
+dialect question is the first it governs.
+
+DuckDB 2.0 invalidates a transaction on any binder error by default, and the
+string question raises one by design. DuckDB has no `SAVEPOINT`, so the #774
+amendment's isolation cannot be copied.
+
+On a `duckdb_connection` that is not a simulator, exemption 2's two questions
+are asked on a connection opened from the caller's driver,
+`DBI::dbConnect(con@driver)`, which reaches the same database and none of the
+caller's transaction state. It is opened for an unanswered question and
+closed on every exit of the probe, inside the #1871 amendment's suspension;
+marginplyr sends no statement to open or close it, and a recorded answer opens
+none. A connection that cannot be opened leaves the question unanswered, so
+nothing is recorded and the share is refused. The bounds above are unchanged,
+and the two questions are still Sent queries under ADR 0027, recorded under
+their purposes though they ran on the private connection; that connection is
+the one `DBI::dbConnect()` has just returned, so ADR 0027's reading of those
+rows as SQL by construction holds.
+
+A caller's `TEMP MACRO sum` on their own connection no longer reaches the
+question, so the share that it turned into a "converts" refusal there is now
+calculated, as it already was when another connection of the dialect answered
+first.
+
+Rejected: bracketing the question with
+`SET current_transaction_invalidation_policy`, since the setting was visible on
+a sibling connection and on DuckDB 1.5.6 the `SET` itself aborts the
+transaction; refusing a share inside a transaction, which contradicts the
+reference and needs the driver's unexported transaction-state reader; and
+deciding DuckDB by name, which *Considered options* rejected for #774.
+
+## Amendment (#1883): the row-wise nest collects an ungroupable dtplyr step first
+
+When a fixed key or Margin dimension of a dtplyr step is raw or list-based,
+which data.table cannot group, `nest_by_with_margins()` collects the step and
+nests the collected rows locally, instead of folding on the step and
+collecting the result. No read is added: this verb already collects (the
+exception the opening paragraph names), the step is read once either way, and
+the collection happens only after the step has been admitted, so the #625
+refusal of a step whose metadata cannot be obtained safely still applies.
+ADR 0044 names collecting first as this verb's dtplyr reference. Every other
+dtplyr call keeps the deferred fold, and `nest_with_margins()` never
+collects.
+
+## Amendment (#1881): a dynamic PIVOT is identified on a private database
+
+The #1877 amendment's rule now governs a second statement: the zero-row read's
+`system.main.query()` wrapper, which identifies a dynamic `PIVOT` only by
+failing.
+
+When the rendered wrapper contains the word `pivot` in any case, it is first
+sent to a private, empty in-memory database that reads no file and loads no
+extension, opened for that question and closed on every exit of it.
+DuckDB raises the dynamic-`PIVOT` parser error before any catalog lookup, so an
+empty database gives that answer without binding the caller's objects; the
+error there becomes the existing Package refusal and nothing is sent on the
+caller's connection. Every other outcome, such as the catalog error a static
+`PIVOT` gives, leaves the zero-row read to proceed on the caller's connection
+as before. A database that cannot be opened raises its error rather than
+asking on the caller's connection. An empty database is preferred to #1877's
+sibling connection because it never binds the caller's objects a second time.
+
+The wrapper is a Sent query under ADR 0027, purpose `"dynamic_pivot"`. The
+`SET` that first turns off that database's external access is not, as the
+#1868 amendment holds for the statements of its private database. A
+dynamic `PIVOT` therefore records that row as errored and handled and no
+`selection_proxy` row; a static one records it before its `selection_proxy`
+row. #1461's record of the handled refusal is therefore that row's,
+not a `selection_proxy` row's. Exemption 1 is unchanged in what it reads: the extra statement reads no
+data of the caller's. The cost is one private database per typed read whose
+SQL holds the word, a table merely named for it included.
+
+Rejected: a lexical test for a `PIVOT` without a literal `IN` list, which is a
+hand-kept parser that must also catch `IN (SELECT ...)`; and bracketing with
+`SET` of the invalidation policy, rejected for #1877.

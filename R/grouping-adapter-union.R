@@ -16,7 +16,8 @@
 # branches rather than from the operation's backend: what is being combined is
 # what decides, and `build_lazy_parent_mapping()` in `R/share.R` reaches this
 # from every backend despite its name.
-combine_margin_branches <- function(branches, preserve_labels = FALSE) {
+combine_margin_branches <- function(branches, preserve_labels = FALSE,
+                                    rbind_branches = FALSE) {
   # An invariant, not a Package condition (ADR-0015): a plan holds at least one
   # grouping set, and the share module gates its own call on a non-empty
   # mapping list. `Reduce()` answered `NULL` here, which is not a result any
@@ -29,7 +30,10 @@ combine_margin_branches <- function(branches, preserve_labels = FALSE) {
   if (is.data.frame(branches[[1L]])) {
     return(bind_margin_branches(branches))
   }
-  union_margin_branches(branches, preserve_labels = preserve_labels)
+  union_margin_branches(
+    branches,
+    preserve_labels = preserve_labels, rbind_branches = rbind_branches
+  )
 }
 
 # Isolate each dtplyr Margin branch when it executes, even when a row filter
@@ -435,7 +439,8 @@ absent_summary_labels <- function(absent, summaries) {
 # is the same however the pairs are bracketed. SQLite retains SELECT
 # boundaries around compound operands. Other SQL backends let dbplyr flatten
 # unions into one compound query.
-union_margin_branches <- function(branches, preserve_labels = FALSE) {
+union_margin_branches <- function(branches, preserve_labels = FALSE,
+                                  rbind_branches = FALSE) {
   sqlite <- inherits(branches[[1L]], "tbl_lazy") &&
     inherits(dbplyr::remote_con(branches[[1L]]), "SQLiteConnection")
   if (sqlite) {
@@ -455,6 +460,9 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
         if (preserve_labels && inherits(branch, "dtplyr_step")) {
           class(branch) <- c("marginplyr_label_union", class(branch))
         }
+        if (rbind_branches && inherits(branch, "dtplyr_step")) {
+          class(branch) <- c("marginplyr_bound_rows_union", class(branch))
+        }
         branch
       }
     )
@@ -471,6 +479,46 @@ union_margin_branches <- function(branches, preserve_labels = FALSE) {
 
   }
   result
+}
+
+# A nesting caller's row union over a raw or complex column, which data.table's
+# `funion()` refuses by type though its cells can hold them (#1879). Every
+# other union keeps the native call.
+#' @exportS3Method dtplyr::dt_call
+#' @noRd
+dt_call.marginplyr_bound_rows_union <- function(x, needs_copy = x$needs_copy) {
+  native <- NextMethod()
+  rlang::call2(
+    marginplyr_private_call("bind_dtplyr_margin_rows"),
+    native[[2L]], native[[3L]]
+  )
+}
+
+# `funion(all = TRUE)` without its type refusal: the same name, order and
+# class agreement between branches, then `rbindlist()`, which matches columns
+# by position and would coerce a disagreement silently. A disagreement is a
+# defect in branch construction, so it stays a bare `stop()` (ADR 0015).
+bind_dtplyr_margin_rows <- function(x, y) {
+  if (!identical(names(x), names(y))) {
+    stop("Margin branches have different column names or order.", call. = FALSE)
+  }
+  x_class <- vapply(x, dtplyr_union_class, character(1))
+  y_class <- vapply(y, dtplyr_union_class, character(1))
+  if (!identical(x_class, y_class)) {
+    column <- names(x)[which(x_class != y_class)[[1L]]]
+    stop(
+      "Margin branches disagree on the class of column `", column, "`.",
+      call. = FALSE
+    )
+  }
+  data.table::rbindlist(list(x, y))
+}
+
+# The class `funion()` compares between branches: the first class, with
+# factor as character and integer as numeric.
+dtplyr_union_class <- function(column) {
+  class <- class(column)[[1L]]
+  switch(class, factor = "character", integer = "numeric", class)
 }
 
 # Make a lazy SQLite branch a single SELECT operand without reading it.
@@ -706,10 +754,10 @@ summarize_margin_branch <- function(.data,
   # literal walks into it and evaluates an injected `.data[[key]]` subscript in
   # this frame rather than the quosure's environment; dplyr's own `!!` returns
   # the quosure whole (ADR 0007, #1665).
-  run_summary <- function() {
+  run_summary <- function(summary_input) {
     if (any(names(summarize_dots) %in% c(".", ".d", ".da", ".dat", ".data"))) {
       return(dplyr::summarize(
-        .data = .data,
+        .data = summary_input,
         !!!summarize_dots,
         .by = dplyr::all_of(.by)
       ))
@@ -718,13 +766,13 @@ summarize_margin_branch <- function(.data,
       call("!", call("!", dot))
     })
     rlang::inject(dplyr::summarize(
-      .data = .data,
+      .data = summary_input,
       !!!unquoted_dots,
       .by = dplyr::all_of(.by)
     ))
   }
   result <- withCallingHandlers(
-    run_summary(),
+    summarize_duckplyr_locally(.data, run_summary),
     warning = function(cnd) {
       if (is_absorbing_backend_warning(cnd, .data)) {
         abort_absorbed_summary(
@@ -911,9 +959,15 @@ summarize_margin_union <- function(.data,
                                    call = NULL,
                                    input_window_order = list(),
                                    parent_key_names = character()) {
-  if (identical(backend$kind, "arrow")) {
+  if (identical(backend$kind, "arrow") &&
+        inherits(.data, "arrow_dplyr_query") &&
+        length(.data$arrange_vars) > 0L) {
     # Source sort keys belong below the private grouping-key projection.
     # collapse() keeps their relation lazy without inheriting their metadata.
+    # Only an ordered query is collapsed: over a FileSystemDataset scan, the
+    # projection above an unordered collapse reads a partition field's stored
+    # value even where the caller redefined that name, while the ordering
+    # node drops the partition guarantee (#1875).
     .data <- dplyr::collapse(.data)
   }
   source_data <- .data
@@ -1483,7 +1537,10 @@ prepare_packed_union_input <- function(operation) {
 # rather than after the optional one so that no positional call can reach a
 # different arrangement than the two callers write.
 # Nesting supplies typed `identity_cols` and the missing values to write for
-# dimensions omitted from a branch; other Margin verbs leave them empty.
+# dimensions omitted from a branch, which other Margin verbs leave empty. A
+# TRUE `rbind_branches` joins a dtplyr step's branches by `rbindlist()`
+# rather than `funion()`; nesting sets it when the input has a raw or complex
+# column, and other Margin verbs leave it FALSE.
 expand_margin_union <- function(.data,
                                 plan,
                                 margin_labels,
@@ -1491,7 +1548,8 @@ expand_margin_union <- function(.data,
                                 backend,
                                 set_id_name = NULL,
                                 identity_cols = character(),
-                                identity_missing = list()) {
+                                identity_missing = list(),
+                                rbind_branches = FALSE) {
   public_id <- set_id_name
   arrow_source <- NULL
   shared <- NULL
@@ -1519,8 +1577,15 @@ expand_margin_union <- function(.data,
     # Freeze the public schema before branches change projections: Arrow's
     # computed sort fields must stay inside their source relation (#895).
     # collapse() wraps the query without reading or materializing rows.
-    .data <- dplyr::collapse(.data)
-    .data <- isolate_arrow_partitions(.data)
+    # A query's partition barrier goes below that collapse: a projection above
+    # it would read a partition field's stored value even where the caller
+    # redefined that name (#1875). A bare Dataset has no columns to project
+    # until it is collapsed.
+    .data <- if (inherits(.data, "arrow_dplyr_query")) {
+      dplyr::collapse(isolate_arrow_partitions(.data))
+    } else {
+      isolate_arrow_partitions(dplyr::collapse(.data))
+    }
     if (length(plan$sets) > 1L) {
       arrow_source <- .data
       arrow_marker <- new.env(parent = emptyenv())
@@ -1617,7 +1682,9 @@ expand_margin_union <- function(.data,
     public <- stats::setNames(private, dimensions)
     result <- dplyr::rename(result, dplyr::all_of(public))
   } else {
-    result <- combine_margin_branches(branches)
+    result <- combine_margin_branches(
+      branches, rbind_branches = rbind_branches
+    )
   }
   if (!is.null(shared)) {
     result <- sql_expand_shared_result(result, shared, backend)

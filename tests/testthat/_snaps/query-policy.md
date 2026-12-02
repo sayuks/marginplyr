@@ -31,9 +31,11 @@
       check_dialect_share_sources
       check_observed_label_collision
       collect.marginplyr_sqlite_typed_result
+      collect_dtplyr_operation
       compute.marginplyr_duckdb_env
       compute.marginplyr_sqlite_typed_result
       duckdb_duckplyr_macros
+      duckdb_dynamic_pivot_probe
       duckdb_metadata_catalog
       duckdb_stored_macros
       execute_margin_expand
@@ -46,6 +48,7 @@
       nest_by_with_margins
       nest_margin_pipeline
       nest_with_margins
+      open_private_duckdb
       prepare_grouping_plan
       prepare_margin_operation
       probe_share_dialect
@@ -53,11 +56,12 @@
       share_dialect_verdict
       sqlite_compute_destination
       sqlite_compute_name_resolves
+      sqlite_create_compute_indexes
       sqlite_new_compute_name
-      sqlite_plan_temp_destination
+      sqlite_plan_destination
       sqlite_pragma_sources_clear
       sqlite_publish_destination
-      sqlite_restore_compute_names
+      sqlite_recreate_empty_table
       sqlite_temp_overwrite_safe
       sqlite_temp_virtual_safe
       sqlite_virtual_sources_clear

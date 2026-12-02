@@ -577,7 +577,8 @@ dtplyr_selection_proxy <- function(.data, env = .data[["env"]]) {
 
 # DuckDB's query() refuses the auxiliary statements that discover dynamic
 # PIVOT columns. Qualify the built-in so a caller's macro cannot replace it.
-# Keep rendering within the original audit and collect paths (ADR 0027).
+# Keep rendering within the original audit and collect paths (ADR 0027);
+# `duckdb_dynamic_pivot_probe()` renders only for the text it sends elsewhere.
 # The rendered statement is checked against the catalog reader the caller
 # attached (ADR 0020). Its refusal is classed so that the audit render raises
 # it rather than recording it, and the statement is never sent.
@@ -612,6 +613,86 @@ is_duckdb_dynamic_pivot <- function(cnd) {
       )
     )
   }, logical(1)))
+}
+
+# The parser's dynamic-PIVOT condition for `query`, a classed DuckDB zero-row
+# read, or NULL when its rendered statement is not one. The wrapper is asked on
+# a private, empty database, never on the caller's connection (ADR 0020,
+# amendments for #1877 and #1881). Every other outcome there, a catalog error
+# included, is NULL, and the caller's read proceeds. A render that fails is
+# also NULL: the caller's read renders again and raises or records it there,
+# its warnings included.
+duckdb_dynamic_pivot_probe <- function(query) {
+  # Quiet verbosity keeps this render from consuming rlang's warning state,
+  # which the caller's read must still raise from, as
+  # `render_sent_query_sql()` does for the audit render.
+  render <- function() {
+    old <- options(
+      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
+      rlib_message_verbosity = "quiet"
+    )
+    on.exit(options(old), add = TRUE)
+    suppressMessages(suppressWarnings(as.character(dbplyr::sql_render(query))))
+  }
+  sql <- tryCatch(
+    suspendInterrupts(render()),
+    error = function(cnd) unless_time_limit(cnd, NULL)
+  )
+  # The gate is the word, not a parse; PIVOT_WIDER and UNPIVOT carry it too.
+  if (is.null(sql) || !grepl("pivot", sql_ascii_lower(sql), fixed = TRUE)) {
+    return(NULL)
+  }
+  statement <- dbplyr::sql(sql)
+  # The disconnect belongs to `probe()`, so it runs inside the suspension; the
+  # statement itself stays interruptible (`design/architecture.md`, *Exit
+  # actions and interrupt suspension*).
+  probe <- function() {
+    private <- open_private_duckdb()
+    on.exit(DBI::dbDisconnect(private, shutdown = TRUE), add = TRUE)
+    tryCatch({
+      allowInterrupts(with_sent_query(
+        "dynamic_pivot", statement, DBI::dbGetQuery(private, statement),
+        error_handling = time_limit_handling
+      ))
+      NULL
+    }, error = function(cnd) {
+      if (is_duckdb_dynamic_pivot(cnd)) cnd else unless_time_limit(cnd, NULL)
+    })
+  }
+  suspendInterrupts(probe())
+}
+
+# A private, empty in-memory DuckDB database. It reads no file and loads no
+# extension, so a static PIVOT over a file is refused there by permission and
+# not bound a second time. A failure to open it propagates: the question is
+# not then asked on the caller's connection instead.
+open_private_duckdb <- function() {
+  private <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE, config = list(
+    autoinstall_known_extensions = "false",
+    autoload_known_extensions = "false"
+  )))
+  # As a startup option it conflicts with the driver's own temp_directory.
+  tryCatch(
+    DBI::dbExecute(private, "SET enable_external_access = false"),
+    error = function(cnd) {
+      DBI::dbDisconnect(private, shutdown = TRUE)
+      stop(cnd)
+    }
+  )
+  private
+}
+
+# Refuses a dynamic DuckDB PIVOT's typed read; `parent` is DuckDB's parser
+# condition, from the private database or the caller's connection.
+abort_duckdb_dynamic_pivot <- function(parent, call = rlang::caller_call()) {
+  abort_marginplyr(call = call, c(
+    "Can't determine column metadata for a dynamic DuckDB PIVOT.",
+    i = "Specify the pivot values in a literal {.code IN} list.",
+    i = paste0(
+      "To discover the values now, collect the input with ",
+      "{.code dplyr::collect()} and pass the resulting data frame."
+    )
+  ), parent = parent)
 }
 
 grouping_selection_proxy <- function(.data,
@@ -650,6 +731,10 @@ grouping_selection_proxy <- function(.data,
       validate_duckdb_csv_query(query$lazy_query, read_catalog)
       attr(query, "marginplyr_duckdb_catalog") <- read_catalog
       class(query) <- c("marginplyr_duckdb_selection", class(query))
+      pivot <- duckdb_dynamic_pivot_probe(query)
+      if (!is.null(pivot)) {
+        abort_duckdb_dynamic_pivot(pivot)
+      }
     }
     proxy <- tryCatch(
       with_sent_query(
@@ -666,14 +751,7 @@ grouping_selection_proxy <- function(.data,
         if (!duckdb || !is_duckdb_dynamic_pivot(cnd)) {
           stop(cnd)
         }
-        abort_marginplyr(c(
-          "Can't determine column metadata for a dynamic DuckDB PIVOT.",
-          i = "Specify the pivot values in a literal {.code IN} list.",
-          i = paste0(
-            "To discover the values now, collect the input with ",
-            "{.code dplyr::collect()} and pass the resulting data frame."
-          )
-        ), parent = cnd)
+        abort_duckdb_dynamic_pivot(cnd)
       }
     )
     # DuckDB can deduplicate names when it binds the nested query. Check the

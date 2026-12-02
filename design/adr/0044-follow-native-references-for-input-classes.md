@@ -128,11 +128,12 @@ evaluates.
 
 Its cases are the value walk for a share marker (#1851), the expression walks
 of the summary path in `R/summary-selections.R`, `R/share.R`,
-`R/grouping-context.R` and `R/static-bindings.R`, which read through
-`search_language()` and `rewrite_language()`, and the condition-chain walks
-`condition_chain()` and `restate_selection_layers()` (#1860). A label
-`rlang::as_label()` cannot reach is the label of the expression cut at a
-depth it does reach, through `expression_label()`, rather than a refusal.
+`R/grouping-context.R`, `R/static-bindings.R` and `R/duckplyr-input.R`, which
+read through `search_language()` and `rewrite_language()`, and the
+condition-chain walks `condition_chain()` and `restate_selection_layers()`
+(#1860). A label `rlang::as_label()` cannot reach is the label of the
+expression cut at a depth it does reach, through `expression_label()`, rather
+than a refusal.
 
 Catching the stack error and raising a Package condition instead was
 rejected: for an expression it refuses calls the reference runs, and for a
@@ -141,3 +142,13 @@ Documenting a depth limit would be an exception the reference does not have.
 `tools/hunt/depth-sweep.R` holds this from dplyr's side, on the axes its
 header lists; a depth plain dplyr takes and the Margin verb does not is a
 miss.
+
+## Amendment: the reference for a duckplyr frame is the data-frame method (#1880)
+
+For a duckplyr frame, the `dplyr::summarise()` the table names is dplyr's
+data-frame method, so R evaluates every summary, as for the local data frame
+the frame is. duckplyr's own method translates or falls back per call. The
+values follow the data-frame method, while the class follows duckplyr's own
+method: the result is a lavish duckplyr frame, which is what that method gives
+a summary it evaluated in R. A caller who wants DuckDB's evaluation converts
+with `duckplyr::as_tbl()` first.
