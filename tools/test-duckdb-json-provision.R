@@ -54,7 +54,8 @@ main <- function() {
     run("tools/setup-duckdb-json.R", args, status = NULL)
   }
   stopifnot(!dir.exists(file.path(workspace, "custom-cache")))
-  result <- run(command, values = ci_env, timeout = 180000L)
+  # Covers every download attempt duckdb_json_fetch() may make, with their waits.
+  result <- run(command, values = ci_env, timeout = 1200000L)
   cat(result$stdout, result$stderr, sep = "")
   entries <- readLines(env_file, encoding = "UTF-8", warn = FALSE)
   stopifnot(identical(entries[[1L]], "EXISTING_ENTRY=retained"))
