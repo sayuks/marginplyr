@@ -540,7 +540,7 @@ summarize_with_margins <- function(.data,
     # A summary's rows do not depend on an unlimited input ordering.
     keeps_input_order = FALSE,
     .id = .id,
-    local_duckplyr = TRUE,
+    strip_duckplyr = TRUE,
     validate_grouping = share_grouping_spec_validator(share_kinds),
     validate_plan_names = function(fixed, dimensions, data_vars, complete) {
       if (

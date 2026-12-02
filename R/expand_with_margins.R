@@ -171,7 +171,7 @@ expand_with_margins <- function(.data,
     # reaches the result and none of them is summarised away.
     carried_columns = function(data_vars, plan) data_vars,
     .id = .id,
-    local_duckplyr = TRUE,
+    strip_duckplyr = TRUE,
     call = call
   ))
   execution <- with_duckplyr_prudence(

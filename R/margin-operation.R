@@ -279,7 +279,7 @@ check_margin_id_collision <- function(.id, names, where) {
 # an unlimited input ordering, so that ordering is cleared before
 # `sqlite_margin_input()` can seal it into the input relation (#1596, #1598).
 #
-# `local_duckplyr = TRUE` declares that the verb computes a duckplyr frame on
+# `strip_duckplyr = TRUE` declares that the verb computes a duckplyr frame on
 # the plain data frame it holds and restores the class itself, through
 # `as_duckplyr_result()`.
 prepare_margin_operation <- function(.data,
@@ -296,7 +296,7 @@ prepare_margin_operation <- function(.data,
                                      .id = NULL,
                                      validate_grouping = NULL,
                                      validate_plan_names = NULL,
-                                     local_duckplyr = FALSE,
+                                     strip_duckplyr = FALSE,
                                      call = rlang::caller_call()) {
   stopifnot(rlang::is_quosure(by_quo), rlang::is_quosure(grouping_quo))
   stopifnot(is.null(validate_grouping) || is.function(validate_grouping))
@@ -330,7 +330,7 @@ prepare_margin_operation <- function(.data,
         duplicates_choices = duplicates_choices,
         builds_margin_branches = TRUE,
         validate_grouping = validate_grouping,
-        local_duckplyr = local_duckplyr,
+        strip_duckplyr = strip_duckplyr,
         validate_plan_names = function(fixed, dimensions, data_vars, complete) {
           if (!is.null(validate_plan_names)) {
             validate_plan_names(fixed, dimensions, data_vars, complete)
