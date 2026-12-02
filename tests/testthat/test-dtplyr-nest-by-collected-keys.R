@@ -83,13 +83,37 @@ test_that("a kept cube over a raw dimension keeps the cell order", {
   expect_identical(names(result$data[[1L]]), c("z", "h", "v"))
 })
 
-test_that("dtplyr nest_with_margins() still refuses a raw key", {
+test_that("dtplyr nest_with_margins() still refuses a raw key or dimension", {
   skip_if_suggest_absent("dtplyr")
   df <- data.frame(z = as.raw(c(1, 2, 1)), v = c(1.5, 2.5, 3.5))
   expect_error(
     dplyr::collect(nest_with_margins(dtplyr::lazy_dt(df), .by = z)),
     "type 'raw'"
   )
+  expect_error(
+    dplyr::collect(
+      nest_with_margins(dtplyr::lazy_dt(df), .grouping = rollup(z))
+    ),
+    "type 'raw'"
+  )
+})
+
+test_that("dtplyr nest_with_margins() still refuses list-based keys", {
+  skip_if_suggest_absent("dtplyr")
+  skip_if_suggest_absent("blob")
+  keys <- list(
+    numeric_version = numeric_version(c("1.0", "2.0", "1.0")),
+    blob = blob::blob(as.raw(1L), as.raw(2L), as.raw(1L)),
+    list = list(1L, "b", 1L)
+  )
+  for (type in names(keys)) {
+    df <- data.frame(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5))
+    df$k <- keys[[type]]
+    expect_error(
+      dplyr::collect(nest_with_margins(dtplyr::lazy_dt(df), .by = k)),
+      "type 'list'", info = type
+    )
+  }
 })
 
 test_that("a raw key nests factor and labelled columns as the reference", {
