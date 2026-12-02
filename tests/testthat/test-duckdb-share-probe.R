@@ -176,3 +176,117 @@ test_that("a time limit opening the private connection reaches the caller", {
   expect_true(is_time_limit_error(raised))
   expect_length(share_dialect_snapshot(), 0L)
 })
+
+# A DuckDB connection whose dbplyr dialect is not the one the private
+# connection carries, reached the two ways a caller can: an S4 subclass with
+# its own translation, and `dbplyr::with_dialect()` on a plain connection.
+# `converting` renders `sum(x)` as `SUM(TRY_CAST(x AS DOUBLE))`, which returns
+# a number whatever `x` holds; otherwise the subclass carries DuckDB's own
+# translation unchanged.
+duckdb_dialect_connection <- function(route, converting = TRUE,
+                                      env = parent.frame()) {
+  con <- duckdb_share_probe_fixture(env = env)
+  g <- c("a", "b", "a")
+  DBI::dbWriteTable(con, "num", data.frame(g = g, x = c(1, 2, 0)))
+  DBI::dbWriteTable(con, "str", data.frame(g = g, x = c("1", "2", "x")))
+  variant <- dbplyr::sql_translation(con)
+  translation <- function(con) {
+    if (!converting) {
+      return(variant)
+    }
+    dbplyr::sql_variant(
+      variant$scalar,
+      dbplyr::sql_translator(
+        .parent = variant$aggregate,
+        sum = function(x, ...) {
+          dbplyr::sql_glue("SUM(TRY_CAST({x} AS DOUBLE))")
+        }
+      ),
+      variant$window
+    )
+  }
+  table <- asNamespace("dbplyr")$.__S3MethodsTable__.
+  if (identical(route, "subclass")) {
+    methods::setClass("MarginplyrDialectDuckDB", contains = "duckdb_connection")
+    withr::defer(methods::removeClass("MarginplyrDialectDuckDB"), envir = env)
+    registerS3method(
+      "sql_translation", "MarginplyrDialectDuckDB", translation,
+      envir = asNamespace("dbplyr")
+    )
+    withr::defer(
+      rm(list = "sql_translation.MarginplyrDialectDuckDB", envir = table),
+      envir = env
+    )
+    return(methods::new("MarginplyrDialectDuckDB", con))
+  }
+  dialect <- dbplyr::new_sql_dialect(
+    "marginplyr_duckdb_test",
+    quote_identifier = function(x) dbplyr::sql_quote(x, "\"")
+  )
+  registerS3method(
+    "sql_translation", "sql_dialect_marginplyr_duckdb_test", translation,
+    envir = asNamespace("dbplyr")
+  )
+  method <- "sql_translation.sql_dialect_marginplyr_duckdb_test"
+  withr::defer(rm(list = method, envir = table), envir = env)
+  dbplyr::with_dialect(con, dialect)
+}
+
+# The symbols are columns and contextual-summary names in the public data mask.
+# nolint start: object_usage_linter.
+duckdb_dialect_share <- function(con, table) {
+  dplyr::collect(summarize_with_margins(
+    dplyr::tbl(con, table), s = sum(x, na.rm = TRUE),
+    p = share_of_total(s), .grouping = rollup(g)
+  ))
+}
+# nolint end
+
+for (route in c("subclass", "with_dialect")) {
+  test_that(paste("a converting DuckDB dialect is refused via", route), {
+    con <- duckdb_dialect_connection(route)
+    for (table in c("num", "str")) {
+      empty_share_dialect_verdicts()
+      expect_error(
+        duckdb_dialect_share(con, table),
+        "converts",
+        class = "marginplyr_error"
+      )
+      empty_share_dialect_verdicts()
+      DBI::dbBegin(con)
+      DBI::dbExecute(con, "INSERT INTO marker VALUES (1)")
+      expect_error(
+        duckdb_dialect_share(con, table),
+        "converts",
+        class = "marginplyr_error"
+      )
+      DBI::dbCommit(con)
+    }
+    expect_identical(marker_rows(con), 2)
+    key <- paste(class(dbplyr::sql_dialect(con)), collapse = "\n")
+    expect_identical(
+      unlist(share_dialect_snapshot()), stats::setNames("converts", key)
+    )
+  })
+
+  test_that(paste("the DuckDB question is in the dialect via", route), {
+    con <- duckdb_dialect_connection(route)
+    old <- options(marginplyr.audit_sql = TRUE)
+    withr::defer(options(old))
+    try(duckdb_dialect_share(con, "num"), silent = TRUE)
+    record <- last_sent_queries()
+    question <- record$sql[record$purpose == "share_dialect"]
+    expect_length(question, 1L)
+    expect_match(question, "TRY_CAST", fixed = TRUE)
+  })
+
+  test_that(paste("a non-converting DuckDB dialect calculates via", route), {
+    con <- duckdb_dialect_connection(route, converting = FALSE)
+    DBI::dbBegin(con)
+    DBI::dbExecute(con, "INSERT INTO marker VALUES (1)")
+    result <- duckdb_dialect_share(con, "num")
+    DBI::dbCommit(con)
+    expect_identical(sort(result$p), c(1 / 3, 2 / 3, 1))
+    expect_identical(marker_rows(con), 1)
+  })
+}

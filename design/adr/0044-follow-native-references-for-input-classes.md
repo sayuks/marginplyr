@@ -152,3 +152,43 @@ values follow the data-frame method, while the class follows duckplyr's own
 method: the result is a lavish duckplyr frame, which is what that method gives
 a summary it evaluated in R. A caller who wants DuckDB's evaluation converts
 with `duckplyr::as_tbl()` first.
+
+## Amendment: every step on a duckplyr frame follows the plain data frame (#1888)
+
+The #1880 amendment extends from the summaries to every step of
+`summarize_with_margins()` and `expand_with_margins()`. Once duckplyr's
+`ungroup()` has materialized the frame, or refused a prudent frame as ADR
+0020's #1868 amendment restates, and the `dd$` check has run, the verb computes
+on the plain data frame the frame holds and puts the duckplyr class back once,
+on the finished result. For these two verbs on a duckplyr frame, the reference
+for values, classes, units, levels, string encodings and row order is the same
+call on that plain data frame; for the expansion this replaces native
+`mutate()` and `union_all()` as duckplyr's own methods give them, which
+translate the package's typed-missing label prototype and read difftime, hms
+and a factor's `NA` level back in DuckDB's representation.
+
+The class follows duckplyr's methods as before: a summary is a lavish duckplyr
+frame, and an expansion keeps the input's duckplyr classes and prudence and is
+refused, as before, when that prudence refuses to materialize its rows. The
+result is not `duckplyr::as_duckdb_tibble()` of the plain result, and a
+caller's next duckplyr verb converts its columns as duckplyr always does, which
+the output boundary above covers. The nesting verbs and `inspect_grouping()`
+are unchanged.
+
+## Amendment: an sf summary is evaluated through sf's grouped method (#1891)
+
+This is the individual support decision *Supported inputs and uses* asks for,
+for an sf input to `summarize_with_margins()`. A grouping set with no geometry
+key is evaluated as `group_by()` followed by `summarise(.groups = "drop")`, sf's
+grouped method, which unions each group's geometry. sf's `.by` path refuses
+more than one row when no geometry is returned, so the reference the table
+names would otherwise depend on how many groups the data holds. A set with a
+geometry key, and the Grand total set, keep `.by`.
+
+Accepted costs: a caller-written `.by` with a grouping on an sf input succeeds
+where native `summarise(.by = )` on sf refuses; under `.sort = "none"` a
+summary with an explicit geometry output comes back in key order rather than
+first appearance, an order the help page leaves unspecified; and the branch is
+specific to one class. Grouping every local frame instead would change row
+order and turn data frames into tibbles, and injecting a geometry union would
+add an output the caller did not write.

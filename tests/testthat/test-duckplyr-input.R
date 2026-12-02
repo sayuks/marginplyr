@@ -377,6 +377,102 @@ test_that("a summary of a duckplyr frame is evaluated in R", {
   }
 })
 
+test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  # The class is built rather than taken from hms, so the test needs no second
+  # optional package.
+  as_hms <- function(x) {
+    structure(x, units = "secs", class = c("hms", "difftime"))
+  }
+  columns <- list(
+    f = factor(c("u", "v", "u", "u"), levels = c("v", "u", "z")),
+    na = factor(c("p", NA, "p", NA), exclude = NULL),
+    mins = as.difftime(c(1, 2, 1, 2), units = "mins"),
+    hours = as.difftime(c(1, 2, 3, 4), units = "hours"),
+    days = as.difftime(c(1, 2, 3, 4), units = "days"),
+    weeks = as.difftime(c(1, 2, 3, 4), units = "weeks"),
+    t = as_hms(c(60, 120, 180, 240)),
+    s = iconv(c("\u00e9", "q", "\u00e9", "q"), "UTF-8", "latin1")
+  )
+  # A frame holds a class DuckDB has no type for only when duckplyr evaluates
+  # it in R, so these columns are added by a mutate() that falls back.
+  frame <- function(prudence) {
+    base <- duckplyr::as_duckdb_tibble(
+      data.frame(g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4)),
+      prudence = prudence
+    )
+    dplyr::mutate(base, !!!lapply(columns, function(x) call("identity", x)))
+  }
+  calls <- list(
+    function(x) {
+      summarize_with_margins(
+        x, sv = sum(v), .grouping = rollup(f), .margin_label = NULL,
+        .sort = "last"
+      )
+    },
+    function(x) {
+      summarize_with_margins(
+        x, sv = sum(v), .grouping = cube(f, g), .margin_label = NA_character_
+      )
+    },
+    function(x) {
+      summarize_with_margins(x, sv = sum(v), .grouping = rollup(na))
+    },
+    function(x) {
+      summarize_with_margins(
+        x, a = max(mins), b = max(hours), c = max(days), d = max(weeks),
+        e = max(t), m = max(s), .grouping = rollup(g)
+      )
+    },
+    function(x) {
+      summarize_with_margins(
+        x, d = max(days), sv = sum(v), p = share_of_total(sv),
+        .grouping = rollup(g)
+      )
+    },
+    function(x) {
+      summarize_with_margins(
+        x, sv = sum(v), .grouping = rollup(mins), .sort = "last"
+      )
+    },
+    function(x) {
+      expand_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    function(x) {
+      expand_with_margins(
+        x, .grouping = rollup(f), .margin_label = NA_character_
+      )
+    },
+    function(x) expand_with_margins(x, .grouping = rollup(na)),
+    function(x) expand_with_margins(x, .grouping = rollup(g))
+  )
+  # identical() compares strings after translation, so a column's marked
+  # encodings are compared beside it.
+  result_columns <- function(x) {
+    x <- unclass(as.data.frame(x))
+    c(x, lapply(Filter(is.character, x), Encoding))
+  }
+  frames <- list(lavish = frame("lavish"), thrifty = frame(c(cells = 1000)))
+  # ADR 0044's reference is the same call on the plain data frame of the rows.
+  for (input in frames) {
+    rows <- dplyr::as_tibble(as.data.frame(input))
+    for (call in calls) {
+      expect_identical(result_columns(call(input)), result_columns(call(rows)))
+    }
+  }
+  # An expansion keeps the input's duckplyr classes and prudence; a summary is
+  # a lavish frame.
+  for (input in frames) {
+    expanded <- calls[[10L]](input)
+    expect_identical(class(expanded), class(input))
+    expect_identical(attr(expanded, "prudence"), attr(input, "prudence"))
+    summary <- calls[[1L]](input)
+    expect_identical(class(summary), class(frames$lavish))
+    expect_null(attr(summary, "prudence"))
+  }
+})
+
 test_that("duckplyr refusing a prudent frame points at as_tbl()", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()

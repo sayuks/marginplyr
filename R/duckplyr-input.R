@@ -1,8 +1,9 @@
-# A duckplyr frame is a data frame, so it takes the local path, where a Margin
-# verb computes in R through duckplyr's dplyr methods and evaluates every
-# summary with dplyr's data-frame method (ADR 0044). The two refusals below
-# point at `duckplyr::as_tbl()` where that path cannot serve; the converted
-# table is an ordinary DuckDB input.
+# A duckplyr frame is a data frame, so it takes the local path. Once the frame
+# has materialized, `summarize_with_margins()` and `expand_with_margins()`
+# compute every step on the plain data frame it holds and give the finished
+# result its duckplyr class back (ADR 0044's #1880 and #1888 amendments). The
+# two refusals below point at `duckplyr::as_tbl()` where that path cannot
+# serve; the converted table is an ordinary DuckDB input.
 
 # Refuse a summary of a duckplyr frame that calls `dd$name(...)` while `dd` is
 # unbound where it is called, before any work (ADR 0005). The local path
@@ -111,21 +112,54 @@ duckplyr_dd_scope <- function(expr, bound) {
   structure(list(expr = expr, bound = bound), class = "marginplyr_dd_scope")
 }
 
-# `summarize(.data)`, where `summarize` is a one-argument function running
-# `dplyr::summarize()` on what it is given. A duckplyr frame is handed over
-# without its duckplyr classes, so R evaluates every summary whether or not
-# duckplyr could translate the call (#1880), and the result is returned as a
-# lavish duckplyr frame, as duckplyr's own fallback returns it. Any other input
-# is handed over unchanged.
-summarize_duckplyr_locally <- function(.data, summarize) {
+# `.data`, which `dplyr::ungroup()` has just returned, without its duckplyr
+# classes and prudence. duckplyr's `ungroup()` asks for the frame's row count,
+# which materializes the frame or raises duckplyr's refusal of a prudent one,
+# so stripping after it keeps that refusal for `with_duckplyr_prudence()`;
+# stripped before it, the same frame fails in duckdb with no duckplyr frame on
+# the stack. Any other input is returned unchanged.
+plain_duckplyr_frame <- function(.data) {
   if (!inherits(.data, "duckplyr_df")) {
-    return(summarize(.data))
+    return(.data)
   }
-  input <- .data
-  class(input) <- setdiff(class(.data), c("prudent_duckplyr_df", "duckplyr_df"))
-  attr(input, "prudence") <- NULL
-  result <- summarize(input)
-  class(result) <- c("duckplyr_df", class(result))
+  class(.data) <- setdiff(class(.data), c("prudent_duckplyr_df", "duckplyr_df"))
+  attr(.data, "prudence") <- NULL
+  .data
+}
+
+# `result`, a Margin verb's result computed on the plain frame of `.data`, with
+# the duckplyr class that verb returns for `.data`: a summary is a lavish frame,
+# as duckplyr's own `summarise()` returns one it evaluated in R, and an
+# expansion keeps `.data`'s classes and prudence, as duckplyr's `union_all()`
+# of its rows does. An expansion whose rows a prudent `.data` would refuse to
+# materialize is refused, as it is when duckplyr computes it: duckplyr is asked
+# to materialize a frame of the result's shape and that prudence, inside
+# `with_duckplyr_prudence()`. A `.data` that is not a duckplyr frame returns
+# `result` unchanged.
+as_duckplyr_result <- function(result, .data, expansion, call) {
+  if (!inherits(.data, "duckplyr_df")) {
+    return(result)
+  }
+  if (!expansion) {
+    class(result) <- c("duckplyr_df", class(result))
+    return(result)
+  }
+  prudence <- attr(.data, "prudence", exact = TRUE)
+  if (inherits(.data, "prudent_duckplyr_df")) {
+    # Integer columns of the result's shape: the limit counts rows and cells,
+    # and duckplyr converts every class of the result's own columns. duckplyr's
+    # `ungroup()` method has run on `.data`, so its namespace is loaded.
+    shape <- rep(list(integer(nrow(result))), ncol(result))
+    names(shape) <- paste0("x", seq_along(shape))
+    with_duckplyr_prudence(.data, call, dplyr::ungroup(
+      duckplyr::as_duckdb_tibble(shape, prudence = prudence)
+    ))
+  }
+  class(result) <- unique(c(
+    intersect(class(.data), c("prudent_duckplyr_df", "duckplyr_df")),
+    class(result)
+  ))
+  attr(result, "prudence") <- prudence
   result
 }
 
