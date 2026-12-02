@@ -664,6 +664,11 @@ margin_display_character <- function(x, preserve_factor_names = TRUE) {
   result <- as.vector(as.character(x), mode = "character")
   # Conversion changes display values, not native branch element names.
   if (!is.factor(x) || preserve_factor_names) names(result) <- names(x)
+  # `as.character()` drops the variable label evaluation gave the column. A
+  # label the schema captured replaces this one afterwards; this one survives
+  # where the zero-row schema has none, as after arithmetic (ADR 0042).
+  label <- margin_variable_labels(list(x))
+  if (length(label) > 0L) attr(result, "label") <- label[[1L]]
   result
 }
 
