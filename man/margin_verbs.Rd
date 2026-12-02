@@ -221,7 +221,11 @@ operation keeps.
 These guarantees cover the returned result and direct \code{\link[dplyr:collect]{dplyr::collect()}}.
 Later verbs and \code{\link[dplyr:compute]{dplyr::compute()}} follow native backend rules. A lazy
 result uses the input schema captured when it was built, so rebuild it
-after changing column types, factor definitions, or labels.
+after changing column types, factor definitions, or labels. A label the
+input schema lacks but evaluation produces, such as the one dtplyr carries
+from a labelled operand of \code{v * 2}, follows evaluation instead, and is
+absent from a value built from the schema alone: the single cell of a
+keyless \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} over zero rows.
 }
 
 \section{Arrow inputs}{
