@@ -678,8 +678,9 @@ other names describe today's internal work and may change:
   `share_of_parent()` or `share_of_total()` — asks, whether the dialect
   refuses a summary that is not a number.
 - `"share_dialect_control"`: the numeric query sent after that question
-  raised, confirming the connection could be asked at all. On DuckDB both run
-  on a private connection to the same database, not on yours.
+  raised, confirming the connection could be asked at all. On DuckDB both are
+  written in your connection's dialect and run on a private connection to the
+  same database, not on yours.
 - `"share_dialect_transaction"`: on RPostgres within a caller's transaction,
   a savepoint statement isolating those two questions.
 
@@ -818,9 +819,9 @@ through DBI with RPostgres, a savepoint isolates the two questions; up to four
 transaction control statements preserve earlier work, leave commit or
 rollback to you, read none of your tables, and are recorded by
 `last_sent_queries()` as `share_dialect_transaction` rows. On DuckDB, which
-has no savepoints, the two questions are asked instead on a private connection
-opened from your connection's driver and closed after it, so a transaction you
-began is never touched; they are still recorded as `share_dialect` and
+has no savepoints, the two questions, written in your connection's dialect,
+are sent instead on a private connection opened from your connection's driver
+and closed after it, so a transaction you began is never touched; they are still recorded as `share_dialect` and
 `share_dialect_control` rows.
 
 A dialect is asked about type alone; *[Lazy execution
