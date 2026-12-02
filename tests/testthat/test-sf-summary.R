@@ -166,12 +166,26 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
       sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0))
     )
   )
-  for (grouping in list(NULL, rollup(g))) {
-    result <- summarize_with_margins(
-      source, total = sum(value), .grouping = grouping
-    )
-    expect_identical(class(result), c("sf", "data.frame"))
+  # A single set keeps either backing. Combining several sets is outside this
+  # pin: it returns a data-frame-backed sf for both.
+  tibble_source <- sf::st_as_sf(dplyr::as_tibble(source))
+  for (input in list(source, tibble_source)) {
+    for (grouping in list(NULL, grouping_sets(g))) {
+      result <- summarize_with_margins(
+        input, total = sum(value), .grouping = grouping
+      )
+      expect_identical(class(result), class(input))
+    }
+    fixed_only <- summarize_with_margins(input, total = sum(value), .by = g)
+    expect_identical(class(fixed_only), class(input))
+    expect_identical(fixed_only$total, c(3, 4))
   }
+  expect_identical(
+    class(summarize_with_margins(
+      source, total = sum(value), .grouping = rollup(g)
+    )),
+    class(source)
+  )
   # A caller-written fixed key reaches sf's grouped method too.
   fixed <- summarize_with_margins(
     source, total = sum(value), .by = g, .grouping = rollup(h),
