@@ -117,7 +117,7 @@ duckplyr_dd_scope <- function(expr, bound) {
 # duckplyr could translate the call (#1880), and the result is returned as a
 # lavish duckplyr frame, as duckplyr's own fallback returns it. Any other input
 # is handed over unchanged.
-summarize_duckplyr_as_data_frame <- function(.data, summarize) {
+summarize_duckplyr_locally <- function(.data, summarize) {
   if (!inherits(.data, "duckplyr_df")) {
     return(summarize(.data))
   }

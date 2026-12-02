@@ -124,7 +124,7 @@ test_that("the PIVOT gate holds in a Turkish character locale", {
     identical(Sys.getlocale("LC_CTYPE"), "tr_TR.UTF-8"),
     "The tr_TR.UTF-8 locale is not available."
   )
-  old <-options(marginplyr.audit_sql = TRUE)
+  old <- options(marginplyr.audit_sql = TRUE)
   on.exit(options(old), add = TRUE)
   expect_dynamic_pivot_refusal(typed_pivot_reads$inspect(dynamic_pivot(con)))
   audit <- last_sent_queries(details = TRUE)
