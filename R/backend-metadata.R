@@ -385,7 +385,8 @@ dtplyr_metadata_subset_columns <- function(step) {
 # dtplyr evaluates both sides of a combined query in one environment whose
 # parent is the outer step's `env`. Keep that lexical parent across the walk.
 # A mutate directly over a root admits constants, column copies, and the
-# arithmetic grammar above; later steps may have recast a root column.
+# arithmetic grammar above, except over an existing factor under groups;
+# later steps may have recast a root column.
 dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
   inputs <- dtplyr_step_input_fields(step)
   if (!all(vapply(inputs, function(field) {
@@ -443,6 +444,13 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
       # Exclude objects before S4 numeric methods can receive source rows.
       !is.object(x) && is.numeric(x)
     }, logical(1))]
+    # A grouped `:=` keeps a factor target and appends the levels its values
+    # bring, in group order, so only the rows can say what they are (#1895).
+    factor_columns <- if (length(step[["groups"]]) > 0L) {
+      names(source)[vapply(source, is.factor, logical(1))]
+    } else {
+      character()
+    }
     updates <- step[["new_vars"]]
     columns <- names(source)
     scalar_columns <- character()
@@ -480,7 +488,7 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
         numeric <- TRUE
       }
       # Scalar writes, including aliases, can retain stale zero-row metadata.
-      if (existing && scalar) {
+      if (existing && (scalar || column %in% factor_columns)) {
         return(FALSE)
       }
       columns <- union(columns, column)
