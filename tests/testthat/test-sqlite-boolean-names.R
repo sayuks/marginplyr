@@ -242,6 +242,32 @@ test_that("failed Boolean-word materialization restores an overwritten table", {
                    data.frame(saved = 9L))
 })
 
+test_that("SQLite Boolean-word compute leaves missing index columns to dbplyr", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  source <- dplyr::copy_to(con, data.frame(g = c("a", "b"), v = c(2L, 2L)),
+                           "boolean_index_source")
+  query <- summarize_with_margins(
+    source, `TRUE` = sum(v, na.rm = TRUE), .grouping = grouping_set(g)
+  )
+  before <- DBI::dbListTables(con)
+  # The ordinary route, temporary and persistent, raises dbplyr's diagnostic.
+  for (temporary in c(TRUE, FALSE)) {
+    expect_error(
+      dplyr::compute(query, name = paste0("boolean_index_", temporary),
+                     temporary = temporary, indexes = list(c("TRUE", "nope"))),
+      "The following columns are missing from `indexes`", fixed = TRUE
+    )
+    expect_error(
+      dplyr::compute(query, name = paste0("boolean_unique_", temporary),
+                     temporary = temporary, unique_indexes = list("nope")),
+      "The following columns are missing from `unique_indexes`", fixed = TRUE
+    )
+  }
+  expect_identical(DBI::dbListTables(con), before)
+})
+
 test_that("SQLite Boolean-word compute ignores unresolved views, triggers", {
   skip_if_suggest_absent("RSQLite", "DBI")
   # Each shape on a fresh connection under one obstacle: what collect()

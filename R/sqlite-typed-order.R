@@ -852,16 +852,17 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     } else if (temporary && is.null(destination)) {
       destination <- sqlite_new_compute_name(con)
     }
-    deferred_indexes <- publish || explicit_columns
-    if (deferred_indexes) {
+    if (publish) {
       sqlite_check_compute_indexes(anchor, private_indexes, "indexes", call)
       sqlite_check_compute_indexes(
         anchor, private_unique_indexes, "unique_indexes", call
       )
     }
     create_temporary <- temporary || publish_temp
-    create_unique_indexes <- if (deferred_indexes) list() else unique_indexes
-    create_indexes <- if (deferred_indexes) list() else indexes
+    # On the ordinary route dbplyr checks and creates the indexes; a
+    # recreated Boolean-word table loses them and creates them again below.
+    create_unique_indexes <- if (publish) list() else private_unique_indexes
+    create_indexes <- if (publish) list() else private_indexes
     if (pronoun_output) {
       # dbplyr's compute() selects every column by symbol before creating the
       # table; tidyselect reads generated `.data` and `.env` as pronouns.
