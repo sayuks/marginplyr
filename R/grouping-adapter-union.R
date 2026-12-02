@@ -769,8 +769,8 @@ summarize_margin_branch <- function(.data,
   # An sf set with no geometry key is grouped rather than passed as `.by`:
   # sf's grouped method unions each group's geometry, where its `.by` path
   # refuses more than one row (ADR 0044, #1891). Keys arrive under private
-  # names, so a geometry key is recognised by its class, not its name. The
-  # Grand total set stays on `.by`, which gives it its one row. Grouping turns
+  # names, so a geometry key is recognised by its class, not its name. A set
+  # with no key stays on `.by`, which gives it its one row. Grouping turns
   # a data-frame-backed sf into a tibble-backed one, so that class is dropped
   # again to match what `.by` returns.
   run_summary <- function(summary_input) {

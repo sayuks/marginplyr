@@ -183,7 +183,9 @@ key is evaluated as `group_by()` followed by `summarise(.groups = "drop")`, sf's
 grouped method, which unions each group's geometry. sf's `.by` path refuses
 more than one row when no geometry is returned, so the reference the table
 names would otherwise depend on how many groups the data holds. A set with a
-geometry key, and the Grand total set, keep `.by`.
+geometry key, and a set with no key, keep `.by`. Under a fixed `.by` every set
+holds that key, so the Grand total set is grouped too and returns one row per
+partition.
 
 Accepted costs: a caller-written `.by` with a grouping on an sf input succeeds
 where native `summarise(.by = )` on sf refuses; under `.sort = "none"` a
