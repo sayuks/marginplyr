@@ -704,11 +704,8 @@ sent on the caller's connection.** The rule covers every such statement; the
 dialect question is the first it governs.
 
 DuckDB 2.0 invalidates a transaction on any binder error by default, and the
-string question raises one by design. Sent on the caller's connection inside
-a transaction they began, it aborted that transaction: the control could not
-answer, the share was refused, and the caller's earlier uncommitted work was
-lost when they ended it. DuckDB has no `SAVEPOINT`, so the #774 amendment's
-isolation cannot be copied.
+string question raises one by design. DuckDB has no `SAVEPOINT`, so the #774
+amendment's isolation cannot be copied.
 
 On a `duckdb_connection` that is not a simulator, exemption 2's two questions
 are asked on a connection opened from the caller's driver,
@@ -754,9 +751,7 @@ collects.
 
 The #1877 amendment's rule now governs a second statement: the zero-row read's
 `system.main.query()` wrapper, which identifies a dynamic `PIVOT` only by
-failing. Under DuckDB 2.0 that failure on the caller's connection aborted a
-transaction they held, so the refusal's own remedy, `collect()`, then failed
-there.
+failing.
 
 When the rendered wrapper contains the word `pivot` in any case, it is first
 sent to a private, empty in-memory database that reads no file and loads no
