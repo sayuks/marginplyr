@@ -61,7 +61,7 @@
       sqlite_plan_destination
       sqlite_pragma_sources_clear
       sqlite_publish_destination
-      sqlite_rename_empty_columns
+      sqlite_recreate_empty_table
       sqlite_temp_overwrite_safe
       sqlite_temp_virtual_safe
       sqlite_virtual_sources_clear

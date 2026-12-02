@@ -637,7 +637,7 @@ sqlite_create_compute_indexes <- function(con, destination, unique_indexes,
 # The caller owns the compute savepoint and supplies the schema-qualified path
 # of a table created from a query whose columns are `physical`, in that order.
 # The table is dropped and created again rather than renamed (ADR 0031, #1882).
-sqlite_rename_empty_columns <- function(con, destination, physical, columns) {
+sqlite_recreate_empty_table <- function(con, destination, physical, columns) {
   parts <- dbplyr::table_path_components(destination, con)[[1L]]
   info <- DBI::dbGetQuery(con, paste0(
     "PRAGMA ", DBI::dbQuoteIdentifier(con, parts[[1L]]), ".table_xinfo(",
@@ -901,7 +901,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     if (explicit_columns) {
       physical <- public
       physical[match(names(boolean_aliases), public)] <- unname(boolean_aliases)
-      sqlite_rename_empty_columns(con, destination, physical, public)
+      sqlite_recreate_empty_table(con, destination, physical, public)
       if (!publish) {
         sqlite_create_compute_indexes(
           con, created, unique_indexes, indexes, boolean_aliases

@@ -643,7 +643,7 @@ execute_margin_nest <- function(operation, .key, .keep, rowwise = FALSE) {
         identity_missing = identity_missing,
         # Rows that will be folded into cells may carry a type data.table's
         # `funion()` refuses (#1879); any other input keeps the native union.
-        bind_rows = any(vapply(
+        rbind_branches = any(vapply(
           operation$data_proxy, typeof, character(1)
         ) %in% c("raw", "complex"))
       )
