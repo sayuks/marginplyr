@@ -75,8 +75,7 @@ On DuckDB the dialect question and its control run on a private connection
 opened from your connection's driver, not on your connection itself, and
 are recorded all the same. A typed read of DuckDB SQL containing the word
 \code{PIVOT} first sends its zero-row statement to a private, empty database,
-recorded as \code{"dynamic_pivot"} after the \code{"dynamic_pivot_setup"} row of
-the statement that turns off that database's file access: a dynamic \code{PIVOT} is refused there, with
+recorded as \code{"dynamic_pivot"}: a dynamic \code{PIVOT} is refused there, with
 that row \code{"errored"} and its error \code{"handled"}, and no \code{"selection_proxy"}
 row is recorded, since nothing is sent on your connection. Any other
 statement there usually ends in an error too, since the database is empty,

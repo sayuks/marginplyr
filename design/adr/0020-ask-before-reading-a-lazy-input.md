@@ -755,8 +755,7 @@ failing.
 
 When the rendered wrapper contains the word `pivot` in any case, it is first
 sent to a private, empty in-memory database that reads no file and loads no
-extension, opened for that statement and closed on every exit of it. Opening
-it sends one statement of its own, `SET enable_external_access = false`.
+extension, opened for that question and closed on every exit of it.
 DuckDB raises the dynamic-`PIVOT` parser error before any catalog lookup, so an
 empty database gives that answer without binding the caller's objects; the
 error there becomes the existing Package refusal and nothing is sent on the
@@ -766,13 +765,14 @@ as before. A database that cannot be opened raises its error rather than
 asking on the caller's connection. An empty database is preferred to #1877's
 sibling connection because it never binds the caller's objects a second time.
 
-Both statements are Sent queries under ADR 0027: the setting is recorded under
-purpose `"dynamic_pivot_setup"` and the wrapper under `"dynamic_pivot"`. A
-dynamic `PIVOT` therefore records the wrapper's row as errored and handled and
-no `selection_proxy` row; a static one records it before its `selection_proxy`
-row. #1461's record of the handled refusal is therefore the wrapper's row,
-not a `selection_proxy` row. Exemption 1 is unchanged in what it reads: neither
-statement reads data of the caller's. The cost is one private database per typed read whose
+The wrapper is a Sent query under ADR 0027, purpose `"dynamic_pivot"`. The
+`SET` that first turns off that database's external access is not, as the
+#1868 amendment holds for the statements of its private database. A
+dynamic `PIVOT` therefore records that row as errored and handled and no
+`selection_proxy` row; a static one records it before its `selection_proxy`
+row. #1461's record of the handled refusal is therefore that row's,
+not a `selection_proxy` row's. Exemption 1 is unchanged in what it reads: the extra statement reads no
+data of the caller's. The cost is one private database per typed read whose
 SQL holds the word, a table merely named for it included.
 
 Rejected: a lexical test for a `PIVOT` without a literal `IN` list, which is a

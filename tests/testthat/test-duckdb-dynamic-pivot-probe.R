@@ -109,13 +109,6 @@ test_that("a dynamic PIVOT is identified on a private database", {
   expect_identical(probe$status, "errored")
   expect_identical(probe$conditions[[1L]]$handling, "handled")
   expect_match(probe$sql, "system.main.query(", fixed = TRUE)
-  setup <- audit[audit$purpose == "dynamic_pivot_setup", ]
-  expect_identical(setup$sql, "SET enable_external_access = false")
-  expect_identical(setup$status, "returned")
-  expect_lt(
-    which(audit$purpose == "dynamic_pivot_setup"),
-    which(audit$purpose == "dynamic_pivot")
-  )
 })
 
 # A Turkish character locale lowercases an ASCII "I" to a dotless one where the
@@ -191,8 +184,7 @@ test_that("other inputs read as before, and only PIVOT text opens a database", {
     )
     expect_identical(
       audit$purpose[audit$purpose != "relation_catalog"],
-      c(if (input[[3L]]) c("dynamic_pivot_setup", "dynamic_pivot"),
-        "selection_proxy"),
+      c(if (input[[3L]]) "dynamic_pivot", "selection_proxy"),
       label = case
     )
     DBI::dbExecute(con, "INSERT INTO marker VALUES (1)")
