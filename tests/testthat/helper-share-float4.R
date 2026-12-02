@@ -1,7 +1,8 @@
 # Shared public acceptance for DuckDB and the live PostgreSQL runner. A share
 # over a single-precision summary divides operands of one precision, so a value
 # divided by itself is exactly 1 (#1887). `type` is the dialect's spelling of a
-# four-byte float column.
+# four-byte float column. DuckDB sums FLOAT to DOUBLE, so only `max()` keeps
+# the source type there.
 expect_float4_share_exact <- function(con, type) {
   float4_source <- function(name, values) {
     DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", name))
@@ -48,6 +49,15 @@ expect_float4_share_exact <- function(con, type) {
   testthat::expect_identical(total[["b/x"]], 1)
   testthat::expect_identical(total[c("a/Total", "b/Total")],
                              c(`a/Total` = 1, `b/Total` = 1))
+
+  maximum <- collect_shares(summarize_with_margins(
+    remote, s = max(.data$r, na.rm = TRUE), !!!shares$parent,
+    .grouping = rollup(dplyr::all_of(c("g", "h"))), .margin_label = "Total"
+  ))
+  testthat::expect_identical(
+    maximum[c("a/x", "b/x", "a/Total")],
+    c(`a/x` = 1, `b/x` = 1, `a/Total` = 1)
+  )
 
   parent <- parent_shares(float4_source(
     "float4_share_fractional",
