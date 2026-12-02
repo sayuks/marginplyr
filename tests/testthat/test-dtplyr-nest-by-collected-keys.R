@@ -186,3 +186,15 @@ test_that("a raw key does not admit a step whose metadata is unsafe", {
   )
   expect_identical(calls, 0L)
 })
+
+test_that("a raw key with an empty payload nests as the deferred fold", {
+  skip_if_suggest_absent("dtplyr")
+  raw <- nest_by_with_margins(
+    dtplyr::lazy_dt(data.frame(z = as.raw(c(1, 2, 1)))), .by = z
+  )
+  deferred <- nest_by_with_margins(
+    dtplyr::lazy_dt(data.frame(z = c("x", "y", "x"))), .by = z
+  )
+  expect_identical(lapply(raw$data, dim), list(c(2L, 0L), c(1L, 0L)))
+  expect_identical(raw$data, deferred$data)
+})
