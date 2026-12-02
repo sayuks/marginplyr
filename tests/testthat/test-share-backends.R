@@ -1312,6 +1312,41 @@ parent_lazy_probe_counts <- function() {
   )
 }
 
+# PostgreSQL resolves `real * integer` as double precision, so a multiplier on
+# one operand alone casts a `real` numerator and denominator to NUMERIC at
+# different precisions. `tools/postgres-share-real.R` executes the values.
+test_that("PostgreSQL shares multiply both ratio operands before the cast", {
+  remote <- dbplyr::tbl_lazy(
+    data.frame(g = "a", h = "x", r = 1),
+    con = dbplyr::simulate_postgres()
+  )
+  query <- summarize_with_margins(
+    remote,
+    s = sum(r),
+    p = share_of_parent(s),
+    .grouping = rollup(g, h),
+    .margin_label = NULL,
+    .check_share_source = FALSE
+  )
+
+  expect_match(
+    dbplyr::sql_render(query),
+    paste0(
+      'CAST("s" * 1 AS NUMERIC) / ',
+      'CAST("..marginplyr_denominator_of_s_1" * 1 AS NUMERIC)'
+    ),
+    fixed = TRUE
+  )
+})
+
+test_that("DuckDB shares over a FLOAT summary divide a value by itself to 1", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+
+  expect_float4_share_exact(con, "FLOAT")
+})
+
 test_that("PostgreSQL shares reuse one staged summary for all measures", {
   data <- data.frame(
     region = "East",
