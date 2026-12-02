@@ -741,9 +741,17 @@ summarize_margin_branch <- function(.data,
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
   # caller's: the handler below places a blamed expression in it by position,
   # and a column the caller did not write has no label to be blamed under.
+  #
+  # On dtplyr the placeholder is a constant: data.table returns one row for an
+  # ungrouped `j` without an aggregate, and dtplyr translates `n()` to `.N`,
+  # which it refuses after a caller's summary of that name (#1896).
   summarize_dots <- dots
   if (!is.null(placeholder_name)) {
-    summarize_dots[[placeholder_name]] <- rlang::quo(dplyr::n())
+    summarize_dots[[placeholder_name]] <- if (inherits(.data, "dtplyr_step")) {
+      rlang::quo(1L)
+    } else {
+      rlang::quo(dplyr::n())
+    }
   }
 
   # A summary's name is an output name, so the summaries reach dplyr's dynamic
@@ -1077,7 +1085,7 @@ summarize_margin_union <- function(.data,
   # placeholder keeps a no-summary branch renderable on dbplyr (#428). On
   # dtplyr a summary that expands to no output, such as an `across()` matching
   # no column, leaves a zero-column table whose full-size label has no row.
-  # `n()` supplies the aggregate and is dropped after the result is built.
+  # The placeholder is dropped after the result is built.
   placeholder_name <- new_margin_internal_names(
     1L,
     used_names = c(reserved_names, unname(key_names)),
