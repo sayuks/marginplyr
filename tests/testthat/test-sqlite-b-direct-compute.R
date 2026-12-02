@@ -1696,3 +1696,32 @@ test_that("SQLite compute names an unknown persistent destination schema", {
     "unknown database"
   )
 })
+
+test_that("a temporary SQLite compute leaves a main destination to SQLite", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  source <- dplyr::copy_to(
+    con, data.frame(g = c("a", "b"), v = c(2, 5)), "b_direct_source",
+    temporary = TRUE
+  )
+  query <- summarize_with_margins(
+    source, z = sum(v, na.rm = TRUE), .grouping = rollup(g),
+    .id = "sid", .sort = "last"
+  )
+  catalog <- function() {
+    DBI::dbGetQuery(con, paste(
+      "SELECT 'main' AS db, name FROM main.sqlite_master UNION ALL",
+      "SELECT 'temp', name FROM temp.sqlite_master ORDER BY 1, 2"
+    ))
+  }
+  before <- catalog()
+  expect_error(
+    dplyr::compute(
+      query, name = DBI::Id(schema = "main", table = "report"),
+      temporary = TRUE
+    ),
+    "temporary table name must be unqualified", fixed = TRUE
+  )
+  expect_identical(catalog(), before)
+})

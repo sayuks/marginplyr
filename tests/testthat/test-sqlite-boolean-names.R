@@ -435,3 +435,20 @@ test_that("SQLite Boolean-word compute adds only its destination", {
     "true"
   )
 })
+
+# SQLite accepts `NA` as a declared type, so a column missing from the created
+# table would otherwise be declared with it rather than refused.
+test_that("recreating an empty SQLite table refuses an unreported column", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE main.created (a INTEGER)")
+  destination <- dbplyr::as_table_path(
+    DBI::Id(schema = "main", table = "created"), con
+  )
+  expect_error(
+    sqlite_recreate_empty_table(con, destination, c("a", "b"), c("a", "TRUE")),
+    "did not report a declared type for every column", fixed = TRUE
+  )
+  expect_identical(DBI::dbListFields(con, "created"), "a")
+})
