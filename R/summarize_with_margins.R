@@ -136,6 +136,9 @@
 #' - The result is always ungrouped, whatever groups the input had, because
 #'   a result combining several grouping sets has no single grouping to
 #'   retain. There is no `.groups` argument; passing one is an error.
+#' - An argument named `.by` with `:=`, as `!!".by" := n()` writes, is an
+#'   error rather than a summary, since it reads as a `.by` passed through
+#'   `...`. Pass `.by` as a named argument, or name the summary otherwise.
 #' - Row order is unspecified. Use `.sort` for margins next to the rows they
 #'   summarize, or [dplyr::arrange()] for any other order.
 #' - A Margin dimension can change type to hold the Margin label; see
