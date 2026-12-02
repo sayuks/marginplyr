@@ -111,6 +111,24 @@ duckplyr_dd_scope <- function(expr, bound) {
   structure(list(expr = expr, bound = bound), class = "marginplyr_dd_scope")
 }
 
+# `summarize(.data)`, where `summarize` is a one-argument function running
+# `dplyr::summarize()` on what it is given. A duckplyr frame is handed over
+# without its duckplyr classes, so R evaluates every summary whether or not
+# duckplyr could translate the call (#1880), and the result is returned as a
+# lavish duckplyr frame, as duckplyr's own fallback returns it. Any other input
+# is handed over unchanged.
+summarize_duckplyr_as_data_frame <- function(.data, summarize) {
+  if (!inherits(.data, "duckplyr_df")) {
+    return(summarize(.data))
+  }
+  input <- .data
+  class(input) <- setdiff(class(.data), c("prudent_duckplyr_df", "duckplyr_df"))
+  attr(input, "prudence") <- NULL
+  result <- summarize(input)
+  class(result) <- c("duckplyr_df", class(result))
+  result
+}
+
 # Evaluate one stage of a Margin verb on `.data`, restating a failure duckplyr
 # raises for a prudent frame, stingy or thrifty, as a pointer to
 # `duckplyr::as_tbl()`, with duckplyr's condition as its parent. Whether

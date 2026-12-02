@@ -753,18 +753,7 @@ summarize_margin_branch <- function(.data,
   # literal walks into it and evaluates an injected `.data[[key]]` subscript in
   # this frame rather than the quosure's environment; dplyr's own `!!` returns
   # the quosure whole (ADR 0007, #1665).
-  # A duckplyr frame is summarized by dplyr's data-frame method, so R evaluates
-  # every summary whether or not duckplyr could translate the call (#1880). The
-  # result is a lavish duckplyr frame, as duckplyr's own fallback returns it.
-  duckplyr_input <- inherits(.data, "duckplyr_df")
-  summary_input <- .data
-  if (duckplyr_input) {
-    class(summary_input) <- setdiff(
-      class(.data), c("prudent_duckplyr_df", "duckplyr_df")
-    )
-    attr(summary_input, "prudence") <- NULL
-  }
-  run_summary <- function() {
+  run_summary <- function(summary_input) {
     if (any(names(summarize_dots) %in% c(".", ".d", ".da", ".dat", ".data"))) {
       return(dplyr::summarize(
         .data = summary_input,
@@ -782,7 +771,7 @@ summarize_margin_branch <- function(.data,
     ))
   }
   result <- withCallingHandlers(
-    run_summary(),
+    summarize_duckplyr_as_data_frame(.data, run_summary),
     warning = function(cnd) {
       if (is_absorbing_backend_warning(cnd, .data)) {
         abort_absorbed_summary(
@@ -791,10 +780,6 @@ summarize_margin_branch <- function(.data,
       }
     }
   )
-
-  if (duckplyr_input) {
-    class(result) <- c("duckplyr_df", class(result))
-  }
 
   if (inherits(result, "dtplyr_step")) {
     result <- protect_dtplyr_share_measure(result)
