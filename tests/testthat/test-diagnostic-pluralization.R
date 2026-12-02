@@ -197,20 +197,23 @@ test_that("the readings behind the coverage gate", {
   # is a call that is not `stop()` at all.
   expect_identical(invariant_plural_sites(body(invariants)), 1L)
 
-  # The arms read through `strip_coverage_wrapper()`.
+  # The arms read through covr's wrapper, in each shape covr gives the first
+  # one.
   for (generation in names(coverage_counters)) {
     counter <- coverage_counters[[generation]]
-    instrumented <- bquote(stop(
-      "column",
-      if (n == 1L) .(coverage_wrap(" ", counter)) else
-        .(coverage_wrap("s ", counter)),
-      call. = FALSE
-    ))
-    expect_identical(
-      invariant_plural_sites(instrumented),
-      1L,
-      info = generation
-    )
+    for (shape in names(coverage_first_branches)) {
+      first <- coverage_first_branches[[shape]](coverage_wrap(" ", counter))
+      instrumented <- bquote(stop(
+        "column",
+        if (n == 1L) .(first) else .(coverage_wrap("s ", counter)),
+        call. = FALSE
+      ))
+      expect_identical(
+        invariant_plural_sites(instrumented),
+        1L,
+        info = paste(generation, shape)
+      )
+    }
   }
 
   # `cli::pluralize()` is written qualified and `abort_marginplyr()` is not, so
