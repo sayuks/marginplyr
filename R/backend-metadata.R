@@ -623,10 +623,19 @@ is_duckdb_dynamic_pivot <- function(cnd) {
 # also NULL: the caller's read renders again and raises or records it there,
 # its warnings included.
 duckdb_dynamic_pivot_probe <- function(query) {
+  # Quiet verbosity keeps this render from consuming rlang's once-per-session
+  # warning state, which the caller's read must still raise from, as
+  # `render_sent_query_sql()` does for the audit render.
+  render <- function() {
+    old <- options(
+      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
+      rlib_message_verbosity = "quiet"
+    )
+    on.exit(options(old), add = TRUE)
+    suppressMessages(suppressWarnings(as.character(dbplyr::sql_render(query))))
+  }
   sql <- tryCatch(
-    suppressMessages(suppressWarnings(
-      as.character(dbplyr::sql_render(query))
-    )),
+    suspendInterrupts(render()),
     error = function(cnd) unless_time_limit(cnd, NULL)
   )
   # The gate is the word, not a parse; PIVOT_WIDER and UNPIVOT carry it too.
