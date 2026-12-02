@@ -219,8 +219,8 @@ operation keeps.
 \item An sf summary with neither a geometry key nor a geometry output unions
 each group's geometry, as the grouped \code{summarise()} method of sf does, so
 a grouping set needs no geometry summary of its own. Without a fixed
-\code{.by}, the Grand total row unions every geometry; with one, each partition's Grand total row
-unions that partition's geometry.
+\code{.by}, the Grand total row unions every geometry; with one, each
+partition's Grand total row unions that partition's geometry.
 The \code{do_union} and \code{is_coverage} arguments of sf are not arguments of a
 Margin verb: a summary of either name, as of \code{.dots}, is an output
 column, where the \code{summarise()} method of sf consumes a literal one. Write
