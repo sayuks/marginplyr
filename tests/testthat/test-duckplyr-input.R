@@ -458,7 +458,15 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
       )
     },
     function(x) expand_with_margins(x, .grouping = rollup(na)),
-    function(x) expand_with_margins(x, .grouping = rollup(g))
+    function(x) expand_with_margins(x, .grouping = rollup(g)),
+    # A fixed `.by` key is read as the dimensions are.
+    function(x) {
+      summarize_with_margins(x, sv = sum(v), .by = days, .grouping = rollup(g))
+    },
+    function(x) {
+      summarize_with_margins(x, sv = sum(v), .by = na, .grouping = rollup(g))
+    },
+    function(x) summarize_with_margins(x, sv = sum(v), .grouping = rollup(s))
   )
   # identical() compares strings after translation, so a column's marked
   # encodings are compared beside it.
