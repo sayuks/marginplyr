@@ -393,8 +393,8 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
   # `t` is classed hms by hand, since hms is a second optional backend this
-  # test may not require. Unless another test has loaded hms, difftime's
-  # methods evaluate it, so it is no evidence about hms's own.
+  # test may not require, so it is no evidence about hms's own methods.
+  # `tools/hunt/duckplyr-class-sweep.R` puts a real hms column in each role.
   as_hms <- function(x) {
     structure(x, units = "secs", class = c("hms", "difftime"))
   }
@@ -459,7 +459,7 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
     },
     function(x) expand_with_margins(x, .grouping = rollup(na)),
     function(x) expand_with_margins(x, .grouping = rollup(g)),
-    # A fixed `.by` key is read as the dimensions are.
+    # Fixed `.by` keys, then a latin1 dimension.
     function(x) {
       summarize_with_margins(x, sv = sum(v), .by = days, .grouping = rollup(g))
     },
