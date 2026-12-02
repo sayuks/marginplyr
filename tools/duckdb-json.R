@@ -215,8 +215,34 @@ main()
 }
 
 # The setup boundary is the only network operation; fixtures replace this seam.
+# One attempt; R's 60-second default timeout is too short for the 16 MB archive.
 duckdb_json_download <- function(url, destination) {
+  old <- options(timeout = max(getOption("timeout"), 300))
+  on.exit(options(old), add = TRUE)
   utils::download.file(url, destination, mode = "wb", method = "libcurl", quiet = TRUE)
+}
+
+duckdb_json_attempts <- function() 3L
+
+duckdb_json_wait <- function(attempt) Sys.sleep(5 * attempt)
+
+# Retries errors only, so an interrupt still ends preparation at once. Each
+# attempt starts from an empty destination; the caller's checks decide the rest.
+duckdb_json_fetch <- function(url, destination) {
+  attempts <- duckdb_json_attempts()
+  for (attempt in seq_len(attempts)) {
+    unlink(destination)
+    failure <- tryCatch({
+      result <- duckdb_json_download(url, destination)
+      if (is.numeric(result) && length(result) == 1L && result != 0L) {
+        paste("download status", result)
+      }
+    }, error = conditionMessage)
+    if (is.null(failure)) return(invisible(destination))
+    if (attempt < attempts) duckdb_json_wait(attempt)
+  }
+  stop("DuckDB JSON download failed after ", attempts, " attempts from ", url,
+       ": ", failure, call. = FALSE)
 }
 
 duckdb_json_rename <- function(from, to) file.rename(from, to)
@@ -296,10 +322,7 @@ duckdb_json_publish <- function(paths, identity) {
   binary <- file.path(stage, "json.duckdb_extension")
   url <- paste0(duckdb_json_repository(), "/", identity$version, "/",
                 identity$platform, "/json.duckdb_extension.gz")
-  result <- duckdb_json_download(url, archive)
-  if (is.numeric(result) && length(result) == 1L && result != 0L) {
-    stop("DuckDB JSON download failed.", call. = FALSE)
-  }
+  duckdb_json_fetch(url, archive)
   compressed <- readBin(archive, "raw", n = file.info(archive)$size)
   writeBin(memDecompress(compressed, type = "gzip"), binary)
   installed <- local({
