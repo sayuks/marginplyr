@@ -631,7 +631,7 @@ duckdb_dynamic_pivot_probe <- function(query) {
     error = function(cnd) unless_time_limit(cnd, NULL)
   )
   # The gate is the word, not a parse; PIVOT_WIDER and UNPIVOT carry it too.
-  if (is.null(sql) || !grepl("pivot", tolower(sql), fixed = TRUE)) {
+  if (is.null(sql) || !grepl("pivot", sql_ascii_lower(sql), fixed = TRUE)) {
     return(NULL)
   }
   statement <- dbplyr::sql(sql)
