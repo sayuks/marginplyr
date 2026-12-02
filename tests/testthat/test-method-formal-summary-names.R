@@ -23,12 +23,20 @@ check_formal_summary_names <- function(source, cls, ...) {
         source, !!!dots, .grouping = rollup(tidyselect::all_of("g")), ...
       )
     }
-    if (name %in% c(".by", ".groups")) {
-      expect_error(call(), class = "marginplyr_error")
+    refusals <- c(
+      .by = "reached `...` through a spliced or computed name",
+      .groups = "has no `.groups` argument"
+    )
+    if (name %in% names(refusals)) {
+      expect_error(
+        call(), refusals[[name]], fixed = TRUE, class = "marginplyr_error"
+      )
       next
     }
     result <- dplyr::collect(call())
-    expect_identical(setdiff(names(result), "geometry"), c("g", name))
+    expect_identical(
+      setdiff(names(result), c("k", "geometry")), c("g", name)
+    )
     expect_equal(result[[name]][match(c("a", "b", "Total"), result$g)],
                  c(3, 4, 7))
   }
@@ -37,6 +45,9 @@ check_formal_summary_names <- function(source, cls, ...) {
 test_that("a data frame returns its method's formals as summaries", {
   source <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
   check_formal_summary_names(source, "data.frame")
+  check_formal_summary_names(
+    dplyr::group_by(cbind(k = "x", source), k), "grouped_df"
+  )
 })
 
 test_that("sf returns its method's formals as summaries", {
