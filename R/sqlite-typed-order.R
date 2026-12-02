@@ -859,8 +859,8 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       )
     }
     create_temporary <- temporary || publish_temp
-    # On the ordinary route dbplyr checks and creates the indexes; a
-    # recreated Boolean-word table loses them and creates them again below.
+    # On the ordinary route dbplyr creates the indexes; a recreated
+    # Boolean-word table loses them and creates them again below.
     create_unique_indexes <- if (publish) list() else private_unique_indexes
     create_indexes <- if (publish) list() else private_indexes
     if (pronoun_output) {
