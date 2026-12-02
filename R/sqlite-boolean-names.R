@@ -11,6 +11,14 @@ sqlite_boolean_input_relation <- function(data, aliases) {
   con <- dbplyr::remote_con(data)
   columns <- sqlite_boolean_names(margin_col_names(data), aliases)
   input <- dbplyr::sql_render(sql_quote_generated_columns(data))
+  dplyr::tbl(con, sqlite_positional_relation(con, input, columns),
+             vars = columns)
+}
+
+# Name the outputs of rendered SQLite `input` by position as `columns`, through
+# a CTE whose name occurs nowhere in `input`. The caller supplies one name per
+# output of `input`, and `where`, when given, as package-written SQL.
+sqlite_positional_relation <- function(con, input, columns, where = NULL) {
   key <- sql_ascii_lower(as.character(input))
   suffix <- 1L
   name <- "marginplyr_boolean_source_1"
@@ -20,11 +28,11 @@ sqlite_boolean_input_relation <- function(data, aliases) {
   }
   quoted <- dbplyr::escape(dbplyr::ident(columns), con = con)
   relation <- dbplyr::escape(dbplyr::ident(name), con = con)
-  sql <- dbplyr::sql(paste0(
+  dbplyr::sql(paste0(
     "WITH ", relation, " (", paste(quoted, collapse = ", "), ") AS (\n",
-    input, "\n)\nSELECT ", paste(quoted, collapse = ", "), " FROM ", relation
+    input, "\n)\nSELECT ", paste(quoted, collapse = ", "), " FROM ", relation,
+    if (!is.null(where)) paste0(" WHERE ", where)
   ))
-  dplyr::tbl(con, sql, vars = columns)
 }
 
 # Expose public names through one inlinable projection over private outputs.
