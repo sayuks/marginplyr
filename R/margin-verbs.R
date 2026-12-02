@@ -221,9 +221,11 @@
 #' result uses the input schema captured when it was built, so rebuild it
 #' after changing column types, factor definitions, or labels. A label the
 #' input schema lacks but evaluation produces, such as the one dtplyr carries
-#' to `v * 2` from a label on `v`, follows evaluation instead, and is absent
-#' from a value built from the schema alone: the single cell that
-#' [nest_by_with_margins()] returns over zero rows with no key.
+#' to `v * 2` from a label on `v`, follows evaluation instead. It is absent
+#' from the single cell that [nest_by_with_margins()] returns over zero rows
+#' with no key, and from the dimension in [expand_with_margins()],
+#' [nest_with_margins()] and [nest_by_with_margins()] when the first grouping
+#' set omits it, as `grouping_sets(g, v2)` does.
 #'
 #' @section Arrow inputs:
 #' Arrow's tabular dplyr inputs are a `Table`, `RecordBatch`, `Dataset`,

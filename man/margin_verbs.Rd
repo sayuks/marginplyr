@@ -231,9 +231,11 @@ Later verbs and \code{\link[dplyr:compute]{dplyr::compute()}} follow native back
 result uses the input schema captured when it was built, so rebuild it
 after changing column types, factor definitions, or labels. A label the
 input schema lacks but evaluation produces, such as the one dtplyr carries
-to \code{v * 2} from a label on \code{v}, follows evaluation instead, and is absent
-from a value built from the schema alone: the single cell that
-\code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows with no key.
+to \code{v * 2} from a label on \code{v}, follows evaluation instead. It is absent
+from the single cell that \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} returns over zero rows
+with no key, and from the dimension in \code{\link[=expand_with_margins]{expand_with_margins()}},
+\code{\link[=nest_with_margins]{nest_with_margins()}} and \code{\link[=nest_by_with_margins]{nest_by_with_margins()}} when the first grouping
+set omits it, as \code{grouping_sets(g, v2)} does.
 }
 
 \section{Arrow inputs}{
