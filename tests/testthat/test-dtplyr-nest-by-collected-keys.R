@@ -116,6 +116,25 @@ test_that("dtplyr nest_with_margins() still refuses list-based keys", {
   }
 })
 
+test_that("dtplyr nest_with_margins() still refuses list-based dimensions", {
+  skip_if_suggest_absent("dtplyr")
+  df <- data.frame(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5))
+  df$z <- numeric_version(c("1.0", "2.0", "1.0"))
+  df$L <- list(1L, "b", 1L)
+  expect_error(
+    dplyr::collect(
+      nest_with_margins(dtplyr::lazy_dt(df), .grouping = rollup(z))
+    ),
+    "Invalid input", class = "rlang_error"
+  )
+  expect_error(
+    dplyr::collect(nest_with_margins(
+      dtplyr::lazy_dt(df), .grouping = rollup(L), .margin_label = NULL
+    )),
+    "Invalid input", class = "rlang_error"
+  )
+})
+
 test_that("a raw key nests factor and labelled columns as the reference", {
   skip_if_suggest_absent("dtplyr")
   df <- data.frame(z = as.raw(c(1, 2, 1, 2)), v = c(1.5, 2.5, 3.5, 4.5))
