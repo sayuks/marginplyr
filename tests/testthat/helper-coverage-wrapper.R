@@ -9,7 +9,7 @@
 # position takes covr's wrapper instead. Which expressions covr wraps is its
 # own and changes between releases; 4.0.0 began wrapping the parts of a
 # conditional or loop, such as the arms of an unbraced `if` and a `for`
-# sequence.
+# sequence, and 4.1.0 puts the first arm of an `if` with an `else` in a `{`.
 #
 # Read through the wrapper rather than skip under covr: a gate that stops
 # asserting in one job reads exactly like a gate nothing violates, which is the
@@ -29,14 +29,24 @@ covr_internal <- function(name) {
 }
 
 # The counter call a covr wrapper opens with, for a key, in each covr
-# generation the coverage job has installed: measured on covr 3.6.5.9001 and on
-# covr 4.0.0. Written out for fixtures rather than produced by calling covr,
-# which is in no dependency field.
+# generation the coverage job has installed: measured on covr 3.6.5.9001, on
+# covr 4.0.0, and on covr 4.1.0, which writes 4.0.0's counter. Written out for
+# fixtures rather than produced by calling covr, which is in no dependency
+# field.
 coverage_counters <- list(
   "covr < 4.0.0" = function(key) as.call(list(covr_internal("count"), key)),
   "covr >= 4.0.0" = function(key) {
     call(".Call", covr_internal("covr_count"), key)
   }
+)
+
+# The first branch of an `if` with an `else`, wrapped as above, as each covr
+# generation that wraps it leaves it: measured on covr 4.0.0, and on covr
+# 4.1.0, which puts an unbraced first branch in a `{` so a deparsed `else` does
+# not bind to the wrapper (covr #776).
+coverage_first_branches <- list(
+  "covr 4.0.0" = function(wrapped) wrapped,
+  "covr >= 4.1.0" = function(wrapped) call("{", wrapped)
 )
 
 # `expr` as covr wraps it, with the counter `counter` builds.
@@ -69,4 +79,18 @@ strip_coverage_wrapper <- function(expr) {
     return(expr)
   }
   branch[[3]]
+}
+
+# The first branch of an `if` with an `else`, `expr`, with covr's
+# instrumentation taken off, including the `{` covr >= 4.1.0 adds around it
+# (`coverage_first_branches`). Only this position reads through that `{`:
+# elsewhere a `{` holding one wrapped statement is the source's own block.
+strip_coverage_first_branch <- function(expr) {
+  if (is.call(expr) && identical(expr[[1]], quote(`{`)) && length(expr) == 2L) {
+    inner <- strip_coverage_wrapper(expr[[2]])
+    if (!identical(inner, expr[[2]])) {
+      return(inner)
+    }
+  }
+  strip_coverage_wrapper(expr)
 }
