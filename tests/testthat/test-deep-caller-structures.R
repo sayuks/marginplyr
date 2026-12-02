@@ -135,3 +135,12 @@ test_that("a summary nested 2,000 calls deep is kept on a duckplyr frame", {
   expect_s3_class(rolled, "data.frame")
   expect_identical(rolled$t, c(6003, 8004, 14007))
 })
+
+test_that("a dd$name() call under 50,000 nested calls is found (#1860)", {
+  expr <- quote(dd$sum(x))
+  for (i in seq_len(50000L)) expr <- call("f", expr)
+  withr::local_options(expressions = 5000L)
+  expect_identical(
+    duckplyr_dd_call(expr, rlang::new_environment(parent = emptyenv())), "sum"
+  )
+})
