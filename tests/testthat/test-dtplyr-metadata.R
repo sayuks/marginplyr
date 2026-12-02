@@ -124,6 +124,94 @@ test_that("scalar overwrite refusals precede explicit Margin label checks", {
   }
 })
 
+# data.table's grouped `:=` keeps a factor target's class and appends the
+# values it writes as levels, in group order, which a zero-row proxy cannot
+# show (#1895).
+grouped_factor_source <- function() {
+  data.frame(
+    g = c("a", "b", "a"), x = c(1.5, 2.5, 3.5), s = c("u", "v", "u"),
+    f = factor(c("p", "q", "p"), levels = c("q", "p")),
+    o = factor(c("p", "q", "p"), levels = c("q", "p"), ordered = TRUE),
+    f2 = factor(c("p", "w", "p"), levels = c("q", "p", "w"))
+  )
+}
+
+test_that("grouped roots refuse writes over an existing factor", {
+  skip_if_suggest_absent("dtplyr")
+  evaluations <- 0L
+  dt_eval <- getFromNamespace("dt_eval", "dtplyr")
+  testthat::local_mocked_bindings(
+    dt_eval = function(x) {
+      evaluations <<- evaluations + 1L
+      dt_eval(x)
+    },
+    .package = "dtplyr"
+  )
+  root <- dtplyr::lazy_dt(dplyr::group_by(grouped_factor_source(), g))
+  steps <- list(
+    copy = dplyr::mutate(root, f = s),
+    ordered = dplyr::mutate(root, o = s, f = o),
+    factor_source = dplyr::mutate(root, f = f2),
+    transmute = dplyr::transmute(root, f = s, x),
+    alias = dplyr::mutate(root, tmp = s, f = tmp),
+    filtered = dplyr::filter(dplyr::mutate(root, f = s), x > 0)
+  )
+  refused <- function(expr) {
+    expect_error(
+      expr, "Can't safely determine column metadata",
+      class = "marginplyr_error"
+    )
+  }
+
+  for (step in lapply(steps, dplyr::ungroup)) {
+    for (verb in forwarded_margin_verbs) {
+      refused(verb(step, NULL, rollup(f)))
+    }
+    refused(summarize_with_margins(
+      step, share = share_of_total(x), .grouping = rollup(f)
+    ))
+    refused(summarize_with_margins(
+      step, n = dplyr::n(), .grouping = rollup(f), .margin_label = "u"
+    ))
+    refused(inspect_grouping(
+      step, .grouping = grouping_set(where(function(x) "u" %in% levels(x)))
+    ))
+    plan <- inspect_grouping(step, .grouping = rollup(f))
+    expect_identical(plan$included, c("(f)", "()"))
+  }
+  expect_identical(evaluations, 0L)
+})
+
+test_that("grouped roots keep metadata for new columns and other targets", {
+  skip_if_suggest_absent("dtplyr")
+  source <- grouped_factor_source()
+  steps <- list(
+    ungrouped = dplyr::mutate(dtplyr::lazy_dt(source), f = s),
+    new_column = dplyr::mutate(
+      dtplyr::lazy_dt(dplyr::group_by(source, g)), h = f
+    ),
+    character_target = dplyr::mutate(
+      dtplyr::lazy_dt(dplyr::group_by(source, g)), s = g
+    )
+  )
+  columns <- c(ungrouped = "f", new_column = "h", character_target = "s")
+
+  for (name in names(steps)) {
+    step <- dplyr::ungroup(steps[[name]])
+    spec <- rollup(!!rlang::sym(columns[[name]]))
+    # dtplyr and a data frame order the summary rows differently.
+    sorted <- function(data) dplyr::arrange(dplyr::as_tibble(data), n)
+    expect_identical(
+      sorted(dplyr::collect(summarize_with_margins(
+        step, n = dplyr::n(), .grouping = !!spec
+      ))),
+      sorted(summarize_with_margins(
+        dplyr::collect(step), n = dplyr::n(), .grouping = !!spec
+      ))
+    )
+  }
+})
+
 test_that("faithful dtplyr derivations retain metadata and detail values", {
   skip_if_suggest_absent("dtplyr")
 
