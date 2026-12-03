@@ -61,7 +61,7 @@ expect(status(bash(paste("gh pr comment 1903 --body-file", body_file))) == 2L,
   "a literal body file is read")
 
 expect(status(hook("mcp__t3-code__comment_on_issue",
-  list(url = "https://github.com/sayuks/marginplyr/issues/1901",
+  list(url = paste0("https://github.com/", own, "/issues/1901"),
     body = paste("Fixed in", fake_sha)))) == 2L,
   "a tracker tool's body is read")
 expect(status(hook("mcp__t3-code__create_issue",
@@ -107,5 +107,41 @@ expect(status(hook("mcp__t3-code__comment_on_issue",
   "a T3 tool given only a project posts to this repository")
 expect(status(hook("mcp__t3-code__t3_thread_send", list(body = fake_sha))) == 0L,
   "tools outside tracker_tools are not read")
+
+# Body forms: each publishes a fabricated SHA and is refused.
+writeLines(paste("Fixed in", fake_sha), body_file)
+for (command in c(
+  paste0("gh pr review 1907 --comment --body \"Reviewed ", fake_sha, "\""),
+  paste0("gh pr review 1907 -c -b \"Reviewed ", fake_sha, "\""),
+  paste0("gh issue reopen 1902 --comment \"Fixed in ", fake_sha, "\""),
+  paste0("gh api repos/{owner}/{repo}/issues/1/comments -f \"body=Fixed in ", fake_sha, "\""),
+  paste0("gh pr comment 1907 --body \\\n  \"Fixed in ", fake_sha, "\""),
+  paste0("gh pr comment 1907 --body  \"Fixed in ", fake_sha, "\""),
+  paste0("gh pr comment 1907 --body=\"Fixed in ", fake_sha, "\""),
+  paste0("gh pr comment 1907 --body-file=", body_file),
+  paste0("gh pr comment 1907 --body 'Here'\\''s the fix: ", fake_sha, "'"),
+  paste0("echo \"Fixed in ", fake_sha, "\" | gh pr comment 1907 --body-file -"),
+  paste0("gh pr comment 1907 --body-file - <<'EOF'\nFixed in ", fake_sha, "\nEOF"),
+  paste0("gh pr comment 1907 --body \"$(cat <<'EOF'\nFixed in ", fake_sha, "\nEOF\n)\""),
+  paste0("gh api -X POST repos/", own, "/issues/1/comments -F body=@", body_file),
+  paste0("gh pr edit 1907 -t \"t\" -b \"Fixed in ", fake_sha, "\"")
+)) expect(status(bash(command)) == 2L, paste("not read:", command))
+
+# Destinations: a path bound for another repository is refused however the
+# destination is named, and a body the hook cannot read is refused with it.
+for (command in c(
+  paste("GH_REPO=duckdb/duckdb-r gh issue comment 3093 --body", shQuote(reprex)),
+  paste("gh issue comment --body", shQuote(reprex),
+    "https://github.com/duckdb/duckdb-r/issues/3093"),
+  paste("gh pr view 1907 --repo", own, "--json title; gh issue comment 3093",
+    "--repo duckdb/duckdb-r --body", shQuote(reprex)),
+  paste("cd", dir, "; tail -n +3 draft.md > body.md;",
+    "gh issue create --repo duckdb/duckdb-r --title t --body-file body.md"),
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body-file \"$F\"",
+  paste("gh issue create --repo tidyverse/duckplyr --title t --body", shQuote(reprex)),
+  "tail draft.md | gh issue comment 3093 --repo duckdb/duckdb-r --body-file -"
+)) expect(status(bash(command)) == 2L, paste("not refused:", command))
+expect(status(bash(paste("gh pr comment 1907 --body-file", file.path(dir, "absent.md")))) == 0L,
+  "an unreadable body bound for this repository is not refused")
 
 cat("Outbound-text hook contracts passed.\n")

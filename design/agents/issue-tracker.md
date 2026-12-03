@@ -63,9 +63,11 @@ this repository:
   refuses to overwrite its intermediate `.R` file. Two reports on one cause
   each carry it.
 - **No local paths.** sessioninfo prints the library paths and the pandoc and
-  Quarto locations; delete those lines and keep the versions.
+  Quarto locations; delete those lines and keep the versions. Write the
+  body to a file in an earlier call and pass its absolute path:
   `tools/check-outbound-text.R`, the PreToolUse hook in
-  `.claude/settings.json`, refuses a body that still names one.
+  `.claude/settings.json`, reads it before the call runs and refuses a body
+  bound elsewhere that it cannot read.
 - **Claims about their code are measured.** Cite it by a permalink pinned to
   the commit you read, and confirm that the path a claim names is the one the
   reprex executes — a stack check from a calling handler is enough. An error
