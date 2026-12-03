@@ -179,6 +179,9 @@ following \code{\link[dplyr:summarize]{dplyr::summarize()}} and \code{\link[dply
 \item The result is always ungrouped, whatever groups the input had, because
 a result combining several grouping sets has no single grouping to
 retain. There is no \code{.groups} argument; passing one is an error.
+\item A \code{.by} that reaches \code{...} by splicing or a computed name, as
+\code{!!!list(.by = ...)} or \code{!!".by" := n()} writes, is an error rather than
+a summary. Pass \code{.by} as a named argument, or name the summary otherwise.
 \item Row order is unspecified. Use \code{.sort} for margins next to the rows they
 summarize, or \code{\link[dplyr:arrange]{dplyr::arrange()}} for any other order.
 \item A Margin dimension can change type to hold the Margin label; see

@@ -727,9 +727,9 @@ abort_absorbed_summary <- function(labels) {
 # maintainer's signal is `test-query-policy.R`, which fails when a read
 # happens at all.
 #
-# `placeholder_name` names one aggregate column the branch summarizes for
-# itself. `summarize_margin_union()` decides when it is needed and drops it
-# after the result columns are in place.
+# `placeholder_name` names one column the branch adds to its own summary.
+# `summarize_margin_union()` decides when it is needed and drops it after the
+# result columns are in place.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
@@ -741,38 +741,84 @@ summarize_margin_branch <- function(.data,
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
   # caller's: the handler below places a blamed expression in it by position,
   # and a column the caller did not write has no label to be blamed under.
+  #
+  # On dtplyr the placeholder is a constant: data.table returns one row for an
+  # ungrouped `j` without an aggregate, and dtplyr translates `n()` to `.N`,
+  # which it refuses after a caller's summary of that name (#1896).
   summarize_dots <- dots
   if (!is.null(placeholder_name)) {
-    summarize_dots[[placeholder_name]] <- rlang::quo(dplyr::n())
+    summarize_dots[[placeholder_name]] <- if (inherits(.data, "dtplyr_step")) {
+      rlang::quo(1L)
+    } else {
+      rlang::quo(dplyr::n())
+    }
   }
 
-  # Outputs matching all or part of `.data` must reach dynamic dots before
-  # backend argument matching. Other calls keep early injection so Arrow can
-  # recover the originating call when reporting an absorbing summary.
+  # A summary's name is an output name, so the summaries reach dplyr's dynamic
+  # dots and no name is matched to a formal of the dispatched method, such as
+  # sf's `do_union` or a generated `.by` (#1892, #970). Arrow keeps early
+  # injection, which lets it recover the originating call when reporting an
+  # absorbing summary; its method has no formal a summary name could match
+  # but a partial `.data`, which still takes dynamic dots.
   #
-  # Each quosure is spliced as `!!quosure`, not bare. Capturing a bare quosure
-  # literal walks into it and evaluates an injected `.data[[key]]` subscript in
-  # this frame rather than the quosure's environment; dplyr's own `!!` returns
-  # the quosure whole (ADR 0007, #1665).
+  # Under early injection each quosure is spliced as `!!quosure`, not bare.
+  # Capturing a bare quosure literal walks into it and evaluates an injected
+  # `.data[[key]]` subscript in this frame rather than the quosure's
+  # environment; dplyr's own `!!` returns the quosure whole (ADR 0007, #1665).
+  #
+  # An sf set with no geometry key is grouped rather than passed as `.by`:
+  # sf's grouped method unions each group's geometry, where its `.by` path
+  # refuses more than one row (ADR 0044, #1891). Keys arrive under private
+  # names, so a geometry key is recognised by its class, not its name. A set
+  # with no key stays on `.by`, which gives it its one row. Grouping turns
+  # a data-frame-backed sf into a tibble-backed one, so that class is dropped
+  # again to match what `.by` returns.
   run_summary <- function(summary_input) {
-    if (any(names(summarize_dots) %in% c(".", ".d", ".da", ".dat", ".data"))) {
-      return(dplyr::summarize(
+    summary_by <- rlang::expr(dplyr::all_of(!!.by))
+    groups <- NULL
+    sf_set <- inherits(summary_input, "sf") && length(.by) > 0L
+    if (sf_set) {
+      sf_set <- !any(vapply(.by, function(key) {
+        inherits(summary_input[[key]], "sfc")
+      }, logical(1)))
+    }
+    tibble_input <- inherits(summary_input, "tbl_df")
+    if (sf_set) {
+      summary_input <- dplyr::group_by(
+        summary_input, dplyr::across(dplyr::all_of(.by))
+      )
+      summary_by <- NULL
+      groups <- "drop"
+    }
+    data_prefixes <- c(".", ".d", ".da", ".dat", ".data")
+    if (!inherits(summary_input, arrow_input_classes()) ||
+          any(names(summarize_dots) %in% data_prefixes)) {
+      result <- dplyr::summarize(
         .data = summary_input,
         !!!summarize_dots,
-        .by = dplyr::all_of(.by)
+        .by = !!summary_by,
+        .groups = groups
+      )
+    } else {
+      unquoted_dots <- lapply(summarize_dots, function(dot) {
+        call("!", call("!", dot))
+      })
+      # Arrow evaluates the call it recovers outside this frame, so `groups`
+      # is injected as a value, as `.by` is.
+      result <- rlang::inject(dplyr::summarize(
+        .data = summary_input,
+        !!!unquoted_dots,
+        .by = !!summary_by,
+        .groups = !!groups
       ))
     }
-    unquoted_dots <- lapply(summarize_dots, function(dot) {
-      call("!", call("!", dot))
-    })
-    rlang::inject(dplyr::summarize(
-      .data = summary_input,
-      !!!unquoted_dots,
-      .by = dplyr::all_of(.by)
-    ))
+    if (sf_set && !tibble_input) {
+      class(result) <- setdiff(class(result), c("tbl_df", "tbl"))
+    }
+    result
   }
   result <- withCallingHandlers(
-    summarize_duckplyr_locally(.data, run_summary),
+    run_summary(.data),
     warning = function(cnd) {
       if (is_absorbing_backend_warning(cnd, .data)) {
         abort_absorbed_summary(
@@ -1039,7 +1085,7 @@ summarize_margin_union <- function(.data,
   # placeholder keeps a no-summary branch renderable on dbplyr (#428). On
   # dtplyr a summary that expands to no output, such as an `across()` matching
   # no column, leaves a zero-column table whose full-size label has no row.
-  # `n()` supplies the aggregate and is dropped after the result is built.
+  # The placeholder is dropped after the result is built.
   placeholder_name <- new_margin_internal_names(
     1L,
     used_names = c(reserved_names, unname(key_names)),

@@ -136,6 +136,9 @@
 #' - The result is always ungrouped, whatever groups the input had, because
 #'   a result combining several grouping sets has no single grouping to
 #'   retain. There is no `.groups` argument; passing one is an error.
+#' - A `.by` that reaches `...` by splicing or a computed name, as
+#'   `!!!list(.by = ...)` or `!!".by" := n()` writes, is an error rather than
+#'   a summary. Pass `.by` as a named argument, or name the summary otherwise.
 #' - Row order is unspecified. Use `.sort` for margins next to the rows they
 #'   summarize, or [dplyr::arrange()] for any other order.
 #' - A Margin dimension can change type to hold the Margin label; see
@@ -540,6 +543,7 @@ summarize_with_margins <- function(.data,
     # A summary's rows do not depend on an unlimited input ordering.
     keeps_input_order = FALSE,
     .id = .id,
+    strip_duckplyr = TRUE,
     validate_grouping = share_grouping_spec_validator(share_kinds),
     validate_plan_names = function(fixed, dimensions, data_vars, complete) {
       if (
@@ -625,11 +629,12 @@ summarize_with_margins <- function(.data,
   } else {
     character()
   }
-  with_duckplyr_prudence(.data, call, finalize_margin_operation(
+  result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
     operation, execution, type_anchor_columns = final_type_anchor,
     anchor_query = !companion_anchor_needed,
     sql_env_column = sql_env_column
   ))
+  as_duckplyr_result(result, .data, expansion = FALSE, call = call)
 }
 
 execute_margin_summary <- function(operation, dots, check_share_source) {
