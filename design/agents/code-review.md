@@ -2,7 +2,7 @@
 
 Reviews here run through that skill. It reviews the diff since a fixed point on two axes — Standards and Spec — as parallel sub-agents. This file maps what it expects onto what this repository has.
 
-What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what every invocation has to hand this skill, because `SKILL.md` step 4 composes both sub-agent prompts from the standards sources the call names; *Rounds* below adds what a later round hands it.
+What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what every invocation has to hand this skill. `SKILL.md` step 4 gives the Standards sub-agent the standards sources and the Spec sub-agent only the spec, so what both need — *Answering a review*, and what *Rounds* below hands a later round — is added to both prompts.
 
 ## What is reviewed, and where the record goes
 
@@ -23,7 +23,7 @@ include their changes in the review. Record the base SHA and reviewed HEAD.
 
 What the record carries is small, because most of a review is recorded by what it produced. A finding answered in code is recorded by the code and by the test that fails without it; one answered in prose is recorded by the diff that changed the prose. Restating either is a second copy nothing compares against the first, which is what *Code comments* in `AGENTS.md` refuses for a comment, on an argument that does not stop at comments.
 
-So the record says what the round raised and what became of each finding, and stops. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
+So the record says what the round raised and what became of each finding, and stops; *Rounds* adds what a review that does not converge records. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
 
 | the disposition | what records it |
 |---|---|
@@ -54,6 +54,6 @@ Every round reviews the whole diff since the fixed point, not the commits since 
 
 From the second round on, the call also hands the reviewer the findings earlier rounds settled, each with the evidence its answer landed with. One is raised again only when that evidence measures wrong.
 
-A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change gives a wrong result for an input it accepts, a test does not fail without what it claims to cover, or a repository document states something false, breaks a rule another states, or lacks what one requires of it. Every other finding is a Nit: it is dispositioned in the round that raised it, and it does not start another.
+A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change gives a wrong result for an input it accepts, a test does not fail without what it claims to cover, an Acceptance item of the spec is missing, or a document the change adds or edits states something false, breaks a rule another document states, or lacks what one requires of it. A finding of more than one kind is Important when any of its kinds is. Every other finding is a Nit, and so is one about a document the change does not touch, which becomes a ticket: it is dispositioned in the round that raised it, and it does not start another.
 
 Rounds stop at the first that raises no Important finding, and at most three run. When the third raises one, it is answered as in any round, and the record says the review did not converge and lists each fix no round has reviewed; the maintainer decides what follows, and a fourth round does not run without them. A Nit fixed after the last round is unreviewed too, and the record says so.
