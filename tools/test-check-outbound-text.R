@@ -119,7 +119,9 @@ cases <- list(
   list("gh api repos/{OWN}/issues/1/comments -H=\"X-Note: then -X GET\" -f body=\"Fixed in {FAKE}\"", 2),
   list("gh api repos/{OWN}/issues/1/comments -f body='It'\\''s read back with -X GET. Fixed in {FAKE}'", 2),
   list("gh api repos/{OWN}/issues/1/comments -f sha=`gh api -X GET repos/{OWN}/commits --jq '.[0].sha'` -f body=\"Fixed in {FAKE}\"", 2),
-  list("gh api repos/{OWN}/issues/1/comments -f sha=$(gh api -X GET repos/{OWN}/commits --jq 'first(.[] | .sha)') -f body=\"Fixed in {FAKE}\"", 2)
+  list("gh api repos/{OWN}/issues/1/comments -f sha=$(gh api -X GET repos/{OWN}/commits --jq 'first(.[] | .sha)') -f body=\"Fixed in {FAKE}\"", 2),
+  list("gh api repos/duckdb/duckdb-r/commits -f sha={UP} -f until=$(git log -1 --format=%cI) -X GET", 0),
+  list("gh api repos/{OWN}/issues/1/comments -H \"X-Reason: it's a fix\" -f sha=$(gh api -X GET repos/{OWN}/commits --jq '.[0].sha') -f body=\"Fixed in {FAKE}\"", 2)
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)

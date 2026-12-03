@@ -124,7 +124,8 @@ read_text <- function(paths) {
 # errs towards reading. A call posts when it has an issue or pull-request verb
 # that writes, or is `gh api` with a writing method, or with fields and no
 # `GET`. A writing method counts even inside a quoted value; a `GET` is looked
-# for outside flag values and command substitutions, backticks included.
+# for outside field values, `=`-joined flag values and command substitutions,
+# backticks included.
 publishes <- function(command) {
   command <- gsub("\\\\\n", " ", command)
   starts <- gregexpr("(?i)\\bgh\\b", command, perl = TRUE)[[1]]
@@ -140,9 +141,9 @@ publishes <- function(command) {
     text, perl = TRUE, ignore.case = TRUE)
   quoted <- "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*'"
   field_value <- paste0("(?:(?:-f|-F|--field|--raw-field)(?:\\s+|=)|(?<!\\S)--?(?!X=|method=)[A-Za-z][\\w-]*=)(?:", quoted,
-    "|\\\\.|[^\\s\"'\\\\$`]|[$](?!['(]))+")
-  substitution <- "('[^']*')|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
-  outside <- gsub(substitution, "\\1 ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
+    "|\\\\.|[^\\s\"'\\\\$`()]|[$](?!['(]))+")
+  substitution <- "('[^']*')|(\"(?:[^\"\\\\$`]|\\\\.)*\")|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
+  outside <- gsub(substitution, "\\1\\2 ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
   writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", outside))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
