@@ -100,7 +100,8 @@ test_that("an sf summary named like sf's arguments is an output", {
     tibble = sf::st_as_sf(dplyr::as_tibble(frame), geometry = geometry)
   )
   for (source in sources) {
-    # A literal argument consumed by sf natively, returned as a column here.
+    # sf consumes a literal `do_union` or `is_coverage` natively; here each is
+    # a column.
     for (args in list(
       rlang::exprs(do_union = FALSE),
       rlang::exprs(is_coverage = TRUE),

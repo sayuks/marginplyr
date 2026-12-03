@@ -19,7 +19,7 @@ test_that("summary restores active geometry fixed keys across Margin orders", {
           }
           before <- serialize(input, NULL)
           # An active geometry key is admitted by sf's own `.by` summary,
-          # including zero rows; a set without one is grouped instead.
+          # including zero rows.
           ordinary <- dplyr::summarize(
             source[rows, ], total = sum(value), .by = dplyr::all_of(fixed)
           )

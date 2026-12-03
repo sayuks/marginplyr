@@ -82,9 +82,13 @@ strip_coverage_wrapper <- function(expr) {
 }
 
 # The first branch of an `if` with an `else`, `expr`, with covr's
-# instrumentation taken off, including the `{` covr >= 4.1.0 adds around it
-# (`coverage_first_branches`). Only this position reads through that `{`:
-# elsewhere a `{` holding one wrapped statement is the source's own block.
+# instrumentation taken off, including a `{` holding only the wrapped branch
+# (`coverage_first_branches`). A `{` the source wrote there reads the same way
+# once covr instruments inside it, so a braced literal branch reads as a
+# literal under covr and not without it; the gate in
+# `test-diagnostic-pluralization.R` then fails in one of the two runs. Only
+# this position reads through that `{`: elsewhere a `{` holding one wrapped
+# statement is the source's own block.
 strip_coverage_first_branch <- function(expr) {
   if (is.call(expr) && identical(expr[[1]], quote(`{`)) && length(expr) == 2L) {
     inner <- strip_coverage_wrapper(expr[[2]])

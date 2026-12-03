@@ -445,7 +445,7 @@ dtplyr_metadata_safe_step <- function(step, env = step[["env"]]) {
       !is.object(x) && is.numeric(x)
     }, logical(1))]
     # A grouped `:=` keeps a factor target and appends the levels its values
-    # bring, in group order, so only the rows can say what they are (#1895).
+    # bring, so only the rows can say what they are (#1895).
     factor_columns <- if (length(step[["groups"]]) > 0L) {
       names(source)[vapply(source, is.factor, logical(1))]
     } else {
