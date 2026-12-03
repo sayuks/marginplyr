@@ -287,9 +287,7 @@ What a citation cannot say is which way *this* site falls under it — that this
 guard stays a bare `stop()` because no call rewrite avoids it (ADR 0015) — so
 say that, and stop there. Re-deriving the ADR's own argument beside the
 citation is the second copy: it reads as support for the citation while nothing
-compares the two, so an amendment leaves it standing and wrong. ADR 0023
-settled this once already, for a rule that governed one file while two others
-re-derived it.
+compares the two, so an amendment leaves it standing and wrong.
 
 This holds wherever a maintained document points, not only in a comment: a
 citation names its target — a function, a heading, a chunk, an ADR or issue
@@ -298,19 +296,21 @@ different line rather than at nothing. A SHA, and a permalink pinned to one,
 do not move.
 
 A comment describes the code it sits beside, in the present tense. What a
-review found, which round answered it, and what a test elsewhere now covers are
-things the code does not hold — the commit message and the test are where each
-of those is read.
+review found, which round answered it, and what a test elsewhere now covers
+are things the code does not hold — the commit message and the test are where
+each of those is read. No maintained document states what goes false while it
+stays unedited: a count of cases or files, another package's version, or what
+is "still" or "currently" so. An issue's dated measurement stays.
 
 Every sentence a comment carries is a claim, so its length is a liability and
-not thoroughness: a paragraph nobody needed is a paragraph a later reader has
-to measure, and one that measures false is a comment asserting something the
-code does not do. Write what the site needs and stop, and delete a claim found
-false rather than restate it — a restatement is a new claim about the same
-thing and the next reading has it to measure too, which is how a fix's prose
-grows past the fix. Neither reaches a sentence carrying what this file requires
-to be written down, a header's contract here or the reason a `# nolint` in R
-code names under *Linting*: that one is kept, and corrected where it is wrong.
+not thoroughness: a later reader has to measure each one, and one that
+measures false asserts something the code does not do. Write what the site
+needs and stop, and delete a claim found false rather than restate it — a
+restatement is a new claim about the same thing and the next reading has it to
+measure too, which is how a fix's prose grows past the fix. Neither reaches a
+sentence carrying what this file requires to be written down, a header's
+contract here or the reason a `# nolint` in R code names under *Linting*: that
+one is kept, and corrected where it is wrong.
 
 These rules are audited by hand, as *Dependency metadata* above is. Before
 changing comment enforcement, read *Structural gates* in
