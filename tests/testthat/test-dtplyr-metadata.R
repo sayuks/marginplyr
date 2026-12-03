@@ -125,7 +125,7 @@ test_that("scalar overwrite refusals precede explicit Margin label checks", {
 })
 
 # data.table's grouped `:=` keeps a factor target's class and appends the
-# values it writes as levels, which a zero-row proxy cannot show (#1895).
+# levels its values bring, which a zero-row proxy cannot show (#1895).
 grouped_factor_source <- function() {
   data.frame(
     g = c("a", "b", "a"), x = c(1.5, 2.5, 3.5), s = c("u", "v", "u"),
