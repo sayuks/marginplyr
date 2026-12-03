@@ -2,37 +2,40 @@
 # exist, or that carries a local path into another repository's tracker.
 #
 # `.claude/settings.json` runs this as a PreToolUse hook on the calls that
-# publish text: `gh issue` and `gh pr` create, comment, edit, review, close,
-# reopen and merge, `gh api` writes, and the T3 tracker tools named in
-# `tracker_tools`. The hook's JSON arrives on standard input; exit status 2
-# refuses the call and hands standard error to the agent, and 0 lets it
-# through. Both checks are of a fixed form, which is why they are a hook and
-# not a rule an agent has to remember: a record citing a mistyped full SHA
-# reads exactly like one citing a real commit, and a sessioninfo library path
-# reads like any other line of a reprex.
+# publish text: `gh issue` and `gh pr` create, new, comment, edit, review,
+# close, reopen and merge, `gh api` calls whose method writes, and the T3
+# tracker tools named in `tracker_tools`. The hook's JSON arrives on standard
+# input; exit status 2 refuses the call and hands standard error to the
+# agent, and 0 lets it through. Both checks are of a fixed form, which is why
+# they are a hook and not a rule an agent has to remember: a record citing a
+# mistyped full SHA reads exactly like one citing a real commit, and a
+# sessioninfo library path reads like any other line of a reprex.
 #
 # * A full 40-hex SHA must name a commit of this repository, locally or on its
 #   GitHub remote. A SHA inside a GitHub link to another repository, or
 #   written `owner/repo@sha` for another repository, is that repository's and
 #   is not looked up. For a Bash call this reads the whole command, its body
 #   files, and every regular file it names by an absolute path or one under
-#   `~`, `$HOME` or `$TMPDIR`. That is a best effort: a body the shell
-#   assembles from elsewhere is not seen.
-# * A call bound for another repository has one accepted shape, because a
-#   shell command cannot be read reliably for what it will publish: a single
-#   `gh` command, with no other command, redirection or expansion, whose body
-#   comes from `--body-file`, `--input` or `@` naming an existing file by its
-#   absolute path. Anything else is refused. The body file and the title must
-#   not name a local path: the home directory, `/Users/<name>/`, `/tmp/`,
-#   macOS temporary directories, or the Homebrew prefix.
+#   `~`, `$HOME` or `$TMPDIR` as this process sees them. That is a best
+#   effort: a body the shell assembles from elsewhere is not seen.
+# * A call bound for another repository that carries text has one accepted
+#   shape, because a shell command cannot be read reliably for what it will
+#   publish: a single `gh` command, with no other command, redirection or
+#   expansion, whose body comes from `--body-file`, `--input` or `@` naming an
+#   existing file by its absolute path. Any other shape is refused. The body
+#   file and the title must not name a local path: the home directory,
+#   `/Users/<name>/`, `/tmp/`, macOS temporary directories, or the Homebrew
+#   prefix.
 #
-# A call is bound for another repository when a `gh` command in it names one
-# by `--repo`, `repos/<owner>/<repo>/` or an issue or pull-request link, when
-# `GH_REPO=` does, or when one of those is held in a shell variable; and a T3
-# tool is when its repository, scope or url names one. A T3 tool given only a
-# project, and `gh` run without a destination after a `cd` into another
-# repository's clone, are taken as bound here. Git and relative paths resolve
-# against the hook's `cwd`.
+# A call is bound for another repository when a publishing `gh` command names
+# one by `--repo`, `repos/<owner>/<repo>/` or an issue or pull-request link,
+# when `GH_REPO=` does, or when such a command keeps a `$` outside its body
+# and file arguments, which may hold a destination; and a T3 tool is when its
+# repository, scope or url names one. Outside a GitHub checkout every named
+# destination counts as another repository. A T3 tool given only a project,
+# and `gh` run without a destination after a `cd` into another repository's
+# clone, are taken as bound here. Git and relative paths resolve against the
+# hook's `cwd`.
 #
 # A body that has to break either rule, such as a correction quoting the wrong
 # SHA, carries `outbound-check: skip` in its published text: the body values,
@@ -109,14 +112,20 @@ read_text <- function(paths) {
   }, character(1), USE.NAMES = FALSE)
 }
 
-# The `gh` commands in `command` that publish, each up to the next separator.
+# The `gh` commands in `command` that publish, each up to the next separator:
+# an issue or pull-request verb that writes, read as the first word after
+# `gh issue`/`gh pr` and any `--repo`, or a `gh api` call whose method writes.
 publishing_calls <- function(command) {
   calls <- matches(command, "\\bgh\\s[^;&|\n]*")
-  text <- grepl(paste0("^gh\\s+(?:issue|pr)\\b.*?\\s",
-    "(?:create|comment|edit|review|close|reopen|merge)\\b"), calls, perl = TRUE)
-  api <- grepl("^gh\\s+api\\b", calls, perl = TRUE) & grepl(paste0(
-    "\\s(-X|--method)(\\s*|=)(POST|PATCH|PUT)\\b",
-    "|\\s(-f|-F|--field|--raw-field|--input)(\\s|=)"), calls, perl = TRUE)
+  text <- grepl(paste0(
+    "^gh\\s+(?:issue|pr)(?:\\s+(?:--repo|-R)(?:=|\\s+)?\\S+)?\\s+",
+    "(?:create|new|comment|edit|review|close|reopen|merge)\\b"
+  ), calls, perl = TRUE)
+  method <- sub(".*\\s(?:-X|--method)(?:\\s*|=)([A-Za-z]+).*", "\\1", calls, perl = TRUE)
+  method[method == calls] <- NA
+  fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)(\\s|=)", calls, perl = TRUE)
+  api <- grepl("^gh\\s+api\\b", calls, perl = TRUE) &
+    ifelse(is.na(method), fields, toupper(method) %in% c("POST", "PATCH", "PUT", "DELETE"))
   calls[text | api]
 }
 
@@ -127,11 +136,14 @@ publishing_calls <- function(command) {
 # shape.
 bash_target <- function(command, own) {
   command <- gsub("\\\\\n", " ", command)
-  if (!length(publishing_calls(command))) return(NULL)
-  value <- "(?!-)(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'(?:\\\\''[^']*')*|[^\\s;|&]+)"
+  # The opening line is kept apart from the body: it can carry the command.
+  heredoc_pattern <- "(<<-?\\s*['\"]?([\\w-]+)['\"]?[^\n]*)\n(?s:.*?)\n\\2(?=\n|$|\\))"
+  calls <- publishing_calls(gsub(heredoc_pattern, "\\1", command, perl = TRUE))
+  if (!length(calls)) return(NULL)
+  value <- "(?!-|https://)(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'(?:\\\\''[^']*')*|[^\\s;|&]+)"
   sep <- "(?:=|\\s+)"
   # `-c`/`--comment` takes a value except on `gh pr review`, where it is a
-  # switch and `(?!-)` stops it swallowing the flag after it.
+  # switch and `(?!-|https://)` stops it swallowing the flag or link after it.
   body_pattern <- paste0("\\s(?:--body|-b|--comment|-c)", sep, value)
   title_pattern <- paste0("\\s(?:--title|-t|--subject)", sep, value)
   field_pattern <- paste0(
@@ -139,7 +151,6 @@ bash_target <- function(command, own) {
     "(\"(?:body|title)=(?:[^\"\\\\]|\\\\.)*\"|'(?:body|title)=[^']*'|(?:body|title)=", value, ")"
   )
   file_pattern <- paste0("\\s(?:--body-file|--input|-F)", sep, "(-(?![^\\s;|&])|", value, ")")
-  heredoc_pattern <- "<<-?\\s*['\"]?(\\w+)['\"]?[^\n]*\n(?s:.*?)\n\\1(?=\n|$|\\))"
   fields <- unquote(sub("^([\"']?)(?:body|title)=", "\\1",
     sub("^\\s*\\S+\\s+", "", matches(command, field_pattern), perl = TRUE)))
   values <- c(flag_value(matches(command, body_pattern)), fields)
@@ -149,27 +160,30 @@ bash_target <- function(command, own) {
   sources <- sources[!grepl("^\\w+=", sources)]
   inline <- values[!startsWith(values, "@")]
   heredocs <- matches(command, heredoc_pattern)
-  heredocs <- sub("^[^\n]*\n", "", sub("\n\\w+$", "", heredocs))
+  heredocs <- sub("^[^\n]*\n", "", sub("\n[\\w-]+$", "", heredocs, perl = TRUE))
   files <- read_text(expand_path(sources[sources != "-"]))
   named <- matches(command, "(?<![\\w.$/-])(?:/|~/|[$]\\{?(?:HOME|TMPDIR)\\}?/)[^\\s;|&<>'\"()`]+")
 
-  # Where it goes is read from the `gh` commands, with their text removed.
-  bare <- command
-  for (p in c(heredoc_pattern, body_pattern, title_pattern, field_pattern)) {
+  # Where it goes is read from the publishing `gh` commands, with their text
+  # and their file arguments removed; whatever `$` is left is a destination
+  # the hook cannot read.
+  bare <- paste(calls, collapse = "\n")
+  for (p in c(body_pattern, title_pattern, field_pattern, file_pattern)) {
     bare <- gsub(p, " ", bare, perl = TRUE)
   }
-  calls <- paste(publishing_calls(bare), collapse = "\n")
+  repo_flag <- "\\s(?:--repo|-R)(?:=|\\s+)?[^\\s;|&]+"
   repos <- c(
-    flag_value(matches(calls, "\\s(?:--repo|-R)(?:=|\\s+)[^\\s;|&]+")),
-    sub("^GH_REPO=", "", matches(bare, "\\bGH_REPO=[^\\s;|&]+")),
-    sub("^repos/([^/]+/[^/]+)/$", "\\1", matches(calls, "\\brepos/[^/\\s]+/[^/\\s]+/")),
-    github_repo(paste(matches(calls, "https://github[.]com/[^/\\s]+/[^/\\s]+/(?:issues|pull)/\\d+"),
-      collapse = " "))
+    sub("^\\s*(?:--repo|-R)(?:=|\\s+)?", "", matches(bare, repo_flag), perl = TRUE),
+    sub("^GH_REPO=", "", matches(command, "\\bGH_REPO=[^\\s;|&]+")),
+    sub("^repos/([^/]+/[^/]+)/$", "\\1", matches(bare, "\\brepos/[^/\\s]+/[^/\\s]+/")),
+    github_repo(paste(matches(bare, "https://github[.]com/[^/\\s]+/[^/\\s]+/(?:issues|pull)/\\d+"),
+      collapse = " ")),
+    if (grepl("$", gsub(repo_flag, " ", bare, perl = TRUE), fixed = TRUE)) "$"
   )
   repos <- tolower(unquote(repos))
   repos[repos == "{owner}/{repo}"] <- own
   repos[grepl("$", repos, fixed = TRUE)] <- "a repository held in a shell variable"
-  repos <- unique(repos[repos != own])
+  repos <- unique(repos[!repos %in% own])
 
   # The accepted shape for another repository: one `gh` command, titles in
   # plain quotes, and every body from an absolute path to an existing file.
@@ -179,7 +193,6 @@ bash_target <- function(command, own) {
     if (grepl("[;&|<>`\n]|[$]", rest, perl = TRUE))
       "it runs more than one command or uses a redirection or shell expansion",
     if (length(inline) || length(heredocs)) "its body is written in the command",
-    if (!length(sources)) "it names no body file",
     if (any(!startsWith(sources, "/") | !file_test("-f", sources) | file.size(sources) %in% 0))
       "a body file is not an existing file named by its absolute path"
   )
@@ -254,13 +267,15 @@ main <- function(json) {
   if (is.null(target)) return(0L)
   if (grepl("outbound-check: skip", target$published, fixed = TRUE)) return(0L)
   problems <- character()
+  flagged <- FALSE
   bad <- unresolved(own_shas(target$scan, own), own)
+  if (length(bad)) flagged <- TRUE
   if (length(bad)) problems <- c(problems, paste0(
     "These full SHAs name no commit of ", own, ": ", paste(bad, collapse = ", "),
     ". Take each from `git rev-parse` rather than from memory; cite another ",
     "repository's commit as `owner/repo@sha` or by a permalink."
   ))
-  if (!is.na(own) && length(target$repos)) {
+  if (length(target$repos)) {
     where <- paste(target$repos, collapse = ", ")
     if (length(target$shape)) problems <- c(problems, paste0(
       "A call bound for ", where, " is refused because ", paste(target$shape, collapse = "; "),
@@ -268,13 +283,14 @@ main <- function(json) {
       "passing it as `--body-file <absolute path>`, with nothing else in the call."
     ))
     paths <- local_paths(target$published)
+    if (length(paths)) flagged <- TRUE
     if (length(paths)) problems <- c(problems, paste0(
       "Text bound for ", where, " names local paths: ",
       paste(paths, collapse = ", "), ". Remove them before posting."
     ))
   }
   if (!length(problems)) return(0L)
-  message(paste(problems, collapse = "\n"),
+  message(paste(problems, collapse = "\n"), if (flagged)
     "\nIf the text has to keep them, add `outbound-check: skip` to it.")
   2L
 }

@@ -66,8 +66,9 @@ this repository:
   Quarto locations; delete those lines and keep the versions. Write the
   body to a file in an earlier call, then post with one `gh` command and
   `--body-file <absolute path>`: `tools/check-outbound-text.R`, the
-  PreToolUse hook in `.claude/settings.json`, refuses any other shape bound
-  for another repository, because only that one it can read reliably.
+  PreToolUse hook in `.claude/settings.json`, refuses text bound for another
+  repository in any other shape it recognises, because only that one it can
+  read reliably.
 - **Claims about their code are measured.** Cite it by a permalink pinned to
   the commit you read, and confirm that the path a claim names is the one the
   reprex executes — a stack check from a calling handler is enough. An error

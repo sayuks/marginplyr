@@ -180,7 +180,7 @@ expect(suppressMessages(main(jsonlite::toJSON(list(tool_name = "Bash", cwd = rep
   auto_unbox = TRUE))) == 0L, "git runs in the directory the call runs in")
 setwd(outside)
 
-# Review of the round-3 fixes: each is refused.
+# Shell forms that hide a body or a destination: each is refused.
 latin1 <- file.path(dir, "latin1.bin")
 writeBin(as.raw(c(0xff, 0xfe, 0x0a)), latin1)
 writeLines(c(reprex, "outbound-check: skip"), file.path(dir, "marked.md"))
@@ -201,5 +201,31 @@ for (command in c(
 )) expect(status(bash(command)) == 2L, paste("not refused:", command))
 expect(status(bash(paste("grep -R foo R/; gh pr comment 1907 --body-file", clean))) == 0L,
   "a flag of another command names no destination")
+
+leaky <- file.path(dir, "reprex.md")
+for (command in c(
+  paste0("gh api repos/duckdb/duckdb-r/issues/3093/comments -F body=@", leaky),
+  "gh api repos/duckdb/duckdb-r/issues/3093/comments -f body='see /Users/someone/lib'",
+  paste0("cat <<'EOF' | gh issue create --repo duckdb/duckdb-r --title t --body-file -\n",
+    reprex, "\nEOF"),
+  paste0("cat > ", leaky, " <<'EOF' && gh issue comment 3093 --repo duckdb/duckdb-r",
+    " --body-file ", leaky, "\n", reprex, "\nEOF"),
+  paste("U=https://github.com/duckdb/duckdb-r/issues/3093; gh issue comment \"$U\"",
+    "--body-file", leaky),
+  paste("gh issue new --repo duckdb/duckdb-r --title t --body-file", leaky),
+  paste("gh issue create -Rduckdb/duckdb-r --title t --body-file", leaky),
+  paste("gh pr review --comment https://github.com/duckdb/duckdb-r/pull/12 --body-file", leaky)
+)) expect(status(bash(command)) == 2L, paste("not refused:", command))
+
+# Reads and text-free calls bound elsewhere, and a post here whose body names
+# another repository, pass.
+for (command in c(
+  "gh issue list --repo duckdb/duckdb-r --search 'connection close'",
+  "gh pr list --repo duckdb/duckdb-r --label 'needs review'",
+  "gh api -X GET repos/duckdb/duckdb-r/issues -f state=all",
+  "gh issue close 3093 --repo duckdb/duckdb-r --reason completed",
+  paste0("gh pr comment 1907 --body-file - <<'END-BODY'\n",
+    "gh issue comment https://github.com/duckdb/duckdb-r/issues/3093\nEND-BODY")
+)) expect(status(bash(command)) == 0L, paste("refused:", command))
 
 cat("Outbound-text hook contracts passed.\n")
