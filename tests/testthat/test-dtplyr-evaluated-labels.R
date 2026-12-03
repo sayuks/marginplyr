@@ -35,9 +35,6 @@ test_that("an arithmetic dimension keeps its evaluated label", {
     for (sort in c("none", "last", "first")) {
       for (verb in c("summarize", "expand", "nest", "nest_by")) {
         expect_identical(outer_label(verb, input, plan, column, sort), "Value")
-      }
-      # nest_by_with_margins() over zero rows has no outer column to label.
-      for (verb in c("summarize", "expand", "nest")) {
         expect_identical(outer_label(verb, empty, plan, column, sort), "Value")
       }
     }
