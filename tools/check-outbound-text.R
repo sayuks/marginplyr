@@ -23,7 +23,7 @@
 # to quote a wrong SHA, such as a correction, carries `outbound-check: skip`:
 # in the command it exempts the whole call, and in a file only that file.
 #
-# Git and relative paths resolve against the hook's `cwd`; outside a GitHub
+# Git resolves against the hook's `cwd`; outside a GitHub
 # checkout this repository is the one holding this script. An error in this
 # script exits 1, which lets the call through; a missing script makes
 # `Rscript` exit 2, which refuses every call the hook matches until the
@@ -117,21 +117,28 @@ read_text <- function(paths) {
   }, character(1), USE.NAMES = FALSE)
 }
 
-# Whether `command` looks like it posts through `gh`. Each `gh` invocation is
-# read up to the next `gh`, `|`, `;`, newline, or `&` outside a redirection, so
-# another command's flags do not count: it posts when it has an issue or
-# pull-request verb that writes, or is `gh api` with a writing method, or with
-# fields and no `GET`. A method is any `-X` or `--method` after whitespace,
-# including one inside a quoted value, which errs towards reading.
+# Whether `command` looks like it posts through `gh`. A call starts at each
+# `gh` word and runs to the next `|`, `;`, newline, or `&` outside a
+# redirection, so a nested `gh` starts a call of its own without ending the
+# outer one, and another command's flags do not count. A call posts when it has
+# an issue or pull-request verb that writes, or is `gh api` with a writing
+# method, or with fields and no `GET`. A writing method counts even inside a
+# quoted value, which errs towards reading; a `GET` counts only outside a
+# quoted field value.
 publishes <- function(command) {
-  calls <- matches(gsub("\\\\\n", " ", command),
-    "(?i)\\bgh\\b(?:(?!\\bgh\\b)(?:[^|;&\\n]|(?<=[<>])&|&(?=>)))*")
+  command <- gsub("\\\\\n", " ", command)
+  starts <- gregexpr("(?i)\\bgh\\b", command, perl = TRUE)[[1]]
+  if (starts[1] < 0) return(FALSE)
+  calls <- vapply(substring(command, starts), function(rest) regmatches(rest,
+    regexpr("^(?:[^|;&\\n]|(?<=[<>])&|&(?=>))*", rest, perl = TRUE)), character(1))
   verbs <- "\\b(issue|pr)\\b.*\\b(create|new|comment|edit|review|close|reopen|merge)\\b"
   api <- grepl("^gh\\s+api\\b", calls, perl = TRUE, ignore.case = TRUE)
-  method <- function(m) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
-    calls, perl = TRUE, ignore.case = TRUE)
+  method <- function(m, text = calls) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
+    text, perl = TRUE, ignore.case = TRUE)
+  unquoted <- gsub("(?:=|(?:-f|-F|--field|--raw-field)\\s+)(?:\"[^\"]*\"|'[^']*')", "= ", calls,
+    perl = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
-  writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET"))
+  writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", unquoted))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
 }
 
@@ -163,7 +170,7 @@ own_shas <- function(text, own, dir) {
   for (ref in refs) {
     at <- grepl("@", ref, fixed = TRUE) && !grepl("github", ref, fixed = TRUE)
     name <- sub("@.*", "", ref)
-    local <- at && (file.exists(file.path(top[1], name)) || system2("git",
+    local <- at && (any(file.exists(file.path(c(dir, top[1]), name))) || system2("git",
       c("-C", shQuote(dir), "rev-parse", "--verify", "--quiet", shQuote(name)),
       stdout = FALSE, stderr = FALSE) == 0)
     repo <- if (at) tolower(name) else github_repo(ref)[1]

@@ -18,12 +18,15 @@ faked <- file.path(dir, "fake.md")
 writeLines(paste("Fixed in", fake_sha), faked)
 marker <- file.path(dir, "marker.txt")
 writeLines("outbound-check: skip", marker)
-corr_name <- basename(tempfile("outbound-corr-"))
+# Files read through `$TMPDIR` live in R's session directory under it, which R
+# removes on exit, a failing run included.
+under_tmpdir <- function(prefix) file.path(basename(tempdir()), basename(tempfile(prefix)))
+corr_name <- under_tmpdir("outbound-corr-")
 corr <- file.path(Sys.getenv("TMPDIR"), corr_name)
 writeLines(c(paste("The record cited", fake_sha), "outbound-check: skip"), corr)
 latin1 <- file.path(dir, "latin1.bin")
 writeBin(as.raw(c(0xff, 0xfe, 0x0a)), latin1)
-tmp_name <- basename(tempfile("outbound-"))
+tmp_name <- under_tmpdir("outbound-")
 writeLines(paste("Fixed in", fake_sha), file.path(Sys.getenv("TMPDIR"), tmp_name))
 outside <- tempfile("outside-")
 dir.create(outside)
@@ -101,7 +104,12 @@ cases <- list(
   list("GH_TOKEN=$(gh auth token) gh api -X POST repos/{OWN}/issues/1/comments -f body=\"{FAKE}\"", 2),
   list("gh api repos/{OWN}/issues/1/comments 2>&1 -f body=\"Fixed in {FAKE}\"", 2),
   list("gh pr comment 1907 --body \"R/share.R@{FAKE}\"", 2, file.path(root, "tests/testthat")),
-  list("gh pr comment 1 --body 'https://www.github.com/duckdb/duckdb-r/blob/{UP}/x'", 0)
+  list("gh pr comment 1 --body 'https://www.github.com/duckdb/duckdb-r/blob/{UP}/x'", 0),
+  list("gh api repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/issues/1/comments -f body=\"{FAKE}\"", 2),
+  list("gh api repos/{OWN}/git/refs/heads/gh-pages -X PATCH -f sha={FAKE}", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f body=\"Fixed in {FAKE}, read it back with --method GET\"", 2),
+  list("gh api \"repos/duckdb/duckdb-r/commits\" -X GET -f sha={UP} --jq \".[0].sha\"", 0),
+  list("gh pr comment 1 --body \"testthat/helper-optional-backends.R@{FAKE}\"", 2, file.path(root, "tests"))
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)
@@ -126,5 +134,4 @@ expect(tool("create_issue", list(title = paste("Revert", head_sha), body = "b"))
 expect(tool("t3_thread_send", list(body = fake_sha)) == 0L,
   "tools outside tracker_tools are not read")
 
-unlink(c(file.path(Sys.getenv("TMPDIR"), tmp_name), corr))
 cat("Outbound-text hook contracts passed.\n")
