@@ -18,6 +18,9 @@ faked <- file.path(dir, "fake.md")
 writeLines(paste("Fixed in", fake_sha), faked)
 marker <- file.path(dir, "marker.txt")
 writeLines("outbound-check: skip", marker)
+corr_name <- basename(tempfile("outbound-corr-"))
+corr <- file.path(Sys.getenv("TMPDIR"), corr_name)
+writeLines(c(paste("The record cited", fake_sha), "outbound-check: skip"), corr)
 latin1 <- file.path(dir, "latin1.bin")
 writeBin(as.raw(c(0xff, 0xfe, 0x0a)), latin1)
 tmp_name <- basename(tempfile("outbound-"))
@@ -27,7 +30,7 @@ dir.create(outside)
 
 up <- "c27e5954f201e3dab1e20a9dcc631fa6bb6a8c91"
 vars <- list(FAKE = fake_sha, HEAD = head_sha, UP = up, OWN = own, FAKED = faked,
-  LATIN1 = latin1, MARKER = marker, TMPNAME = tmp_name, D = dir)
+  LATIN1 = latin1, MARKER = marker, CORR = corr, CORRNAME = corr_name, TMPNAME = tmp_name, D = dir)
 fill <- function(x) {
   for (k in names(vars)) x <- gsub(paste0("{", k, "}"), vars[[k]], x, fixed = TRUE)
   x
@@ -88,7 +91,17 @@ cases <- list(
   list("gh pr comment 1907 --body \"https://www.github.com/{OWN}/commit/{FAKE}\"", 2),
   list("gh api -X POST repos/{OWN}/issues/1/comments -F body=@fake.md", 2, dir),
   list("cd \"$TMPDIR\" && gh pr comment 1907 --body-file {TMPNAME}", 2),
-  list("gh pr comment 1907 --body-file {FAKED}; cat {MARKER}", 2)
+  list("gh pr comment 1907 --body-file {FAKED}; cat {MARKER}", 2),
+  list("gh pr comment 1907 --body-file \"$TMPDIR/{CORRNAME}\"", 0),
+  list("gh api -X POST repos/{OWN}/issues/1/comments -F body=@$TMPDIR/{CORRNAME}", 0),
+  list("cat {CORR} | gh pr comment 1907 --body-file -", 0),
+  list("gh pr comment 1907 --body \"$(cat {CORR})\" --body-file {FAKED}", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f body=\"Fixed in {FAKE} for non-XML input\"", 2),
+  list("gh api --method POST repos/{OWN}/issues/1/comments -f body=\"{FAKE}, see gh api --method GET\"", 2),
+  list("GH_TOKEN=$(gh auth token) gh api -X POST repos/{OWN}/issues/1/comments -f body=\"{FAKE}\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments 2>&1 -f body=\"Fixed in {FAKE}\"", 2),
+  list("gh pr comment 1907 --body \"R/share.R@{FAKE}\"", 2, file.path(root, "tests/testthat")),
+  list("gh pr comment 1 --body 'https://www.github.com/duckdb/duckdb-r/blob/{UP}/x'", 0)
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)
@@ -113,5 +126,5 @@ expect(tool("create_issue", list(title = paste("Revert", head_sha), body = "b"))
 expect(tool("t3_thread_send", list(body = fake_sha)) == 0L,
   "tools outside tracker_tools are not read")
 
-unlink(file.path(Sys.getenv("TMPDIR"), tmp_name))
+unlink(c(file.path(Sys.getenv("TMPDIR"), tmp_name), corr))
 cat("Outbound-text hook contracts passed.\n")

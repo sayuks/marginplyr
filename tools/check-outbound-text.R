@@ -20,8 +20,8 @@
 # locally or on its GitHub remote. One inside a link to another repository on
 # github.com or raw.githubusercontent.com, or written `owner/repo@sha` for
 # another repository, is that repository's and is not looked up. Text that has
-# to quote a wrong SHA, such as a correction, carries `outbound-check: skip`
-# in the command or a body file.
+# to quote a wrong SHA, such as a correction, carries `outbound-check: skip`:
+# in the command it exempts the whole call, and in a file only that file.
 #
 # Git and relative paths resolve against the hook's `cwd`; outside a GitHub
 # checkout this repository is the one holding this script. An error in this
@@ -82,17 +82,16 @@ expand_vars <- function(paths) {
   paths
 }
 
-# The files `command` names, either every one or only those given as a body
-# (`body = TRUE`), with a relative path tried against the working directory
-# `main()` set and each directory the command `cd`s into.
-named_files <- function(command, body = FALSE) {
+# The files `command` names, with a relative path tried against the working
+# directory `main()` set and each directory the command `cd`s into.
+named_files <- function(command) {
   command <- gsub("\"([$]\\{?(?:HOME|TMPDIR)\\}?)\"", "\\1", command, perl = TRUE)
   word <- "[^\\s\"';|&<>()`$]+"
   paths <- c(
     sub("^(?:--body-file|--input|-F)[=\\s]*[\"']?", "", matches(command,
       paste0("(?:--body-file|--input|-F)[=\\s]+[\"']?(?!\\w+=)", word)), perl = TRUE),
     sub("^@", "", matches(command, paste0("(?<==)@", word))),
-    if (!body) matches(command,
+    matches(command,
       "(?<![\\w.$/-])(?:/|~/|[$]\\{?(?:HOME|TMPDIR)\\}?/)[^\\s;|&<>'\"()`]+")
   )
   paths <- expand_vars(paths)
@@ -119,44 +118,44 @@ read_text <- function(paths) {
 }
 
 # Whether `command` looks like it posts through `gh`. Each `gh` invocation is
-# read up to the next `|`, `;`, `&` or newline, so another command's flags do
-# not count: it posts when it has an issue or pull-request verb that writes,
-# or is `gh api` with a writing method, or with fields and no method.
+# read up to the next `gh`, `|`, `;`, newline, or `&` outside a redirection, so
+# another command's flags do not count: it posts when it has an issue or
+# pull-request verb that writes, or is `gh api` with a writing method, or with
+# fields and no `GET`. A method is any `-X` or `--method` after whitespace,
+# including one inside a quoted value, which errs towards reading.
 publishes <- function(command) {
-  calls <- matches(gsub("\\\\\n", " ", command), "(?i)\\bgh\\b[^|;&\\n]*")
+  calls <- matches(gsub("\\\\\n", " ", command),
+    "(?i)\\bgh\\b(?:(?!\\bgh\\b)(?:[^|;&\\n]|(?<=[<>])&|&(?=>)))*")
   verbs <- "\\b(issue|pr)\\b.*\\b(create|new|comment|edit|review|close|reopen|merge)\\b"
   api <- grepl("^gh\\s+api\\b", calls, perl = TRUE, ignore.case = TRUE)
-  method <- sub(".*(?:-X|--method)[=\\s]*['\"]?([A-Za-z]+).*", "\\1", calls, perl = TRUE)
-  method[method == calls] <- NA
+  method <- function(m) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
+    calls, perl = TRUE, ignore.case = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
-  writes <- ifelse(is.na(method), fields, toupper(method) %in% c("POST", "PATCH", "PUT", "DELETE"))
+  writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET"))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
 }
 
-# The text a hook call is checked against, and the part of it where the skip
-# marker counts, or NULL when the call is not read.
+# The texts a hook call is checked against, the call's own first, or NULL when
+# the call is not read.
 hook_text <- function(tool, input) {
   if (identical(tool, "Bash")) {
     command <- input$command %||% ""
     if (!publishes(command)) return(NULL)
-    body <- read_text(named_files(command, body = TRUE))
-    return(list(
-      text = paste(c(command, body, read_text(named_files(command))), collapse = "\n"),
-      marked = paste(c(command, body), collapse = "\n")
-    ))
+    return(c(command, read_text(named_files(command))))
   }
   if (!tool %in% tracker_tools) return(NULL)
-  text <- paste(c(input$title, input$body, vapply(
+  paste(c(input$title, input$body, vapply(
     input$comments %||% list(), function(x) x$body %||% "", character(1)
   )), collapse = "\n")
-  list(text = text, marked = text)
 }
 
 # The 40-hex SHAs in `text` that belong to this repository: those left once
 # every reference to another repository is removed. An `x/y@sha` whose `x/y`
-# is a path or a git ref in `dir` is a version of that path or ref, not a
-# repository.
+# is a path in the checkout at `dir` or a git ref there is a version of that
+# path or ref, not a repository.
 own_shas <- function(text, own, dir) {
+  top <- tryCatch(system2("git", c("-C", shQuote(dir), "rev-parse", "--show-toplevel"),
+    stdout = TRUE, stderr = FALSE), error = function(e) dir, warning = function(w) dir)
   refs <- matches(text, paste0(
     github_link,
     "/[^\\s)\"'>]*|(?<![\\w./-])[A-Za-z0-9-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}"
@@ -164,7 +163,7 @@ own_shas <- function(text, own, dir) {
   for (ref in refs) {
     at <- grepl("@", ref, fixed = TRUE) && !grepl("github", ref, fixed = TRUE)
     name <- sub("@.*", "", ref)
-    local <- at && (file.exists(file.path(dir, name)) || system2("git",
+    local <- at && (file.exists(file.path(top[1], name)) || system2("git",
       c("-C", shQuote(dir), "rev-parse", "--verify", "--quiet", shQuote(name)),
       stdout = FALSE, stderr = FALSE) == 0)
     repo <- if (at) tolower(name) else github_repo(ref)[1]
@@ -196,14 +195,15 @@ main <- function(json) {
     on.exit(setwd(old))
   }
   read <- hook_text(hook$tool_name %||% "", hook$tool_input %||% list())
-  if (is.null(read) || grepl("outbound-check: skip", read$marked, fixed = TRUE)) return(0L)
+  marked <- grepl("outbound-check: skip", read, fixed = TRUE)
+  if (!length(read) || marked[[1]]) return(0L)
   dir <- "."
   own <- own_repo(dir)
   if (is.na(own)) {
     dir <- script_dir
     own <- own_repo(dir)
   }
-  bad <- unresolved(own_shas(read$text, own, dir), own, dir)
+  bad <- unresolved(own_shas(paste(read[!marked], collapse = "\n"), own, dir), own, dir)
   if (!length(bad)) return(0L)
   message(
     "These full SHAs name no commit of ", own, ": ", paste(bad, collapse = ", "),
