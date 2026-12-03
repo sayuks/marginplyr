@@ -83,7 +83,8 @@ found after a review record was published, preserve that history, add the
 resolution in follow-up commits, and review the resulting SHA under
 [Rounds](code-review.md#rounds): the whole diff from the fixed point, with
 the findings already settled handed over. While the review is running this
-is its next round; once it has stopped, a new review starts at round 1. Keep
+is its next round; once it has converged, a new review starts at round 1, and
+one that did not converge waits for the maintainer, as *Rounds* says. Keep
 the earlier record's revision explicit.
 
 Before merging, repeat the current-base assessment above and ensure the
