@@ -23,7 +23,7 @@ include their changes in the review. Record the base SHA and reviewed HEAD.
 
 What the record carries is small, because most of a review is recorded by what it produced. A finding answered in code is recorded by the code and by the test that fails without it; one answered in prose is recorded by the diff that changed the prose. Restating either is a second copy nothing compares against the first, which is what *Code comments* in `AGENTS.md` refuses for a comment, on an argument that does not stop at comments.
 
-So the record says what the round raised and what became of each finding, and stops; *Rounds* adds what a review that does not converge records. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
+So the record says what the round raised and what became of each finding, and stops; *Rounds* adds what a review's last round records. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
 
 | the disposition | what records it |
 |---|---|
@@ -50,10 +50,10 @@ The diff also carries generated files â€” `man/`, `NAMESPACE`, and `README.md` â
 
 ## Rounds
 
-Every round reviews the whole diff since the fixed point, not the commits since the last round. A defect the first round missed is in no later fix's diff, so a round that read only the fixes would never meet it again. The skill starts its sub-agents with fresh context, so a round is one call of it.
+Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it.
 
 From the second round on, the call also hands the reviewer the findings earlier rounds settled, each with the evidence its answer landed with. One is raised again only when that evidence measures wrong.
 
-A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change behaves wrongly for an input it accepts, a test does not fail without what it claims to cover, an Acceptance item of the spec is missing, or a document the change adds or edits states something false, breaks a rule another document states, or lacks what one requires of it, or a document it does not edit states something the change made false. A finding of more than one kind is Important when any of its kinds is. Every other finding is a Nit, and so is one about a document the change neither touches nor makes false, which becomes a ticket: it is dispositioned in the round that raised it, and it does not start another.
+A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change behaves wrongly for an input it accepts, a test does not fail without what it claims to cover, an Acceptance item of the spec is missing, or a document or comment the change adds or edits states something false, breaks a rule another document states, or lacks what one requires of it, or one it does not edit states something the change made false. A finding of more than one kind is Important when any of its kinds is. Every other finding is a Nit, and so is one about a document the change neither touches nor makes false, which becomes a ticket: it is dispositioned in the round that raised it, and it does not start another.
 
 Rounds stop at the first that raises no Important finding, and at most three run. When the third raises one, it is answered as in any round, and the record says the review did not converge and lists each fix no round has reviewed; the maintainer decides what follows, and a fourth round does not run without them. Any other commit after the last round, a Nit's fix among them, is unreviewed too, and the record says so.
