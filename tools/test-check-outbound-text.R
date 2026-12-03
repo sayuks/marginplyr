@@ -8,6 +8,8 @@ fake_sha <- paste(rev(strsplit(head_sha, "")[[1]]), collapse = "")
 expect(system2("git", c("cat-file", "-e", paste0(fake_sha, "^{commit}")),
   stdout = FALSE, stderr = FALSE) != 0, "the fabricated SHA must not resolve")
 upstream_sha <- "c27e5954f201e3dab1e20a9dcc631fa6bb6a8c91"
+own <- own_repo()
+expect(!is.na(own), "origin must be a GitHub remote")
 
 hook <- function(tool, input) {
   jsonlite::toJSON(list(tool_name = tool, tool_input = input), auto_unbox = TRUE)
@@ -30,7 +32,7 @@ expect(status(bash(post(paste0(
 expect(status(bash(post(paste0("duckdb/duckdb-r@", upstream_sha)))) == 0L,
   "an owner/repo@sha reference is not looked up")
 expect(status(bash(post(paste0(
-  "https://github.com/sayuks/marginplyr/blob/", fake_sha, "/R/share.R"
+  "https://github.com/", own, "/blob/", fake_sha, "/R/share.R"
 )))) == 2L, "a permalink into this repository is looked up")
 expect(status(bash(post(paste(fake_sha, "outbound-check: skip")))) == 0L,
   "the skip marker lets a quoted SHA through")
@@ -44,7 +46,7 @@ issue <- function(repo) paste0(
 )
 expect(status(bash(issue("duckdb/duckdb-r"))) == 2L,
   "a local path bound for another repository is refused")
-expect(status(bash(issue("sayuks/marginplyr"))) == 0L,
+expect(status(bash(issue(own))) == 0L,
   "the path check is for other repositories only")
 expect(status(bash(paste0(
   "gh api -X POST repos/tidyverse/duckplyr/issues/1/comments -f body='",
@@ -68,5 +70,42 @@ expect(status(hook("mcp__t3-code__create_issue",
 expect(status(hook("mcp__t3-code__pull_request_review", list(verdict = "comment",
   comments = list(list(path = "R/share.R", line = 1L, body = fake_sha))))) == 2L,
   "line comments of a review are read")
+
+for (link in c(
+  paste0("https://github.com/duckdb/duckdb-r/pull/1/commits/", upstream_sha),
+  paste0("https://github.com/duckdb/duckdb-r/compare/", upstream_sha, "...main"),
+  paste0("https://github.com/duckdb/duckdb-r/blame/", upstream_sha, "/R/dbConnect.R"),
+  paste0("https://raw.githubusercontent.com/duckdb/duckdb-r/", upstream_sha, "/DESCRIPTION")
+)) expect(status(bash(post(link))) == 0L, paste("not looked up:", link))
+expect(status(bash(post(paste0(own, "@", fake_sha)))) == 2L,
+  "owner/repo@sha naming this repository is looked up")
+
+writeLines(paste("Fixed in", fake_sha), body_file)
+expect(status(bash(paste("gh pr comment 1903 -F", body_file))) == 2L,
+  "-F names a body file")
+expect(status(bash(paste0("gh api -X POST \\\n  repos/", own,
+  "/issues/1/comments -f body=\"Fixed in ", fake_sha, "\""))) == 2L,
+  "a continued line is read as one command")
+expect(status(bash(paste0("gh issue close 1902 --comment \"Fixed in ", fake_sha, "\""))) == 2L,
+  "closing with a comment publishes it")
+expect(status(bash(paste0("gh api repos/duckdb/duckdb-r/commits/", upstream_sha,
+  "/pulls > /Users/someone/x.txt"))) == 0L, "a gh api read publishes nothing")
+
+clean <- file.path(dir, "clean.md")
+writeLines("clean body", clean)
+expect(status(bash(paste("cd /Users/someone/x && gh issue create --repo duckdb/duckdb-r",
+  "--title t --body-file", clean))) == 0L,
+  "only the published text is path-checked, not the command around it")
+expect(status(bash(paste("gh issue comment 3093 --repo duckdb/duckdb-r --body",
+  "\"tempdir /tmp/claude-501/RtmpAbc/x.R\""))) == 2L, "/tmp/ is a local path")
+expect(status(bash(paste("gh issue comment https://github.com/duckdb/duckdb-r/issues/3093",
+  "--body", shQuote(reprex)))) == 2L, "a URL argument names the destination")
+expect(status(bash(paste0("gh api repos/{owner}/{repo}/issues/1/comments -f body=",
+  shQuote(reprex)))) == 0L, "{owner}/{repo} is this repository")
+expect(status(hook("mcp__t3-code__comment_on_issue",
+  list(projectId = "p", key = "1901", body = reprex))) == 0L,
+  "a T3 tool given only a project posts to this repository")
+expect(status(hook("mcp__t3-code__t3_thread_send", list(body = fake_sha))) == 0L,
+  "tools outside tracker_tools are not read")
 
 cat("Outbound-text hook contracts passed.\n")
