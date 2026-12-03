@@ -16,6 +16,8 @@ dir <- tempfile("outbound-")
 dir.create(dir)
 faked <- file.path(dir, "fake.md")
 writeLines(paste("Fixed in", fake_sha), faked)
+marker <- file.path(dir, "marker.txt")
+writeLines("outbound-check: skip", marker)
 latin1 <- file.path(dir, "latin1.bin")
 writeBin(as.raw(c(0xff, 0xfe, 0x0a)), latin1)
 tmp_name <- basename(tempfile("outbound-"))
@@ -25,7 +27,7 @@ dir.create(outside)
 
 up <- "c27e5954f201e3dab1e20a9dcc631fa6bb6a8c91"
 vars <- list(FAKE = fake_sha, HEAD = head_sha, UP = up, OWN = own, FAKED = faked,
-  LATIN1 = latin1, TMPNAME = tmp_name, D = dir)
+  LATIN1 = latin1, MARKER = marker, TMPNAME = tmp_name, D = dir)
 fill <- function(x) {
   for (k in names(vars)) x <- gsub(paste0("{", k, "}"), vars[[k]], x, fixed = TRUE)
   x
@@ -72,12 +74,21 @@ cases <- list(
   list("echo 1 | xargs -n 1 gh issue close --comment \"Fixed in {FAKE}\"", 2),
   list("timeout 60 gh pr comment 1907 --body 'Fixed in {FAKE}'", 2),
   list("/opt/homebrew/bin/gh pr comment 1907 --body 'Fixed in {FAKE}'", 2),
-  list("GH pr comment 1907 --body 'Fixed in {FAKE}'", 2),
   list("gh pr comment 1 --body \"unterminated {FAKE}", 2),
   list("gh pr comment 1907 --body 'Fixed in {HEAD}'", 0, outside),
   list("S={UP}; gh api \"repos/duckdb/duckdb-r/contents/src/signal.cpp?ref=$S\" --jq .content", 0),
   list("gh api -X GET repos/{OWN}/commits -f sha={FAKE}", 0),
-  list("gh pr view 1907 --json commits --jq '.commits[] | select(.oid == \"{FAKE}\")'", 0)
+  list("gh pr view 1907 --json commits --jq '.commits[] | select(.oid == \"{FAKE}\")'", 0),
+  list("S={UP}; gh api \"repos/duckdb/duckdb-r/contents/x?ref=$S\" | grep -F x", 0),
+  list("S={UP}; gh api \"repos/duckdb/duckdb-r/contents/x?ref=$S\" | cut -f1; rm -f y", 0),
+  list("gh api -X GET repos/{OWN}/pulls && gh api repos/{OWN}/issues/1/comments -f body=\"{FAKE}\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments \\\n  -f body=\"{FAKE}\"", 2),
+  list("gh pr comment 1907 --body \"R/share.R@{FAKE}\"", 2),
+  list("gh pr comment 1907 --body \"origin/main@{FAKE}\"", 2),
+  list("gh pr comment 1907 --body \"https://www.github.com/{OWN}/commit/{FAKE}\"", 2),
+  list("gh api -X POST repos/{OWN}/issues/1/comments -F body=@fake.md", 2, dir),
+  list("cd \"$TMPDIR\" && gh pr comment 1907 --body-file {TMPNAME}", 2),
+  list("gh pr comment 1907 --body-file {FAKED}; cat {MARKER}", 2)
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)

@@ -65,7 +65,8 @@ this repository:
 - **No local paths.** sessioninfo prints the library paths and the pandoc and
   Quarto locations; delete those lines and keep the versions.
 - **Claims about their code are measured.** Cite it by a permalink pinned to
-  the commit you read, and confirm that the path a claim names is the one the
+  the commit you read, or as `owner/repo@sha`; a bare SHA reads as one of
+  this repository's to `tools/check-outbound-text.R`. Confirm that the path a claim names is the one the
   reprex executes — a stack check from a calling handler is enough. An error
   raised at prepare and one raised at parse leave the same message and run
   different code.
