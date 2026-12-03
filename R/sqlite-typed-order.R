@@ -759,12 +759,6 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     class(public_query) <- setdiff(class(public_query),
                                    "marginplyr_sqlite_typed_result")
     aliases <- sqlite_boolean_query_aliases(public_query)
-    # A Boolean-word output from a joined table has no alias in that graph.
-    joined <- setdiff(sqlite_boolean_columns(public), names(aliases))
-    aliases <- c(aliases, stats::setNames(new_margin_internal_names(
-      length(joined), c(public, aliases), prefix = "..marginplyr_boolean_",
-      backend = grouping_backend(x)
-    ), joined))
     boolean_aliases <- aliases[intersect(public, names(aliases))]
     sorted <- FALSE
   }
