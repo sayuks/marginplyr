@@ -518,6 +518,10 @@
             "run": "Rscript tools/test-review-ready-priority.R"
           },
           {
+            "name": "Verify the outbound-text hook",
+            "run": "Rscript tools/test-check-outbound-text.R"
+          },
+          {
             "uses": "etiennebacher/setup-jarl@v0.1.1",
             "with": {
               "version": "0.6.0"
