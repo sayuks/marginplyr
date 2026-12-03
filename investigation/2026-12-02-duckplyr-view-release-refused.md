@@ -67,7 +67,10 @@ Deterministic stand-in, with `gc()` placed where the error's R code runs:
 ```r
 dp <- utils::getFromNamespace("get_default_duckdb_connection", "duckplyr")()
 other <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
-local({ x <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(data.frame(a = 1:3))) })
+local({
+  x <- duckplyr::as_tbl(duckplyr::as_duckdb_tibble(data.frame(a = 1:3)))
+  invisible(NULL)
+})
 try(withCallingHandlers(
   DBI::dbGetQuery(other, "SELECT * FROM no_such_table"),
   error = function(e) invisible(gc())
