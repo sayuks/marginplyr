@@ -138,6 +138,12 @@ for (case in cases) {
 }
 expect(!length(failed), paste(c("Commands with the wrong status:", failed), collapse = "\n"))
 
+# A double-quoted span cut after a lone backslash, the shape a quoted `\|`
+# leaves, with many escaped quotes: each pattern must stay linear in it.
+long <- paste0("gh api repos/duckdb/duckdb-r/commits -X GET -f sha=", up, " -H \"",
+  strrep("\\\"$x ", 20000), "\\| head -1\"")
+expect(system.time(publishes(long))[["elapsed"]] < 1, "publishes() is slow on a long quoted span")
+
 tool <- function(name, input) status(paste0("mcp__t3-code__", name), input)
 expect(tool("comment_on_issue", list(url = paste0("https://github.com/", own, "/issues/1901"),
   body = paste("Fixed in", fake_sha))) == 2L, "a tracker tool's body is read")

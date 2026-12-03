@@ -142,7 +142,7 @@ publishes <- function(command) {
   quoted <- "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*'"
   field_value <- paste0("(?:(?:-f|-F|--field|--raw-field)(?:\\s+|=)|(?<!\\S)--?(?!X=|method=)[A-Za-z][\\w-]*=)(?:", quoted,
     "|\\\\.|[^\\s\"'\\\\$`()]|[$](?!['(]))+")
-  substitution <- "('[^']*')|(\"(?:[^\"\\\\$`]|\\\\.|[$](?!\\())*+(?:\"|$|(?=[$]\\(|`)))|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
+  substitution <- "('[^']*')|(\"(?:[^\"\\\\$`]|\\\\.?|[$](?!\\())*+(?:\"|$|(?=[$]\\(|`)))|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
   outside <- gsub(substitution, "\\1\\2 ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
   writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", outside))
