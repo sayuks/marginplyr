@@ -167,7 +167,7 @@ test_that("grouped roots refuse writes over an existing factor", {
       refused(verb(step, NULL, rollup(f)))
     }
     refused(summarize_with_margins(
-      step, share = share_of_total(x), .grouping = rollup(f)
+      step, s = sum(x), p = share_of_total(s), .grouping = rollup(f)
     ))
     refused(summarize_with_margins(
       step, n = dplyr::n(), .grouping = rollup(f), .margin_label = "u"
