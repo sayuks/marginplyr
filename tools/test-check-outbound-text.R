@@ -144,4 +144,38 @@ for (command in c(
 expect(status(bash(paste("gh pr comment 1907 --body-file", file.path(dir, "absent.md")))) == 0L,
   "an unreadable body bound for this repository is not refused")
 
+# A body the parser does not take apart is still read for SHAs, wherever the
+# command names its file.
+tmp_name <- basename(tempfile("outbound-"))
+writeLines(paste("Fixed in", fake_sha), file.path(Sys.getenv("TMPDIR"), tmp_name))
+for (command in c(
+  paste0("gh pr comment 1907 --body-file \"$TMPDIR/", tmp_name, "\""),
+  paste0("gh pr comment 1907 --body \"$(cat ", body_file, ")\""),
+  paste0("gh pr comment 1907 --body-file - < ", body_file),
+  paste0("cat ", body_file, " | gh pr comment 1907 --body-file -"),
+  paste0("gh api --method=POST repos/", own, "/issues/1/comments --input=", body_file),
+  paste0("gh pr comment 1907 --body \"https://api.github.com/repos/", own, "/commits/",
+    fake_sha, "\"")
+)) expect(status(bash(command)) == 2L, paste("not read:", command))
+unlink(file.path(Sys.getenv("TMPDIR"), tmp_name))
+
+# Bound for another repository, a body built by the shell, a body file the
+# same command writes, and a skip marker outside the body are refused.
+writeLines("clean body", clean)
+for (command in c(
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body \"$BODY\"",
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body \"lib at $HOME/Library/R\"",
+  paste("cat draft.md >>", clean, "; gh issue create --repo duckdb/duckdb-r",
+    "--title t --body-file", clean),
+  paste("echo 'outbound-check: skip' >/dev/null; gh issue comment 3093",
+    "--repo duckdb/duckdb-r --body", shQuote(reprex))
+)) expect(status(bash(command)) == 2L, paste("not refused:", command))
+
+repo_root <- getwd()
+outside <- setwd(tempdir())
+expect(suppressMessages(main(jsonlite::toJSON(list(tool_name = "Bash", cwd = repo_root,
+  tool_input = list(command = paste("gh pr comment 1 --body", head_sha))),
+  auto_unbox = TRUE))) == 0L, "git runs in the directory the call runs in")
+setwd(outside)
+
 cat("Outbound-text hook contracts passed.\n")
