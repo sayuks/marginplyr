@@ -418,55 +418,59 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
     dplyr::mutate(base, !!!lapply(columns, function(x) call("identity", x)))
   }
   calls <- list(
-    function(x) {
+    rollup_null_label = function(x) {
       summarize_with_margins(
         x, sv = sum(v), .grouping = rollup(f), .margin_label = NULL,
         .sort = "last"
       )
     },
-    function(x) {
+    cube_na_label = function(x) {
       summarize_with_margins(
         x, sv = sum(v), .grouping = cube(f, g), .margin_label = NA_character_
       )
     },
-    function(x) {
+    na_level = function(x) {
       summarize_with_margins(x, sv = sum(v), .grouping = rollup(na))
     },
-    function(x) {
+    class_summaries = function(x) {
       summarize_with_margins(
         x, a = max(mins), b = max(hours), c = max(days), d = max(weeks),
         e = max(t), m = max(s), .grouping = rollup(g)
       )
     },
-    function(x) {
+    share = function(x) {
       summarize_with_margins(
         x, d = max(days), sv = sum(v), p = share_of_total(sv),
         .grouping = rollup(g)
       )
     },
-    function(x) {
+    difftime_dimension = function(x) {
       summarize_with_margins(
         x, sv = sum(v), .grouping = rollup(mins), .sort = "last"
       )
     },
-    function(x) {
+    expand_null_label = function(x) {
       expand_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
     },
-    function(x) {
+    expand_na_label = function(x) {
       expand_with_margins(
         x, .grouping = rollup(f), .margin_label = NA_character_
       )
     },
-    function(x) expand_with_margins(x, .grouping = rollup(na)),
-    function(x) expand_with_margins(x, .grouping = rollup(g)),
+    expand_na_level = function(x) {
+      expand_with_margins(x, .grouping = rollup(na))
+    },
+    expand_carried = function(x) expand_with_margins(x, .grouping = rollup(g)),
     # Fixed `.by` keys, then a latin1 dimension.
-    function(x) {
+    by_days = function(x) {
       summarize_with_margins(x, sv = sum(v), .by = days, .grouping = rollup(g))
     },
-    function(x) {
+    by_na_level = function(x) {
       summarize_with_margins(x, sv = sum(v), .by = na, .grouping = rollup(g))
     },
-    function(x) summarize_with_margins(x, sv = sum(v), .grouping = rollup(s))
+    latin1_dimension = function(x) {
+      summarize_with_margins(x, sv = sum(v), .grouping = rollup(s))
+    }
   )
   # identical() compares strings after translation, so a column's marked
   # encodings are compared beside it.
@@ -485,10 +489,10 @@ test_that("a Margin verb on a duckplyr frame returns the plain frame's rows", {
   # An expansion keeps the input's duckplyr classes and prudence; a summary is
   # a lavish frame.
   for (input in frames) {
-    expanded <- calls[[10L]](input)
+    expanded <- calls$expand_carried(input)
     expect_identical(class(expanded), class(input))
     expect_identical(attr(expanded, "prudence"), attr(input, "prudence"))
-    summary <- calls[[1L]](input)
+    summary <- calls$rollup_null_label(input)
     expect_identical(class(summary), class(frames$lavish))
     expect_null(attr(summary, "prudence"))
   }
