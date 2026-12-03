@@ -2,7 +2,7 @@
 
 Reviews here run through that skill. It reviews the diff since a fixed point on two axes — Standards and Spec — as parallel sub-agents. This file maps what it expects onto what this repository has.
 
-What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what the invocation has to hand this skill, because `SKILL.md` step 4 composes both sub-agent prompts from the standards sources the call names.
+What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what every invocation has to hand this skill. `SKILL.md` step 4 gives the Standards sub-agent the standards sources and the Spec sub-agent only the spec, so what both need — *Answering a review*, and what *Rounds* below hands a later round — is added to both prompts.
 
 ## What is reviewed, and where the record goes
 
@@ -23,7 +23,7 @@ include their changes in the review. Record the base SHA and reviewed HEAD.
 
 What the record carries is small, because most of a review is recorded by what it produced. A finding answered in code is recorded by the code and by the test that fails without it; one answered in prose is recorded by the diff that changed the prose. Restating either is a second copy nothing compares against the first, which is what *Code comments* in `AGENTS.md` refuses for a comment, on an argument that does not stop at comments.
 
-So the record says what the round raised and what became of each finding, and stops. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
+So the record says what the round raised and what became of each finding, and stops; *Rounds* adds what a review's last round records. What a disposition needs beyond that is decided by its kind, and every kind already has a home:
 
 | the disposition | what records it |
 |---|---|
@@ -48,6 +48,12 @@ The table is what the second column of a ledger's entries turned out to be. `des
 
 The diff also carries generated files — `man/`, `NAMESPACE`, and `README.md` — which `document.yaml` regenerates and checks against their sources. They are outside the review.
 
-## Running it a second time
+## Rounds
 
-A second run reviews the diff since the same fixed point, so it reads the answers the first run produced. Verify a finding against the evidence its answer landed with instead, and run the skill again only over executable behaviour the first run did not see.
+Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it.
+
+From the second round on, the call also hands the reviewer the findings earlier rounds settled, each with the evidence its answer landed with. One is raised again only when that evidence measures wrong.
+
+A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change behaves wrongly for an input it accepts, a test does not fail without what it claims to cover, an Acceptance item of the spec is missing, or a document or comment the change adds or edits states something false, breaks a rule another document states, or lacks what one requires of it, or one it does not edit states something the change made false. A finding of more than one kind is Important when any of its kinds is. Every other finding is a Nit, and so is one about a document the change neither touches nor makes false, which becomes a ticket: it is dispositioned in the round that raised it, and it does not start another.
+
+Rounds stop at the first that raises no Important finding, and three run without the maintainer. From the third on, a round that raises one has it answered as in any round, and the record says the review did not converge and lists each fix no round has reviewed. It then puts three options to the maintainer — another round, merging as it stands, or revisiting the approach — and recommends one, with the reason; the maintainer decides, and no further round runs without them. Any other commit after the last round, a Nit's fix among them, is unreviewed too, and the record says so.
