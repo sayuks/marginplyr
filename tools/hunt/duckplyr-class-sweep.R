@@ -68,7 +68,7 @@ calls <- list(
     summarize_with_margins(input, n = sum(v), .by = z, .grouping = rollup(g))
   },
   summary = function(input) {
-    summarize_with_margins(input, m = max(z), .grouping = rollup(g))
+    summarize_with_margins(input, m = dplyr::first(z), .grouping = rollup(g))
   },
   expand_dimension = function(input) {
     expand_with_margins(input, .grouping = rollup(z))

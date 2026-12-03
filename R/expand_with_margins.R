@@ -171,6 +171,7 @@ expand_with_margins <- function(.data,
     # reaches the result and none of them is summarised away.
     carried_columns = function(data_vars, plan) data_vars,
     .id = .id,
+    strip_duckplyr = TRUE,
     call = call
   ))
   execution <- with_duckplyr_prudence(
@@ -181,11 +182,12 @@ expand_with_margins <- function(.data,
   } else {
     character()
   }
-  with_duckplyr_prudence(.data, call, finalize_margin_operation(
+  result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
     operation, execution, type_anchor_columns = type_anchor_columns,
     sql_env_column = operation$backend$is_sql &&
       ".env" %in% c(operation$data_vars, operation$set_id_name)
   ))
+  as_duckplyr_result(result, .data, expansion = TRUE, call = call)
 }
 
 execute_margin_expand <- function(operation) {

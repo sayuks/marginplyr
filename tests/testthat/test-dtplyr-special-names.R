@@ -824,3 +824,40 @@ test_that("dtplyr key reads follow an unreadable removal to the column", {
     .N = c(10L, 20L, NA_integer_), removed = c(20L, 20L, 40L)
   ))
 })
+
+test_that("dtplyr summaries named .N reach the Grand total set", {
+  skip_if_suggest_absent("dtplyr")
+  input <- tibble::tibble(
+    g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"), v = c(1, 2, 3, 4)
+  )
+  calls <- rlang::exprs(
+    rollup = summarize_with_margins(x, .N = sum(v), .grouping = rollup(g)),
+    count = summarize_with_margins(
+      x, .N = dplyr::n(), .grouping = rollup(g)
+    ),
+    ungrouped = summarize_with_margins(x, .N = sum(v), .grouping = NULL),
+    share = summarize_with_margins(
+      x, .N = sum(v), p = share_of_total(.N), .grouping = rollup(g)
+    ),
+    across = summarize_with_margins(
+      x, dplyr::across(v, sum, .names = ".N"), .grouping = rollup(g)
+    ),
+    unlabelled = summarize_with_margins(
+      x, .N = sum(v), .grouping = cube(g), .margin_label = NULL
+    ),
+    parent = summarize_with_margins(
+      x, .N = sum(v), p = share_of_parent(.N), .grouping = rollup(g, h)
+    )
+  )
+  for (name in names(calls)) {
+    for (rows in list(seq_len(nrow(input)), integer())) {
+      info <- paste(name, length(rows))
+      local <- input[rows, ]
+      expected <- eval(calls[[name]], list(x = local))
+      actual <- eval(calls[[name]], list(x = dtplyr::lazy_dt(local)))
+      expect_equal(
+        dplyr::collect(actual), tibble::as_tibble(expected), info = info
+      )
+    }
+  }
+})

@@ -714,6 +714,10 @@
             "run": "Rscript tools/postgres-arranged-summary.R"
           },
           {
+            "name": "Verify shares over a real summary divide at one precision",
+            "run": "Rscript tools/postgres-share-real.R"
+          },
+          {
             "uses": "actions/upload-artifact@v7",
             "if": "always()",
             "with": {
