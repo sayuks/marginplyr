@@ -110,6 +110,11 @@ test_that("non-geometry sets union geometry as sf's grouped summary does", {
     expect_true(all(sf::st_equals(
       sf::st_geometry(result), geometry, sparse = FALSE
     )[cbind(seq_along(geometry), seq_along(geometry))]))
+    # st_equals() equates a POINT with a one-point MULTIPOINT.
+    expect_identical(
+      as.character(sf::st_geometry_type(result)),
+      as.character(sf::st_geometry_type(geometry))
+    )
   }
   rollup_geometry <- c(geometry_of(by_g, 1:2), geometry_of(all, 1))
   check(
