@@ -49,3 +49,28 @@ Used by `/wayfinder`. The map is a single issue with child issues as tickets.
 - **Frontier query**: choose the first open, unassigned child with no open blockers.
 - **Claim**: `gh issue edit <n> --add-assignee @me`.
 - **Resolve**: comment with the answer, close the child, and append a context pointer to the map’s Decisions-so-far.
+
+## Reporting to another repository
+
+A report filed on another project's tracker is written in English like
+everything else here, and is held to what its maintainers can check without
+this repository:
+
+- **A reprex in every report.** Render it with `reprex::reprex(input = <file>,
+  venue = "gh", session_info = TRUE, std_out_err = TRUE)` under
+  `LANGUAGE=en`, so the output and the messages read as the maintainers' own
+  session would. Delete the previous `*_reprex.*` outputs first: reprex
+  refuses to overwrite its intermediate `.R` file. Two reports on one cause
+  each carry it.
+- **No local paths.** sessioninfo prints the library paths and the pandoc and
+  Quarto locations; delete those lines and keep the versions.
+- **Claims about their code are measured.** Cite it by a permalink pinned to
+  the commit you read, or as `owner/repo@sha`; a bare SHA reads as one of
+  this repository's to `tools/check-outbound-text.R`. Confirm that the path a claim names is the one the
+  reprex executes — a stack check from a calling handler is enough. An error
+  raised at prepare and one raised at parse leave the same message and run
+  different code.
+- **Related issues are read, not matched by title.** Link one only after its
+  body confirms the relation.
+
+Record each filed link on the originating issue.
