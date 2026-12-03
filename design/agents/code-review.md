@@ -2,7 +2,7 @@
 
 Reviews here run through that skill. It reviews the diff since a fixed point on two axes — Standards and Spec — as parallel sub-agents. This file maps what it expects onto what this repository has.
 
-What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what the invocation has to hand this skill, because `SKILL.md` step 4 composes both sub-agent prompts from the standards sources the call names.
+What may be a finding, and how one is answered, is not here. `design/architecture.md`'s *Answering a review* governs that, for this reviewer and for any other. `AGENTS.md` carries what every invocation has to hand this skill, because `SKILL.md` step 4 composes both sub-agent prompts from the standards sources the call names; *Rounds* below adds what a later round hands it.
 
 ## What is reviewed, and where the record goes
 
@@ -48,6 +48,12 @@ The table is what the second column of a ledger's entries turned out to be. `des
 
 The diff also carries generated files — `man/`, `NAMESPACE`, and `README.md` — which `document.yaml` regenerates and checks against their sources. They are outside the review.
 
-## Running it a second time
+## Rounds
 
-A second run reviews the diff since the same fixed point, so it reads the answers the first run produced. Verify a finding against the evidence its answer landed with instead, and run the skill again only over executable behaviour the first run did not see.
+Every round reviews the whole diff since the fixed point, not the commits since the last round. A defect the first round missed is in no later fix's diff, so a round that read only the fixes would never meet it again. The skill starts its sub-agents with fresh context, so a round is one call of it.
+
+From the second round on, the call also hands the reviewer the findings earlier rounds settled, each with the evidence its answer landed with. One is raised again only when that evidence measures wrong.
+
+A finding is Important or a Nit, within what *Answering a review* in `design/architecture.md` lets a finding be. It is Important when, measured at the reviewed SHA, the change gives a wrong result for an input it accepts, a test does not fail without what it claims to cover, or a repository document states something false, breaks a rule another states, or lacks what one requires of it. Every other finding is a Nit: it is dispositioned in the round that raised it, and it does not start another.
+
+Rounds stop at the first that raises no Important finding, and at most three run. When the third raises one, the record says the review did not converge and lists what is open, and the maintainer decides what follows; a fourth round does not run without them. Fixes made after the last round are unreviewed, and its record says so.
