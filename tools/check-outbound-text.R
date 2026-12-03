@@ -120,25 +120,30 @@ read_text <- function(paths) {
 # Whether `command` looks like it posts through `gh`. A call starts at each
 # `gh` word and runs to the next `|`, `;`, newline, or `&` outside a
 # redirection, so a nested `gh` starts a call of its own without ending the
-# outer one, and another command's flags do not count. A call posts when it has
-# an issue or pull-request verb that writes, or is `gh api` with a writing
-# method, or with fields and no `GET`. A writing method counts even inside a
-# quoted value, which errs towards reading; a `GET` counts only outside a
-# quoted field value.
+# outer one, and a nested call's fields also count for the outer one, which
+# errs towards reading. A call posts when it has an issue or pull-request verb
+# that writes, or is `gh api` with a writing method, or with fields and no
+# `GET`. A writing method counts even inside a quoted value; a `GET` counts
+# only outside quoted field values and command substitutions.
 publishes <- function(command) {
   command <- gsub("\\\\\n", " ", command)
   starts <- gregexpr("(?i)\\bgh\\b", command, perl = TRUE)[[1]]
   if (starts[1] < 0) return(FALSE)
   calls <- vapply(substring(command, starts), function(rest) regmatches(rest,
     regexpr("^(?:[^|;&\\n]|(?<=[<>])&|&(?=>))*", rest, perl = TRUE)), character(1))
-  verbs <- "\\b(issue|pr)\\b.*\\b(create|new|comment|edit|review|close|reopen|merge)\\b"
+  # Anchored at the first `issue` or `pr` word: unanchored, a long call is
+  # searched again from each one, which takes seconds for a 12 KB body.
+  verbs <- paste0("^(?:(?!\\b(?:issue|pr)\\b).)*\\b(issue|pr)\\b.*",
+    "\\b(create|new|comment|edit|review|close|reopen|merge)\\b")
   api <- grepl("^gh\\s+api\\b", calls, perl = TRUE, ignore.case = TRUE)
   method <- function(m, text = calls) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
     text, perl = TRUE, ignore.case = TRUE)
-  unquoted <- gsub("(?:=|(?:-f|-F|--field|--raw-field)\\s+)(?:\"[^\"]*\"|'[^']*')", "= ", calls,
-    perl = TRUE)
+  field_value <- paste0("(?:-f|-F|--field|--raw-field)(?:\\s+|=)(?:[^\\s\"'=]+=)?",
+    "(?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*')")
+  substitution <- "[$]\\((?:[^()]++|(\\((?:[^()]++|(?1))*+\\)))*+(?:\\)|$)"
+  outside <- gsub(substitution, " ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
-  writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", unquoted))
+  writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", outside))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
 }
 
@@ -196,7 +201,6 @@ unresolved <- function(shas, own, dir) {
 # The exit status for the hook call in `json`: 2 to refuse, 0 to let it run.
 main <- function(json) {
   hook <- jsonlite::fromJSON(json, simplifyVector = FALSE)
-  # Paths and git resolve against the directory the call runs in.
   if (!is.null(hook$cwd) && dir.exists(hook$cwd)) {
     old <- setwd(hook$cwd)
     on.exit(setwd(old))

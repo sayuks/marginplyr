@@ -109,7 +109,12 @@ cases <- list(
   list("gh api repos/{OWN}/git/refs/heads/gh-pages -X PATCH -f sha={FAKE}", 2),
   list("gh api repos/{OWN}/issues/1/comments -f body=\"Fixed in {FAKE}, read it back with --method GET\"", 2),
   list("gh api \"repos/duckdb/duckdb-r/commits\" -X GET -f sha={UP} --jq \".[0].sha\"", 0),
-  list("gh pr comment 1 --body \"testthat/helper-optional-backends.R@{FAKE}\"", 2, file.path(root, "tests"))
+  list("gh pr comment 1 --body \"testthat/helper-optional-backends.R@{FAKE}\"", 2, file.path(root, "tests")),
+  list("gh api --method=\"GET\" repos/duckdb/duckdb-r/commits -f sha={UP}", 0),
+  list("gh api repos/{OWN}/issues/1/comments -f sha=$(gh api -X GET repos/{OWN}/commits -f per_page=1 --jq '.[0].sha') -f body=\"Fixed in {FAKE}\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f body=\"Fixed in {FAKE} (say \\\"hi\\\" then --method GET)\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f body=$'Fixed in {FAKE}\\n --method GET'", 2),
+  list("gh issue --repo $(gh repo view --json nameWithOwner -q .nameWithOwner) comment 1 --body \"{FAKE}\"", 2)
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)
