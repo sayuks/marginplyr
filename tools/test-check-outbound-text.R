@@ -93,9 +93,11 @@ expect(status(bash(paste0("gh api repos/duckdb/duckdb-r/commits/", upstream_sha,
 
 clean <- file.path(dir, "clean.md")
 writeLines("clean body", clean)
-expect(status(bash(paste("cd /Users/someone/x && gh issue create --repo duckdb/duckdb-r",
-  "--title t --body-file", clean))) == 0L,
-  "only the published text is path-checked, not the command around it")
+expect(status(bash(paste("gh issue create --repo duckdb/duckdb-r --title t --body-file",
+  clean))) == 0L, "the accepted shape passes with a clean body")
+writeLines(reprex, file.path(dir, "reprex.md"))
+expect(status(bash(paste("gh issue create --repo duckdb/duckdb-r --title t --body-file",
+  file.path(dir, "reprex.md")))) == 2L, "the accepted shape still has its body path-checked")
 expect(status(bash(paste("gh issue comment 3093 --repo duckdb/duckdb-r --body",
   "\"tempdir /tmp/claude-501/RtmpAbc/x.R\""))) == 2L, "/tmp/ is a local path")
 expect(status(bash(paste("gh issue comment https://github.com/duckdb/duckdb-r/issues/3093",
@@ -177,5 +179,27 @@ expect(suppressMessages(main(jsonlite::toJSON(list(tool_name = "Bash", cwd = rep
   tool_input = list(command = paste("gh pr comment 1 --body", head_sha))),
   auto_unbox = TRUE))) == 0L, "git runs in the directory the call runs in")
 setwd(outside)
+
+# Review of the round-3 fixes: each is refused.
+latin1 <- file.path(dir, "latin1.bin")
+writeBin(as.raw(c(0xff, 0xfe, 0x0a)), latin1)
+writeLines(c(reprex, "outbound-check: skip"), file.path(dir, "marked.md"))
+for (command in c(
+  paste0("gh pr comment 1907 --body 'Fixed in ", fake_sha, "'; cat ", latin1),
+  paste0("gh pr comment 1907 --body 'Fixed in ", fake_sha, " under /bin/sh'"),
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body \"It doesn't load from $HOME/Library/R, it won't\"",
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body-file - <<EOF\n$HOME/Library/R\nEOF",
+  paste0("cat > r.R <<'EOF'\nlibrary(duckdb)\nEOF\ncat ", file.path(dir, "reprex.md"),
+    " | gh issue create --repo duckdb/duckdb-r --title t --body-file -"),
+  "gh issue create --repo duckdb/duckdb-r --title t --body-file \"$TMPDIR\"/reprex.md",
+  "gh issue comment 3093 --repo duckdb/duckdb-r --body \"lib at \"$HOME/Library/R",
+  paste("gh issue create --repo \"$REPO\" --title t --body-file", file.path(dir, "reprex.md")),
+  paste("gh issue --repo duckdb/duckdb-r comment 3093 --body-file", file.path(dir, "reprex.md")),
+  paste("grep -c outbound", file.path(dir, "marked.md"), "; gh issue comment 3093",
+    "--repo duckdb/duckdb-r --body-file", file.path(dir, "reprex.md")),
+  paste0("cat /dev/urandom | head -c1; gh pr comment 1907 --body 'Fixed in ", fake_sha, "'")
+)) expect(status(bash(command)) == 2L, paste("not refused:", command))
+expect(status(bash(paste("grep -R foo R/; gh pr comment 1907 --body-file", clean))) == 0L,
+  "a flag of another command names no destination")
 
 cat("Outbound-text hook contracts passed.\n")

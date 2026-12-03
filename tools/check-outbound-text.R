@@ -14,29 +14,29 @@
 # * A full 40-hex SHA must name a commit of this repository, locally or on its
 #   GitHub remote. A SHA inside a GitHub link to another repository, or
 #   written `owner/repo@sha` for another repository, is that repository's and
-#   is not looked up. For a Bash call this reads the whole command and every
-#   file it names by a path the hook can resolve, so a body form the parser
-#   below does not take apart is still read when its text or file is in the
-#   command.
-# * Text bound for another repository must not name a local path: the home
-#   directory, `/Users/<name>/`, `/tmp/`, macOS temporary directories, or the
-#   Homebrew prefix. This reads heredoc bodies, the values of body, title,
-#   subject and comment arguments, and body files, and not the rest of the
-#   command, which routinely names local paths nobody receives. A body the
-#   shell builds (a variable or a command substitution), standard input
-#   without a heredoc, a relative path after a `cd`, a missing file, and a
-#   file the command names more than once (and so may write before `gh`
-#   reads it) are refused, so a body bound elsewhere is written in an earlier
-#   call and passed once by its path.
+#   is not looked up. For a Bash call this reads the whole command, its body
+#   files, and every regular file it names by an absolute path or one under
+#   `~`, `$HOME` or `$TMPDIR`. That is a best effort: a body the shell
+#   assembles from elsewhere is not seen.
+# * A call bound for another repository has one accepted shape, because a
+#   shell command cannot be read reliably for what it will publish: a single
+#   `gh` command, with no other command, redirection or expansion, whose body
+#   comes from `--body-file`, `--input` or `@` naming an existing file by its
+#   absolute path. Anything else is refused. The body file and the title must
+#   not name a local path: the home directory, `/Users/<name>/`, `/tmp/`,
+#   macOS temporary directories, or the Homebrew prefix.
 #
-# A call is bound for another repository when any `--repo`, `GH_REPO=`,
-# `repos/<owner>/<repo>/` or GitHub issue or pull-request link in the command
-# outside its published text names one, and for a T3 tool when its repository,
-# scope or url does; a T3 tool given only a project is taken as bound here.
-# Git and relative paths resolve against the hook's `cwd`.
+# A call is bound for another repository when a `gh` command in it names one
+# by `--repo`, `repos/<owner>/<repo>/` or an issue or pull-request link, when
+# `GH_REPO=` does, or when one of those is held in a shell variable; and a T3
+# tool is when its repository, scope or url names one. A T3 tool given only a
+# project, and `gh` run without a destination after a `cd` into another
+# repository's clone, are taken as bound here. Git and relative paths resolve
+# against the hook's `cwd`.
 #
 # A body that has to break either rule, such as a correction quoting the wrong
-# SHA, carries `outbound-check: skip` in its published text.
+# SHA, carries `outbound-check: skip` in its published text: the body values,
+# heredocs and body files.
 #
 # An error in this script exits 1, which lets the call through; a missing
 # script makes `Rscript` exit 2, which refuses every call the hook matches
@@ -79,6 +79,8 @@ unquote <- function(x) {
   gsub("^[\"']|[\"']$", "", x)
 }
 
+flag_value <- function(x) unquote(sub("^\\s*\\S+?(?:=|\\s+)", "", x, perl = TRUE))
+
 # A path as the shell would see it: `~`, `$HOME` and `$TMPDIR` expanded, and a
 # relative path taken from the working directory `main()` set.
 expand_path <- function(path) {
@@ -91,92 +93,101 @@ expand_path <- function(path) {
   path
 }
 
+# The text of each non-empty regular file in `paths` under 1 MB, as valid UTF-8: an
+# invalid string makes every later pattern match return nothing.
 read_text <- function(paths) {
-  paths <- as.character(paths)
-  paths <- paths[file.exists(paths) & !dir.exists(paths)]
-  paths <- paths[file.size(paths) < 1e6]
-  vapply(paths, function(f) paste(readLines(f, warn = FALSE), collapse = "\n"), character(1))
+  paths <- unique(as.character(paths))
+  # A device or FIFO reports size 0, and reading one can block.
+  size <- file.size(paths[file_test("-f", paths)])
+  paths <- paths[file_test("-f", paths)][size > 0 & size < 1e6]
+  vapply(paths, function(f) {
+    lines <- tryCatch(readLines(f, warn = FALSE), error = function(e) character())
+    # Reading invalid bytes as Latin-1 keeps every ASCII SHA and path intact.
+    bad <- !validUTF8(lines)
+    lines[bad] <- iconv(lines[bad], "latin1", "UTF-8")
+    paste(lines, collapse = "\n")
+  }, character(1), USE.NAMES = FALSE)
 }
 
-flag_value <- function(x) unquote(sub("^\\s*\\S+?(?:=|\\s+)", "", x, perl = TRUE))
+# The `gh` commands in `command` that publish, each up to the next separator.
+publishing_calls <- function(command) {
+  calls <- matches(command, "\\bgh\\s[^;&|\n]*")
+  text <- grepl(paste0("^gh\\s+(?:issue|pr)\\b.*?\\s",
+    "(?:create|comment|edit|review|close|reopen|merge)\\b"), calls, perl = TRUE)
+  api <- grepl("^gh\\s+api\\b", calls, perl = TRUE) & grepl(paste0(
+    "\\s(-X|--method)(\\s*|=)(POST|PATCH|PUT)\\b",
+    "|\\s(-f|-F|--field|--raw-field|--input)(\\s|=)"), calls, perl = TRUE)
+  calls[text | api]
+}
 
 # What a Bash command publishes, or NULL when it calls no publishing command.
-# `scan` is what the SHA check reads: the whole command and every file it names
-# by a path the hook can resolve. `published` is what the path check reads:
-# heredoc bodies, argument values and body files. `marked` is where the skip
-# marker counts. `unreadable` lists body sources the hook cannot read before
-# the call runs, and `repos` the other repositories the command names.
+# `scan` is what the SHA check reads, `published` where the skip marker counts
+# and what the path check reads, `repos` the other repositories the command
+# names, and `shape` why a call bound for one of them is not in the accepted
+# shape.
 bash_target <- function(command, own) {
   command <- gsub("\\\\\n", " ", command)
-  gh_text <- grepl(
-    "\\bgh\\s+(issue|pr)\\s+(create|comment|edit|review|close|reopen|merge)\\b",
-    command, perl = TRUE
-  )
-  gh_api <- grepl("\\bgh\\s+api\\b", command, perl = TRUE) && grepl(
-    "\\s(-X|--method)(\\s*|=)(POST|PATCH|PUT)\\b|\\s(-f|-F|--field|--raw-field|--input)(\\s|=)",
-    command, perl = TRUE
-  )
-  if (!gh_text && !gh_api) return(NULL)
+  if (!length(publishing_calls(command))) return(NULL)
   value <- "(?!-)(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'(?:\\\\''[^']*')*|[^\\s;|&]+)"
   sep <- "(?:=|\\s+)"
   # `-c`/`--comment` takes a value except on `gh pr review`, where it is a
   # switch and `(?!-)` stops it swallowing the flag after it.
-  arg_pattern <- paste0("\\s(?:--body|-b|--title|-t|--comment|-c|--subject)", sep, value)
+  body_pattern <- paste0("\\s(?:--body|-b|--comment|-c)", sep, value)
+  title_pattern <- paste0("\\s(?:--title|-t|--subject)", sep, value)
   field_pattern <- paste0(
     "\\s(?:-f|-F|--field|--raw-field)\\s+",
     "(\"(?:body|title)=(?:[^\"\\\\]|\\\\.)*\"|'(?:body|title)=[^']*'|(?:body|title)=", value, ")"
   )
+  file_pattern <- paste0("\\s(?:--body-file|--input|-F)", sep, "(-(?![^\\s;|&])|", value, ")")
   heredoc_pattern <- "<<-?\\s*['\"]?(\\w+)['\"]?[^\n]*\n(?s:.*?)\n\\1(?=\n|$|\\))"
-  raw <- sub("^\\s*\\S+?(?:=|\\s+)", "", c(matches(command, arg_pattern),
-    matches(command, field_pattern)), perl = TRUE)
-  args <- unquote(sub("^([\"']?)(?:body|title)=", "\\1", raw))
-  # The shell expands `$` and a backtick outside single quotes.
-  dynamic <- args[grepl("(?<!\\\\)[$`]", gsub("'[^']*'", "", raw), perl = TRUE)]
-  inline <- args[!startsWith(args, "@")]
-  sources <- c(
-    sub("^@", "", args[startsWith(args, "@")]),
-    flag_value(matches(command, paste0(
-      "\\s(?:--body-file|--input|-F)", sep, "(-(?![^\\s;|&])|", value, ")"
-    )))
-  )
-  # `gh api -F key=value` is a field, not a file.
+  fields <- unquote(sub("^([\"']?)(?:body|title)=", "\\1",
+    sub("^\\s*\\S+\\s+", "", matches(command, field_pattern), perl = TRUE)))
+  values <- c(flag_value(matches(command, body_pattern)), fields)
+  titles <- flag_value(matches(command, title_pattern))
+  sources <- c(sub("^@", "", values[startsWith(values, "@")]),
+    flag_value(matches(command, file_pattern)))
   sources <- sources[!grepl("^\\w+=", sources)]
+  inline <- values[!startsWith(values, "@")]
   heredocs <- matches(command, heredoc_pattern)
   heredocs <- sub("^[^\n]*\n", "", sub("\n\\w+$", "", heredocs))
-  # A relative path after a `cd` in the same command cannot be resolved, and
-  # a path the command names twice may be written by it before `gh` reads it.
-  resolvable <- sources != "-" & !grepl("[$`]", gsub("[$]\\{?(HOME|TMPDIR)\\b\\}?", "", sources)) &
-    (grepl("^(/|~/|[$]\\{?(HOME|TMPDIR))", sources) | !grepl("\\bcd\\s", command, perl = TRUE))
-  paths <- rep(NA_character_, length(sources))
-  paths[resolvable] <- expand_path(sources[resolvable])
-  once <- vapply(sources, function(s) lengths(regmatches(command,
-    gregexpr(s, command, fixed = TRUE))) == 1L, logical(1))
-  readable <- resolvable & once & file.exists(as.character(replace(paths, !resolvable, "")))
-  stdin_ok <- sources == "-" & length(heredocs) > 0
-  files <- read_text(paths[readable])
+  files <- read_text(expand_path(sources[sources != "-"]))
   named <- matches(command, "(?<![\\w.$/-])(?:/|~/|[$]\\{?(?:HOME|TMPDIR)\\}?/)[^\\s;|&<>'\"()`]+")
-  others <- read_text(setdiff(expand_path(named), paths[readable]))
-  # Where it goes is read from the command around the text, not from the text.
+
+  # Where it goes is read from the `gh` commands, with their text removed.
   bare <- command
-  for (p in c(heredoc_pattern, arg_pattern, field_pattern)) bare <- gsub(p, " ", bare, perl = TRUE)
+  for (p in c(heredoc_pattern, body_pattern, title_pattern, field_pattern)) {
+    bare <- gsub(p, " ", bare, perl = TRUE)
+  }
+  calls <- paste(publishing_calls(bare), collapse = "\n")
   repos <- c(
-    flag_value(matches(bare, "(?:--repo|-R)(?:=|\\s+)[^\\s;|&]+")),
+    flag_value(matches(calls, "\\s(?:--repo|-R)(?:=|\\s+)[^\\s;|&]+")),
     sub("^GH_REPO=", "", matches(bare, "\\bGH_REPO=[^\\s;|&]+")),
-    sub("^repos/([^/]+/[^/]+)/$", "\\1", matches(bare, "\\brepos/[^/\\s]+/[^/\\s]+/")),
-    github_repo(paste(matches(bare, "https://github[.]com/[^/\\s]+/[^/\\s]+/(?:issues|pull)/\\d+"),
+    sub("^repos/([^/]+/[^/]+)/$", "\\1", matches(calls, "\\brepos/[^/\\s]+/[^/\\s]+/")),
+    github_repo(paste(matches(calls, "https://github[.]com/[^/\\s]+/[^/\\s]+/(?:issues|pull)/\\d+"),
       collapse = " "))
   )
-  # A destination held in a shell variable cannot be read here.
-  repos <- tolower(unquote(repos[!grepl("$", repos, fixed = TRUE)]))
+  repos <- tolower(unquote(repos))
   repos[repos == "{owner}/{repo}"] <- own
-  published <- paste(c(heredocs, inline, files), collapse = "\n")
+  repos[grepl("$", repos, fixed = TRUE)] <- "a repository held in a shell variable"
+  repos <- unique(repos[repos != own])
+
+  # The accepted shape for another repository: one `gh` command, titles in
+  # plain quotes, and every body from an absolute path to an existing file.
+  rest <- gsub(paste0("\\s(?:--title|-t|--subject)", sep, "(\"[^\"$`\\\\]*\"|'[^']*')"),
+    " ", command, perl = TRUE)
+  shape <- c(
+    if (grepl("[;&|<>`\n]|[$]", rest, perl = TRUE))
+      "it runs more than one command or uses a redirection or shell expansion",
+    if (length(inline) || length(heredocs)) "its body is written in the command",
+    if (!length(sources)) "it names no body file",
+    if (any(!startsWith(sources, "/") | !file_test("-f", sources) | file.size(sources) %in% 0))
+      "a body file is not an existing file named by its absolute path"
+  )
   list(
-    foreign = !is.na(own) && any(repos != own),
-    repos = unique(repos[repos != own]),
-    scan = paste(c(command, files, others), collapse = "\n"),
-    published = published,
-    marked = paste(c(published, others), collapse = "\n"),
-    unreadable = c(sources[!readable & !stdin_ok], dynamic)
+    repos = repos,
+    scan = paste(c(command, files, read_text(expand_path(named))), collapse = "\n"),
+    published = paste(c(titles, heredocs, inline, files), collapse = "\n"),
+    shape = shape
   )
 }
 
@@ -188,9 +199,7 @@ tool_target <- function(input, own) {
   repo <- input$repository %||% input$scope
   if (is.null(repo) && !is.null(input$url)) repo <- github_repo(input$url)[1]
   repo <- tolower(repo %||% own)
-  list(foreign = !is.na(own) && !identical(repo, own), repos = setdiff(repo, own), scan = text,
-    published = text, marked = text,
-    unreadable = character())
+  list(repos = setdiff(repo, own), scan = text, published = text, shape = character())
 }
 
 # The 40-hex SHAs in `text` that belong to this repository: every one except
@@ -243,7 +252,7 @@ main <- function(json) {
   target <- if (identical(hook$tool_name, "Bash")) bash_target(input$command %||% "", own)
     else if (hook$tool_name %in% tracker_tools) tool_target(input, own)
   if (is.null(target)) return(0L)
-  if (grepl("outbound-check: skip", target$marked, fixed = TRUE)) return(0L)
+  if (grepl("outbound-check: skip", target$published, fixed = TRUE)) return(0L)
   problems <- character()
   bad <- unresolved(own_shas(target$scan, own), own)
   if (length(bad)) problems <- c(problems, paste0(
@@ -251,17 +260,17 @@ main <- function(json) {
     ". Take each from `git rev-parse` rather than from memory; cite another ",
     "repository's commit as `owner/repo@sha` or by a permalink."
   ))
-  if (target$foreign) {
+  if (!is.na(own) && length(target$repos)) {
     where <- paste(target$repos, collapse = ", ")
+    if (length(target$shape)) problems <- c(problems, paste0(
+      "A call bound for ", where, " is refused because ", paste(target$shape, collapse = "; "),
+      ". Write the body to a file in an earlier call, then post with one `gh` command ",
+      "passing it as `--body-file <absolute path>`, with nothing else in the call."
+    ))
     paths <- local_paths(target$published)
     if (length(paths)) problems <- c(problems, paste0(
       "Text bound for ", where, " names local paths: ",
       paste(paths, collapse = ", "), ". Remove them before posting."
-    ))
-    if (length(target$unreadable)) problems <- c(problems, paste0(
-      "Text bound for ", where, " comes from ", paste(target$unreadable, collapse = ", "),
-      ", which cannot be read before the call runs. Write the body in an earlier ",
-      "call and pass its absolute path."
     ))
   }
   if (!length(problems)) return(0L)
