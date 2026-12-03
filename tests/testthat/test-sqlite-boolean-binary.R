@@ -172,6 +172,9 @@ test_that("SQLite joined Boolean-word results compute what collect reads", {
   margin <- summarise_with_margins(facts, true = sum(v),
                                    .grouping = rollup(g))
   plain <- summarise_with_margins(facts, tot = sum(v), .grouping = rollup(g))
+  expanded <- expand_with_margins(dplyr::mutate(facts, true = v),
+                                  .grouping = rollup(g))
+  expanded_plain <- expand_with_margins(facts, .grouping = rollup(g))
   lk <- dplyr::tbl(con, "lk")
   lk_true <- dplyr::tbl(con, "lk_true")
   canonical <- function(x) {
@@ -198,7 +201,11 @@ test_that("SQLite joined Boolean-word results compute what collect reads", {
   cases <- c(
     lapply(shapes, function(shape) shape(margin, lk)),
     lapply(shapes[1:4], function(shape) shape(plain, lk_true)),
-    list(cross_join_true = shapes$cross_join(plain, lk_true))
+    list(
+      cross_join_true = shapes$cross_join(plain, lk_true),
+      expanded_left_join = shapes$left_join(expanded, lk),
+      expanded_left_join_true = shapes$left_join(expanded_plain, lk_true)
+    )
   )
   for (i in seq_along(cases)) {
     case <- cases[[i]]
