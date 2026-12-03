@@ -114,7 +114,12 @@ cases <- list(
   list("gh api repos/{OWN}/issues/1/comments -f sha=$(gh api -X GET repos/{OWN}/commits -f per_page=1 --jq '.[0].sha') -f body=\"Fixed in {FAKE}\"", 2),
   list("gh api repos/{OWN}/issues/1/comments -f body=\"Fixed in {FAKE} (say \\\"hi\\\" then --method GET)\"", 2),
   list("gh api repos/{OWN}/issues/1/comments -f body=$'Fixed in {FAKE}\\n --method GET'", 2),
-  list("gh issue --repo $(gh repo view --json nameWithOwner -q .nameWithOwner) comment 1 --body \"{FAKE}\"", 2)
+  list("gh issue --repo $(gh repo view --json nameWithOwner -q .nameWithOwner) comment 1 --body \"{FAKE}\"", 2),
+  list("gh api repos/duckdb/duckdb-r/commits --jq '\"cost: $(x\"' -f sha={UP} -X GET", 0),
+  list("gh api repos/{OWN}/issues/1/comments -H=\"X-Note: then -X GET\" -f body=\"Fixed in {FAKE}\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f body='It'\\''s read back with -X GET. Fixed in {FAKE}'", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f sha=`gh api -X GET repos/{OWN}/commits --jq '.[0].sha'` -f body=\"Fixed in {FAKE}\"", 2),
+  list("gh api repos/{OWN}/issues/1/comments -f sha=$(gh api -X GET repos/{OWN}/commits --jq 'first(.[] | .sha)') -f body=\"Fixed in {FAKE}\"", 2)
 )
 status <- function(tool, input, cwd = root) {
   json <- jsonlite::toJSON(list(tool_name = tool, cwd = cwd, tool_input = input), auto_unbox = TRUE)

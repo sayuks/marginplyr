@@ -123,25 +123,26 @@ read_text <- function(paths) {
 # outer one, and a nested call's fields also count for the outer one, which
 # errs towards reading. A call posts when it has an issue or pull-request verb
 # that writes, or is `gh api` with a writing method, or with fields and no
-# `GET`. A writing method counts even inside a quoted value; a `GET` counts
-# only outside quoted field values and command substitutions.
+# `GET`. A writing method counts even inside a quoted value; a `GET` is looked
+# for outside flag values and command substitutions, backticks included.
 publishes <- function(command) {
   command <- gsub("\\\\\n", " ", command)
   starts <- gregexpr("(?i)\\bgh\\b", command, perl = TRUE)[[1]]
   if (starts[1] < 0) return(FALSE)
   calls <- vapply(substring(command, starts), function(rest) regmatches(rest,
     regexpr("^(?:[^|;&\\n]|(?<=[<>])&|&(?=>))*", rest, perl = TRUE)), character(1))
-  # Anchored at the first `issue` or `pr` word: unanchored, a long call is
-  # searched again from each one, which takes seconds for a 12 KB body.
+  # Anchored at the first `issue` or `pr` word, so a long call is not searched
+  # again from each one.
   verbs <- paste0("^(?:(?!\\b(?:issue|pr)\\b).)*\\b(issue|pr)\\b.*",
     "\\b(create|new|comment|edit|review|close|reopen|merge)\\b")
   api <- grepl("^gh\\s+api\\b", calls, perl = TRUE, ignore.case = TRUE)
   method <- function(m, text = calls) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
     text, perl = TRUE, ignore.case = TRUE)
-  field_value <- paste0("(?:-f|-F|--field|--raw-field)(?:\\s+|=)(?:[^\\s\"'=]+=)?",
-    "(?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*')")
-  substitution <- "[$]\\((?:[^()]++|(\\((?:[^()]++|(?1))*+\\)))*+(?:\\)|$)"
-  outside <- gsub(substitution, " ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
+  quoted <- "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*'"
+  field_value <- paste0("(?:(?:-f|-F|--field|--raw-field)(?:\\s+|=)|(?<!\\S)--?(?!X=|method=)[A-Za-z][\\w-]*=)(?:", quoted,
+    "|\\\\.|[^\\s\"'\\\\$`]|[$](?!['(]))+")
+  substitution <- "('[^']*')|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
+  outside <- gsub(substitution, "\\1 ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
   fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
   writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", outside))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
