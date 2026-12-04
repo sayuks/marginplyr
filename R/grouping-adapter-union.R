@@ -806,7 +806,9 @@ abort_absorbed_summary <- function(labels) {
 # whole `j` out of GForce into per-group base R, which refuses an integer
 # `median()` over groups of odd and even size and drops a native label (#1920).
 # A marked summary is assigned after the grouped summary instead, as the
-# occurrence identifier is, and the columns are put back in the caller's order.
+# occurrence identifier is, and the columns are put back in the caller's order,
+# when `helpers_stay_distinct_in_j()` answers `TRUE` for the call. When it
+# answers `FALSE` the marks are dropped and every summary stays in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
