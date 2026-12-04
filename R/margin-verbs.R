@@ -116,8 +116,9 @@
 #' column declared without a type holding integer `10` and real `10.0`. Rows
 #' that display differently sort apart, so a subtotal can stand between the
 #' detail rows it summarizes rather than directly after all of them, in a
-#' dimension that is not the last one. `.margin_label = NULL` keeps them together, as does a prior
-#' [dplyr::mutate()] that gives equal values one text. Factor dimensions
+#' dimension that is not the last one. `.margin_label = NULL` keeps them
+#' together, as does a prior [dplyr::mutate()] that gives equal values one
+#' text. Factor dimensions
 #' sort by their levels, except on Arrow, which sorts a factor by value; see
 #' *Arrow inputs*.
 #' `.margin_label_position` positions a synthetic factor level and never a
