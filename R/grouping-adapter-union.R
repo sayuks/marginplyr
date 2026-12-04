@@ -805,7 +805,6 @@ abort_absorbed_summary <- function(labels) {
 # `median()` over groups of odd and even size and drops a native label (#1920).
 # A marked summary is assigned after the grouped summary instead, as the
 # occurrence identifier is, and the columns are put back in the caller's order.
-# The caller marks only summaries that leave an aggregate in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
