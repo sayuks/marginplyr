@@ -259,6 +259,8 @@ test_that("a caller's function runs once per grouping set under quiet", {
   }
   default <- run(NULL)
   quiet <- run("quiet")
+  # `rollup(k)` is two grouping sets, so the count is two and not twice that.
+  expect_identical(default$calls, 2L)
   expect_identical(quiet$calls, default$calls)
   expect_identical(quiet$total, default$total)
 })
