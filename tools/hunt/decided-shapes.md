@@ -310,3 +310,66 @@ the statement `SELECT keyword_name FROM duckdb_keywords()` beside the share
 dialect question, which duckdb's own `dbConnect()` sends for the private
 connection; a dictionary-typed Arrow partition field, which arrow 26.0.1.1
 cannot build from R.
+
+## The hunt of 2026-12-04
+
+Filed, open on that date:
+
+- #1915 the observed Margin-label check names its count outputs after the
+  columns, so a dimension named `sum`, `as.character` or `==` (dbplyr) or
+  `.data` (Arrow) ahead of another fails; decided: internal output names.
+  #1916 is the same name in the label mutate on Arrow; decided: the `.data`
+  output is written last. `tools/hunt/dimension-name-sweep.R` sweeps this
+  family, so one more name a generated verb trips on is one of these two.
+- #1917 on Arrow a missed absorption warning in a generated label mutation
+  ends in "object 'expressions' not found"; decided: hold the values in the
+  call, as #1904 did, at every `!!!` splice of a local symbol Arrow can
+  absorb.
+- #1918 `rlib_warning_verbosity = "quiet"` lets Arrow read before ADR 0025's
+  refusal; decided: the promise holds under the option (scope it, and muffle
+  what the caller had quieted).
+- #1919 on Arrow the Repeated-condition line counts occurrences; decided:
+  once per branch.
+- #1920 and #1928 on dtplyr, something beside the caller's summaries turns
+  off GForce for the grouped call (a direct `grouping_bit()` or
+  `grouping_id()` constant in `j`; a bare `dplyr::first()` or `last()` beside
+  a share taking the checked path), so an integer `median()` is refused and a
+  native label lost. A helper nested in a caller expression fails natively
+  too.
+- #1921 documentation: the zero-row read on DuckDB covers every input column,
+  so one the driver cannot return (`BIT`, `UNION`, `BIGNUM`) fails the call;
+  `select()` first. ADR 0002 keeps the read whole.
+- #1922 documentation: values a database groups as equal and casts to
+  different text (`numeric` 10 and 10.0, two spellings of one interval, 0 and
+  -0) sort by that text, apart from their subtotal. ADR 0018's key is the
+  result's own column.
+- #1923 on PostgreSQL's native path the missingness term of a labelled
+  row-typed dimension reads the pre-label column; decided: the term reads the
+  cast.
+- #1924 is the rule for an sf result with two geometry columns: a step that
+  only renames or subsets columns for the package's bookkeeping runs on the
+  column frame and the sf result is rebuilt once (ADR 0044). The
+  attribute-geometry relation after `reorder_margin_columns()` stays sf's.
+- #1925 documentation: an sf geometry summary stands where sf's own
+  combination puts it; the share path differs and neither is promised.
+- #1927 on SQLite a summary over a set-operation or collapsed input with an
+  unreferenced Boolean-word column fails; a union inside a join fails
+  natively too.
+- #1929 a `.grouping` selection written as a bare external vector is admitted
+  to the discarded leading pass, so its error precedes typed metadata. A
+  valid bare vector and `.by = dims` still resolve against types (ADR 0008,
+  #873).
+- #1930 on SQL the native adapter is the reference for a key read outside an
+  aggregate: the grouped value where the set holds the key, a typed `NULL`
+  where it omits the dimension. The portable adapter is brought to it; a
+  local frame refuses the omitted-dimension call.
+
+Decided and closed as not planned:
+
+- #1926: the sf attribute-geometry relation is not carried through a Margin
+  verb; a single-set expansion resets it through `ungroup()`, sf's own
+  method.
+
+Rejected, so not findings: on DuckDB `SET default_order = 'desc'` reversing a
+Margin order (ADR 0018: `.sort` inherits `arrange()`'s contract, and native
+`arrange()` of the documented key flips alike).
