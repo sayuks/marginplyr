@@ -838,6 +838,73 @@ test_that("a caller warning does not hide a later Arrow absorption", {
                fixed = TRUE)
 })
 
+# ADR 0025 promises the refusal before a row is read, and the handler that
+# keeps it reads a warning rlang does not signal under `"quiet"` (#1918). The
+# caller's option is the setting under which a read would otherwise happen.
+test_that("an absorbed Arrow summary reads nothing under quiet verbosity", {
+  skip_if_suggest_absent("arrow")
+  absorbing <- absorbing_arrow_inputs(arrow_input_data())
+  for (verbosity in c("quiet", "default", "verbose")) {
+    withr::local_options(rlib_warning_verbosity = verbosity)
+    for (shape in names(absorbing)) {
+      info <- paste(verbosity, shape)
+      error <- NULL
+      reads <- count_entry_point_invocations(
+        error <- tryCatch(
+          suppressWarnings(summarize_with_margins(
+            absorbing[[shape]], joined = paste(s, collapse = ","),
+            total = sum(v), .grouping = rollup(k)
+          )),
+          error = identity
+        )
+      )
+      expect_identical(reads, 0L, info = info)
+      expect_s3_class(error, "marginplyr_error")
+      text <- conditionMessage(error)
+      expect_match(text, "joined = paste(s, collapse = \",\")", fixed = TRUE,
+                   info = info)
+      expect_false(grepl("total = sum(v)", text, fixed = TRUE), info = info)
+      expect_identical(getOption("rlib_warning_verbosity"), verbosity)
+    }
+  }
+})
+
+test_that("an absorbed Arrow label mutation reads nothing under quiet", {
+  skip_if_suggest_absent("arrow")
+  absorbing <- absorbing_arrow_inputs(data.frame(.data = "x", b = "y"))
+  local_untranslated_arrow_cast()
+  for (verbosity in c("quiet", "default")) {
+    withr::local_options(rlib_warning_verbosity = verbosity)
+    for (shape in names(absorbing)) {
+      for (summary in c(FALSE, TRUE)) {
+        info <- paste(verbosity, shape, summary)
+        error <- NULL
+        reads <- count_entry_point_invocations(
+          error <- tryCatch(
+            suppressWarnings(if (summary) {
+              summarize_with_margins(
+                absorbing[[shape]], n = dplyr::n(),
+                .grouping = grouping_set(dplyr::all_of(c(".data", "b")))
+              )
+            } else {
+              expand_with_margins(
+                absorbing[[shape]],
+                .grouping = grouping_set(dplyr::all_of(c(".data", "b")))
+              )
+            }),
+            error = identity
+          )
+        )
+        expect_identical(reads, 0L, info = info)
+        expect_s3_class(error, "marginplyr_error")
+        expect_match(conditionMessage(error), "Margin label transformation",
+                     fixed = TRUE, info = info)
+        expect_identical(getOption("rlib_warning_verbosity"), verbosity)
+      }
+    }
+  }
+})
+
 # The fifth Arrow shape and the query over it, which the loop above cannot
 # reach: a `Dataset` does not absorb, so appending it to a list named for
 # absorption would make that name and its comment false (#302).
