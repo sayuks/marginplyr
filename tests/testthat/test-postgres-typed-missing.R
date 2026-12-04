@@ -50,3 +50,39 @@ test_that("PostgreSQL Parent keys retain types behind character displays", {
   expect_match(sql, '(SELECT "g" FROM (', fixed = TRUE)
   expect_match(sql, "WHERE (FALSE)", fixed = TRUE)
 })
+
+# A native sorted summary relabels each labelled dimension in the SELECT that
+# carries the ORDER BY, where a name inside an expression resolves to the FROM
+# column (#1923). Only a missingness term over the cast reads what the result
+# column displays.
+test_that("PostgreSQL native order reads a labelled dimension's cast missingness", {
+  source <- dbplyr::lazy_frame(
+    g = 1L, h = "a", k = 1L, value = 1, con = dbplyr::simulate_postgres()
+  )
+  order_by <- function(...) {
+    sql <- as.character(dbplyr::sql_render(summarize_with_margins(
+      source, amount = sum(.data$value), ...
+    )))
+    sub(".*ORDER BY", "", sql)
+  }
+  cast_g <- 'CAST("g" AS TEXT) IS NULL'
+  for (sort in c("last", "first")) {
+    clause <- order_by(.grouping = rollup(g, h), .sort = sort)
+    expect_match(clause, cast_g, fixed = TRUE)
+    expect_match(clause, 'CAST("h" AS TEXT) IS NULL', fixed = TRUE)
+  }
+  # A missing label projects no cast, so the term has nothing to follow.
+  clause <- order_by(
+    .grouping = rollup(g), .sort = "last", .margin_label = NULL
+  )
+  expect_false(grepl("CAST", clause, fixed = TRUE))
+  # A fixed key is in every grouping set and is never relabelled.
+  clause <- order_by(.grouping = rollup(g), .sort = "last", .by = k)
+  expect_false(grepl('CAST("k"', clause, fixed = TRUE))
+  expect_match(clause, cast_g, fixed = TRUE)
+  # The portable adapter orders over the union's own character column.
+  clause <- order_by(
+    .grouping = rollup(g), .sort = "last", .duplicates = "keep"
+  )
+  expect_false(grepl("CAST", clause, fixed = TRUE))
+})
