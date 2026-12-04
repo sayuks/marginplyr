@@ -232,7 +232,6 @@ new_branch_conditions <- function(keys, call = NULL) {
   conditions$keys <- keys
   conditions$call <- call
   conditions$warnings <- list()
-  conditions$branch_seen <- NULL
   conditions$error <- NULL
   conditions$interrupt <- NULL
   conditions$replay_error <- NULL
@@ -249,13 +248,12 @@ new_branch_conditions <- function(keys, call = NULL) {
 # a branch rewrites `grouping_bit()` and `grouping_id()` to its own constants,
 # so no two branches necessarily hand dplyr the same expressions.
 #
-# `conditions$branch_seen` holds the identities this branch has raised, so
-# `buffer_branch_warning()` counts the branch once; it is `NULL` outside one.
+# The identities this branch has raised are kept in an environment local to the
+# call and handed to `buffer_branch_warning()`, which counts the branch once.
 with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
-  conditions$branch_seen <- character()
-  on.exit(rlang::env_poke(conditions, "branch_seen", NULL), add = TRUE)
+  branch_seen <- new.env(parent = emptyenv())
   tryCatch(
     withCallingHandlers(
       expr,
@@ -263,7 +261,7 @@ with_branch_conditions <- function(expr,
         conditions$interrupt <- conditions$interrupt %||% cnd
       },
       warning = function(cnd) {
-        buffer_branch_warning(cnd, conditions, restatements)
+        buffer_branch_warning(cnd, conditions, restatements, branch_seen)
         invokeRestart("muffleWarning")
       }
     ),
@@ -461,7 +459,11 @@ restate_condition_names <- function(cnd, keys) {
 # A warning arrives as one condition per branch whose message dplyr has already
 # aggregated, flattened, and rendered: `$parent` is `NULL` and there is no
 # `$body`, so the text is all there is to compare.
-buffer_branch_warning <- function(cnd, conditions, restatements) {
+#
+# `branch_seen` is the environment of identities the running branch has raised,
+# or `NULL` for a warning buffered outside any branch.
+buffer_branch_warning <- function(cnd, conditions, restatements,
+                                  branch_seen = NULL) {
   # The spelling is restored before the identity is read, so the identity is
   # over the argument the caller wrote: `grouping_bit()` renders as a different
   # constant in every branch, which split one written expression into one
@@ -478,12 +480,11 @@ buffer_branch_warning <- function(cnd, conditions, restatements) {
   # The count is of grouping sets, so a branch counts once however many times
   # it raised the identity: dplyr folds a branch's warnings into one condition,
   # an Arrow Table raises one per occurrence. A warning buffered outside any
-  # branch (`branch_seen` is `NULL`) belongs to no grouping set and counts each
-  # time (ADR 0021).
-  repeated <- !is.null(conditions$branch_seen) &&
-    key %in% conditions$branch_seen
-  if (!is.null(conditions$branch_seen)) {
-    conditions$branch_seen <- union(conditions$branch_seen, key)
+  # branch belongs to no grouping set and counts each time (ADR 0021).
+  repeated <- !is.null(branch_seen) && exists(key, envir = branch_seen,
+                                              inherits = FALSE)
+  if (!is.null(branch_seen)) {
+    assign(key, TRUE, envir = branch_seen)
   }
 
   buffered <- conditions$warnings

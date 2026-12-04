@@ -300,13 +300,11 @@ native_margin_scalar_bindings <- function(proofs, env) {
   all(vapply(proofs, function(proof) {
     missing <- new.env(parent = emptyenv())
     # Native dtplyr sends a bare dplyr `first` or `last` to GForce, so that
-    # binding is proven as data.table's is; the extra owner lets the lookup
-    # read dplyr's attached, still lazy, export.
+    # binding is proven as data.table's is.
     dplyr_gforce <- proof$name %in% c("first", "last")
     dplyr_value <- if (dplyr_gforce) getExportedValue("dplyr", proof$name)
     binding <- ordinary_function_binding(
-      proof$name, env, owners = c(proof$owner, if (dplyr_gforce) "dplyr"),
-      absent = missing
+      proof$name, env, owners = proof$owner, absent = missing
     )
     known <- !is.null(proof$namespace) ||
       identical(binding, getExportedValue(proof$owner, proof$name)) ||

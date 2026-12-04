@@ -1212,11 +1212,8 @@ test_that("Arrow checks Margin labels past a dimension named `.data`", {
     arrow::Table$create(data),
     arrow::InMemoryDataset$create(data)
   )) {
-    # The verb's later label step fails on a `.data` column whatever the check
-    # says, so admission is read off the check itself.
-    expect_no_error(check_observed_label_collision(
-      source, margin_labels = list(.data = "Total", b = "Total")
-    ))
+    result <- dplyr::collect(summarize(source, "Total"))
+    expect_identical(nrow(result), 6L)
     for (case in list(list("u", "b"), list("p", ".data"))) {
       error <- expect_error(
         summarize(source, case[[1L]]), "already present in grouping column",

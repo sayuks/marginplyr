@@ -305,3 +305,27 @@ test_that("two geometry fixed keys summarise as native sets combine", {
     expect_identical(attr(empty, "sf_column"), attr(native, "sf_column"))
   }
 })
+
+# The two geometry columns carry different CRSs, so a swap between them
+# changes the answer.
+test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
+  skip_if_suggest_absent("sf")
+  input <- two_geometry_source(FALSE)
+  input$pt <- sf::st_set_crs(sf::st_set_crs(input$pt, NA), 3857)
+  grouped <- dplyr::group_by(input, pt, geometry)
+  result <- summarize_with_margins(grouped, n = sum(v), .grouping = rollup(g))
+  by_set <- dplyr::summarise(input, n = sum(v), .by = c(pt, geometry, g))
+  grand <- dplyr::mutate(
+    dplyr::summarise(input, n = sum(v), .by = c(pt, geometry)), g = "Total"
+  )
+  expected <- dplyr::bind_rows(by_set, grand)
+  expect_s3_class(result, "sf")
+  expect_identical(nrow(result), 6L)
+  expect_identical(attr(result, "sf_column"), attr(expected, "sf_column"))
+  expect_identical(sf::st_crs(result$pt), sf::st_crs(3857))
+  expect_identical(sf::st_crs(result$geometry), sf::st_crs(4326))
+  expect_identical(
+    lapply(names(expected), function(name) result[[name]]),
+    lapply(names(expected), function(name) expected[[name]])
+  )
+})

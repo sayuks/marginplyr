@@ -174,7 +174,7 @@ test_that("select() leaves out a column R cannot receive (#1921)", {
     dplyr::select(g, v) |>
     summarize_with_margins(
       s = sum(v, na.rm = TRUE),
-      .grouping = rollup(g)
+      .grouping = rollup(g), .sort = "last"
     ) |>
     dplyr::collect()
   expect_identical(result$g, c("1", "2", "Total"))

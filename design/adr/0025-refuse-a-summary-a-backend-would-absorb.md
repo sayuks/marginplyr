@@ -215,20 +215,26 @@ the day Arrow rewords its warning and not for a setting a caller can make today.
 
 `watch_for_absorption()` is where the handler runs, for a summary branch and for
 a generated label mutation. Over an Arrow input whose caller's setting is
-`"quiet"`, it scopes the option to `"verbose"` for the evaluation alone, and
-muffles every warning `rlang::warn()` emitted that the handler did not refuse,
-since that is what `"quiet"` asked for. A base `warning()` is not governed by the
-option and is delivered as it was. `"verbose"` signals before rlang reads its
-frequency state, so a `.frequency = "once"` warning the caller muted is still
-due afterwards. The caller's value is restored on success and on error.
+`"quiet"`, it first evaluates the verb once as a probe, with the option scoped
+to `"verbose"`, and discards the probe's result. The probe is refused at the
+absorption warning, before Arrow collects, and every other warning it raises is
+muffled. The evaluation whose result is returned then runs under the caller's
+setting, so caller code in it sees `"quiet"` as it would on any other input and
+computes the value it would there. A base `warning()` is not governed by the
+option and is delivered by that evaluation. `"verbose"` signals before rlang
+reads its frequency state, so a `.frequency = "once"` warning the caller muted
+is still due afterwards. The caller's value is restored on success and on error.
 
-Rejected: scoping without muffling, which leaks the caller's own quieted
-warnings; documenting the read, which weakens "before any row is read" here, in
-`?margin_verbs`, in `?summarize_with_margins` and in the database guide; and
-refusing every Arrow call under `"quiet"`, which refuses lazy calls that work.
-The cost is a second piece of handler logic that depends on how rlang reads its
-option, gated by `test-query-policy.R`, which fails when a read happens under
-the option, and by `test-arrow-caller-warnings.R`.
+Rejected: scoping the evaluation that returns the result, which gives a caller's
+own `tryCatch(warning = )` a warning `"quiet"` withheld and changes the value it
+computes, with or without muting; documenting the read, which weakens "before
+any row is read" here, in `?margin_verbs`, in `?summarize_with_margins` and in
+the database guide; and refusing every Arrow call under `"quiet"`, which refuses
+lazy calls that work. The cost is that a caller's expression Arrow evaluates
+while translating runs twice under `"quiet"`, and a second piece of handler
+logic that depends on how rlang reads its option, gated by
+`test-query-policy.R`, which fails when a read happens under the option, and by
+`test-arrow-caller-warnings.R`.
 
 ## Related decisions
 

@@ -654,10 +654,12 @@ mutate_margin_labels <- function(.data, expressions) {
   result <- watch_for_absorption(
     .data,
     function(cnd) abort_absorbed_margin_labels(),
-    if (inherits(.data, arrow_input_classes())) {
-      arrow_splice_call(quote(dplyr::mutate), .data, expressions)
-    } else {
-      dplyr::mutate(.data, !!!expressions)
+    function() {
+      if (inherits(.data, arrow_input_classes())) {
+        arrow_splice_call(quote(dplyr::mutate), .data, expressions)
+      } else {
+        dplyr::mutate(.data, !!!expressions)
+      }
     }
   )
   # As in summarize_margin_branch(), a local result catches a missed warning
