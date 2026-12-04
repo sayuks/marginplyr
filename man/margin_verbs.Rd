@@ -330,7 +330,13 @@ Building it can still send internal queries that read no source values:
 columns marginplyr must decompose and later restore -- currently
 \code{dtplyr} and DuckDB -- to recover their levels and column prototypes. It
 references your table but reads none of it, as the zero-row read
-\code{\link[dplyr:tbl]{dplyr::tbl()}} already sends does. A derived \code{dtplyr} step whose types
+\code{\link[dplyr:tbl]{dplyr::tbl()}} already sends does. It asks for every column of the input,
+including those the call does not name, because \code{where()}, \code{everything()}
+and Grouping selections resolve against that one snapshot. A column the
+driver cannot return to R, such as a DuckDB \code{BIT}, \code{UNION} or \code{BIGNUM},
+therefore fails the call with the driver's own error even though the
+column is never used; call \code{\link[dplyr:select]{dplyr::select()}} on the columns you need
+first. A derived \code{dtplyr} step whose types
 cannot be found that way is refused; call \code{\link[dplyr:collect]{dplyr::collect()}} on it
 explicitly and pass the data frame.
 \item \strong{One DuckDB catalog query per operation at most}, reading table and

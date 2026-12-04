@@ -317,7 +317,13 @@
 #'   columns marginplyr must decompose and later restore -- currently
 #'   `dtplyr` and DuckDB -- to recover their levels and column prototypes. It
 #'   references your table but reads none of it, as the zero-row read
-#'   [dplyr::tbl()] already sends does. A derived `dtplyr` step whose types
+#'   [dplyr::tbl()] already sends does. It asks for every column of the input,
+#'   including those the call does not name, because `where()`, `everything()`
+#'   and Grouping selections resolve against that one snapshot. A column the
+#'   driver cannot return to R, such as a DuckDB `BIT`, `UNION` or `BIGNUM`,
+#'   therefore fails the call with the driver's own error even though the
+#'   column is never used; call [dplyr::select()] on the columns you need
+#'   first. A derived `dtplyr` step whose types
 #'   cannot be found that way is refused; call [dplyr::collect()] on it
 #'   explicitly and pass the data frame.
 #' - **One DuckDB catalog query per operation at most**, reading table and

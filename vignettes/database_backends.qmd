@@ -671,7 +671,10 @@ other names describe today's internal work and may change:
 - `"relation_catalog"`: DuckDB's catalog query, checking that the input hides
   no source work behind a view or macro.
 - `"selection_proxy"`: the zero-row read of the input that recovers column
-  types and factor levels.
+  types and factor levels. It asks for every input column, the ones the call
+  does not name included, so a column the driver cannot return to R, such as
+  a DuckDB `BIT`, `UNION` or `BIGNUM`, fails the call with the driver's own
+  error; `select()` the columns you need first to leave it out.
 - `"dynamic_pivot"`: on DuckDB, when the input's SQL contains the word
   `PIVOT`, that zero-row read sent first to a private, empty database, which
   identifies a `PIVOT` without a literal `IN` list without touching yours.

@@ -156,3 +156,27 @@ test_that("ordinary SQL tables CTEs and established views retain typed plans", {
   expect_error(dplyr::collect(dplyr::tbl(con, "established")),
                "Conversion Error", fixed = TRUE)
 })
+
+# The zero-row read covers every input column, so a column DuckDB cannot return
+# to R fails the call even when it names no such column; `select()` first
+# leaves it out (#1921). The input is held through `vars =` because plain
+# `tbl()` cannot type the table.
+test_that("select() before a verb leaves out a column R cannot receive (#1921)", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE u AS SELECT 1 AS g, '0101'::BIT AS x, 10.0 AS v",
+    "UNION ALL SELECT 2, '0110'::BIT, 20.0"
+  ))
+  input <- dplyr::tbl(con, "u", vars = c("g", "x", "v"))
+  result <- input |>
+    dplyr::select(g, v) |>
+    summarize_with_margins(
+      s = sum(v, na.rm = TRUE),
+      .grouping = rollup(g)
+    ) |>
+    dplyr::collect()
+  expect_identical(result$g, c("1", "2", "Total"))
+  expect_equal(result$s, c(10, 20, 30))
+})
