@@ -905,11 +905,23 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
   # attribute-geometry relation, which `names<-` leaves stale and
   # `rename.sf()` misaligns when the geometry column comes first.
   columns <- names(result)
-  for (name in names(bindings)) {
-    result[[bindings[[name]]]] <- result[[name]]
+  if (margin_has_several_geometries(result)) {
+    # `[.sf` misreads the attribute-geometry relation of a second geometry
+    # column (ADR 0044, #1924): subset the column frame and rebuild once.
+    result <- margin_sf_column_step(result, function(frame) {
+      for (name in names(bindings)) {
+        frame[[bindings[[name]]]] <- frame[[name]]
+      }
+      columns[match(names(bindings), columns)] <- unname(bindings)
+      frame[columns]
+    })
+  } else {
+    for (name in names(bindings)) {
+      result[[bindings[[name]]]] <- result[[name]]
+    }
+    columns[match(names(bindings), columns)] <- unname(bindings)
+    result <- result[columns]
   }
-  columns[match(names(bindings), columns)] <- unname(bindings)
-  result <- result[columns]
   for (column in setdiff(names(result), unname(bindings))) {
     held <- held_share_marker(result[[column]], markers)
     if (!is.null(held)) {
