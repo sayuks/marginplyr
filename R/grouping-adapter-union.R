@@ -1121,9 +1121,10 @@ unwrap_share_ordinary_check <- function(expr) {
 # another summary mentions that name, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to. What
-# a name reaches by a string, a variable or `across()` is read per branch off
-# dtplyr's own step by `helpers_stay_distinct_in_j()`.
+# the expression the caller wrote and not the integer it was rewritten to. A
+# read of a name by a string or a variable is refused by dtplyr's `summarise()`
+# when the step is built, and an `across()` naming its output after one is read
+# off dtplyr's own step by `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
@@ -1144,15 +1145,13 @@ direct_helper_outputs <- function(dots) {
 }
 
 # Whether the summaries called `leaving` can leave the `j` of a grouped dtplyr
-# step and be assigned after the grouped summary (#1920). `step` is the step dtplyr built from
-# every summary together, so a read that reaches a helper's name by a string or
-# a variable, and an `across()` naming its output after it, are seen as dtplyr
-# sees them: the first is refused by `summarise()` itself, and the second leaves
-# one name twice in `j`. An `across()` that selects no column adds no entry, so
-# `j` can hold nothing but `leaving`, and data.table returns no row for a keyed
-# set whose `j` is empty. A step whose `j` is not a named call answers `FALSE`,
-# and so does one whose `j` would be left empty, which leaves every helper in
-# `j`.
+# step and be assigned after the grouped summary (#1920). `step` is the step
+# dtplyr built from every summary together, so an `across()` naming its output
+# after one of them is seen as dtplyr sees it: it leaves that name twice in
+# `j`. An `across()` that selects no column adds no entry, so `j` can hold
+# nothing but `leaving`, and data.table returns no row for a keyed set whose
+# `j` is empty. A step whose `j` is not a named call answers `FALSE`, and so
+# does one whose `j` would be left empty, which leaves every helper in `j`.
 helpers_stay_distinct_in_j <- function(step, leaving) {
   j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
   if (!rlang::is_call(j) || is.null(names(j))) {
