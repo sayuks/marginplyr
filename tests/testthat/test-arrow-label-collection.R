@@ -211,3 +211,79 @@ test_that("the label guard refuses a local result even without a warning", {
   expect_match(conditionMessage(raised), "Margin label transformation",
                fixed = TRUE)
 })
+
+# The guard is reached when Arrow absorbs a generated label mutation and the
+# handler has not recognised its warning. Taking the marker away does that
+# without a mock of dplyr, and an untranslated `as.character()` makes Arrow
+# absorb. The mutation Arrow re-evaluates must hold its values: a call that
+# names a local variable is evaluated in Arrow's own frame, where the name is
+# unbound or, with a caller's object of that name, someone else's (#1917).
+test_that("a missed absorption warning ends in the label refusal", {
+  skip_if_suggest_absent("arrow")
+  inputs <- absorbing_arrow_inputs(data.frame(.data = c("x", "y"),
+                                              b = c("y", "z")))
+  inputs <- inputs[c("table", "record_batch")]
+  local_untranslated_arrow_cast()
+  testthat::local_mocked_bindings(
+    absorbing_warning_marker = function() {
+      "no Arrow warning is written with this text"
+    }
+  )
+  # A caller's object under the name the mutation's list is bound to must not
+  # be evaluated in its place.
+  withr::defer(rm("expressions", envir = globalenv()))
+  assign("expressions", list(.data = quote(stop("caller object read"))),
+         envir = globalenv())
+  for (shape in names(inputs)) {
+    for (summary in c(FALSE, TRUE)) {
+      info <- paste(shape, summary)
+      observed <- observe_arrow_collection(arrow_label_result(
+        inputs[[shape]], c(".data", "b"), summary
+      ))
+      expect_s3_class(observed$result, "marginplyr_error")
+      expect_match(conditionMessage(observed$result),
+                   "Arrow cannot evaluate this Margin label transformation",
+                   fixed = TRUE, info = info)
+      verb <- if (summary) "summarize_with_margins" else "expand_with_margins"
+      expect_identical(rlang::call_name(conditionCall(observed$result)), verb,
+                       info = info)
+    }
+  }
+})
+
+# The opt-in collision check summarises the same columns by a splice of its own
+# checks, so an absorbed check meets the same unbound name. The read is the one
+# `.check_margin_label = TRUE` asks for; what follows is the label refusal
+# (#1917).
+test_that("an absorbed collision check does not leak its internal variable", {
+  skip_if_suggest_absent("arrow")
+  inputs <- absorbing_arrow_inputs(data.frame(a = c("x", "y"), b = c("y", "z")))
+  local_untranslated_arrow_cast()
+  withr::defer(rm("checks", envir = globalenv()))
+  assign("checks", list(), envir = globalenv())
+  for (shape in c("table", "record_batch")) {
+    for (summary in c(FALSE, TRUE)) {
+      info <- paste(shape, summary)
+      grouping <- rollup(a, b)
+      raised <- if (summary) {
+        expect_error(
+          suppressWarnings(summarize_with_margins(
+            inputs[[shape]], n = dplyr::n(), .grouping = grouping,
+            .check_margin_label = TRUE
+          )),
+          class = "marginplyr_error"
+        )
+      } else {
+        expect_error(
+          suppressWarnings(expand_with_margins(
+            inputs[[shape]], .grouping = grouping, .check_margin_label = TRUE
+          )),
+          class = "marginplyr_error"
+        )
+      }
+      expect_match(conditionMessage(raised),
+                   "Arrow cannot evaluate this Margin label transformation",
+                   fixed = TRUE, info = info)
+    }
+  }
+})
