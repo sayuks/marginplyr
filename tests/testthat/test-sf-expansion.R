@@ -55,3 +55,35 @@ test_that("expansion places active geometry among leading Margin columns", {
     }
   }
 })
+
+test_that("combined sf expansions carry the native combination's sf state", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "b"), rid = 1:2,
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(2, 3)), crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    # The ADR 0044 reference: a `mutate()` per set, then native `union_all()`
+    # in Grouping-plan order.
+    expected <- dplyr::union_all(
+      input, dplyr::mutate(input, g = NA_character_)
+    )
+    for (by in list(NULL, "geometry")) {
+      result <- expand_with_margins(
+        input, .by = dplyr::all_of(by), .grouping = rollup(g),
+        .margin_label = NULL
+      )
+      expect_identical(class(expected), class(input))
+      expect_identical(class(result), class(input))
+      expect_identical(attr(result, "sf_column"), "geometry")
+      expect_identical(sf::st_crs(result), sf::st_crs(expected))
+      expect_identical(sf::st_bbox(result), sf::st_bbox(expected))
+    }
+    expect_identical(
+      expand_with_margins(input, .grouping = rollup(g), .margin_label = NULL),
+      expected
+    )
+  }
+})
