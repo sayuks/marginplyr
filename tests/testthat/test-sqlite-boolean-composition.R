@@ -190,7 +190,7 @@ test_that("SQLite Boolean-word aliases survive repeated query layers", {
   expect_identical(dplyr::collect(query)[["FALSE"]], c(7L, 19L, 7L, 19L))
 })
 
-test_that("SQLite summaries over set-operation inputs keep an unreferenced Boolean-word column", {
+test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
   skip_if_suggest_absent("RSQLite", "DBI")
   # The caller never names the column; SQLite renames it to `columnN` below a
   # compound or collapsed subquery, so the summary must not reference it there.
