@@ -826,6 +826,12 @@ summarize_margin_branch <- function(.data,
   if (length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
         length(.by) > 0L) {
     stopifnot(length(assign_after) == length(dots))
+    if (!helpers_stay_distinct_in_j(.data, dots, .by)) {
+      assign_after <- logical()
+    }
+  }
+  if (length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
+        length(.by) > 0L) {
     after_dots <- dots[assign_after]
     summarize_dots <- dots[!assign_after]
   }
@@ -1115,7 +1121,9 @@ unwrap_share_ordinary_check <- function(expr) {
 # another summary mentions that name, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to.
+# the expression the caller wrote and not the integer it was rewritten to. What
+# a name reaches by a string, a variable or `across()` is read per branch off
+# dtplyr's own step by `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
@@ -1133,6 +1141,25 @@ direct_helper_outputs <- function(dots) {
   ), use.names = FALSE)
   direct <- direct & !output_names %in% read
   if (!any(direct) || all(direct)) logical() else direct
+}
+
+# Whether a helper summary can leave a grouped dtplyr `j` without changing what
+# dtplyr does with the call (#1920). It is read off the step dtplyr builds from
+# every summary together, so a read that reaches the helper's name by a string
+# or a variable, and an `across()` naming its output after it, are seen as
+# dtplyr sees them: the first is refused by `summarise()` itself, and the
+# second leaves one name twice in `j`. A step that cannot be built, or whose
+# `j` is not a named call, answers `FALSE`, which leaves the helper in `j` for
+# the branch's own build to refuse or accept as before.
+helpers_stay_distinct_in_j <- function(.data, dots, .by) {
+  step <- tryCatch(
+    suppressWarnings(suppressMessages(rlang::inject(
+      dplyr::summarize(.data, !!!dots, .by = dplyr::all_of(!!.by))
+    ))),
+    error = function(cnd) NULL
+  )
+  j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
+  rlang::is_call(j) && !is.null(names(j)) && !anyDuplicated(names(j)[-1L])
 }
 
 # The column order of a grouped dtplyr branch once its assigned-after summaries

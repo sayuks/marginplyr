@@ -156,6 +156,47 @@ test_that("only a direct helper beside another summary leaves the grouped j", {
   ), "b"))
 })
 
+# What a helper's name can reach beyond a bare symbol: a string subscript, and
+# an `across()` that names its output after it. Leaving the helper in `j`, as
+# before #1920, keeps whatever dtplyr does with such a call, which is to refuse
+# it; assigning it after the grouped summary answered with other values.
+test_that("a helper another summary reads or renames onto is not assigned after", {
+  skip_if_suggest_absent("dtplyr")
+  data <- helper_gforce_data()
+  data$b <- c(10L, 20L, 40L, 50L, 30L)
+  calls <- list(
+    string_read = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), c = max(.data[["b"]]),
+      .grouping = grouping_sets(g, k)
+    )),
+    variable_read = quote(summarize_with_margins(
+      input, b = grouping_bit(g), c = max(.data[[column]]),
+      .grouping = grouping_sets(g, k)
+    )),
+    renamed_onto = quote(summarize_with_margins(
+      input, b = grouping_bit(g), dplyr::across(i, sum, .names = "b"),
+      .by = k, .grouping = rollup(g)
+    ))
+  )
+  column <- "b"
+  for (name in names(calls)) {
+    local_frame <- eval(calls[[name]], list(input = data, column = column))
+    result <- tryCatch(
+      dplyr::collect(eval(
+        calls[[name]], list(input = dtplyr::lazy_dt(data), column = column)
+      )),
+      error = function(cnd) cnd
+    )
+    if (inherits(result, "error")) {
+      expect_s3_class(result, "error")
+    } else {
+      expect_identical(
+        dplyr::as_tibble(result), dplyr::as_tibble(local_frame), info = name
+      )
+    }
+  }
+})
+
 test_that("a direct helper among unnamed summaries keeps column order", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
