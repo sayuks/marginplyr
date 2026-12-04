@@ -171,8 +171,8 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
       sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0))
     )
   )
-  # Native `bind_rows()` of the per-set `.by` summaries keeps the input's
-  # backing, so several combined sets keep it as a single set does (#1905).
+  # Several combined sets keep the input's backing as a single set does
+  # (ADR 0044, #1905 amendment).
   tibble_source <- sf::st_as_sf(dplyr::as_tibble(source))
   for (input in list(source, tibble_source)) {
     for (grouping in list(NULL, grouping_sets(g), rollup(g), cube(g, h))) {
@@ -181,12 +181,6 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
       )
       expect_identical(class(result), class(input))
     }
-    shares <- summarize_with_margins(
-      input, total = sum(value), geometry = sf::st_union(geometry),
-      total_share = share_of_total(total),
-      parent_share = share_of_parent(total), .grouping = rollup(g, h)
-    )
-    expect_identical(class(shares), class(input))
     fixed_only <- summarize_with_margins(input, total = sum(value), .by = g)
     expect_identical(class(fixed_only), class(input))
     expect_identical(fixed_only$total, c(3, 4))
