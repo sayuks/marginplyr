@@ -155,3 +155,48 @@ test_that("only a direct helper beside another summary leaves the grouped j", {
     input, m = mean(i), b = 0L, .grouping = rollup(g)
   ), "b"))
 })
+
+test_that("a direct helper among unnamed summaries keeps column order", {
+  skip_if_suggest_absent("dtplyr")
+  data <- helper_gforce_data()
+  data$j <- c(2L, 1L, 5L, 3L, 8L)
+  calls <- list(
+    helper_first = quote(summarize_with_margins(
+      input, b = grouping_bit(g), dplyr::across(c(i, j), sum),
+      .grouping = rollup(g)
+    )),
+    between_across = quote(summarize_with_margins(
+      input, dplyr::across(c(i, j), sum, .names = "s_{.col}"),
+      b = grouping_bit(g),
+      dplyr::across(c(i, j), max, .names = "x_{.col}"),
+      .grouping = rollup(g)
+    )),
+    adjacent = quote(summarize_with_margins(
+      input, b = grouping_bit(g), a = grouping_id(g),
+      dplyr::across(c(i, j), sum), .grouping = rollup(g)
+    )),
+    after_named = quote(summarize_with_margins(
+      input, m = median(i), dplyr::across(j, sum), b = grouping_bit(g),
+      n_rows = dplyr::n(), .grouping = rollup(g)
+    )),
+    id_and_by = quote(summarize_with_margins(
+      input, b = grouping_id(k), dplyr::across(c(i, j), sum),
+      .by = g, .grouping = rollup(k), .id = "set"
+    )),
+    share = quote(summarize_with_margins(
+      input, b = grouping_bit(g), dplyr::across(c(i, j), sum),
+      dplyr::across(c(i, j), share_of_total, .names = "{.col}_share"),
+      .grouping = rollup(g)
+    ))
+  )
+  for (name in names(calls)) {
+    local_frame <- eval(calls[[name]], list(input = data))
+    result <- dplyr::collect(
+      eval(calls[[name]], list(input = dtplyr::lazy_dt(data)))
+    )
+    expect_identical(names(result), names(local_frame), info = name)
+    expect_identical(
+      dplyr::as_tibble(result), dplyr::as_tibble(local_frame), info = name
+    )
+  }
+})
