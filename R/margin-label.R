@@ -672,14 +672,27 @@ margin_display_character <- function(x, preserve_factor_names = TRUE) {
   result
 }
 
+# A non-missing Margin label the length of `x`, carrying the variable label
+# evaluation gave `x`, for a dtplyr branch that omits `x` (ADR 0042).
+margin_label_fill <- function(label, x) {
+  result <- rep(label, length(x))
+  evaluated <- margin_variable_labels(list(x))
+  if (length(evaluated) > 0L) attr(result, "label") <- evaluated[[1L]]
+  result
+}
+
 # One grouping-set branch after label conversion. The caller supplies a
 # validated plan, per-dimension labels, and typed column metadata.
+# `evaluated_label_columns` names the dimensions whose non-missing Margin label
+# fill on a dtplyr step carries the variable label evaluation gives the omitted
+# column; only expansion sets it.
 label_margin_branch <- function(.data,
                                 plan,
                                 grouping_set,
                                 margin_labels,
                                 prototypes = list(),
-                                factor_info = list()) {
+                                factor_info = list(),
+                                evaluated_label_columns = character()) {
   included <- intersect(plan$dimensions, grouping_set)
   omitted <- setdiff(plan$dimensions, grouping_set)
   # Native union casts a factor to character when another set replaces it
@@ -822,6 +835,15 @@ label_margin_branch <- function(.data,
           }
           label <- margin_labels[[col]]
           if (!is_missing_margin_label(label)) {
+            if (dtplyr_full_size_label && col %in% evaluated_label_columns &&
+                  source_col %in% dtplyr_columns) {
+              # The union keeps its first branch's attributes, so a first
+              # branch omitting `col` would otherwise decide its label (#1906).
+              return(rlang::call2(
+                marginplyr_private_call("margin_label_fill"),
+                label, margin_column_pronoun(source_col)
+              ))
+            }
             if (dtplyr_full_size_label) {
               return(deferred_export_call("base", "rep", label, branch_size))
             }
