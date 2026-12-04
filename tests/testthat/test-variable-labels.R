@@ -1258,3 +1258,21 @@ test_that("native shift by no offsets fails the share cardinality guard", {
   expect_error(dplyr::collect(ordinary),
                class = "marginplyr_share_cardinality_error")
 })
+
+test_that("a direct helper summary keeps the native dtplyr calculated label", {
+  skip_if_suggest_absent("dtplyr")
+  source <- tibble::tibble(
+    g = c("a", "b", "a", "b"), k = c("x", "x", "y", "y"),
+    v = structure(c(1, 2, 1, 3), label = "Value")
+  )
+  input <- dtplyr::lazy_dt(source)
+  for (fun in c("sum", "min", "max", "median", "prod")) {
+    expression <- rlang::call2(fun, quote(v))
+    for (helper in list(quote(grouping_bit(g)), quote(grouping_id(g, k)))) {
+      result <- dplyr::collect(summarize_with_margins(
+        input, s = !!expression, b = !!helper, .grouping = rollup(g, k)
+      ))
+      expect_identical(attr(result$s, "label"), "Value", info = fun)
+    }
+  }
+})
