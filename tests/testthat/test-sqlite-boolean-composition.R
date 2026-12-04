@@ -254,8 +254,8 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
   }
 })
 
-# An expansion over these inputs worked before #1927 and renders other SQL now;
-# its rows are what has to stay.
+# An expansion over these inputs renders the positional binding; its rows are
+# what has to stay.
 test_that("SQLite set-operation expansions keep rows beside a Boolean word", {
   skip_if_suggest_absent("RSQLite", "DBI")
   facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
@@ -287,6 +287,56 @@ test_that("SQLite set-operation expansions keep rows beside a Boolean word", {
       info <- paste(input, sort)
       expect_gt(nrow(plain), nrow(facts))
       expect_equal(boolean[names(plain)], plain, info = info)
+    }
+  }
+})
+
+# Over raw `sql()` the name reaches the walk through any layer that produces an
+# output with it, so each of these is bound by position and keeps its rows.
+test_that("SQLite raw sql() keeps rows beneath a layer naming a Boolean word", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "facts", data.frame(
+    g = c("a", "a", "b"), h = c("x", "y", "x"), v = c(1, 2, 3),
+    flag = c(1L, 0L, 1L)
+  ))
+  raw <- dplyr::tbl(con, dplyr::sql("SELECT * FROM facts"))
+  layers <- list(
+    summarise = function(name) {
+      dplyr::summarise(
+        dplyr::group_by(raw, g, h),
+        v = sum(v, na.rm = TRUE), !!name := dplyr::n(), .groups = "drop"
+      )
+    },
+    select = function(name) dplyr::select(raw, g, h, v, !!name := flag),
+    mutate = function(name) dplyr::mutate(raw, !!name := flag),
+    rename = function(name) dplyr::rename(raw, !!name := flag)
+  )
+  verbs <- list(
+    expand = function(input) {
+      expand_with_margins(input, .grouping = rollup(g, h), .sort = "last")
+    },
+    summary = function(input) {
+      summarize_with_margins(
+        input, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h),
+        .sort = "last"
+      )
+    }
+  )
+  for (layer in names(layers)) {
+    for (verb in names(verbs)) {
+      info <- paste(layer, verb)
+      boolean <- verbs[[verb]](layers[[layer]]("TRUE"))
+      plain <- dplyr::collect(verbs[[verb]](layers[[layer]]("word")))
+      collected <- dplyr::collect(boolean)
+      names(collected)[names(collected) == "TRUE"] <- "word"
+      expect_gt(nrow(plain), 3L)
+      expect_equal(collected[names(plain)], plain, info = info)
+      expect_match(
+        paste(dbplyr::sql_render(boolean), collapse = " "),
+        "marginplyr_boolean_source", info = info
+      )
     }
   }
 })

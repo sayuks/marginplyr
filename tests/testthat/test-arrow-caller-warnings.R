@@ -164,9 +164,10 @@ test_that("an Arrow caller warning repeated in a branch counts it once", {
 })
 
 # Under `"quiet"` the evaluation scopes rlang's option to a value that signals,
-# so that the handler can read Arrow's absorption warning, and mutes what that
-# exposes (#1918). A caller's `rlang::warn()` is what `"quiet"` asked to be
-# silent; a base warning is not governed by it.
+# so that the handler can read Arrow's absorption warning, and muffles what
+# reaches the package's handler (#1918). A caller's handler outside the verb
+# receives no `rlang::warn()` under `"quiet"`; a base warning is not governed
+# by the option.
 test_that("Arrow caller warnings follow the caller's verbosity", {
   skip_if_suggest_absent("arrow")
   input <- arrow::Table$create(data.frame(k = "E", x = 1))
@@ -258,6 +259,8 @@ test_that("a caller's function runs once per grouping set under quiet", {
   }
   default <- run(NULL)
   quiet <- run("quiet")
+  # `rollup(k)` is two grouping sets, so the count is two and not twice that.
+  expect_identical(default$calls, 2L)
   expect_identical(quiet$calls, default$calls)
   expect_identical(quiet$total, default$total)
 })

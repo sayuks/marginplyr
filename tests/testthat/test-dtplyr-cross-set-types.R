@@ -241,3 +241,59 @@ test_that("a direct helper among unnamed summaries keeps column order", {
     )
   }
 })
+
+# dtplyr evaluates an environment symbol and an `across(.fns =)` argument when
+# it builds a step, so every step built from the caller's summaries reads the
+# caller's bindings once more. A grouping set builds one.
+test_that("a direct helper reads the caller's bindings once per grouping set", {
+  skip_if_suggest_absent("dtplyr")
+  caller <- new.env(parent = environment())
+  caller$input <- dtplyr::lazy_dt(helper_gforce_data())
+  reads <- 0L
+  makeActiveBinding("offset", function() {
+    reads <<- reads + 1L
+    reads * 10
+  }, caller)
+  factory_calls <- 0L
+  caller$make_fn <- function() {
+    factory_calls <<- factory_calls + 1L
+    function(value) sum(value)
+  }
+  rollup_sets <- 2L
+  summaries <- list(
+    helper_last = quote(summarize_with_margins(
+      input, s = sum(i) + offset, b = grouping_bit(g),
+      .by = k, .grouping = rollup(g)
+    )),
+    helper_first = quote(summarize_with_margins(
+      input, b = grouping_bit(g), s = sum(i) + offset,
+      .by = k, .grouping = rollup(g)
+    )),
+    among_unnamed = quote(summarize_with_margins(
+      input, dplyr::across(i, sum, .names = "t_{.col}"), b = grouping_bit(g),
+      s = sum(i) + offset, .by = k, .grouping = rollup(g)
+    )),
+    without_helper = quote(summarize_with_margins(
+      input, s = sum(i) + offset, .by = k, .grouping = rollup(g)
+    ))
+  )
+  for (name in names(summaries)) {
+    reads <- 0L
+    dplyr::collect(eval(summaries[[name]], caller))
+    expect_identical(reads, rollup_sets, info = name)
+  }
+  for (call in list(
+    quote(summarize_with_margins(
+      input, dplyr::across(i, make_fn()), b = grouping_bit(g),
+      .by = k, .grouping = rollup(g)
+    )),
+    quote(summarize_with_margins(
+      input, b = grouping_bit(g), dplyr::across(i, make_fn()),
+      .by = k, .grouping = rollup(g)
+    ))
+  )) {
+    factory_calls <- 0L
+    dplyr::collect(eval(call, caller))
+    expect_identical(factory_calls, rollup_sets)
+  }
+})

@@ -219,8 +219,7 @@ a generated label mutation. Over an Arrow input whose caller's setting is
 the absorption warning, and muffles every other warning `rlang::warn()` emitted
 that the handler did not refuse. The evaluation is the one whose result is
 returned, so a caller's expression runs once per grouping set as it does on any
-other input. A base `warning()` is not governed by the option and is delivered as
-it was. `"verbose"` signals before rlang reads its frequency state, so a
+other input. A base `warning()` is not governed by the option and is not muffled. `"verbose"` signals before rlang reads its frequency state, so a
 `.frequency = "once"` warning the caller muted is still due afterwards. The
 caller's value is restored on success and on error.
 
