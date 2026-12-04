@@ -25,6 +25,5 @@
       summarize_margin_union: on.exit
       summarize_with_margins: suspendInterrupts
       watch_for_absorption: allowInterrupts, on.exit, suspendInterrupts
-      with_branch_conditions: on.exit
       with_sent_query: on.exit, suspendInterrupts
 
