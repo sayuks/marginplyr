@@ -614,19 +614,6 @@ warning_from_arrow <- function() {
   FALSE
 }
 
-# Whether the active warning was emitted by `rlang::warn()`, which delegates
-# signalling to `base::warning()`. Called synchronously from a warning handler.
-warning_via_rlang <- function() {
-  parents <- sys.parents()
-  for (frame in rev(seq_along(parents))) {
-    if (identical(sys.function(frame), base::warning)) {
-      origin <- parents[[frame]]
-      return(origin > 0L && identical(sys.function(origin), rlang::warn))
-    }
-  }
-  FALSE
-}
-
 # Run `run()`, which evaluates a verb on `.data`, so that an absorption is
 # refused before a row is read whatever the caller's `rlib_warning_verbosity`
 # (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
