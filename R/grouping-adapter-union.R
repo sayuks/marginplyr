@@ -96,16 +96,35 @@ isolate_dtplyr_cached_inputs <- function(step) {
 # Preserve a prepared SQLite input as one relation before anchors and branches
 # reuse it. Compound operands cannot carry an outer LIMIT or ORDER BY. Keep
 # those clauses inside the rendered input, and retain its window-order metadata.
+# An input whose root is a set operation or collapsed SQL and that carries a
+# Boolean-word column is bound too: SQLite renames that column inside the
+# unbound subquery, so a projection of its public name fails (#1927).
 # The caller supplies known column names so creating the relation reads nothing
 # (ADR 0020).
 sqlite_margin_input <- function(.data, backend, data_vars) {
   if (!identical(backend$kind, "sql") ||
-        !inherits(dbplyr::remote_con(.data), "SQLiteConnection") ||
-        (is.null(.data$lazy_query$limit) &&
-           length(.data$lazy_query$order_by) == 0L)) {
+        !inherits(dbplyr::remote_con(.data), "SQLiteConnection")) {
+    return(.data)
+  }
+  if (is.null(.data$lazy_query$limit) &&
+        length(.data$lazy_query$order_by) == 0L &&
+        !(length(sqlite_boolean_columns(data_vars)) > 0L &&
+            sqlite_unbound_subquery_input(.data$lazy_query))) {
     return(.data)
   }
   sql_margin_input_relation(.data, backend, data_vars)
+}
+
+# Whether `query` reads its columns from a set operation or collapsed SQL,
+# through select layers only. A join stops the walk: native dbplyr fails there
+# too (#1927). A raw `sql()` source reports SQLite's renamed column, so it
+# carries no Boolean-word public name and is not reached with one.
+sqlite_unbound_subquery_input <- function(query) {
+  while (inherits(query, "lazy_select_query")) {
+    query <- query$x
+  }
+  inherits(query, c("lazy_union_query", "lazy_set_op_query")) ||
+    (inherits(query, "lazy_base_remote_query") && inherits(query$x, "sql"))
 }
 
 # Render a SQL input with only its known public columns, retaining window-order
