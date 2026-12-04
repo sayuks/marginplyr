@@ -15,10 +15,10 @@ key_read_input <- function() {
   )
 }
 
-# The first formal is `.source` because a summary named `s` would otherwise
-# partially match `source`. The rows of a portable-adapter query, with the native rows of the same call
-# for comparison. Dropping a duplicate set and keeping one differ only in the
-# adapter, because the plan holds no duplicate set.
+# The native rows of a call and the portable rows of the same call. Dropping a
+# duplicate set and keeping one differ only in the adapter, because the plan
+# holds no duplicate set. The first formal is `.source` because a summary named
+# `s` would otherwise partially match `source`.
 key_read_rows <- function(.source, ..., .by = NULL, .grouping) {
   summaries <- rlang::enquos(...)
   by <- rlang::enquo(.by)
@@ -37,13 +37,14 @@ key_read_rows <- function(.source, ..., .by = NULL, .grouping) {
 
 expect_key_reads_agree <- function(.source, ..., .by = NULL, .grouping) {
   rows <- key_read_rows(
-    .source, ..., .by = !!rlang::enquo(.by), .grouping = !!rlang::enquo(.grouping)
+    .source, ...,
+    .by = !!rlang::enquo(.by), .grouping = !!rlang::enquo(.grouping)
   )
   expect_identical(rows$portable, rows$native)
   invisible(rows)
 }
 
-test_that("a fixed key read outside an aggregate agrees across adapters on DuckDB", {
+test_that("a fixed key read outside an aggregate agrees on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -64,7 +65,7 @@ test_that("a fixed key read outside an aggregate agrees across adapters on DuckD
   expect_identical(collected_row_bag(helper)$x, rows$portable$x)
 })
 
-test_that("a dimension read outside an aggregate is NA where the set omits it on DuckDB", {
+test_that("an omitted dimension reads as NA outside an aggregate on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -148,8 +149,8 @@ test_that("the portable adapter's key read renders the held key or NULL", {
     .grouping = rollup(d), .id = "sid", .duplicates = "keep"
   )
   sql <- as.character(dbplyr::sql_render(query))
-  # The set holding `d` reads the grouped copy and the set omitting it a typed NULL;
-  # the aggregate reads the source column in both.
+  # The set holding `d` reads the grouped copy and the set omitting it a typed
+  # NULL; the aggregate reads the source column in both.
   expect_match(sql, '"..marginplyr_key_1" * 2 AS "x"', fixed = TRUE)
   expect_match(sql, '"..marginplyr_type") * 2 AS "x"', fixed = TRUE)
   expect_match(sql, 'SUM("v" * "d") AS "y"', fixed = TRUE)
