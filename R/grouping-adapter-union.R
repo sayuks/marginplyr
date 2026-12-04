@@ -614,47 +614,53 @@ warning_from_arrow <- function() {
   FALSE
 }
 
-# Run `run()`, which evaluates a verb on `.data`, so that an absorption is
+# Whether the active warning was emitted by `rlang::warn()`, which delegates
+# signalling to `base::warning()`. Called synchronously from a warning handler.
+warning_via_rlang <- function() {
+  parents <- sys.parents()
+  for (frame in rev(seq_along(parents))) {
+    if (identical(sys.function(frame), base::warning)) {
+      origin <- parents[[frame]]
+      return(origin > 0L && identical(sys.function(origin), rlang::warn))
+    }
+  }
+  FALSE
+}
+
+# Run `run()`, which evaluates a verb on `.data` once, so that an absorption is
 # refused before a row is read whatever the caller's `rlib_warning_verbosity`
 # (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
 # absorption warning `cnd`.
 #
 # Arrow signals its absorption warning through `rlang::warn()`, which signals
 # nothing under `"quiet"`, so the handler would have no warning to read. For an
-# Arrow input under that setting `run()` is first evaluated once as a probe with
-# the option scoped to `"verbose"`, and its result is discarded: the probe is
-# refused at the warning, before Arrow collects, and every other warning it
-# raises is muffled. The evaluation whose result is returned runs under the
-# caller's setting, so caller code in it sees what the caller asked for. A
-# probe's error other than a Package condition is left to that evaluation. The
+# Arrow input under that setting the option is scoped to `"verbose"` for the
+# evaluation and the handler muffles every `rlang::warn()` it does not refuse.
+# Caller code inside the evaluation therefore runs under `"verbose"`, and a
+# handler of its own sees warnings `"quiet"` would have withheld; the ADR
+# records that cost. A base `warning()` is delivered as it always was. The
 # scope is entered under suspended interrupts so the option is always restored,
 # and `run()` alone is interruptible (`design/architecture.md`, *Exit actions
 # and interrupt suspension*).
 watch_for_absorption <- function(.data, refuse, run) {
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
   handler <- function(cnd) {
     if (is_absorbing_backend_warning(cnd, .data)) {
       refuse(cnd)
+    } else if (quiet && warning_via_rlang()) {
+      rlang::cnd_muffle(cnd)
     }
   }
-  quiet <- inherits(.data, arrow_input_classes()) &&
-    identical(getOption("rlib_warning_verbosity"), "quiet")
-  if (quiet) {
-    probe <- function() {
-      old <- options(rlib_warning_verbosity = "verbose")
-      on.exit(options(old), add = TRUE)
-      allowInterrupts(withCallingHandlers(
-        tryCatch(run(), error = function(cnd) {
-          if (inherits(cnd, "marginplyr_error")) stop(cnd)
-        }),
-        warning = function(cnd) {
-          handler(cnd)
-          rlang::cnd_muffle(cnd)
-        }
-      ))
-    }
-    suspendInterrupts(probe())
+  if (!quiet) {
+    return(withCallingHandlers(run(), warning = handler))
   }
-  withCallingHandlers(run(), warning = handler)
+  scoped <- function() {
+    old <- options(rlib_warning_verbosity = "verbose")
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(withCallingHandlers(run(), warning = handler))
+  }
+  suspendInterrupts(scoped())
 }
 
 # The label Arrow writes an absorbed expression by, reproduced so that the
