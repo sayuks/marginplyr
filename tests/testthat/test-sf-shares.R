@@ -374,3 +374,43 @@ test_that("unnamed summaries retain sf geometry and share expression order", {
     }
   }
 })
+
+test_that("a share beside two geometry summaries is aliased without sf's methods", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), v = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    result <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .grouping = rollup(g)
+    )
+    expect_s3_class(result, "sf")
+    expect_identical(class(result), class(input))
+    expect_equal(result$p, c(3 / 7, 4 / 7, 1))
+    parent <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_parent(n), .grouping = rollup(g)
+    )
+    expect_equal(parent$p, c(3 / 7, 4 / 7, 1))
+    by_g <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .by = g
+    )
+    expect_s3_class(by_g, "sf")
+    expect_equal(by_g$p, c(1, 1))
+    later <- summarize_with_margins(
+      input, n = sum(v), p = share_of_total(n),
+      a = sf::st_union(geometry), c = sf::st_centroid(sf::st_union(geometry)),
+      m = sf::st_union(geometry), .grouping = rollup(g)
+    )
+    expect_equal(later$p, c(3 / 7, 4 / 7, 1))
+  }
+})

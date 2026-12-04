@@ -328,8 +328,7 @@ rename_margin_branch_columns <- function(data, from, to) {
   # rename.sf() can index past the attribute-geometry relation when the frame
   # has more than one geometry column.
   if (any(margin_dot_dot_names(c(from, to))) ||
-        (inherits(data, "sf") &&
-           sum(vapply(data, inherits, logical(1), "sfc")) > 1L)) {
+        margin_has_several_geometries(data)) {
     return(rlang::set_names(
       margin_column_source(data), to[match(names(data), from)]
     ))
@@ -1307,6 +1306,16 @@ summarize_margin_union <- function(.data,
                                       grouping_set)
             removals <- stats::setNames(rep(list(NULL), length(old)), old)
             result <- dplyr::mutate(result, !!!values, !!!removals)
+          } else if (margin_has_several_geometries(result)) {
+            old <- unname(key_names[grouping_set])
+            result <- margin_sf_column_step(
+              result,
+              function(frame) {
+                names(frame)[match(old, names(frame))] <- grouping_set
+                frame
+              },
+              rlang::set_names(grouping_set, old)
+            )
           } else {
             result <- dplyr::rename(result, !!!rename_pairs)
           }

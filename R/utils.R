@@ -62,6 +62,43 @@ margin_column_source <- function(data) {
   dplyr::as_tibble(data, .name_repair = "minimal")
 }
 
+# Whether `data` is an sf frame with more than one geometry (`sfc`) column, the
+# shape whose attribute-geometry relation sf's own `rename()` and `[` methods
+# misread (ADR 0044, *an sf result's bookkeeping runs on the column frame*).
+margin_has_several_geometries <- function(data) {
+  inherits(data, "sf") &&
+    sum(vapply(data, inherits, logical(1), "sfc")) > 1L
+}
+
+# A step that only renames or subsets an sf result's columns for the
+# package's own bookkeeping. `step` receives the result's columns as a plain
+# frame of the same backing and returns that frame with the new names;
+# `renamed` names each column it renamed by its old name. The sf result is
+# rebuilt once through sf's `dplyr_reconstruct()`, whose crs and precision it
+# keeps, and each retained column keeps its attribute-geometry relation.
+margin_sf_column_step <- function(data, step, renamed = character()) {
+  new_name <- function(name) {
+    hit <- match(name, names(renamed))
+    ifelse(is.na(hit), name, unname(renamed)[hit])
+  }
+  frame <- data
+  class(frame) <- setdiff(class(frame), "sf")
+  agr <- sf::st_agr(data)
+  attr(frame, "sf_column") <- NULL
+  attr(frame, "agr") <- NULL
+  frame <- step(frame)
+  template <- frame
+  attr(template, "sf_column") <- new_name(attr(data, "sf_column"))
+  class(template) <- class(data)
+  result <- dplyr::dplyr_reconstruct(frame, template)
+  names(agr) <- new_name(names(agr))
+  kept <- intersect(names(agr), names(result))
+  if (length(kept) > 0L) {
+    sf::st_agr(result)[kept] <- agr[kept]
+  }
+  result
+}
+
 # Move known Margin columns to the front of an ungrouped result. Relocation
 # keeps selected local subclass columns in place. Selection validates dot-dot
 # output names, so local inputs with those use output aliases
