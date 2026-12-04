@@ -72,3 +72,45 @@ test_that("a keyless empty cell carries no evaluated-only label", {
   expect_identical(attr(cell$v, "label"), "Value")
   expect_null(attr(cell$v2, "label"))
 })
+
+# `funion()` and `rbindlist()` keep the first branch's attributes, so a first
+# grouping set that omits the dimension decides its label (#1906).
+test_that("a dimension a first grouping set omits keeps its evaluated label", {
+  skip_if_suggest_absent("dtplyr")
+  input <- dplyr::mutate(dtplyr::lazy_dt(evaluated_label_source()), v2 = v * 2)
+  plans <- list(grouping_sets(g, v2), grouping_sets(g, c(g, v2), v2))
+  verbs <- list(
+    expand = expand_with_margins,
+    nest = nest_with_margins,
+    nest_by = nest_by_with_margins
+  )
+  for (plan in plans) {
+    for (verb in names(verbs)) {
+      for (label in list("Total", NULL, NA_character_)) {
+        args <- list(input, .grouping = plan)
+        args[".margin_label"] <- list(label)
+        result <- dplyr::collect(do.call(verbs[[verb]], args))
+        expect_identical(
+          attr(result$v2, "label", exact = TRUE), "Value",
+          info = paste(verb, format(label))
+        )
+      }
+    }
+  }
+})
+
+test_that("an input without a variable label keeps the native label fill", {
+  # The generated call for such an input is the one #1879 holds unchanged.
+  skip_if_suggest_absent("dtplyr")
+  dt_call <- utils::getFromNamespace("dt_call", "dtplyr")
+  rendered <- function(input) {
+    step <- expand_with_margins(input, .grouping = grouping_sets(g, v2))
+    paste(deparse(dt_call(step)), collapse = "\n")
+  }
+  source <- evaluated_label_source()
+  labelled <- dplyr::mutate(dtplyr::lazy_dt(source), v2 = v * 2)
+  attr(source$v, "label") <- NULL
+  plain <- dplyr::mutate(dtplyr::lazy_dt(source), v2 = v * 2)
+  expect_match(rendered(labelled), "margin_label_fill", fixed = TRUE)
+  expect_no_match(rendered(plain), "margin_label_fill", fixed = TRUE)
+})

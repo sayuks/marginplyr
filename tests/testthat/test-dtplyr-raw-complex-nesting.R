@@ -147,3 +147,26 @@ test_that("dtplyr expansion keeps data.table's raw and complex refusal", {
     )
   }
 })
+
+test_that("bound dtplyr branches keep a dimension's evaluated label", {
+  # The first grouping set omits `v2`, and `rbindlist()` keeps the first
+  # branch's attributes as `funion()` does (#1906).
+  skip_if_suggest_absent("dtplyr")
+  for (type in names(raw_complex_payloads())) {
+    dt <- data.table::data.table(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5))
+    data.table::set(dt, j = "z", value = raw_complex_payloads()[[type]])
+    data.table::setattr(dt$v, "label", "Value")
+    input <- dplyr::mutate(dtplyr::lazy_dt(dt), v2 = v * 2)
+    for (verb in list(nest_with_margins, nest_by_with_margins)) {
+      for (label in list("Total", NULL, NA_character_)) {
+        result <- dplyr::collect(verb(
+          input, .grouping = grouping_sets(g, v2), .margin_label = label
+        ))
+        expect_identical(
+          attr(result$v2, "label", exact = TRUE), "Value",
+          info = paste(type, format(label))
+        )
+      }
+    }
+  }
+})

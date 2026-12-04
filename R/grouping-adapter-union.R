@@ -1581,6 +1581,18 @@ prepare_packed_union_input <- function(operation) {
   })
 }
 
+# Whether a root table of a dtplyr step has a column with a variable label.
+# Reads column attributes only, no rows (ADR 0020).
+dtplyr_root_has_label <- function(step) {
+  inputs <- dtplyr_step_input_fields(step)
+  if (length(inputs) == 0L) {
+    return(length(margin_variable_labels(step[["parent"]])) > 0L)
+  }
+  any(vapply(
+    inputs, function(field) dtplyr_root_has_label(step[[field]]), logical(1)
+  ))
+}
+
 # `backend` is the operation's own, and it sits among the required arguments
 # rather than after the optional one so that no positional call can reach a
 # different arrangement than the two callers write.
@@ -1640,6 +1652,15 @@ expand_margin_union <- function(.data,
       .data <- mark_arrow_expansion_input(.data, arrow_marker)
     }
   }
+  # A dimension without a captured label can still carry one its operand gave
+  # it in evaluation (ADR 0042). Without a labelled root column the fill keeps
+  # the native call (#1879).
+  evaluated_label_columns <- if (identical(backend$kind, "dtplyr") &&
+                                   dtplyr_root_has_label(.data)) {
+    setdiff(plan$dimensions, names(column_info$labels))
+  } else {
+    character()
+  }
   if (identical(backend$kind, "dtplyr") && length(plan$sets) > 1L) {
     .data <- dtplyr_expand_shared_input(.data)
   }
@@ -1656,7 +1677,8 @@ expand_margin_union <- function(.data,
         grouping_set = grouping_set,
         margin_labels = margin_labels,
         prototypes = column_info$prototypes,
-        factor_info = column_info$factors
+        factor_info = column_info$factors,
+        evaluated_label_columns = evaluated_label_columns
       )
       omitted_identity <- intersect(
         names(identity_cols),
