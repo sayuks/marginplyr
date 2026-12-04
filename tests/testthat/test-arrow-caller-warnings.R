@@ -127,7 +127,7 @@ test_that("a caller handler can stop on an Arrow caller's rlang warning", {
   expect_identical(error, sentinel)
 })
 
-test_that("an Arrow caller warning raised several times in a branch counts that branch once", {
+test_that("an Arrow caller warning repeated in a branch counts it once", {
   skip_if_suggest_absent("arrow")
   data <- data.frame(
     k = c("a", "a", "b"), h = c("x", "y", "x"), v = c(1, 2, 3), w = c(4, 5, 6)
