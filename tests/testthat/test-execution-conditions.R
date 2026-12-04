@@ -1836,3 +1836,26 @@ test_that("a tidyselect selection failure chains as the reader walks it", {
 test_that("an empty restatement input remains empty", {
   expect_identical(restate_margin_keys(character(), c(x = "y")), character())
 })
+
+# A branch's warnings are told apart by their rendered text, which a caller's
+# own message can make arbitrarily long (#1919).
+test_that("a caller warning past 10000 bytes is buffered across grouping sets", {
+  data <- data.frame(g = c("a", "a", "b"), x = 1:3)
+  long <- function(x) {
+    rlang::warn(strrep("w", 10050L))
+    sum(x)
+  }
+  observed <- list()
+
+  result <- withCallingHandlers(
+    summarize_with_margins(data, s = long(x), .grouping = rollup(g)),
+    warning = function(cnd) {
+      observed[[length(observed) + 1L]] <<- cnd
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  expect_identical(nrow(result), 3L)
+  expect_length(observed, 1L)
+  expect_match(conditionMessage(observed[[1L]]), "1 further grouping set")
+})

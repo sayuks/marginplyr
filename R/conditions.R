@@ -248,12 +248,14 @@ new_branch_conditions <- function(keys, call = NULL) {
 # a branch rewrites `grouping_bit()` and `grouping_id()` to its own constants,
 # so no two branches necessarily hand dplyr the same expressions.
 #
-# The identities this branch has raised are kept in an environment local to the
-# call and handed to `buffer_branch_warning()`, which counts the branch once.
+# The identities this branch has raised are kept in a field of an environment
+# local to the call and handed to `buffer_branch_warning()`, which counts the
+# branch once.
 with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
   branch_seen <- new.env(parent = emptyenv())
+  branch_seen$identities <- character()
   tryCatch(
     withCallingHandlers(
       expr,
@@ -460,8 +462,10 @@ restate_condition_names <- function(cnd, keys) {
 # aggregated, flattened, and rendered: `$parent` is `NULL` and there is no
 # `$body`, so the text is all there is to compare.
 #
-# `branch_seen` is the environment of identities the running branch has raised,
-# or `NULL` for a warning buffered outside any branch.
+# `branch_seen` is an environment whose `identities` field is the character
+# vector of identities the running branch has raised, or `NULL` for a warning
+# buffered outside any branch. An identity is a message and can run past the
+# length R allows a variable name, so it is compared and never named.
 buffer_branch_warning <- function(cnd, conditions, restatements,
                                   branch_seen = NULL) {
   # The spelling is restored before the identity is read, so the identity is
@@ -481,10 +485,9 @@ buffer_branch_warning <- function(cnd, conditions, restatements,
   # it raised the identity: dplyr folds a branch's warnings into one condition,
   # an Arrow Table raises one per occurrence. A warning buffered outside any
   # branch belongs to no grouping set and counts each time (ADR 0021).
-  repeated <- !is.null(branch_seen) && exists(key, envir = branch_seen,
-                                              inherits = FALSE)
+  repeated <- !is.null(branch_seen) && key %in% branch_seen$identities
   if (!is.null(branch_seen)) {
-    assign(key, TRUE, envir = branch_seen)
+    branch_seen$identities <- c(branch_seen$identities, key)
   }
 
   buffered <- conditions$warnings
