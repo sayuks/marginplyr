@@ -254,8 +254,8 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
   }
 })
 
-# An expansion over these inputs worked before #1927 and renders other SQL now;
-# its rows are what has to stay.
+# An expansion over these inputs renders the positional binding; its rows are
+# what has to stay.
 test_that("SQLite set-operation expansions keep rows beside a Boolean word", {
   skip_if_suggest_absent("RSQLite", "DBI")
   facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
