@@ -156,6 +156,36 @@ test_that("only a direct helper beside another summary leaves the grouped j", {
   ), "b"))
 })
 
+# A summary that expands to no column leaves the helper as the only entry of
+# `j`. Assigning the helper after the grouped summary would leave data.table an
+# empty `j`, which returns no rows for a keyed set (#1920).
+test_that("a helper beside an empty across() keeps every grouping set's rows", {
+  skip_if_suggest_absent("dtplyr")
+  data <- helper_gforce_data()
+  calls <- list(
+    across_first = quote(summarize_with_margins(
+      input, dplyr::across(dplyr::starts_with("zzz"), sum),
+      b = grouping_bit(g), .grouping = rollup(g)
+    )),
+    across_last_by = quote(summarize_with_margins(
+      input, b = grouping_bit(g),
+      dplyr::across(dplyr::starts_with("zzz"), sum),
+      .by = k, .grouping = rollup(g)
+    ))
+  )
+  for (name in names(calls)) {
+    local_frame <- eval(calls[[name]], list(input = data))
+    result <- dplyr::collect(
+      eval(calls[[name]], list(input = dtplyr::lazy_dt(data)))
+    )
+    # dtplyr's keyed `j` sorts the rows within a set; the rows are compared.
+    by_key <- function(x) dplyr::arrange(dplyr::as_tibble(x), dplyr::across(
+      dplyr::everything()
+    ))
+    expect_identical(by_key(result), by_key(local_frame), info = name)
+  }
+})
+
 # What a helper's name can reach beyond a bare symbol: a string subscript, and
 # an `across()` that names its output after it. Leaving the helper in `j`, as
 # before #1920, keeps whatever dtplyr does with such a call, which is to refuse
