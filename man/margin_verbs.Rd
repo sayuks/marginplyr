@@ -117,7 +117,15 @@ wherever they appear, on every backend.
 Whether there is a label does decide how a non-factor dimension sorts: under
 a non-missing \code{.margin_label} it is character, as each verb's Value says,
 so a numeric dimension sorts as text, \code{"10"} before \code{"9"}. Keep its type
-with \code{.margin_label = NULL}, or make it a factor first. Factor dimensions
+with \code{.margin_label = NULL}, or make it a factor first. On a lazy input the
+text is the backend's own cast, and values the database groups as one can
+cast to different text: PostgreSQL \code{numeric} \code{10} and \code{10.0}, an interval
+written \verb{1 day} and \verb{24 hours}, a double \code{0} and \code{-0}, or an untyped SQLite
+column holding integer \code{10} and real \code{10.0}. Rows that display differently
+sort apart, so a subtotal can stand between the detail rows it summarizes
+rather than directly after all of them, in a dimension that is not the last
+one. \code{.margin_label = NULL} keeps them together, as does a prior
+\code{\link[dplyr:mutate]{dplyr::mutate()}} that gives equal values one text. Factor dimensions
 sort by their levels, except on Arrow, which sorts a factor by value; see
 \emph{Arrow inputs}.
 \code{.margin_label_position} positions a synthetic factor level and never a

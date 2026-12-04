@@ -132,6 +132,15 @@ keep every dimension's type instead, set `.margin_label = NULL` or
 `NA_character_`, which marks margin rows with a missing value and converts
 nothing on any backend.
 
+The same text decides `.sort = "last"` and `"first"`: a dimension that is not
+the last one orders by its displayed text, and values the database groups as
+equal can cast to different text. PostgreSQL `numeric` `10` and `10.0`, an
+interval written `1 day` and `24 hours`, a double `0` and `-0`, and an untyped
+SQLite column holding integer `10` and real `10.0` each display two ways, so
+their detail rows sort apart and the subtotal can stand between them. Set
+`.margin_label = NULL`, or give equal values one text with `mutate()` first,
+to keep a subtotal directly after every row it summarizes.
+
 ## One report, two execution locations
 
 The local report uses store detail, region subtotals, and a company total:

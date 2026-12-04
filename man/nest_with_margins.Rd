@@ -96,8 +96,11 @@ nothing else; see \emph{\link[=margin_verbs]{Option arguments}} in \link{margin_
 \code{"none"} leaves row order unspecified. \code{"last"} places each margin row
 after the rows it summarizes and \code{"first"} before them, within each fixed
 \code{.by} key, with missing values last. Under a non-missing
-\code{.margin_label} a numeric dimension sorts as text; \code{.margin_label = NULL}
-or a factor keeps numeric order. See \emph{\link[=margin_verbs]{Margin order}} in
+\code{.margin_label} a non-character dimension sorts as its displayed text, so
+a numeric dimension sorts as text; values a database groups as equal can
+display differently there, and sort apart from their margin row.
+\code{.margin_label = NULL} or a factor keeps the type's order, and
+\code{\link[dplyr:mutate]{dplyr::mutate()}} can give the column one text first. See \emph{\link[=margin_verbs]{Margin order}} in
 \link{margin_verbs}.}
 
 \item{.key}{A string naming the list column. As in \code{\link[tidyr:nest]{tidyr::nest()}},

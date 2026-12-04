@@ -87,8 +87,11 @@
 #'   `"none"` leaves row order unspecified. `"last"` places each margin row
 #'   after the rows it summarizes and `"first"` before them, within each fixed
 #'   `.by` key, with missing values last. Under a non-missing
-#'   `.margin_label` a numeric dimension sorts as text; `.margin_label = NULL`
-#'   or a factor keeps numeric order. See *[Margin order][margin_verbs]* in
+#'   `.margin_label` a non-character dimension sorts as its displayed text, so
+#'   a numeric dimension sorts as text; values a database groups as equal can
+#'   display differently there, and sort apart from their margin row.
+#'   `.margin_label = NULL` or a factor keeps the type's order, and
+#'   [dplyr::mutate()] can give the column one text first. See *[Margin order][margin_verbs]* in
 #'   [margin_verbs].
 #' @param .id `NULL`, or one non-missing, non-empty character string naming an
 #'   integer output column of one-based Grouping set identifiers. Each value
