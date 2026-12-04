@@ -2524,7 +2524,9 @@ labelled_order_alike <- function(remote_for) {
   }
   remote <- remote_for(data)
   groupings <- list(
-    rollup = rollup(g, h), cube = cube(h, g), single = rollup(g)
+    rollup = rollup(dplyr::all_of(c("g", "h"))),
+    cube = cube(dplyr::all_of(c("h", "g"))),
+    single = rollup(dplyr::all_of("g"))
   )
   for (name in names(groupings)) {
     for (sort in c("last", "first")) {

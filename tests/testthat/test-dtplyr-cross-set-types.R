@@ -160,7 +160,7 @@ test_that("only a direct helper beside another summary leaves the grouped j", {
 # an `across()` that names its output after it. Leaving the helper in `j`, as
 # before #1920, keeps whatever dtplyr does with such a call, which is to refuse
 # it; assigning it after the grouped summary answered with other values.
-test_that("a helper another summary reads or renames onto is not assigned after", {
+test_that("a helper another summary reads or renames onto stays in j", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
   data$b <- c(10L, 20L, 40L, 50L, 30L)

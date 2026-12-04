@@ -308,7 +308,7 @@ test_that("two geometry fixed keys summarise as native sets combine", {
 
 # The two geometry columns carry different CRSs, so a swap between them
 # changes the answer.
-test_that("a data-frame-backed sf grouped by two geometry columns keeps each CRS", {
+test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
   skip_if_suggest_absent("sf")
   input <- two_geometry_source(FALSE)
   input$pt <- sf::st_set_crs(sf::st_set_crs(input$pt, NA), 3857)
