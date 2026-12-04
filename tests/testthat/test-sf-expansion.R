@@ -70,12 +70,16 @@ test_that("combined sf expansions carry the native combination's sf state", {
     expected <- dplyr::union_all(
       input, dplyr::mutate(input, g = NA_character_)
     )
+    expect_identical(class(expected), class(input))
     for (by in list(NULL, "geometry")) {
       result <- expand_with_margins(
         input, .by = dplyr::all_of(by), .grouping = rollup(g),
         .margin_label = NULL
       )
-      expect_identical(class(expected), class(input))
+      # Fixed keys lead, then the dimension (#993).
+      expect_identical(
+        names(result), c(by, "g", setdiff(c("rid", "geometry"), by))
+      )
       expect_identical(class(result), class(input))
       expect_identical(attr(result, "sf_column"), "geometry")
       expect_identical(sf::st_crs(result), sf::st_crs(expected))

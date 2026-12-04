@@ -231,5 +231,15 @@ test_that("combined sf summaries carry the native combination's sf state", {
     )
     expect_identical(class(expected), class(input))
     expect_identical(result, expected)
+    shares <- summarize_with_margins(
+      input, total = sum(value), geometry = sf::st_union(geometry),
+      total_share = share_of_total(total),
+      parent_share = share_of_parent(total), .grouping = rollup(g),
+      .margin_label = NULL
+    )
+    expect_identical(class(shares), class(input))
+    expect_identical(attr(shares, "sf_column"), "geometry")
+    expect_identical(sf::st_crs(shares), sf::st_crs(expected))
+    expect_identical(sf::st_bbox(shares), sf::st_bbox(expected))
   }
 })

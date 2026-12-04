@@ -204,9 +204,9 @@ expansion, combined natively in Grouping-plan order. Every such per-set result
 keeps the input's backing, and so does `dplyr::bind_rows()`, `rbind()` or
 `union_all()` of them, so a tibble-backed sf input returns a tibble-backed sf
 and a data-frame-backed one a data-frame-backed sf, as a single set already
-does. The sf state the reconstruction carries — active geometry column, CRS,
-precision and bounding box — is sf's own `dplyr_reconstruct()` method's, as it
-is for native combination.
+does. The sf state the reconstruction carries — active geometry column, CRS
+and precision — is sf's own `dplyr_reconstruct()` method's, as it is for
+native combination.
 
 sf's grouped method was rejected as the class reference: it returns a
 tibble-backed sf for a data-frame-backed input, which is why the single-set

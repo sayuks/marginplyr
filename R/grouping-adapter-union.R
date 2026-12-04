@@ -254,9 +254,8 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
 }
 
 # Combine eager branches with the same columns in one pass, preserving their
-# names. Class and attributes remain delegated to vctrs (ADR 0016).
-# The column check retains `union_all()`'s strictness: filling a missing column
-# would hide a defect in the branch builders.
+# names. The column check retains `union_all()`'s strictness: filling a
+# missing column would hide a defect in the branch builders.
 bind_margin_branches <- function(branches) {
   check_branch_columns(branches)
   labels <- combine_margin_column_labels(branches)
