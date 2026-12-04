@@ -255,7 +255,7 @@ with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
   conditions$branch_seen <- character()
-  on.exit(conditions$branch_seen <- NULL, add = TRUE)
+  on.exit(rlang::env_poke(conditions, "branch_seen", NULL), add = TRUE)
   tryCatch(
     withCallingHandlers(
       expr,
