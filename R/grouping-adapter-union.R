@@ -1042,7 +1042,8 @@ unwrap_share_ordinary_check <- function(expr) {
 }
 
 # Which summaries are nothing but one Grouping helper, and can leave a grouped
-# dtplyr `j` without changing what the call returns (#1920). Empty when none can.
+# dtplyr `j` without changing what the call returns (#1920), or empty when none
+# can.
 # A summary is kept in `j` when it is unnamed, when its name repeats, when
 # another summary mentions that name, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start

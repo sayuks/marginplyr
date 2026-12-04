@@ -65,7 +65,7 @@ helper_gforce_data <- function() {
   )
 }
 
-test_that("a direct helper summary beside an integer median matches a local frame", {
+test_that("a direct helper beside an integer median matches a local frame", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
   calls <- list(
@@ -121,7 +121,7 @@ test_that("a direct helper summary beside an integer median matches a local fram
   }
 })
 
-test_that("a direct helper summary beside an overflowing integer sum is accepted", {
+test_that("a direct helper beside an overflowing integer sum is accepted", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
   data$big <- c(.Machine$integer.max, 1L, 1L, 1L, 1L)
