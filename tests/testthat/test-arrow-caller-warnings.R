@@ -232,7 +232,7 @@ test_that("Arrow caller warnings follow the caller's verbosity", {
 # computes must not depend on whether the package could read Arrow's warning
 # (#1918): under `"quiet"` the caller's `rlang::warn()` signals nothing, locally
 # and on Arrow alike.
-test_that("a caller's handler of its own rlang warning decides the same value on Arrow", {
+test_that("a caller's own warning handler decides the same value on Arrow", {
   skip_if_suggest_absent("arrow")
   data <- data.frame(k = c("a", "b"), x = c(3, 3))
   offset <- function() {
