@@ -495,7 +495,11 @@ check_observed_label_collision <- function(data,
       names(checks) <- outputs %||% vapply(
         read_cols, safe_name, character(1), USE.NAMES = FALSE
       )
-      dplyr::summarize(source, !!!checks)
+      if (inherits(source, arrow_input_classes())) {
+        arrow_splice_call(quote(dplyr::summarize), source, checks)
+      } else {
+        dplyr::summarize(source, !!!checks)
+      }
     }
   )
   found <- with_sent_query(
@@ -638,13 +642,22 @@ abort_summary_label_collision <- function(bad_cols, bad_labels) {
 
 # Refuse generated label mutations that Arrow would evaluate by collecting.
 # The caller supplies named expressions for one prepared grouping-set branch.
+# Arrow's mutate cannot bind another output after one named `.data`; the
+# outputs are independent, so on Arrow that one is written last (#1916).
 mutate_margin_labels <- function(.data, expressions) {
-  result <- withCallingHandlers(
-    dplyr::mutate(.data, !!!expressions),
-    warning = function(cnd) {
-      if (is_absorbing_backend_warning(cnd, .data)) {
-        abort_absorbed_margin_labels()
-      }
+  if (inherits(.data, arrow_input_classes())) {
+    expressions <- c(
+      expressions[names(expressions) != ".data"],
+      expressions[names(expressions) == ".data"]
+    )
+  }
+  result <- watch_for_absorption(
+    .data,
+    function(cnd) abort_absorbed_margin_labels(),
+    if (inherits(.data, arrow_input_classes())) {
+      arrow_splice_call(quote(dplyr::mutate), .data, expressions)
+    } else {
+      dplyr::mutate(.data, !!!expressions)
     }
   )
   # As in summarize_margin_branch(), a local result catches a missed warning
@@ -653,6 +666,20 @@ mutate_margin_labels <- function(.data, expressions) {
     abort_absorbed_margin_labels()
   }
   result
+}
+
+# Run `verb(data, !!!values)` over an Arrow input. When Arrow absorbs the call
+# it re-evaluates the one it recovered in its own frame, where a local name
+# such as `values` is unbound or a caller's object of that name (#1917). `!!!`
+# stays in the call with the list as its operand, so dplyr still splices it,
+# while the call holds the values. Quasiquoting the whole call would instead
+# meet a name `.data` in `values` with the verb's `.data` formal.
+arrow_splice_call <- function(verb, data, values) {
+  eval(rlang::call2(
+    verb,
+    .data = quote(data),
+    call("!", call("!", call("!", values)))
+  ))
 }
 
 # Generated transformations have no caller summary argument to blame.

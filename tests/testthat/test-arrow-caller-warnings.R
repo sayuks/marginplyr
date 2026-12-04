@@ -162,3 +162,68 @@ test_that("an Arrow caller warning repeated in a branch counts it once", {
   expect_identical(further(data, rollup(k)), 1L)
   expect_identical(further(data, cube(k, h)), 3L)
 })
+
+# Under `"quiet"` the handler scopes rlang's option to a value that signals, so
+# that it can read Arrow's absorption warning, and mutes what that exposes
+# (#1918). A caller's `rlang::warn()` is what `"quiet"` asked to be silent; a
+# base warning is not governed by it.
+test_that("Arrow caller warnings follow the caller's verbosity", {
+  skip_if_suggest_absent("arrow")
+  input <- arrow::Table$create(data.frame(k = "E", x = 1))
+  rlang_offset <- function() {
+    rlang::warn("caller rlang warning", class = "caller_rlang_warning")
+    1
+  }
+  once_offset <- function() {
+    rlang::warn(
+      "caller once warning", .frequency = "once", .frequency_id = "#1918"
+    )
+    1
+  }
+  base_offset <- function() {
+    warning("caller base warning", call. = FALSE)
+    1
+  }
+  failing_offset <- function() stop("caller error", call. = FALSE)
+  delivered <- function(offset, verbosity) {
+    withr::local_options(rlib_warning_verbosity = verbosity)
+    observed <- list()
+    result <- withCallingHandlers(
+      summarize_with_margins(
+        input, total = sum(x) + offset(), .grouping = grouping_set()
+      ),
+      warning = function(cnd) {
+        observed[[length(observed) + 1L]] <<- cnd
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_s3_class(result, "arrow_dplyr_query")
+    expect_identical(getOption("rlib_warning_verbosity"), verbosity)
+    observed
+  }
+
+  expect_length(delivered(rlang_offset, "quiet"), 0L)
+  expect_length(delivered(once_offset, "quiet"), 0L)
+  expect_length(delivered(base_offset, "quiet"), 1L)
+  for (verbosity in c("default", "verbose")) {
+    observed <- delivered(rlang_offset, verbosity)
+    expect_length(observed, 1L)
+    expect_s3_class(observed[[1L]], "caller_rlang_warning")
+    expect_length(delivered(base_offset, verbosity), 1L)
+  }
+
+  # A `.frequency = "once"` warning muted under `"quiet"` is still due once
+  # afterwards: the muting consumed none of its state.
+  expect_length(delivered(once_offset, "default"), 1L)
+
+  withr::local_options(rlib_warning_verbosity = "quiet")
+  # Arrow turns an error in a caller's function into an absorption, so the
+  # call ends in the refusal.
+  expect_error(
+    summarize_with_margins(
+      input, total = sum(x) + failing_offset(), .grouping = grouping_set()
+    ),
+    class = "marginplyr_error"
+  )
+  expect_identical(getOption("rlib_warning_verbosity"), "quiet")
+})

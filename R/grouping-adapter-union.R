@@ -96,16 +96,35 @@ isolate_dtplyr_cached_inputs <- function(step) {
 # Preserve a prepared SQLite input as one relation before anchors and branches
 # reuse it. Compound operands cannot carry an outer LIMIT or ORDER BY. Keep
 # those clauses inside the rendered input, and retain its window-order metadata.
+# An input whose root is a set operation or collapsed SQL and that carries a
+# Boolean-word column is bound too: SQLite renames that column inside the
+# unbound subquery, so a projection of its public name fails (#1927).
 # The caller supplies known column names so creating the relation reads nothing
 # (ADR 0020).
 sqlite_margin_input <- function(.data, backend, data_vars) {
   if (!identical(backend$kind, "sql") ||
-        !inherits(dbplyr::remote_con(.data), "SQLiteConnection") ||
-        (is.null(.data$lazy_query$limit) &&
-           length(.data$lazy_query$order_by) == 0L)) {
+        !inherits(dbplyr::remote_con(.data), "SQLiteConnection")) {
+    return(.data)
+  }
+  if (is.null(.data$lazy_query$limit) &&
+        length(.data$lazy_query$order_by) == 0L &&
+        !(length(sqlite_boolean_columns(data_vars)) > 0L &&
+            sqlite_unbound_subquery_input(.data$lazy_query))) {
     return(.data)
   }
   sql_margin_input_relation(.data, backend, data_vars)
+}
+
+# Whether `query` reads its columns from a set operation or collapsed SQL,
+# through select layers only. A join stops the walk: native dbplyr fails there
+# too (#1927). A raw `sql()` source reports SQLite's renamed column, so it
+# carries no Boolean-word public name and is not reached with one.
+sqlite_unbound_subquery_input <- function(query) {
+  while (inherits(query, "lazy_select_query")) {
+    query <- query$x
+  }
+  inherits(query, c("lazy_union_query", "lazy_set_op_query")) ||
+    (inherits(query, "lazy_base_remote_query") && inherits(query$x, "sql"))
 }
 
 # Render a SQL input with only its known public columns, retaining window-order
@@ -595,6 +614,53 @@ warning_from_arrow <- function() {
   FALSE
 }
 
+# Whether the active warning was emitted by `rlang::warn()`, which delegates
+# signalling to `base::warning()`. Called synchronously from a warning handler.
+warning_via_rlang <- function() {
+  parents <- sys.parents()
+  for (frame in rev(seq_along(parents))) {
+    if (identical(sys.function(frame), base::warning)) {
+      origin <- parents[[frame]]
+      return(origin > 0L && identical(sys.function(origin), rlang::warn))
+    }
+  }
+  FALSE
+}
+
+# Evaluate `code`, which runs a verb on `.data`, so that an absorption is
+# refused before a row is read whatever the caller's `rlib_warning_verbosity`
+# (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
+# absorption warning `cnd`.
+#
+# Arrow signals its absorption warning through `rlang::warn()`, which signals
+# nothing under `"quiet"`, so the handler would have no warning to read. For an
+# Arrow input under that setting the option is scoped to `"verbose"` and every
+# `rlang::warn()` the handler does not refuse is muffled, which is what the
+# caller's setting asked of it. A base `warning()` is delivered as it always
+# was. The scope is entered under suspended interrupts so the option is always
+# restored, and `code` alone is interruptible (`design/architecture.md`, *Exit
+# actions and interrupt suspension*).
+watch_for_absorption <- function(.data, refuse, code) {
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
+  handler <- function(cnd) {
+    if (is_absorbing_backend_warning(cnd, .data)) {
+      refuse(cnd)
+    } else if (quiet && warning_via_rlang()) {
+      rlang::cnd_muffle(cnd)
+    }
+  }
+  if (!quiet) {
+    return(withCallingHandlers(code, warning = handler))
+  }
+  scoped <- function() {
+    old <- options(rlib_warning_verbosity = "verbose")
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(withCallingHandlers(code, warning = handler))
+  }
+  suspendInterrupts(scoped())
+}
+
 # The label Arrow writes an absorbed expression by, reproduced so that the
 # expression marginplyr handed it can be recognised in the warning it rendered.
 # Arrow deparses the expression, keeps the first line, and marks a longer one
@@ -846,15 +912,12 @@ summarize_margin_branch <- function(.data,
     }
     result
   }
-  result <- withCallingHandlers(
-    run_summary(.data),
-    warning = function(cnd) {
-      if (is_absorbing_backend_warning(cnd, .data)) {
-        abort_absorbed_summary(
-          absorbed_summary_labels(cnd, dots, caller_labels)
-        )
-      }
-    }
+  result <- watch_for_absorption(
+    .data,
+    function(cnd) {
+      abort_absorbed_summary(absorbed_summary_labels(cnd, dots, caller_labels))
+    },
+    run_summary(.data)
   )
 
   if (inherits(result, "dtplyr_step")) {

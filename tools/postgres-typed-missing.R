@@ -162,6 +162,64 @@ verify_typed_missing <- function(con) {
                          data.frame(g = double(), set = integer()))
 }
 
+# A row-typed dimension under a text label (#1923): `ROW(NULL, NULL) IS NULL`
+# is true before the label's cast and false after it, so the native adapter's
+# order must read the cast to match the portable adapter's.
+verify_row_typed_order <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS row_typed_order")
+  DBI::dbExecute(con, "DROP TYPE IF EXISTS row_typed_order_comp")
+  DBI::dbExecute(con, "CREATE TYPE row_typed_order_comp AS (a int, b text)")
+  on.exit({
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS row_typed_order")
+    DBI::dbExecute(con, "DROP TYPE IF EXISTS row_typed_order_comp")
+  }, add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE row_typed_order (comp row_typed_order_comp, g int,",
+    "k int, v int)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO row_typed_order VALUES",
+    "(ROW(1,'x'),1,7,1),(ROW(NULL,NULL),1,7,2),(ROW(2,NULL),2,7,4),",
+    "(NULL,2,7,8),(ROW(NULL,NULL),2,7,16)"
+  ))
+  source <- dplyr::tbl(con, "row_typed_order")
+  groupings <- list(
+    rollup_comp = rollup(comp), rollup_g_comp = rollup(g, comp),
+    cube_comp_g = cube(comp, g)
+  )
+  run <- function(grouping, sort, duplicates, ...) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      source, s = sum(.data$v, na.rm = TRUE), .grouping = grouping,
+      .sort = sort, .duplicates = duplicates, ...
+    )))
+  }
+  for (name in names(groupings)) {
+    for (sort in c("last", "first")) {
+      for (by in list(NULL, "k")) {
+        drop <- run(groupings[[name]], sort, "drop", .by = dplyr::all_of(by))
+        keep <- run(groupings[[name]], sort, "keep", .by = dplyr::all_of(by))
+        testthat::expect_equal(drop, keep, info = paste(name, sort, by))
+        # `(,)` is a named value, so it precedes the source NA.
+        first_comp <- drop$comp[!is.na(drop$comp) & drop$comp != "Total"]
+        testthat::expect_true("(,)" %in% first_comp, info = name)
+      }
+    }
+  }
+  # An integer dimension and a missing label keep their order.
+  integer_rows <- run(rollup(g), "last", "drop")
+  testthat::expect_identical(integer_rows$g, c("1", "2", "Total"))
+  unlabelled <- run(rollup(comp), "last", "drop", .margin_label = NULL)
+  testthat::expect_identical(
+    is.na(unlabelled$comp), c(rep(FALSE, 3), TRUE, TRUE)
+  )
+}
+
 con <- DBI::dbConnect(RPostgres::Postgres())
-tryCatch(verify_typed_missing(con), finally = DBI::dbDisconnect(con))
-cat("PostgreSQL typed-missing labels and Parent share keys passed.\n")
+tryCatch(
+  {
+    verify_typed_missing(con)
+    verify_row_typed_order(con)
+  },
+  finally = DBI::dbDisconnect(con)
+)
+cat("PostgreSQL typed-missing labels, Parent share keys and row-typed order passed.\n")

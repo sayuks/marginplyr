@@ -2506,3 +2506,51 @@ test_that("a local Margin order raises no deprecation of its own", {
   expect_identical(deprecations("last"), unordered)
   expect_identical(deprecations("first"), unordered)
 })
+
+# The missingness term of a labelled dimension reads the cast the label
+# projection applies (#1923). Where the cast keeps missingness, as it does for
+# every type DuckDB and SQLite hold, the native and portable adapters and a
+# local frame order the same rows the same way.
+test_that("a labelled dimension orders alike on every adapter", {
+  skip_if_suggest_absent("duckdb", "RSQLite", "DBI")
+  data <- data.frame(
+    g = c(2L, NA, 10L, 2L, 1L, NA), h = c("b", "a", NA, "a", "b", "a"),
+    v = 1:6
+  )
+  run <- function(input, grouping, sort, duplicates, label) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      input, s = sum(.data$v, na.rm = TRUE), .grouping = grouping,
+      .sort = sort, .duplicates = duplicates, .margin_label = label
+    )))
+  }
+  duckdb_con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(duckdb_con, shutdown = TRUE), add = TRUE)
+  sqlite_con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite_con), add = TRUE)
+  remotes <- list(
+    duckdb = dplyr::copy_to(duckdb_con, data, "order_cast", temporary = TRUE),
+    sqlite = dplyr::copy_to(sqlite_con, data, "order_cast", temporary = TRUE)
+  )
+  groupings <- list(
+    rollup = rollup(g, h), cube = cube(h, g), single = rollup(g)
+  )
+  for (name in names(groupings)) {
+    for (sort in c("last", "first")) {
+      for (label in list("Total", NULL)) {
+        info <- paste(name, sort, format(label))
+        expected <- run(data, groupings[[name]], sort, "drop", label)
+        for (backend in names(remotes)) {
+          for (duplicates in c("drop", "keep")) {
+            actual <- run(
+              remotes[[backend]], groupings[[name]], sort, duplicates, label
+            )
+            expect_equal(
+              actual[names(expected)], expected, ignore_attr = TRUE,
+              info = paste(info, backend, duplicates)
+            )
+          }
+        }
+      }
+    }
+  }
+})
