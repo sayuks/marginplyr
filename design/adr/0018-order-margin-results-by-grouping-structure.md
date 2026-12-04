@@ -587,7 +587,7 @@ dimension is the result's own text, as *one identifier produces the order on
 every backend* decides. On a lazy input that text is the backend's cast, and a
 database can group values as equal that cast differently: PostgreSQL `numeric`
 `10`, `10.0` and `10.00`, an interval written `1 day` and `24 hours`, a
-`DOUBLE` `0` and `-0`, an untyped SQLite column holding integer `10` and real
+`DOUBLE` `0` and `-0`, a SQLite column declared without a type holding integer `10` and real
 `10.0`. Their detail rows sort apart, so under `.sort = "last"` or `"first"` a
 subtotal of a dimension that is not the last one can stand between them. The
 key is unchanged and the contiguity sentence gains this condition: it holds

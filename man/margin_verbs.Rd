@@ -120,8 +120,8 @@ so a numeric dimension sorts as text, \code{"10"} before \code{"9"}. Keep its ty
 with \code{.margin_label = NULL}, or make it a factor first. On a lazy input the
 text is the backend's own cast, and values the database groups as one can
 cast to different text: PostgreSQL \code{numeric} \code{10} and \code{10.0}, an interval
-written \verb{1 day} and \verb{24 hours}, a double \code{0} and \code{-0}, or an untyped SQLite
-column holding integer \code{10} and real \code{10.0}. Rows that display differently
+written \verb{1 day} and \verb{24 hours}, a double \code{0} and \code{-0}, or a SQLite
+column declared without a type holding integer \code{10} and real \code{10.0}. Rows that display differently
 sort apart, so a subtotal can stand between the detail rows it summarizes
 rather than directly after all of them, in a dimension that is not the last
 one. \code{.margin_label = NULL} keeps them together, as does a prior
