@@ -40,6 +40,8 @@ Before each push, read the last pushed SHA's finished checks, leaving any
 still running; step 8 marks the pull request ready only once every check on
 its head has finished and passed.
 
-Before step 7 hands the review's findings to the fixer, disposition each as
-*Answering a review* in `design/architecture.md` requires, and hand on the
-dispositioned findings.
+Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
+*Rounds* stops it; step 8 waits for that stop, and for the maintainer's
+decision when the review did not converge. Before each round hands its
+findings to the fixer, disposition each as *Answering a review* in
+`design/architecture.md` requires, and hand on the dispositioned findings.
