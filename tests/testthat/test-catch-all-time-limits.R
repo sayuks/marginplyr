@@ -304,3 +304,22 @@ test_that("a limit reading a template evaluator reaches the caller", {
     template_component_symbols(quote(slow("x")), "slow", list(), NULL)
   )))
 })
+
+# The summary dtplyr is asked to build reads the caller's bindings, so a limit
+# raised by one is the caller's, not a step that cannot be built (#1920).
+test_that("a limit reading a binding in a helper's step reaches the caller", {
+  skip_if_suggest_absent("dtplyr")
+  caller <- rlang::env()
+  makeActiveBinding("offset", function() {
+    expire_time_limit()
+    10
+  }, caller)
+  dots <- rlang::eval_bare(
+    quote(rlang::quos(s = sum(x) + offset, b = grouping_bit(g))), caller
+  )
+  source <- dtplyr::lazy_dt(data.frame(k = 1L, g = "a", x = 1))
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    helpers_stay_distinct_in_j(source, dots, "k")
+  )))
+})

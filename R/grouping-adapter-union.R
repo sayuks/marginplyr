@@ -117,8 +117,9 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 
 # Whether `query` reads its columns from a set operation or collapsed SQL,
 # through select layers only. A join stops the walk: native dbplyr fails there
-# too (#1927). A raw `sql()` source reports SQLite's renamed column, so it
-# carries no Boolean-word public name and is not reached with one.
+# too (#1927). A raw `sql()` source reports SQLite's renamed column, so a
+# Boolean-word public name reaches it only through a `mutate()` or `rename()`
+# above it, which this walk passes through.
 sqlite_unbound_subquery_input <- function(query) {
   while (inherits(query, "lazy_select_query")) {
     query <- query$x
@@ -614,47 +615,53 @@ warning_from_arrow <- function() {
   FALSE
 }
 
-# Run `run()`, which evaluates a verb on `.data`, so that an absorption is
+# Whether the active warning was emitted by `rlang::warn()`, which delegates
+# signalling to `base::warning()`. Called synchronously from a warning handler.
+warning_via_rlang <- function() {
+  parents <- sys.parents()
+  for (frame in rev(seq_along(parents))) {
+    if (identical(sys.function(frame), base::warning)) {
+      origin <- parents[[frame]]
+      return(origin > 0L && identical(sys.function(origin), rlang::warn))
+    }
+  }
+  FALSE
+}
+
+# Run `run()`, which evaluates a verb on `.data` once, so that an absorption is
 # refused before a row is read whatever the caller's `rlib_warning_verbosity`
 # (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
 # absorption warning `cnd`.
 #
 # Arrow signals its absorption warning through `rlang::warn()`, which signals
 # nothing under `"quiet"`, so the handler would have no warning to read. For an
-# Arrow input under that setting `run()` is first evaluated once as a probe with
-# the option scoped to `"verbose"`, and its result is discarded: the probe is
-# refused at the warning, before Arrow collects, and every other warning it
-# raises is muffled. The evaluation whose result is returned runs under the
-# caller's setting, so caller code in it sees what the caller asked for. A
-# probe's error other than a Package condition is left to that evaluation. The
+# Arrow input under that setting the option is scoped to `"verbose"` for the
+# evaluation and the handler muffles every `rlang::warn()` it does not refuse.
+# Caller code inside the evaluation therefore runs under `"verbose"`, and a
+# handler of its own sees warnings `"quiet"` would have withheld; the ADR
+# records that cost. A base `warning()` is delivered as it always was. The
 # scope is entered under suspended interrupts so the option is always restored,
 # and `run()` alone is interruptible (`design/architecture.md`, *Exit actions
 # and interrupt suspension*).
 watch_for_absorption <- function(.data, refuse, run) {
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
   handler <- function(cnd) {
     if (is_absorbing_backend_warning(cnd, .data)) {
       refuse(cnd)
+    } else if (quiet && warning_via_rlang()) {
+      rlang::cnd_muffle(cnd)
     }
   }
-  quiet <- inherits(.data, arrow_input_classes()) &&
-    identical(getOption("rlib_warning_verbosity"), "quiet")
-  if (quiet) {
-    probe <- function() {
-      old <- options(rlib_warning_verbosity = "verbose")
-      on.exit(options(old), add = TRUE)
-      allowInterrupts(withCallingHandlers(
-        tryCatch(run(), error = function(cnd) {
-          if (inherits(cnd, "marginplyr_error")) stop(cnd)
-        }),
-        warning = function(cnd) {
-          handler(cnd)
-          rlang::cnd_muffle(cnd)
-        }
-      ))
-    }
-    suspendInterrupts(probe())
+  if (!quiet) {
+    return(withCallingHandlers(run(), warning = handler))
   }
-  withCallingHandlers(run(), warning = handler)
+  scoped <- function() {
+    old <- options(rlib_warning_verbosity = "verbose")
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(withCallingHandlers(run(), warning = handler))
+  }
+  suspendInterrupts(scoped())
 }
 
 # The label Arrow writes an absorbed expression by, reproduced so that the
@@ -800,7 +807,9 @@ abort_absorbed_summary <- function(labels) {
 # whole `j` out of GForce into per-group base R, which refuses an integer
 # `median()` over groups of odd and even size and drops a native label (#1920).
 # A marked summary is assigned after the grouped summary instead, as the
-# occurrence identifier is, and the columns are put back in the caller's order.
+# occurrence identifier is, and the columns are put back in the caller's order,
+# when `helpers_stay_distinct_in_j()` answers `TRUE` for the call. When it
+# answers `FALSE` the marks are dropped and every summary stays in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
@@ -1146,13 +1155,13 @@ direct_helper_outputs <- function(dots) {
 # dtplyr sees them: the first is refused by `summarise()` itself, and the
 # second leaves one name twice in `j`. A step that cannot be built, or whose
 # `j` is not a named call, answers `FALSE`, which leaves the helper in `j` for
-# the branch's own build to refuse or accept as before.
+# the branch's own build to refuse or accept.
 helpers_stay_distinct_in_j <- function(.data, dots, .by) {
   step <- tryCatch(
     suppressWarnings(suppressMessages(rlang::inject(
       dplyr::summarize(.data, !!!dots, .by = dplyr::all_of(!!.by))
     ))),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
   rlang::is_call(j) && !is.null(names(j)) && !anyDuplicated(names(j)[-1L])
