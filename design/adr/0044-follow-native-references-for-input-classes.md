@@ -236,3 +236,21 @@ attribute-geometry relation of a two-geometry result after
 function is not routed through the frame. Where a geometry summary stands and
 what the relation holds are decided elsewhere (#1925, #1926). Refusing two
 geometry columns was rejected: it would refuse calls that work.
+
+## Amendment: a geometry summary's position follows sf (#1925)
+
+`summarize_with_margins()` documents its summaries "in the order written". On an
+sf input an explicit geometry summary followed by other summaries comes back
+last once two or more grouping sets are combined, and for any set on a
+data-frame-backed sf input. The reference moves it: sf's `vec_rbind()` method,
+reached by the combination, and `summarise(.by = )` on a data-frame-backed sf
+place the `sfc` column last, and the combined result is `identical()` to
+`bind_rows()` of the native per-set results. This amendment takes that
+position as the reference and the help page promises neither position for a
+geometry summary.
+
+Restoring the written order was not adopted: it would depart from the native
+reference and change the single-set data-frame-backed result, which equals
+native today. Accepted cost: a call with a share keeps the written order,
+because the share path restores its outputs' order afterwards, so the two paths
+differ and the help page says so.

@@ -579,3 +579,29 @@ and its remedies. Ending the Arrow order with
 re-expanded sorted result would sort inside every branch, and the collected
 order would rest on Arrow keeping a nested `OrderBy`'s order through an outer
 projection, which no Arrow text promises.
+
+## Amendment: values a database groups as equal sort apart by their text (#1922)
+
+Under a non-missing `.margin_label` the key's value term for a non-character
+dimension is the result's own text, as *one identifier produces the order on
+every backend* decides. On a lazy input that text is the backend's cast, and a
+database can group values as equal that cast differently: PostgreSQL `numeric`
+`10`, `10.0` and `10.00`, an interval written `1 day` and `24 hours`, a
+`DOUBLE` `0` and `-0`, a SQLite column declared without a type holding integer `10` and real
+`10.0`. Their detail rows sort apart, so under `.sort = "last"` or `"first"` a
+subtotal of a dimension that is not the last one can stand between them. The
+key is unchanged and the contiguity sentence gains this condition: it holds
+wherever group identity and displayed text coincide.
+
+Every code remedy gives up something this decision keeps. A group-identity
+term adds a window over the aggregate and an internal column to every sorted
+labelled dimension, and needs a second mechanism in the `UNION ALL` adapter,
+where the cast is inside each arm; "a Margin order never costs the native
+plan" would no longer hold. Ordering by the pre-label value is what *one
+identifier produces the order on every backend* withdrew. Rewriting each row to
+one representative text changes displayed values against "the text is the
+backend's own cast". None was replayed inside the package. The mismatched text
+itself is the backend's and is visible under `.sort = "none"` too.
+
+A caller who needs adjacency keeps the type with `.margin_label = NULL`, or
+gives equal values one text with `mutate()` first. No rendered SQL changes.

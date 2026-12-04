@@ -123,16 +123,21 @@ nothing else; see \emph{\link[=margin_verbs]{Option arguments}} in \link{margin_
 \code{"none"} leaves row order unspecified. \code{"last"} places each margin row
 after the rows it summarizes and \code{"first"} before them, within each fixed
 \code{.by} key, with missing values last. Under a non-missing
-\code{.margin_label} a numeric dimension sorts as text; \code{.margin_label = NULL}
-or a factor keeps numeric order. See \emph{\link[=margin_verbs]{Margin order}} in
-\link{margin_verbs}.}
+\code{.margin_label} a non-character dimension sorts as its displayed text, so
+a numeric dimension sorts as text; values a database groups as equal can
+display differently there, and sort apart from their margin row.
+\code{.margin_label = NULL} or a factor keeps the type's order, and
+\code{\link[dplyr:mutate]{dplyr::mutate()}} can give the column one text first. See
+\emph{\link[=margin_verbs]{Margin order}} in \link{margin_verbs}.}
 }
 \value{
 An ungrouped data frame, or a lazy table when \code{.data} is lazy,
 with one row per group per grouping set. Its columns are the fixed \code{.by}
 keys, then the Margin dimensions, then \code{.id} when supplied, then the
-summaries in the order written. Its class follows \code{\link[dplyr:summarize]{dplyr::summarize()}},
-except for the leading class described in \emph{SQLite materialization}; see
+summaries in the order written, except that on an sf input a geometry
+summary's position follows sf and is not promised; see \emph{\link[=margin_verbs]{Result metadata}} in \link{margin_verbs}. Its class follows
+\code{\link[dplyr:summarize]{dplyr::summarize()}}, except for the leading class described in
+\emph{SQLite materialization}; see
 \emph{\link[=margin_verbs]{Result metadata}} in \link{margin_verbs}. On zero-row input,
 the Grand total set still gives one row when there is no fixed \code{.by} key,
 as \code{\link[dplyr:summarize]{dplyr::summarize()}} does without groups; every other grouping set,
