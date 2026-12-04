@@ -209,7 +209,9 @@ verify_row_typed_order <- function(con) {
   integer_rows <- run(rollup(g), "last", "drop")
   testthat::expect_identical(integer_rows$g, c("1", "2", "Total"))
   unlabelled <- run(rollup(comp), "last", "drop", .margin_label = NULL)
-  testthat::expect_identical(is.na(unlabelled$comp), c(rep(FALSE, 3), TRUE, TRUE))
+  testthat::expect_identical(
+    is.na(unlabelled$comp), c(rep(FALSE, 3), TRUE, TRUE)
+  )
 }
 
 con <- DBI::dbConnect(RPostgres::Postgres())

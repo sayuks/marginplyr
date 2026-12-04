@@ -801,7 +801,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
             check_share_source = check_share_source
           ),
           sort_id = margin_summary_stage_sort_id(staged_result),
-          cast_dimensions = margin_summary_stage_cast_dimensions(
+          cast_dimensions = margin_stage_cast_dimensions(
             staged_result
           ),
           # sf moves active summary geometry behind scalar outputs. The
@@ -828,7 +828,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
       new_margin_execution(
         margin_summary_stage_result(staged_result),
         sort_id = margin_summary_stage_sort_id(staged_result),
-        cast_dimensions = margin_summary_stage_cast_dimensions(staged_result),
+        cast_dimensions = margin_stage_cast_dimensions(staged_result),
         declared_types = declared_id
       )
     },
@@ -1183,7 +1183,7 @@ margin_summary_stage_sort_id <- function(staged_result) {
   staged_result$sort_id
 }
 
-margin_summary_stage_cast_dimensions <- function(staged_result) {
+margin_stage_cast_dimensions <- function(staged_result) {
   check_margin_summary_stage(staged_result)
   staged_result$cast_dimensions
 }

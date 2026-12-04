@@ -55,7 +55,7 @@ test_that("PostgreSQL Parent keys retain types behind character displays", {
 # carries the ORDER BY, where a name inside an expression resolves to the FROM
 # column (#1923). Only a missingness term over the cast reads what the result
 # column displays.
-test_that("PostgreSQL native order reads a labelled dimension's cast missingness", {
+test_that("PostgreSQL native order reads a labelled cast missingness", {
   source <- dbplyr::lazy_frame(
     g = 1L, h = "a", k = 1L, value = 1, con = dbplyr::simulate_postgres()
   )
