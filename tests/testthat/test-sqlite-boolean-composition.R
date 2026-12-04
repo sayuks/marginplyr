@@ -253,3 +253,40 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
     DBI::dbDisconnect(con)
   }
 })
+
+# An expansion over these inputs worked before #1927 and renders other SQL now;
+# its rows are what has to stay.
+test_that("SQLite expansions over set-operation inputs keep their rows beside a Boolean-word column", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  inputs <- list(
+    union_all = function(t) dplyr::union_all(t, t),
+    union = function(t) dplyr::union(t, t),
+    intersect = function(t) dplyr::intersect(t, t),
+    collapse = function(t) dplyr::collapse(t),
+    filtered = function(t) dplyr::filter(dplyr::union_all(t, t), v > 0L)
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  boolean <- facts
+  names(boolean)[4L] <- "TRUE"
+  DBI::dbWriteTable(con, "boolean_facts", boolean)
+  DBI::dbWriteTable(con, "plain_facts", facts)
+  for (input in names(inputs)) {
+    for (sort in c("none", "last")) {
+      expand <- function(table) {
+        dplyr::collect(expand_with_margins(
+          inputs[[input]](dplyr::tbl(con, table)),
+          .grouping = rollup(g, h), .sort = sort
+        ))
+      }
+      plain <- expand("plain_facts")
+      boolean <- expand("boolean_facts")
+      names(boolean)[names(boolean) == "TRUE"] <- "word"
+      info <- paste(input, sort)
+      expect_gt(nrow(plain), nrow(facts))
+      expect_equal(boolean[names(plain)], plain, info = info)
+    }
+  }
+})
