@@ -260,7 +260,9 @@ test_that("two geometry fixed keys summarise as native sets combine", {
   for (tibble_backed in c(TRUE, FALSE)) {
     input <- two_geometry_source(tibble_backed)
     for (keys in list(c("pt", "geometry"), c("geometry", "pt"))) {
-      by_set <- dplyr::summarise(input, n = sum(v), .by = dplyr::all_of(c(keys, "g")))
+      by_set <- dplyr::summarise(
+        input, n = sum(v), .by = dplyr::all_of(c(keys, "g"))
+      )
       grand <- dplyr::summarise(input, n = sum(v), .by = dplyr::all_of(keys))
       grand <- dplyr::mutate(grand, g = "Total")
       expected <- dplyr::bind_rows(by_set, grand)

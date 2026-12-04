@@ -375,7 +375,7 @@ test_that("unnamed summaries retain sf geometry and share expression order", {
   }
 })
 
-test_that("a share beside two geometry summaries is aliased without sf's methods", {
+test_that("a share beside two geometry summaries is aliased on the frame", {
   skip_if_suggest_absent("sf")
   source <- sf::st_sf(
     g = c("a", "a", "b"), v = c(1, 2, 4),
