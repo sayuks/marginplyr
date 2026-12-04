@@ -624,7 +624,15 @@ abort_summary_label_collision <- function(bad_cols, bad_labels) {
 
 # Refuse generated label mutations that Arrow would evaluate by collecting.
 # The caller supplies named expressions for one prepared grouping-set branch.
+# Arrow's mutate cannot bind another output after one named `.data`; the
+# outputs are independent, so on Arrow that one is written last (#1916).
 mutate_margin_labels <- function(.data, expressions) {
+  if (inherits(.data, arrow_input_classes())) {
+    expressions <- c(
+      expressions[names(expressions) != ".data"],
+      expressions[names(expressions) == ".data"]
+    )
+  }
   result <- withCallingHandlers(
     dplyr::mutate(.data, !!!expressions),
     warning = function(cnd) {
