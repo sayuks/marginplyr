@@ -204,17 +204,18 @@ test_that("SQLite summaries over set-operation inputs keep an unreferenced Boole
     collapse = function(t) dplyr::collapse(t),
     filtered = function(t) dplyr::filter(dplyr::union_all(t, t), v > 0L)
   )
+  # The collected value and the number of statements sent while collecting it.
   count_statements <- function(code) {
     count <- 0L
     send <- DBI::dbSendQuery
-    testthat::with_mocked_bindings(
-      force(code), .package = "DBI",
+    value <- testthat::with_mocked_bindings(
+      code, .package = "DBI",
       dbSendQuery = function(...) {
         count <<- count + 1L
         send(...)
       }
     )
-    count
+    list(value = value, count = count)
   }
   for (word in c("TRUE", "fAlSe")) {
     con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -235,10 +236,11 @@ test_that("SQLite summaries over set-operation inputs keep an unreferenced Boole
           plain <- summarise("plain_facts")
           boolean <- summarise("boolean_facts")
           expected <- dplyr::collect(plain)
-          collected <- NULL
-          statements <- count_statements(collected <- dplyr::collect(boolean))
-          expect_identical(statements,
-                           count_statements(dplyr::collect(plain)), info = info)
+          sent <- count_statements(dplyr::collect(boolean))
+          collected <- sent$value
+          expect_identical(sent$count,
+                           count_statements(dplyr::collect(plain))$count,
+                           info = info)
           expect_identical(names(collected), names(expected), info = info)
           expect_equal(dplyr::arrange(collected, g, h),
                        dplyr::arrange(expected, g, h), info = info)
