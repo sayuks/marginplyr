@@ -614,6 +614,53 @@ warning_from_arrow <- function() {
   FALSE
 }
 
+# Whether the active warning was emitted by `rlang::warn()`, which delegates
+# signalling to `base::warning()`. Called synchronously from a warning handler.
+warning_via_rlang <- function() {
+  parents <- sys.parents()
+  for (frame in rev(seq_along(parents))) {
+    if (identical(sys.function(frame), base::warning)) {
+      origin <- parents[[frame]]
+      return(origin > 0L && identical(sys.function(origin), rlang::warn))
+    }
+  }
+  FALSE
+}
+
+# Evaluate `code`, which runs a verb on `.data`, so that an absorption is
+# refused before a row is read whatever the caller's `rlib_warning_verbosity`
+# (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
+# absorption warning `cnd`.
+#
+# Arrow signals its absorption warning through `rlang::warn()`, which signals
+# nothing under `"quiet"`, so the handler would have no warning to read. For an
+# Arrow input under that setting the option is scoped to `"verbose"` and every
+# `rlang::warn()` the handler does not refuse is muffled, which is what the
+# caller's setting asked of it. A base `warning()` is delivered as it always
+# was. The scope is entered under suspended interrupts so the option is always
+# restored, and `code` alone is interruptible (`design/architecture.md`, *Exit
+# actions and interrupt suspension*).
+watch_for_absorption <- function(.data, refuse, code) {
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
+  handler <- function(cnd) {
+    if (is_absorbing_backend_warning(cnd, .data)) {
+      refuse(cnd)
+    } else if (quiet && warning_via_rlang()) {
+      rlang::cnd_muffle(cnd)
+    }
+  }
+  if (!quiet) {
+    return(withCallingHandlers(code, warning = handler))
+  }
+  scoped <- function() {
+    old <- options(rlib_warning_verbosity = "verbose")
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(withCallingHandlers(code, warning = handler))
+  }
+  suspendInterrupts(scoped())
+}
+
 # The label Arrow writes an absorbed expression by, reproduced so that the
 # expression marginplyr handed it can be recognised in the warning it rendered.
 # Arrow deparses the expression, keeps the first line, and marks a longer one
@@ -865,15 +912,12 @@ summarize_margin_branch <- function(.data,
     }
     result
   }
-  result <- withCallingHandlers(
-    run_summary(.data),
-    warning = function(cnd) {
-      if (is_absorbing_backend_warning(cnd, .data)) {
-        abort_absorbed_summary(
-          absorbed_summary_labels(cnd, dots, caller_labels)
-        )
-      }
-    }
+  result <- watch_for_absorption(
+    .data,
+    function(cnd) {
+      abort_absorbed_summary(absorbed_summary_labels(cnd, dots, caller_labels))
+    },
+    run_summary(.data)
   )
 
   if (inherits(result, "dtplyr_step")) {
