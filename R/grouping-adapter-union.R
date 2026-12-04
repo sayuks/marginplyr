@@ -1130,6 +1130,90 @@ direct_helper_outputs <- function(dots) {
   if (!any(direct) || all(direct)) logical() else direct
 }
 
+# What a grouping set's SQL branch reads for a grouping key the caller names
+# outside an aggregate, so that it agrees with the native adapter, whose one
+# `GROUP BY GROUPING SETS` select list gives such a read the group's key where
+# the set holds it and NULL where it omits it (#1930). `select` is the branch's
+# translated summary rows: dbplyr has already resolved `.data$k`, `across()`
+# and local variables to bare column symbols and constants there, so a symbol
+# naming a grouping variable is a read of that column. The branch groups by
+# the private copies in `key_names`, which leaves the caller's own column
+# ungrouped.
+#
+# A call decides the context of everything beneath it, against the
+# connection's own `dbplyr::sql_translation()` as ADR 0009's *Grouping helper
+# inside an aggregate* amendment reads it: an aggregate or window function is
+# one, a plain scalar is another, and a spelling the dialect does not
+# translate is a third, which may be an aggregate. A held key is read from its
+# private copy, which holds the same values row by row, unless an aggregate
+# is above it, where the source column stays and agrees with the native
+# adapter. An omitted dimension reads the typed missing value the expansion
+# writes (`prototypes`, else `NA`), and only where every call above it is a
+# plain scalar, because a missing value inside an aggregate or an unknown call
+# would silently change what that call computes. The read it leaves is the one
+# the database refuses, or on SQLite answers an arbitrary row's.
+#
+# `skip` names the rows the adapter owns, which are never rewritten.
+resolve_sql_key_reads <- function(select,
+                                  key_names,
+                                  grouping_set,
+                                  prototypes,
+                                  con,
+                                  skip = character()) {
+  group_vars <- names(key_names)
+  translation <- dbplyr::sql_translation(con)
+  # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
+  # strongest context above a read matters, so a state is the largest seen.
+  call_context <- function(expr) {
+    name <- static_call_name(expr)
+    if (is.null(name)) {
+      return(1L)
+    }
+    if (exists(name, envir = translation$aggregate, inherits = FALSE) ||
+          exists(name, envir = translation$window, inherits = FALSE)) {
+      return(2L)
+    }
+    if (exists(name, envir = translation$scalar, inherits = FALSE)) 0L else 1L
+  }
+  read <- function(name, context) {
+    if (name %in% grouping_set) {
+      if (context < 2L) rlang::sym(key_names[[name]]) else NULL
+    } else if (context == 0L) {
+      value <- prototypes[[name]]
+      if (is.null(value)) NA else value
+    }
+  }
+  rewrite <- function(expr) {
+    rewrite_language(expr, function(node, context) {
+      if (is_name_part(node)) {
+        name <- rlang::as_string(node)
+        replacement <- if (name %in% group_vars) read(name, context)
+        return(list(value = replacement %||% node))
+      }
+      if (!rlang::is_call(node)) {
+        return(list(value = node))
+      }
+      context <- max(context, call_context(node))
+      list(
+        map = function(rewrite_part) {
+          map_call_parts(node, function(part, index) {
+            rewrite_part(part, context)
+          })
+        },
+        finish = identity
+      )
+    }, state = 0L)
+  }
+  for (index in which(!select$name %in% skip)) {
+    expr <- select$expr[[index]]
+    if ((is.call(expr) || is.symbol(expr)) &&
+          any(all.names(expr) %in% group_vars)) {
+      select$expr[[index]] <- rewrite(expr)
+    }
+  }
+  select
+}
+
 # This is the one function in the package that evaluates the caller's own
 # summary expressions more than once, so it is the one that can report an
 # External condition once per grouping set and in names the caller never wrote:
@@ -1356,6 +1440,14 @@ summarize_margin_union <- function(.data,
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)
         )
+
+        if (backend$is_sql && length(group_vars) > 0L) {
+          result$lazy_query$select <- resolve_sql_key_reads(
+            result$lazy_query$select, key_names, grouping_set,
+            column_info$prototypes, dbplyr::remote_con(result),
+            skip = c(unname(key_names), placeholder)
+          )
+        }
 
         if (length(summaries$sql_share_sources) > 0L) {
           result$lazy_query$select <- guard_sql_share_projections(
