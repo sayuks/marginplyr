@@ -102,7 +102,9 @@
 #' @return An ungrouped data frame, or a lazy table when `.data` is lazy,
 #'   with one row per group per grouping set. Its columns are the fixed `.by`
 #'   keys, then the Margin dimensions, then `.id` when supplied, then the
-#'   summaries in the order written. Its class follows [dplyr::summarize()],
+#'   summaries in the order written, except that on an sf input a geometry
+#'   summary's position follows sf and is not promised; see *[Result
+#'   metadata][margin_verbs]* in [margin_verbs]. Its class follows [dplyr::summarize()],
 #'   except for the leading class described in *SQLite materialization*; see
 #'   *[Result metadata][margin_verbs]* in [margin_verbs]. On zero-row input,
 #'   the Grand total set still gives one row when there is no fixed `.by` key,
