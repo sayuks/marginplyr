@@ -156,7 +156,7 @@ test_that("only a direct helper beside another summary leaves the grouped j", {
   ), "b"))
 })
 
-test_that("a direct helper among unnamed summaries keeps the caller's column order", {
+test_that("a direct helper among unnamed summaries keeps column order", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
   data$j <- c(2L, 1L, 5L, 3L, 8L)
