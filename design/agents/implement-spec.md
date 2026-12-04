@@ -41,7 +41,8 @@ still running; step 8 marks the pull request ready only once every check on
 its head has finished and passed.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
-*Rounds* stops it; step 8 waits for that stop, and for the maintainer's
-decision when the review did not converge. Before each round hands its
-findings to the fixer, disposition each as *Answering a review* in
-`design/architecture.md` requires, and hand on the dispositioned findings.
+*Rounds* stops it; step 8 waits for that stop, and when the review did not
+converge, for the maintainer to choose merging as it stands. Before each
+round hands its findings to the fixer, disposition each as *Answering a
+review* in `design/architecture.md` requires, and hand on the dispositioned
+findings.
