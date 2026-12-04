@@ -259,8 +259,11 @@ test_that("an absorbed collision check does not leak its internal variable", {
   skip_if_suggest_absent("arrow")
   inputs <- absorbing_arrow_inputs(data.frame(a = c("x", "y"), b = c("y", "z")))
   local_untranslated_arrow_cast()
+  # A caller's object under the name the check's list is bound to must not be
+  # evaluated in its place.
   withr::defer(rm("checks", envir = globalenv()))
-  assign("checks", list(), envir = globalenv())
+  assign("checks", list(n = quote(stop("caller object read"))),
+         envir = globalenv())
   for (shape in c("table", "record_batch")) {
     for (summary in c(FALSE, TRUE)) {
       info <- paste(shape, summary)
@@ -284,6 +287,42 @@ test_that("an absorbed collision check does not leak its internal variable", {
       expect_match(conditionMessage(raised),
                    "Arrow cannot evaluate this Margin label transformation",
                    fixed = TRUE, info = info)
+    }
+  }
+})
+
+# The check also reaches its answer on the call it holds by value when Arrow
+# translates it (#1917): a label equal to an observed value is still refused,
+# beside a caller's object of the name the check's list is bound to.
+test_that("an Arrow collision check finds a label that equals a value", {
+  skip_if_suggest_absent("arrow")
+  inputs <- absorbing_arrow_inputs(data.frame(a = c("x", "y"), b = c("y", "z")))
+  withr::defer(rm("checks", envir = globalenv()))
+  assign("checks", list(n = quote(stop("caller object read"))),
+         envir = globalenv())
+  for (shape in c("table", "record_batch")) {
+    for (summary in c(FALSE, TRUE)) {
+      info <- paste(shape, summary)
+      raised <- if (summary) {
+        expect_error(
+          summarize_with_margins(
+            inputs[[shape]], n = dplyr::n(), .grouping = rollup(a, b),
+            .margin_label = "x", .check_margin_label = TRUE
+          ),
+          class = "marginplyr_error"
+        )
+      } else {
+        expect_error(
+          expand_with_margins(
+            inputs[[shape]], .grouping = rollup(a, b), .margin_label = "x",
+            .check_margin_label = TRUE
+          ),
+          class = "marginplyr_error"
+        )
+      }
+      expect_match(conditionMessage(raised),
+                   "\"x\" is already present in grouping column:\n.*`a`",
+                   info = info)
     }
   }
 })
