@@ -793,14 +793,25 @@ summarize_margin_branch <- function(.data,
       groups <- "drop"
     }
     data_prefixes <- c(".", ".d", ".da", ".dat", ".data")
-    if (!inherits(summary_input, arrow_input_classes()) ||
-          any(names(summarize_dots) %in% data_prefixes)) {
+    arrow_input <- inherits(summary_input, arrow_input_classes())
+    if (!arrow_input) {
       result <- dplyr::summarize(
         .data = summary_input,
         !!!summarize_dots,
         .by = !!summary_by,
         .groups = groups
       )
+    } else if (any(names(summarize_dots) %in% data_prefixes)) {
+      # `!!!` stays in the call with the list as its operand, so dplyr still
+      # splices the summaries as dynamic dots, while the call Arrow recovers
+      # holds every value it re-evaluates.
+      result <- eval(rlang::call2(
+        quote(dplyr::summarize),
+        .data = quote(summary_input),
+        call("!", call("!", call("!", summarize_dots))),
+        .by = summary_by,
+        .groups = groups
+      ))
     } else {
       unquoted_dots <- lapply(summarize_dots, function(dot) {
         call("!", call("!", dot))
