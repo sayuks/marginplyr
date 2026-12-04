@@ -186,6 +186,28 @@ test_that("a helper beside an empty across() keeps every grouping set's rows", {
   }
 })
 
+# The step dtplyr builds from a branch's summaries reads the caller's bindings,
+# so a limit raised by one is the caller's, and a handler that read it as its
+# own answer would return a result instead (#1920).
+test_that("a limit reading a binding in a helper's step reaches the caller", {
+  skip_if_suggest_absent("dtplyr")
+  caller <- rlang::env()
+  makeActiveBinding("offset", function() {
+    expire_time_limit()
+    10
+  }, caller)
+  caller$source <- dtplyr::lazy_dt(
+    data.frame(k = c(1L, 1L), g = c("a", "b"), x = c(1, 2))
+  )
+
+  expect_true(is_time_limit_error(catch_time_limited(
+    rlang::eval_bare(quote(dplyr::collect(summarize_with_margins(
+      source, s = sum(x) + offset, b = grouping_bit(g), .by = k,
+      .grouping = rollup(g)
+    ))), caller)
+  )))
+})
+
 # What a helper's name can reach beyond a bare symbol: a string subscript, and
 # an `across()` that names its output after it. Leaving the helper in `j`, as
 # before #1920, keeps whatever dtplyr does with such a call, which is to refuse
