@@ -1220,6 +1220,66 @@ test_that("native optimization reads a qualified foreign scalar as written", {
   }
 })
 
+test_that("a bare dplyr first or last beside a share keeps native evaluation", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_options(list(datatable.optimize = 2L))
+  source <- tibble::tibble(
+    g = c("a", "a", "b", "b", "b"), i = c(1L, 2L, 3L, 4L, 6L),
+    v = structure(c(1, 2, 1, 3, 5), label = "Value")
+  )
+  for (fun in c("first", "last")) {
+    input <- dtplyr::lazy_dt(source)
+    # The binding a session has with dplyr attached and data.table not.
+    input$env <- rlang::env(input$env, !!fun := getExportedValue("dplyr", fun))
+    for (share in list(quote(share_of_total(s)), quote(share_of_parent(s)))) {
+      run <- function(data, value) {
+        summarize_with_margins(
+          data, m = median(i), f = !!value, s = sum(v), sh = !!share,
+          .grouping = rollup(g)
+        )
+      }
+      actual <- dplyr::collect(run(input, rlang::call2(fun, quote(i))))
+      expected <- run(source, rlang::call2(fun, quote(i), .ns = "dplyr"))
+      expect_identical(actual$m, expected$m, info = fun)
+      expect_identical(actual$f, expected$f, info = fun)
+      expect_identical(actual$sh, expected$sh, info = fun)
+      expect_identical(attr(actual$s, "label"), "Value", info = fun)
+    }
+  }
+})
+
+test_that("a bare dplyr first as a share source is still refused", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_options(list(datatable.optimize = 2L))
+  input <- dtplyr::lazy_dt(
+    tibble::tibble(g = c("a", "a", "b"), x = c("p", "q", "r"))
+  )
+  input$env <- rlang::env(
+    input$env, first = getExportedValue("dplyr", "first")
+  )
+  result <- summarize_with_margins(
+    input, s = first(x), share = share_of_total(s), .grouping = rollup(g)
+  )
+  error <- tryCatch(dplyr::collect(result), error = identity)
+  expect_s3_class(error, "marginplyr_error")
+  expect_match(conditionMessage(error), "Detected type character", fixed = TRUE)
+})
+
+test_that("a rebound first beside a share keeps the checked evaluation", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_options(list(datatable.optimize = 2L))
+  input <- dtplyr::lazy_dt(
+    tibble::tibble(g = c("a", "a", "b"), x = c(1, 2, 4))
+  )
+  input$env <- rlang::env(input$env, first = function(x) -x[[1L]])
+  result <- summarize_with_margins(
+    input, f = first(x), s = sum(x), share = share_of_total(s),
+    .grouping = rollup(g)
+  )
+  # GForce would return the group's first value, not the rebound function's.
+  expect_identical(dplyr::collect(result)$f, c(-1, -4, -1))
+})
+
 test_that("a visible numeric mean method keeps the checked share source", {
   skip_if_suggest_absent("dtplyr")
   withr::local_options(list(datatable.optimize = 2L))
