@@ -54,3 +54,104 @@ test_that("dtplyr refuses summaries with no common type across sets", {
     class = "marginplyr_error"
   )
 })
+
+# A summary that is only a Grouping helper is assigned after the grouped
+# summary, so the call's other summaries keep data.table's GForce path (#1920).
+helper_gforce_data <- function() {
+  data.frame(
+    g = c("a", "a", "b", "b", "b"),
+    k = c("x", "y", "x", "x", "y"),
+    i = c(1L, 2L, 3L, 4L, 6L)
+  )
+}
+
+test_that("a direct helper beside an integer median matches a local frame", {
+  skip_if_suggest_absent("dtplyr")
+  data <- helper_gforce_data()
+  calls <- list(
+    rollup = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = rollup(g)
+    )),
+    id = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_id(g, k), .grouping = rollup(g, k)
+    )),
+    first = quote(summarize_with_margins(
+      input, b = grouping_bit(g), m = median(i), .grouping = rollup(g)
+    )),
+    cube = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = cube(g, k)
+    )),
+    set_id = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = rollup(g),
+      .id = "set"
+    )),
+    by = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(k), .by = g,
+      .grouping = rollup(k)
+    )),
+    keep = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = rollup(g),
+      .duplicates = "keep"
+    )),
+    sort_first = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = rollup(g),
+      .sort = "first"
+    )),
+    no_label = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), .grouping = rollup(g),
+      .margin_label = NULL
+    )),
+    share_total = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), p = share_of_total(m),
+      .grouping = rollup(g)
+    )),
+    share_parent = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), p = share_of_parent(m),
+      .grouping = rollup(g)
+    ))
+  )
+  for (name in names(calls)) {
+    local_frame <- eval(calls[[name]], list(input = data))
+    result <- dplyr::collect(
+      eval(calls[[name]], list(input = dtplyr::lazy_dt(data)))
+    )
+    expect_identical(
+      dplyr::as_tibble(result), dplyr::as_tibble(local_frame), info = name
+    )
+  }
+})
+
+test_that("a direct helper beside an overflowing integer sum is accepted", {
+  skip_if_suggest_absent("dtplyr")
+  data <- helper_gforce_data()
+  data$big <- c(.Machine$integer.max, 1L, 1L, 1L, 1L)
+  # data.table coerces the overflowing group with a warning of its own.
+  result <- suppressWarnings(dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), s = sum(big), b = grouping_bit(g),
+    .grouping = rollup(g)
+  )))
+  expect_identical(result$s, c(2147483648, 3, 2147483651))
+  expect_identical(result$b, c(0L, 0L, 1L))
+})
+
+test_that("only a direct helper beside another summary leaves the grouped j", {
+  skip_if_suggest_absent("dtplyr")
+  input <- dtplyr::lazy_dt(helper_gforce_data())
+  assigned_after <- function(result, name) {
+    query <- paste(utils::capture.output(dplyr::show_query(result)),
+                   collapse = "")
+    grepl(sprintf("`:=`(%s = ", name), query, fixed = TRUE)
+  }
+  expect_true(assigned_after(summarize_with_margins(
+    input, m = median(i), b = grouping_bit(g), .grouping = rollup(g)
+  ), "b"))
+  expect_false(assigned_after(summarize_with_margins(
+    input, m = median(i), b = n() * grouping_bit(g), .grouping = rollup(g)
+  ), "b"))
+  expect_false(assigned_after(summarize_with_margins(
+    input, b = grouping_bit(g), .grouping = rollup(g)
+  ), "b"))
+  expect_false(assigned_after(summarize_with_margins(
+    input, m = mean(i), b = 0L, .grouping = rollup(g)
+  ), "b"))
+})

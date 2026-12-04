@@ -1193,6 +1193,40 @@ test_that("Arrow checks observed, not declared, Margin label collisions", {
   expect_s3_class(error, "marginplyr_error")
 })
 
+# The count outputs do not carry the columns' names, so a dimension named
+# `.data` ahead of another does not shadow the pronoun a later count reads
+# (#1915).
+test_that("Arrow checks Margin labels past a dimension named `.data`", {
+  skip_if_suggest_absent("arrow")
+
+  data <- data.frame(b = c("u", "v", "u"), v = 1:3)
+  data[[".data"]] <- c("p", "q", "q")
+  grouping <- rollup(dplyr::all_of(c(".data", "b")))
+  summarize <- function(source, label) {
+    summarize_with_margins(
+      source, n = dplyr::n(), .grouping = grouping,
+      .margin_label = label, .check_margin_label = TRUE
+    )
+  }
+  for (source in list(
+    arrow::Table$create(data),
+    arrow::InMemoryDataset$create(data)
+  )) {
+    # The verb's later label step fails on a `.data` column whatever the check
+    # says, so admission is read off the check itself.
+    expect_no_error(check_observed_label_collision(
+      source, margin_labels = list(.data = "Total", b = "Total")
+    ))
+    for (case in list(list("u", "b"), list("p", ".data"))) {
+      error <- expect_error(
+        summarize(source, case[[1L]]), "already present in grouping column",
+        class = "marginplyr_error"
+      )
+      expect_match(conditionMessage(error), case[[2L]], fixed = TRUE)
+    }
+  }
+})
+
 # The silence is the contract, so it is asserted rather than left to the
 # absence of a failing expectation: a later change to `.check_margin_label`'s
 # default has to fail here instead of passing quietly. SQLite is where the
