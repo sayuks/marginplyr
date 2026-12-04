@@ -232,6 +232,7 @@ new_branch_conditions <- function(keys, call = NULL) {
   conditions$keys <- keys
   conditions$call <- call
   conditions$warnings <- list()
+  conditions$branch_seen <- NULL
   conditions$error <- NULL
   conditions$interrupt <- NULL
   conditions$replay_error <- NULL
@@ -247,9 +248,14 @@ new_branch_conditions <- function(keys, call = NULL) {
 # hold different things -- and it sits here rather than in `conditions` because
 # a branch rewrites `grouping_bit()` and `grouping_id()` to its own constants,
 # so no two branches necessarily hand dplyr the same expressions.
+#
+# `conditions$branch_seen` holds the identities this branch has raised, so
+# `buffer_branch_warning()` counts the branch once; it is `NULL` outside one.
 with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
+  conditions$branch_seen <- character()
+  on.exit(rlang::env_poke(conditions, "branch_seen", NULL), add = TRUE)
   tryCatch(
     withCallingHandlers(
       expr,
@@ -469,10 +475,23 @@ buffer_branch_warning <- function(cnd, conditions, restatements) {
   cnd <- restate_condition_arguments(cnd, restatements)
   cnd <- restate_condition_names(cnd, conditions$keys)
 
+  # The count is of grouping sets, so a branch counts once however many times
+  # it raised the identity: dplyr folds a branch's warnings into one condition,
+  # an Arrow Table raises one per occurrence. A warning buffered outside any
+  # branch (`branch_seen` is `NULL`) belongs to no grouping set and counts each
+  # time (ADR 0021).
+  repeated <- !is.null(conditions$branch_seen) &&
+    key %in% conditions$branch_seen
+  if (!is.null(conditions$branch_seen)) {
+    conditions$branch_seen <- union(conditions$branch_seen, key)
+  }
+
   buffered <- conditions$warnings
   seen <- buffered[[key]]
   buffered[[key]] <- if (is.null(seen)) {
     list(condition = cnd, count = 1L)
+  } else if (repeated) {
+    seen
   } else {
     list(condition = seen$condition, count = seen$count + 1L)
   }

@@ -126,3 +126,39 @@ test_that("a caller handler can stop on an Arrow caller's rlang warning", {
   expect_s3_class(received, "caller_warning")
   expect_identical(error, sentinel)
 })
+
+test_that("an Arrow caller warning repeated in a branch counts it once", {
+  skip_if_suggest_absent("arrow")
+  data <- data.frame(
+    k = c("a", "a", "b"), h = c("x", "y", "x"), v = c(1, 2, 3), w = c(4, 5, 6)
+  )
+  input <- arrow::Table$create(data)
+  f <- function() {
+    warning("caller warning")
+    2
+  }
+  further <- function(.data, grouping) {
+    observed <- list()
+    withCallingHandlers(
+      summarize_with_margins(
+        .data, a = sum(v) * f(), b = sum(w) * f(), .grouping = grouping
+      ),
+      warning = function(cnd) {
+        observed[[length(observed) + 1L]] <<- cnd
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_length(observed, 1L)
+    message <- conditionMessage(observed[[1L]])
+    as.integer(sub(".*i ([0-9]+) further grouping sets? raised.*", "\\1",
+                   message))
+  }
+
+  # Each branch raises the warning twice on Arrow, so the count is of
+  # branches, never of occurrences: 2 sets for rollup(k), 4 for cube(k, h).
+  expect_identical(further(input, rollup(k)), 1L)
+  expect_identical(further(input, cube(k, h)), 3L)
+  # The local data frame is the control.
+  expect_identical(further(data, rollup(k)), 1L)
+  expect_identical(further(data, cube(k, h)), 3L)
+})
