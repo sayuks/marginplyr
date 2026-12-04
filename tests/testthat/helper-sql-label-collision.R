@@ -177,7 +177,7 @@ check_arranged_label_collision <- function(con) {
 # The observed label check over dimensions named after a function the generated
 # count calls (#1915): an earlier dimension's name must not shadow a later
 # count's call head, and the check still sends one count statement.
-check_function_named_label_collision <- function(con) {
+check_function_named_label <- function(con) {
   old <- options(marginplyr.audit_sql = TRUE)
   on.exit(options(old), add = TRUE)
   count_statements <- function() {
