@@ -732,12 +732,22 @@ abort_absorbed_summary <- function(labels) {
 # `placeholder_name` names one column the branch adds to its own summary.
 # `summarize_margin_union()` decides when it is needed and drops it after the
 # result columns are in place.
+#
+# `assign_after` is a logical vector parallel to `...`, or empty. On a grouped
+# dtplyr step a marked summary is an integer constant that would otherwise sit
+# in the grouped `j` beside the caller's aggregates, and one constant sends the
+# whole `j` out of GForce into per-group base R, which refuses an integer
+# `median()` over groups of odd and even size and drops a native label (#1920).
+# A marked summary is assigned after the grouped summary instead, as the
+# occurrence identifier is, and the columns are put back in the caller's order.
+# The caller marks only summaries that leave an aggregate in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
                                     caller_labels,
                                     placeholder_name = NULL,
-                                    native_share_outputs = character()) {
+                                    native_share_outputs = character(),
+                                    assign_after = logical()) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -748,6 +758,13 @@ summarize_margin_branch <- function(.data,
   # ungrouped `j` without an aggregate, and dtplyr translates `n()` to `.N`,
   # which it refuses after a caller's summary of that name (#1896).
   summarize_dots <- dots
+  after_dots <- NULL
+  if (length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
+        length(.by) > 0L) {
+    stopifnot(length(assign_after) == length(dots))
+    after_dots <- dots[assign_after]
+    summarize_dots <- dots[!assign_after]
+  }
   if (!is.null(placeholder_name)) {
     summarize_dots[[placeholder_name]] <- if (inherits(.data, "dtplyr_step")) {
       rlang::quo(1L)
@@ -844,6 +861,19 @@ summarize_margin_branch <- function(.data,
   if (inherits(result, "dtplyr_step")) {
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
+    if (length(after_dots) > 0L) {
+      # After the native step, which reads the grouped `j` as the top node.
+      result <- dplyr::mutate(
+        result,
+        !!!lapply(after_dots, function(dot) {
+          unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
+        })
+      )
+      result <- dplyr::select(
+        result,
+        dplyr::all_of(c(.by, rlang::names2(dots)))
+      )
+    }
   }
 
   # A lazy input whose branch came back local was read, and both arms of this
@@ -997,6 +1027,47 @@ rewrite_dtplyr_key_dots <- function(dots, keys) {
   stats::setNames(dots, output_names)
 }
 
+# The summary expression inside the cardinality check a call with a share
+# wraps around an ordinary summary, or `expr` itself where there is no wrapper.
+# A helper's single value always satisfies that check, so a helper assigned
+# after the grouped summary drops it.
+unwrap_share_ordinary_check <- function(expr) {
+  if (rlang::is_call(expr) &&
+        identical(expr[[1L]],
+                  marginplyr_private_call("check_dtplyr_share_ordinary"))) {
+    expr[[2L]]
+  } else {
+    expr
+  }
+}
+
+# Which summaries are nothing but one Grouping helper, and can leave a grouped
+# dtplyr `j` without changing what the call returns (#1920), or empty when none
+# can.
+# A summary is kept in `j` when it is unnamed, when its name repeats, when
+# another summary mentions that name, or when every summary is a helper: the
+# last leaves no aggregate to protect and no summary for the table to start
+# from. The caller's own constants are never marked, because the decision reads
+# the expression the caller wrote and not the integer it was rewritten to.
+direct_helper_outputs <- function(dots) {
+  output_names <- rlang::names2(dots)
+  direct <- vapply(dots, function(dot) {
+    !is.null(grouping_helper_name(grouping_output_leaf(
+      unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
+    )))
+  }, logical(1), USE.NAMES = FALSE)
+  direct <- direct & nzchar(output_names) &
+    !output_names %in% output_names[duplicated(output_names)]
+  if (!any(direct) || all(direct)) {
+    return(logical())
+  }
+  read <- unlist(lapply(
+    dots[!direct], function(dot) all.names(rlang::quo_get_expr(dot))
+  ), use.names = FALSE)
+  direct <- direct & !output_names %in% read
+  if (!any(direct) || all(direct)) logical() else direct
+}
+
 # This is the one function in the package that evaluates the caller's own
 # summary expressions more than once, so it is the one that can report an
 # External condition once per grouping set and in names the caller never wrote:
@@ -1124,6 +1195,11 @@ summarize_margin_union <- function(.data,
   unnamed_dots <- which(
     !nzchar(rlang::names2(dots)) | !is.na(summaries$assigned_names)
   )
+  assign_after <- if (identical(backend$kind, "dtplyr")) {
+    direct_helper_outputs(dots)
+  } else {
+    logical()
+  }
   branch_schemas <- if (eager && length(plan$sets) > 1L) {
     vector("list", length(plan$sets))
   } else {
@@ -1212,7 +1288,8 @@ summarize_margin_union <- function(.data,
             .by = unname(key_names[grouping_set]),
             caller_labels = summaries$labels,
             placeholder_name = placeholder,
-            native_share_outputs = summaries$native_share_outputs
+            native_share_outputs = summaries$native_share_outputs,
+            assign_after = assign_after
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)
