@@ -639,7 +639,7 @@ warning_via_rlang <- function() {
 # evaluation and the handler muffles every `rlang::warn()` it does not refuse.
 # Caller code inside the evaluation therefore runs under `"verbose"`, and a
 # handler of its own sees warnings `"quiet"` would have withheld; the ADR
-# records that cost. A base `warning()` is delivered as it always was. The
+# records that cost. A base `warning()` is not muffled. The
 # scope is entered under suspended interrupts so the option is always restored,
 # and `run()` alone is interruptible (`design/architecture.md`, *Exit actions
 # and interrupt suspension*).
