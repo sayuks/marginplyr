@@ -91,8 +91,8 @@
 #'   a numeric dimension sorts as text; values a database groups as equal can
 #'   display differently there, and sort apart from their margin row.
 #'   `.margin_label = NULL` or a factor keeps the type's order, and
-#'   [dplyr::mutate()] can give the column one text first. See *[Margin order][margin_verbs]* in
-#'   [margin_verbs].
+#'   [dplyr::mutate()] can give the column one text first. See
+#'   *[Margin order][margin_verbs]* in [margin_verbs].
 #' @param .id `NULL`, or one non-missing, non-empty character string naming an
 #'   integer output column of one-based Grouping set identifiers. Each value
 #'   identifies one occurrence in the resolved Grouping plan. The name must not
@@ -104,8 +104,9 @@
 #'   keys, then the Margin dimensions, then `.id` when supplied, then the
 #'   summaries in the order written, except that on an sf input a geometry
 #'   summary's position follows sf and is not promised; see *[Result
-#'   metadata][margin_verbs]* in [margin_verbs]. Its class follows [dplyr::summarize()],
-#'   except for the leading class described in *SQLite materialization*; see
+#'   metadata][margin_verbs]* in [margin_verbs]. Its class follows
+#'   [dplyr::summarize()], except for the leading class described in
+#'   *SQLite materialization*; see
 #'   *[Result metadata][margin_verbs]* in [margin_verbs]. On zero-row input,
 #'   the Grand total set still gives one row when there is no fixed `.by` key,
 #'   as [dplyr::summarize()] does without groups; every other grouping set,

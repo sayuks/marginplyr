@@ -161,7 +161,7 @@ test_that("ordinary SQL tables CTEs and established views retain typed plans", {
 # to R fails the call even when it names no such column; `select()` first
 # leaves it out (#1921). The input is held through `vars =` because plain
 # `tbl()` cannot type the table.
-test_that("select() before a verb leaves out a column R cannot receive (#1921)", {
+test_that("select() leaves out a column R cannot receive (#1921)", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)

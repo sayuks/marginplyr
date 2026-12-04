@@ -93,8 +93,8 @@ after the rows it summarizes and \code{"first"} before them, within each fixed
 a numeric dimension sorts as text; values a database groups as equal can
 display differently there, and sort apart from their margin row.
 \code{.margin_label = NULL} or a factor keeps the type's order, and
-\code{\link[dplyr:mutate]{dplyr::mutate()}} can give the column one text first. See \emph{\link[=margin_verbs]{Margin order}} in
-\link{margin_verbs}.}
+\code{\link[dplyr:mutate]{dplyr::mutate()}} can give the column one text first. See
+\emph{\link[=margin_verbs]{Margin order}} in \link{margin_verbs}.}
 
 \item{.key}{A non-missing string naming the list column. Unlike
 \code{\link[=nest_with_margins]{nest_with_margins()}} and \code{\link[tidyr:nest]{tidyr::nest()}}, \code{NULL} is not converted to
