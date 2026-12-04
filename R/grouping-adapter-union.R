@@ -1158,7 +1158,7 @@ helpers_stay_distinct_in_j <- function(.data, dots, .by) {
     suppressWarnings(suppressMessages(rlang::inject(
       dplyr::summarize(.data, !!!dots, .by = dplyr::all_of(!!.by))
     ))),
-    error = function(cnd) NULL
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
   rlang::is_call(j) && !is.null(names(j)) && !anyDuplicated(names(j)[-1L])
