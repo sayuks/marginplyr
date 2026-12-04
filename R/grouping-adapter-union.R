@@ -1154,7 +1154,7 @@ direct_helper_outputs <- function(dots) {
 # dtplyr sees them: the first is refused by `summarise()` itself, and the
 # second leaves one name twice in `j`. A step that cannot be built, or whose
 # `j` is not a named call, answers `FALSE`, which leaves the helper in `j` for
-# the branch's own build to refuse or accept as before.
+# the branch's own build to refuse or accept.
 helpers_stay_distinct_in_j <- function(.data, dots, .by) {
   step <- tryCatch(
     suppressWarnings(suppressMessages(rlang::inject(
