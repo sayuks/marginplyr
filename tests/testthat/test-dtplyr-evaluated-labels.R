@@ -78,22 +78,31 @@ test_that("a keyless empty cell carries no evaluated-only label", {
 test_that("a dimension a first grouping set omits keeps its evaluated label", {
   skip_if_suggest_absent("dtplyr")
   input <- dplyr::mutate(dtplyr::lazy_dt(evaluated_label_source()), v2 = v * 2)
+  # Without `v`, no column the step keeps has a captured label; its labelled
+  # root table remains.
+  inputs <- list(
+    whole = input,
+    without_operand = dplyr::select(input, -v),
+    empty = dplyr::filter(input, v > 100)
+  )
   plans <- list(grouping_sets(g, v2), grouping_sets(g, c(g, v2), v2))
   verbs <- list(
     expand = expand_with_margins,
     nest = nest_with_margins,
     nest_by = nest_by_with_margins
   )
-  for (plan in plans) {
-    for (verb in names(verbs)) {
-      for (label in list("Total", NULL, NA_character_)) {
-        args <- list(input, .grouping = plan)
-        args[".margin_label"] <- list(label)
-        result <- dplyr::collect(do.call(verbs[[verb]], args))
-        expect_identical(
-          attr(result$v2, "label", exact = TRUE), "Value",
-          info = paste(verb, format(label))
-        )
+  for (name in names(inputs)) {
+    for (plan in plans) {
+      for (verb in names(verbs)) {
+        for (label in list("Total", NULL, NA_character_)) {
+          args <- list(inputs[[name]], .grouping = plan)
+          args[".margin_label"] <- list(label)
+          result <- dplyr::collect(do.call(verbs[[verb]], args))
+          expect_identical(
+            attr(result$v2, "label", exact = TRUE), "Value",
+            info = paste(name, verb, format(label))
+          )
+        }
       }
     }
   }
