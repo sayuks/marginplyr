@@ -163,10 +163,10 @@ test_that("an Arrow caller warning repeated in a branch counts it once", {
   expect_identical(further(data, cube(k, h)), 3L)
 })
 
-# Under `"quiet"` the handler scopes rlang's option to a value that signals, so
-# that it can read Arrow's absorption warning, and mutes what that exposes
-# (#1918). A caller's `rlang::warn()` is what `"quiet"` asked to be silent; a
-# base warning is not governed by it.
+# Under `"quiet"` a probe evaluation scopes rlang's option to a value that
+# signals, so that the handler can read Arrow's absorption warning, and its
+# result is discarded (#1918). A caller's `rlang::warn()` is what `"quiet"`
+# asked to be silent; a base warning is not governed by it.
 test_that("Arrow caller warnings follow the caller's verbosity", {
   skip_if_suggest_absent("arrow")
   input <- arrow::Table$create(data.frame(k = "E", x = 1))
@@ -225,5 +225,35 @@ test_that("Arrow caller warnings follow the caller's verbosity", {
     ),
     class = "marginplyr_error"
   )
+  expect_identical(getOption("rlib_warning_verbosity"), "quiet")
+})
+
+# A caller's own handler for a warning decides a value, so what the call
+# computes must not depend on whether the package could read Arrow's warning
+# (#1918): under `"quiet"` the caller's `rlang::warn()` signals nothing, locally
+# and on Arrow alike.
+test_that("a caller's handler of its own rlang warning decides the same value on Arrow", {
+  skip_if_suggest_absent("arrow")
+  data <- data.frame(k = c("a", "b"), x = c(3, 3))
+  offset <- function() {
+    tryCatch(
+      {
+        rlang::warn("inner")
+        1
+      },
+      warning = function(cnd) 100
+    )
+  }
+  withr::local_options(rlib_warning_verbosity = "quiet")
+  run <- function(input) {
+    dplyr::collect(summarize_with_margins(
+      input, total = sum(x) + offset(), .grouping = rollup(k), .sort = "last"
+    ))
+  }
+  expected <- run(data)
+  expect_identical(expected$total, c(4, 4, 7))
+  for (input in list(arrow::Table$create(data), arrow::record_batch(data))) {
+    expect_equal(as.data.frame(run(input)), as.data.frame(expected))
+  }
   expect_identical(getOption("rlib_warning_verbosity"), "quiet")
 })

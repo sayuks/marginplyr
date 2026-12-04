@@ -627,38 +627,47 @@ warning_via_rlang <- function() {
   FALSE
 }
 
-# Evaluate `code`, which runs a verb on `.data`, so that an absorption is
+# Run `run()`, which evaluates a verb on `.data`, so that an absorption is
 # refused before a row is read whatever the caller's `rlib_warning_verbosity`
 # (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
 # absorption warning `cnd`.
 #
 # Arrow signals its absorption warning through `rlang::warn()`, which signals
 # nothing under `"quiet"`, so the handler would have no warning to read. For an
-# Arrow input under that setting the option is scoped to `"verbose"` and every
-# `rlang::warn()` the handler does not refuse is muffled, which is what the
-# caller's setting asked of it. A base `warning()` is delivered as it always
-# was. The scope is entered under suspended interrupts so the option is always
-# restored, and `code` alone is interruptible (`design/architecture.md`, *Exit
-# actions and interrupt suspension*).
-watch_for_absorption <- function(.data, refuse, code) {
-  quiet <- inherits(.data, arrow_input_classes()) &&
-    identical(getOption("rlib_warning_verbosity"), "quiet")
+# Arrow input under that setting `run()` is first evaluated once as a probe with
+# the option scoped to `"verbose"`, and its result is discarded: the probe is
+# refused at the warning, before Arrow collects, and every other warning it
+# raises is muffled. The evaluation whose result is returned runs under the
+# caller's setting, so caller code in it sees what the caller asked for. A
+# probe's error other than a Package condition is left to that evaluation. The
+# scope is entered under suspended interrupts so the option is always restored,
+# and `run()` alone is interruptible (`design/architecture.md`, *Exit actions
+# and interrupt suspension*).
+watch_for_absorption <- function(.data, refuse, run) {
   handler <- function(cnd) {
     if (is_absorbing_backend_warning(cnd, .data)) {
       refuse(cnd)
-    } else if (quiet && warning_via_rlang()) {
-      rlang::cnd_muffle(cnd)
     }
   }
-  if (!quiet) {
-    return(withCallingHandlers(code, warning = handler))
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
+  if (quiet) {
+    probe <- function() {
+      old <- options(rlib_warning_verbosity = "verbose")
+      on.exit(options(old), add = TRUE)
+      allowInterrupts(withCallingHandlers(
+        tryCatch(run(), error = function(cnd) {
+          if (inherits(cnd, "marginplyr_error")) stop(cnd)
+        }),
+        warning = function(cnd) {
+          handler(cnd)
+          rlang::cnd_muffle(cnd)
+        }
+      ))
+    }
+    suspendInterrupts(probe())
   }
-  scoped <- function() {
-    old <- options(rlib_warning_verbosity = "verbose")
-    on.exit(options(old), add = TRUE)
-    allowInterrupts(withCallingHandlers(code, warning = handler))
-  }
-  suspendInterrupts(scoped())
+  withCallingHandlers(run(), warning = handler)
 }
 
 # The label Arrow writes an absorbed expression by, reproduced so that the
@@ -922,7 +931,7 @@ summarize_margin_branch <- function(.data,
     function(cnd) {
       abort_absorbed_summary(absorbed_summary_labels(cnd, dots, caller_labels))
     },
-    run_summary(.data)
+    function() run_summary(.data)
   )
 
   if (inherits(result, "dtplyr_step")) {
