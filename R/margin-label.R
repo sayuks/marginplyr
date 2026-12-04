@@ -426,7 +426,7 @@ check_observed_label_collision <- function(data,
           inherits(dbplyr::remote_con(data), "SQLiteConnection") &&
           length(sqlite_boolean_columns(read_cols)) > 0L) {
       # Bind the input's Boolean-word columns by position before projecting or
-      # aggregating them. The aggregate outputs still use the public names.
+      # aggregating them.
       aliases <- sqlite_boolean_query_aliases(data)
       data <- sqlite_boolean_input_relation(data, aliases)
     }
@@ -437,6 +437,18 @@ check_observed_label_collision <- function(data,
     data <- drop_unlimited_arrow_order(data)
     data <- dplyr::select(.data = data, dplyr::all_of(selected))
     data <- drop_unlimited_sql_order(data)
+  }
+  # A lazy SQL or Arrow count is named apart from the columns, because an output
+  # that carries a column's name is bound ahead of a later count whose call
+  # head or `.data` pronoun that name matches.
+  outputs <- if (is.data.frame(data) || inherits(data, "dtplyr_step")) {
+    NULL
+  } else {
+    new_margin_internal_names(
+      length(read_cols),
+      used_names = c(read_cols, names(margin_labels)),
+      prefix = "..marginplyr_label_count_"
+    )
   }
   query <- margin_safe_column_reads(
     data, read_cols, function(source, safe_name) {
@@ -480,7 +492,7 @@ check_observed_label_collision <- function(data,
           )
         }
       )
-      names(checks) <- vapply(
+      names(checks) <- outputs %||% vapply(
         read_cols, safe_name, character(1), USE.NAMES = FALSE
       )
       dplyr::summarize(source, !!!checks)
@@ -489,13 +501,15 @@ check_observed_label_collision <- function(data,
   found <- with_sent_query(
     "observed_label_collision", query, dplyr::collect(query)
   )
+  read_outputs <- outputs %||% read_cols
   found <- vapply(
-    read_cols,
-    function(col) {
-      nrow(found) > 0L && isTRUE(found[[col]][[1L]] > 0)
+    seq_along(read_cols),
+    function(i) {
+      nrow(found) > 0L && isTRUE(found[[read_outputs[[i]]]][[1L]] > 0)
     },
     logical(1)
   )
+  names(found) <- read_cols
 
   if (!any(found)) {
     return(invisible(NULL))
