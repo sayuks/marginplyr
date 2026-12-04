@@ -86,7 +86,7 @@ observe_arrow_collection <- function(expr) {
 # `arrow_not_supported`. `register_binding()` and `unregister_binding()` are
 # Arrow-internal, hence the skip where either is absent. The binding returns on
 # exit from `env`.
-local_untranslatable_arrow_cast <- function(env = parent.frame()) {
+local_untranslated_arrow_cast <- function(env = parent.frame()) {
   arrow_ns <- asNamespace("arrow")
   testthat::skip_if_not(
     exists("register_binding", arrow_ns, inherits = FALSE) &&

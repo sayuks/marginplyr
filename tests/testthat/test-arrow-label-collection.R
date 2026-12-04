@@ -16,7 +16,7 @@ test_that("generated Arrow labels refuse automatic collection before entry", {
   expect_identical(control$entries, 1L)
   expect_identical(control$rows, 1L)
   expect_equal(control$result, tibble::tibble(.data = "x", b = "y"))
-  local_untranslatable_arrow_cast()
+  local_untranslated_arrow_cast()
 
   for (shape in names(inputs)) {
     for (summary in c(FALSE, TRUE)) {
@@ -153,7 +153,7 @@ test_that("an Arrow dimension named .data stays lazy wherever it stands", {
 test_that("Dataset labels retain Arrow's refusal without collection", {
   skip_if_suggest_absent("arrow")
   inputs <- refusing_arrow_inputs(data.frame(.data = "x", b = "y"))
-  local_untranslatable_arrow_cast()
+  local_untranslated_arrow_cast()
   for (shape in names(inputs)) {
     for (summary in c(FALSE, TRUE)) {
       info <- paste(shape, summary)
