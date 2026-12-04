@@ -254,9 +254,8 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
 }
 
 # Combine eager branches with the same columns in one pass, preserving their
-# names. Class and attributes remain delegated to vctrs (ADR 0016).
-# The column check retains `union_all()`'s strictness: filling a missing column
-# would hide a defect in the branch builders.
+# names. The column check retains `union_all()`'s strictness: filling a
+# missing column would hide a defect in the branch builders.
 bind_margin_branches <- function(branches) {
   check_branch_columns(branches)
   labels <- combine_margin_column_labels(branches)
@@ -281,8 +280,11 @@ bind_margin_branches <- function(branches) {
     }
   )
   result <- rename_margin_branch_columns(result, private_names, public_names)
-  if (standard_margin_frame(template)) {
-    # Native union_all restores dataset metadata after its vector binding.
+  # Native union_all restores dataset metadata after its vector binding. For
+  # sf, that reconstruction is also what restores a tibble backing vctrs
+  # drops; sf stays outside `standard_margin_frame()`, which also gates the
+  # metadata copied onto nesting cells (ADR 0044, #1905 amendment).
+  if (standard_margin_frame(template) || inherits(template, "sf")) {
     result <- dplyr::dplyr_reconstruct(result, template)
   }
   restore_margin_variable_labels(result, labels)

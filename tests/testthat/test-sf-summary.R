@@ -171,11 +171,11 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
       sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0))
     )
   )
-  # A single set keeps either backing. Combining several sets is outside this
-  # pin: it returns a data-frame-backed sf for both.
+  # Several combined sets keep the input's backing as a single set does
+  # (ADR 0044, #1905 amendment).
   tibble_source <- sf::st_as_sf(dplyr::as_tibble(source))
   for (input in list(source, tibble_source)) {
-    for (grouping in list(NULL, grouping_sets(g))) {
+    for (grouping in list(NULL, grouping_sets(g), rollup(g), cube(g, h))) {
       result <- summarize_with_margins(
         input, total = sum(value), .grouping = grouping
       )
@@ -185,12 +185,6 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
     expect_identical(class(fixed_only), class(input))
     expect_identical(fixed_only$total, c(3, 4))
   }
-  expect_identical(
-    class(summarize_with_margins(
-      source, total = sum(value), .grouping = rollup(g)
-    )),
-    class(source)
-  )
   # A caller-written fixed key reaches sf's grouped method too.
   fixed <- summarize_with_margins(
     source, total = sum(value), .by = g, .grouping = rollup(h),
@@ -203,4 +197,43 @@ test_that("an sf summary keeps its frame class and explicit geometry outputs", {
   )
   expect_identical(explicit$g, c("a", "b", "Total"))
   expect_identical(explicit$total, c(3, 4, 7))
+})
+
+test_that("combined sf summaries carry the native combination's sf state", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), value = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 3)),
+      crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    # The ADR 0044 reference: per-set `.by` summaries, combined natively in
+    # Grouping-plan order.
+    by_g <- dplyr::summarise(
+      input, total = sum(value), geometry = sf::st_union(geometry), .by = g
+    )
+    grand <- dplyr::summarise(
+      input, total = sum(value), geometry = sf::st_union(geometry)
+    )
+    grand <- dplyr::mutate(grand, g = NA_character_, .before = 1L)
+    expected <- dplyr::bind_rows(by_g, grand)
+    result <- summarize_with_margins(
+      input, total = sum(value), geometry = sf::st_union(geometry),
+      .grouping = rollup(g), .margin_label = NULL
+    )
+    expect_identical(class(expected), class(input))
+    expect_identical(result, expected)
+    shares <- summarize_with_margins(
+      input, total = sum(value), geometry = sf::st_union(geometry),
+      total_share = share_of_total(total),
+      parent_share = share_of_parent(total), .grouping = rollup(g),
+      .margin_label = NULL
+    )
+    expect_identical(class(shares), class(input))
+    expect_identical(attr(shares, "sf_column"), "geometry")
+    expect_identical(sf::st_crs(shares), sf::st_crs(expected))
+    expect_identical(sf::st_bbox(shares), sf::st_bbox(expected))
+  }
 })

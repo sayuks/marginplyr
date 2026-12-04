@@ -194,3 +194,23 @@ first appearance, an order the help page leaves unspecified; and the branch is
 specific to one class. Grouping every local frame instead would change row
 order and turn data frames into tibbles, and injecting a geometry union would
 add an output the caller did not write.
+
+## Amendment: a combined sf result keeps the input's backing (#1905)
+
+The #1891 amendment decides how an sf set is evaluated; this one decides the
+class of the result once two or more sets are combined. The reference is the
+one the table names: each set's `summarise(.by = )`, or its `mutate()` for an
+expansion, combined natively in Grouping-plan order. Every such per-set result
+keeps the input's backing, and so does `dplyr::bind_rows()`, `rbind()` or
+`union_all()` of them, so a tibble-backed sf input returns a tibble-backed sf
+and a data-frame-backed one a data-frame-backed sf, as a single set already
+does. The sf state the reconstruction carries — active geometry column, CRS
+and precision — is sf's own `dplyr_reconstruct()` method's, as it is for
+native combination.
+
+sf's grouped method was rejected as the class reference: it returns a
+tibble-backed sf for a data-frame-backed input, which is why the single-set
+path already drops those classes again. sf does not join the frame classes
+the guarantee above covers: generated nesting cells, whose metadata follows
+those classes, take no sf state, and the nesting verbs, whose native
+references drop sf, are unchanged.
