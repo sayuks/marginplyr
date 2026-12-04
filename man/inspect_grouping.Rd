@@ -118,7 +118,11 @@ connections refuse the predicate. A name selection that calls another
 function inside a helper, such as \code{all_of(sort(dims))}, can be resolved
 against column types too: on DuckDB it can send those metadata queries,
 and the inputs listed below can refuse it. Compute the vector first and
-pass the name: \code{dims <- sort(dims)}, then \code{all_of(dims)}.
+pass the name: \code{dims <- sort(dims)}, then \code{all_of(dims)}. A bare vector,
+\code{rollup(dims)}, unlike \code{all_of(dims)}, is resolved against column types as
+well, so a valid one sends those metadata queries on DuckDB and the inputs
+listed below refuse it; an error its value decides, such as an absent
+column, is still raised first.
 \emph{\link[=margin_verbs]{Fixed columns and Margin dimensions}} in \link{margin_verbs}
 covers predicates by backend and those that depend on values, and
 \code{\link[=last_sent_queries]{last_sent_queries()}} reads back the queries an inspection sent.
