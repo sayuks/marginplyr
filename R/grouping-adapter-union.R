@@ -924,6 +924,7 @@ summarize_margin_branch <- function(.data,
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
     if (length(after_dots) > 0L) {
+      grouped_order <- margin_col_names(result)
       # After the native step, which reads the grouped `j` as the top node.
       result <- dplyr::mutate(
         result,
@@ -931,10 +932,15 @@ summarize_margin_branch <- function(.data,
           unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
         })
       )
-      result <- dplyr::select(
-        result,
-        dplyr::all_of(c(.by, rlang::names2(dots)))
+      restored_order <- order_after_dot_outputs(
+        grouped_order, .by, dots, assign_after,
+        function(prefix) {
+          margin_col_names(rlang::inject(dplyr::summarize(
+            .data, !!!prefix, .by = dplyr::all_of(!!.by)
+          )))
+        }
       )
+      result <- dplyr::select(result, dplyr::all_of(restored_order))
     }
   }
 
@@ -1128,6 +1134,36 @@ direct_helper_outputs <- function(dots) {
   ), use.names = FALSE)
   direct <- direct & !output_names %in% read
   if (!any(direct) || all(direct)) logical() else direct
+}
+
+# The column order of a grouped dtplyr branch once its assigned-after summaries
+# are back where the caller wrote them (#1920). `grouped_order` is the grouped
+# result's own columns, which hold the keys and then every summary left in `j`;
+# an unnamed summary such as `across()` can expand to any number of those, so
+# an assigned-after summary is placed by how many columns the summaries before
+# it left, which `names_of_summaries` reads from a summary of that prefix.
+# That builds a step and reads no data. `assign_after` is parallel to `dots`.
+order_after_dot_outputs <- function(grouped_order,
+                                    .by,
+                                    dots,
+                                    assign_after,
+                                    names_of_summaries) {
+  after_names <- rlang::names2(dots)[assign_after]
+  summary_names <- setdiff(grouped_order, c(.by, after_names))
+  ordered <- summary_names
+  # Later insertions shift nothing before them, so walking from the last
+  # summary back keeps each anchor a position in `summary_names`.
+  for (position in rev(which(assign_after))) {
+    earlier <- dots[seq_len(position - 1L)]
+    earlier <- earlier[!assign_after[seq_len(position - 1L)]]
+    anchor <- if (length(earlier) == 0L) {
+      0L
+    } else {
+      length(setdiff(names_of_summaries(earlier), .by))
+    }
+    ordered <- append(ordered, rlang::names2(dots)[[position]], after = anchor)
+  }
+  c(.by, ordered)
 }
 
 # What a grouping set's SQL branch reads for a grouping key the caller names
