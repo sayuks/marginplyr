@@ -189,3 +189,67 @@ test_that("SQLite Boolean-word aliases survive repeated query layers", {
   }
   expect_identical(dplyr::collect(query)[["FALSE"]], c(7L, 19L, 7L, 19L))
 })
+
+test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  # The caller never names the column; SQLite renames it to `columnN` below a
+  # compound or collapsed subquery, so the summary must not reference it there.
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  inputs <- list(
+    union_all = function(t) dplyr::union_all(t, t),
+    union = function(t) dplyr::union(t, t),
+    intersect = function(t) dplyr::intersect(t, t),
+    setdiff = function(t) dplyr::setdiff(t, dplyr::filter(t, v > 100L)),
+    collapse = function(t) dplyr::collapse(t),
+    filtered = function(t) dplyr::filter(dplyr::union_all(t, t), v > 0L)
+  )
+  # The collected value and the number of statements sent while collecting it.
+  count_statements <- function(code) {
+    count <- 0L
+    send <- DBI::dbSendQuery
+    value <- testthat::with_mocked_bindings(
+      code, .package = "DBI",
+      dbSendQuery = function(...) {
+        count <<- count + 1L
+        send(...)
+      }
+    )
+    list(value = value, count = count)
+  }
+  for (word in c("TRUE", "fAlSe")) {
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    data <- facts
+    names(data)[4L] <- word
+    DBI::dbWriteTable(con, "boolean_facts", data)
+    DBI::dbWriteTable(con, "plain_facts", facts)
+    for (input in names(inputs)) {
+      for (plan in list(rollup(g, h), grouping_set(g, h))) {
+        for (sort in c("none", "last")) {
+          info <- paste(word, input, sort)
+          summarise <- function(table) {
+            summarize_with_margins(
+              inputs[[input]](dplyr::tbl(con, table)),
+              s = sum(v, na.rm = TRUE), .grouping = plan, .sort = sort
+            )
+          }
+          plain <- summarise("plain_facts")
+          boolean <- summarise("boolean_facts")
+          expected <- dplyr::collect(plain)
+          sent <- count_statements(dplyr::collect(boolean))
+          collected <- sent$value
+          expect_identical(sent$count,
+                           count_statements(dplyr::collect(plain))$count,
+                           info = info)
+          expect_identical(names(collected), names(expected), info = info)
+          expect_equal(dplyr::arrange(collected, g, h),
+                       dplyr::arrange(expected, g, h), info = info)
+          computed <- dplyr::collect(dplyr::compute(boolean))
+          expect_equal(dplyr::arrange(computed, g, h),
+                       dplyr::arrange(expected, g, h), info = info)
+        }
+      }
+    }
+    DBI::dbDisconnect(con)
+  }
+})
