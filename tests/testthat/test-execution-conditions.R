@@ -1839,7 +1839,7 @@ test_that("an empty restatement input remains empty", {
 
 # A branch's warnings are told apart by their rendered text, which a caller's
 # own message can make arbitrarily long (#1919).
-test_that("a caller warning past 10000 bytes is buffered across grouping sets", {
+test_that("a warning past 10000 bytes is buffered across grouping sets", {
   data <- data.frame(g = c("a", "a", "b"), x = 1:3)
   long <- function(x) {
     rlang::warn(strrep("w", 10050L))

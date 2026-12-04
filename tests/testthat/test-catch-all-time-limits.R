@@ -307,7 +307,7 @@ test_that("a limit reading a template evaluator reaches the caller", {
 
 # The summary dtplyr is asked to build reads the caller's bindings, so a limit
 # raised by one is the caller's, not a step that cannot be built (#1920).
-test_that("a limit reading a binding while a helper's step is built reaches the caller", {
+test_that("a limit reading a binding in a helper's step reaches the caller", {
   skip_if_suggest_absent("dtplyr")
   caller <- rlang::env()
   makeActiveBinding("offset", function() {
