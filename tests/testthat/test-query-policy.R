@@ -849,7 +849,7 @@ test_that("an absorbed Arrow summary reads nothing under quiet verbosity", {
     for (shape in names(absorbing)) {
       info <- paste(verbosity, shape)
       error <- NULL
-      reads <- count_entry_point_invocations(
+      reads <- count_entry_point_invocations({
         error <- tryCatch(
           suppressWarnings(summarize_with_margins(
             absorbing[[shape]], joined = paste(s, collapse = ","),
@@ -857,7 +857,7 @@ test_that("an absorbed Arrow summary reads nothing under quiet verbosity", {
           )),
           error = identity
         )
-      )
+      })
       expect_identical(reads, 0L, info = info)
       expect_s3_class(error, "marginplyr_error")
       text <- conditionMessage(error)
@@ -879,7 +879,7 @@ test_that("an absorbed Arrow label mutation reads nothing under quiet", {
       for (summary in c(FALSE, TRUE)) {
         info <- paste(verbosity, shape, summary)
         error <- NULL
-        reads <- count_entry_point_invocations(
+        reads <- count_entry_point_invocations({
           error <- tryCatch(
             suppressWarnings(if (summary) {
               summarize_with_margins(
@@ -894,7 +894,7 @@ test_that("an absorbed Arrow label mutation reads nothing under quiet", {
             }),
             error = identity
           )
-        )
+        })
         expect_identical(reads, 0L, info = info)
         expect_s3_class(error, "marginplyr_error")
         expect_match(conditionMessage(error), "Margin label transformation",
