@@ -472,6 +472,28 @@ test_that("an Arrow summary Arrow can evaluate is unchanged and stays lazy", {
   expect_setequal(dplyr::collect(result)$total, c(3, 3, 6))
 })
 
+test_that("an Arrow summary named like .data is evaluated and stays lazy", {
+  skip_if_suggest_absent("arrow")
+  table <- arrow::Table$create(arrow_input_data())
+  plans <- list(NULL, grouping_set(k), rollup(k))
+  for (name in c(".", ".da", ".dat", ".data")) {
+    dots <- stats::setNames(rlang::quos(sum(.data$v)), name)
+    for (plan in plans) {
+      result <- summarize_with_margins(table, !!!dots, .grouping = plan)
+      expect_s3_class(result, "arrow_dplyr_query")
+      collected <- dplyr::collect(result)
+      expect_identical(names(collected)[[ncol(collected)]], name)
+      expect_setequal(collected[[name]], if (is.null(plan)) {
+        6
+      } else if (identical(plan, grouping_set(k))) {
+        c(3, 3)
+      } else {
+        c(3, 3, 6)
+      })
+    }
+  }
+})
+
 test_that("Arrow rejects contextual shares for every accepted input shape", {
   skip_if_suggest_absent("arrow")
 
@@ -603,6 +625,54 @@ test_that("the branch guard refuses an absorbed summary the handler missed", {
   # The plural arm, both inflections of it.
   expect_match(message, "Arrow cannot evaluate these summaries", fixed = TRUE)
   expect_match(message, "to compute them:", fixed = TRUE)
+})
+
+# A summary named by a partial of `.data` reaches Arrow through a different
+# call shape from an ordinary name, so both refusals are asserted over each
+# such name: the handler's, and the guard's once the marker is taken away
+# (#1904). `.d` is the one partial the public verb refuses before any branch
+# runs, as a near miss of `.id`.
+test_that("a summary named like .data reaches both absorbed refusals", {
+  skip_if_suggest_absent("arrow")
+  table <- arrow::Table$create(arrow_input_data())
+  # The splice sits outside `expect_error()`, whose own quasiquotation would
+  # otherwise splice a `.data` summary into the verb's formal.
+  summarize_named <- function(name) {
+    dots <- stats::setNames(rlang::quos(sum(.data$v[.data$v > 1])), name)
+    summarize_with_margins(table, !!!dots, .grouping = rollup(k))
+  }
+  refuse <- function(name) {
+    expect_error(
+      suppressWarnings(summarize_named(name)),
+      class = "marginplyr_error"
+    )
+  }
+  check_refusals <- function() {
+    for (name in c(".", ".da", ".dat", ".data")) {
+      message <- conditionMessage(refuse(name))
+      expect_match(
+        message, "Arrow cannot evaluate this summary",
+        fixed = TRUE, info = name
+      )
+      expect_match(
+        message, paste0(name, " = sum(.data$v[.data$v > 1])"),
+        fixed = TRUE, info = name
+      )
+    }
+    expect_match(
+      conditionMessage(refuse(".d")),
+      "`.d` is not an argument of `summarize_with_margins()`",
+      fixed = TRUE
+    )
+  }
+
+  check_refusals()
+  testthat::local_mocked_bindings(
+    absorbing_warning_marker = function() {
+      "no Arrow warning is written with this text"
+    }
+  )
+  check_refusals()
 })
 
 test_that("Arrow schema metadata supports predicates and computed queries", {
