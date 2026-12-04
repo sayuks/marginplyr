@@ -801,6 +801,9 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
             check_share_source = check_share_source
           ),
           sort_id = margin_summary_stage_sort_id(staged_result),
+          cast_dimensions = margin_stage_cast_dimensions(
+            staged_result
+          ),
           # sf moves active summary geometry behind scalar outputs. The
           # per-dot runtime names retain their order, including unnamed frames.
           output_order = if (local_share &&
@@ -825,6 +828,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
       new_margin_execution(
         margin_summary_stage_result(staged_result),
         sort_id = margin_summary_stage_sort_id(staged_result),
+        cast_dimensions = margin_stage_cast_dimensions(staged_result),
         declared_types = declared_id
       )
     },
@@ -1135,18 +1139,25 @@ stage_margin_summaries <- function(operation,
   }
   new_margin_summary_stage(
     result, set_id_name, sort_id = sort_id,
-    parent_key_names = parent_key_names
+    parent_key_names = parent_key_names,
+    cast_dimensions = if (use_native) {
+      labelled_margin_dimensions(operation$margin_labels)
+    } else {
+      character()
+    }
   )
 }
 
 new_margin_summary_stage <- function(result, set_id_name, sort_id = NULL,
-                                     parent_key_names = character()) {
+                                     parent_key_names = character(),
+                                     cast_dimensions = character()) {
   structure(
     list(
       result = result,
       set_id_name = set_id_name,
       sort_id = sort_id,
-      parent_key_names = parent_key_names
+      parent_key_names = parent_key_names,
+      cast_dimensions = cast_dimensions
     ),
     class = "marginplyr_summary_stage"
   )
@@ -1170,6 +1181,11 @@ margin_summary_stage_set_id <- function(staged_result) {
 margin_summary_stage_sort_id <- function(staged_result) {
   check_margin_summary_stage(staged_result)
   staged_result$sort_id
+}
+
+margin_stage_cast_dimensions <- function(staged_result) {
+  check_margin_summary_stage(staged_result)
+  staged_result$cast_dimensions
 }
 
 #' @rdname summarize_with_margins
