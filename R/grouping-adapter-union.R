@@ -1158,7 +1158,7 @@ helpers_stay_distinct_in_j <- function(step, leaving) {
     return(FALSE)
   }
   entries <- names(j)[-1L]
-  !anyDuplicated(entries) && any(!entries %in% leaving)
+  !anyDuplicated(entries) && !all(entries %in% leaving)
 }
 
 # The grouped step without the summaries called `names`, which
