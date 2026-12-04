@@ -806,10 +806,11 @@ abort_absorbed_summary <- function(labels) {
 # in the grouped `j` beside the caller's aggregates, and one constant sends the
 # whole `j` out of GForce into per-group base R, which refuses an integer
 # `median()` over groups of odd and even size and drops a native label (#1920).
-# A marked summary is assigned after the grouped summary instead, as the
-# occurrence identifier is, and the columns are put back in the caller's order,
-# when `helpers_stay_distinct_in_j()` answers `TRUE` for the call. When it
-# answers `FALSE` the marks are dropped and every summary stays in `j`.
+# The step is built once from every summary. When `helpers_stay_distinct_in_j()`
+# answers `TRUE` for it, the marked summaries leave that step's `j` and are
+# assigned after the grouped summary, as the occurrence identifier is, and the
+# columns are put back in the order `j` held them. When it answers `FALSE` the
+# marks are dropped and every summary stays in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
@@ -827,18 +828,10 @@ summarize_margin_branch <- function(.data,
   # ungrouped `j` without an aggregate, and dtplyr translates `n()` to `.N`,
   # which it refuses after a caller's summary of that name (#1896).
   summarize_dots <- dots
-  after_dots <- NULL
-  if (length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
-        length(.by) > 0L) {
+  marked <- length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
+    length(.by) > 0L
+  if (marked) {
     stopifnot(length(assign_after) == length(dots))
-    if (!helpers_stay_distinct_in_j(.data, dots, .by)) {
-      assign_after <- logical()
-    }
-  }
-  if (length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
-        length(.by) > 0L) {
-    after_dots <- dots[assign_after]
-    summarize_dots <- dots[!assign_after]
   }
   if (!is.null(placeholder_name)) {
     summarize_dots[[placeholder_name]] <- if (inherits(.data, "dtplyr_step")) {
@@ -931,26 +924,26 @@ summarize_margin_branch <- function(.data,
   )
 
   if (inherits(result, "dtplyr_step")) {
+    after_names <- NULL
+    if (marked && helpers_stay_distinct_in_j(result)) {
+      after_names <- rlang::names2(dots)[assign_after]
+      written_names <- names(result$parent$j)[-1L]
+      result <- remove_j_outputs(result, after_names)
+    }
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
-    if (length(after_dots) > 0L) {
+    if (length(after_names) > 0L) {
       grouped_order <- margin_col_names(result)
       # After the native step, which reads the grouped `j` as the top node.
       result <- dplyr::mutate(
         result,
-        !!!lapply(after_dots, function(dot) {
+        !!!lapply(dots[assign_after], function(dot) {
           unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
         })
       )
-      restored_order <- order_after_dot_outputs(
-        grouped_order, .by, dots, assign_after,
-        function(prefix) {
-          margin_col_names(rlang::inject(dplyr::summarize(
-            .data, !!!prefix, .by = dplyr::all_of(!!.by)
-          )))
-        }
-      )
-      result <- dplyr::select(result, dplyr::all_of(restored_order))
+      result <- dplyr::select(result, dplyr::all_of(order_after_dot_outputs(
+        grouped_order, .by, after_names, written_names
+      )))
     }
   }
 
@@ -1148,51 +1141,49 @@ direct_helper_outputs <- function(dots) {
   if (!any(direct) || all(direct)) logical() else direct
 }
 
-# Whether a helper summary can leave a grouped dtplyr `j` without changing what
-# dtplyr does with the call (#1920). It is read off the step dtplyr builds from
-# every summary together, so a read that reaches the helper's name by a string
-# or a variable, and an `across()` naming its output after it, are seen as
-# dtplyr sees them: the first is refused by `summarise()` itself, and the
-# second leaves one name twice in `j`. A step that cannot be built, or whose
-# `j` is not a named call, answers `FALSE`, which leaves the helper in `j` for
-# the branch's own build to refuse or accept.
-helpers_stay_distinct_in_j <- function(.data, dots, .by) {
-  step <- tryCatch(
-    suppressWarnings(suppressMessages(rlang::inject(
-      dplyr::summarize(.data, !!!dots, .by = dplyr::all_of(!!.by))
-    ))),
-    error = function(cnd) unless_time_limit(cnd, NULL)
-  )
+# Whether the helper summaries of a grouped dtplyr step can leave its `j`
+# without changing what dtplyr does with the call (#1920). `step` is the step
+# dtplyr built from every summary together, so a read that reaches a helper's
+# name by a string or a variable, and an `across()` naming its output after it,
+# are seen as dtplyr sees them: the first is refused by `summarise()` itself,
+# and the second leaves one name twice in `j`. A step whose `j` is not a named
+# call answers `FALSE`, which leaves every helper in `j`.
+helpers_stay_distinct_in_j <- function(step) {
   j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
   rlang::is_call(j) && !is.null(names(j)) && !anyDuplicated(names(j)[-1L])
+}
+
+# The grouped step without the summaries called `names`, which
+# `helpers_stay_distinct_in_j()` has found to be single entries of its `j`. The
+# step is edited rather than built again, because dtplyr evaluates the
+# caller's bindings and `across()` arguments each time it builds one.
+remove_j_outputs <- function(step, names) {
+  parent <- step$parent
+  parent$j <- parent$j[!names(parent$j) %in% names]
+  parent$vars <- setdiff(parent$vars, names)
+  step$parent <- parent
+  step$vars <- setdiff(step$vars, names)
+  step
 }
 
 # The column order of a grouped dtplyr branch once its assigned-after summaries
 # are back where the caller wrote them (#1920). `grouped_order` is the grouped
 # result's own columns, which hold the keys and then every summary left in `j`;
-# an unnamed summary such as `across()` can expand to any number of those, so
-# an assigned-after summary is placed by how many columns the summaries before
-# it left, which `names_of_summaries` reads from a summary of that prefix.
-# That builds a step and reads no data. `assign_after` is parallel to `dots`.
+# `written_names` are the names `j` held before `after_names` left it, in the
+# order the summaries were written, so an unnamed summary such as `across()`
+# that expands to any number of columns is already counted there. Each
+# assigned-after summary goes after the columns that preceded it in `j`.
 order_after_dot_outputs <- function(grouped_order,
                                     .by,
-                                    dots,
-                                    assign_after,
-                                    names_of_summaries) {
-  after_names <- rlang::names2(dots)[assign_after]
+                                    after_names,
+                                    written_names) {
   summary_names <- setdiff(grouped_order, c(.by, after_names))
   ordered <- summary_names
   # Later insertions shift nothing before them, so walking from the last
   # summary back keeps each anchor a position in `summary_names`.
-  for (position in rev(which(assign_after))) {
-    earlier <- dots[seq_len(position - 1L)]
-    earlier <- earlier[!assign_after[seq_len(position - 1L)]]
-    anchor <- if (length(earlier) == 0L) {
-      0L
-    } else {
-      length(setdiff(names_of_summaries(earlier), .by))
-    }
-    ordered <- append(ordered, rlang::names2(dots)[[position]], after = anchor)
+  for (name in rev(after_names)) {
+    preceding <- written_names[seq_len(match(name, written_names) - 1L)]
+    ordered <- append(ordered, name, after = sum(preceding %in% summary_names))
   }
   c(.by, ordered)
 }
