@@ -5,7 +5,7 @@ including development tools and CI verification. Another language requires a
 concrete technical justification for why R is unsuitable.
 
 Before review or reporting completion, follow `design/agents/local-checks.md`
-for the active entry, required six-check baseline, AI scope judgment, result
+for the active entry, required baseline, AI scope judgment, result
 freshness and timing-proposal disposition. While an invocation waits or runs,
 follow its *Bounded work while waiting or checking*
 with the same agent and retain the original execution handle through completion.
@@ -29,7 +29,7 @@ what was added and what paid for it.
 
 ### Linting
 
-Before pushing, run both linters in that check.
+Before pushing, run `design/agents/local-checks.md`'s linters.
 
 Before running or diagnosing lint, read the *Lint* step's comments in
 `.github/workflows/lint.yaml` for the required package-loading environment.
@@ -159,7 +159,7 @@ Every guard deciding whether optional code runs goes through
 is authoritative for why the guard exists and why it is reached by `source()`
 rather than exported.
 
-Two scans in `tests/testthat/test-documentation.R` assert it, over the Rd
+Scans in `tests/testthat/test-documentation.R` assert it, over the Rd
 topics, the vignette sources, and both halves of the README. A test reaches the
 guard through `skip_if_suggest_absent()` or `suggest_available()` in
 `tests/testthat/helper-optional-backends.R`, which is also where the wording of
@@ -249,7 +249,7 @@ it is not a step of its own. Run it locally with
 ### Queries against a lazy input
 
 marginplyr sends no query that reads a lazy input's data unless the caller
-asked for one, with the two exemptions ADR 0020 enumerates. A change that adds
+asked for one, with the exemptions ADR 0020 enumerates. A change that adds
 a `collect()`, `compute()`, or any other execution entry point to `R/` is
 therefore a change to a public contract, not an implementation detail, and is
 justified against that ADR in the same commit — or made conditional on an
@@ -263,9 +263,9 @@ covering an entry point would otherwise report a clean result, which reads
 exactly like a package that added none. They run only where `NOT_CRAN` is true.
 
 Deciding by billing model is the option that was rejected, and
-`investigation/query-cost-across-lazy-backends.md` records why: four models are
-in use across the backends dbplyr reaches, two of them appear under one
-`grouping_backend()` kind, and `is.data.frame()` is the only predicate that
+`investigation/query-cost-across-lazy-backends.md` records why: on its date it
+found four models in use across the backends dbplyr reaches, two of them under
+one `grouping_backend()` kind, and `is.data.frame()` the only predicate that
 answers whether an external system is involved at all.
 
 ### Code comments
@@ -325,7 +325,7 @@ GitHub Issues tracks issues and tickets; see `design/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Triage uses five standard roles; see `design/agents/triage-labels.md`.
+Triage uses standard roles; see `design/agents/triage-labels.md`.
 
 ### Domain docs
 
