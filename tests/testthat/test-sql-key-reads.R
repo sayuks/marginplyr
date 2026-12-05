@@ -390,9 +390,10 @@ test_that("a date-part read of an omitted TIMETZ key binds on DuckDB", {
   expect_true(all(is.na(rows$x[rows$tt %in% "Total"])))
 })
 
-# dbplyr's DuckDB translations of `add_days()`, `add_years()`, `get_year()`,
-# `get_month()` and `get_day()` splice their argument into the SQL unquoted, so
-# a read of the private copy `..marginplyr_key_N` has to arrive already quoted.
+# The duckdb package's translations of `add_days()`, `add_years()`,
+# `get_year()`, `get_month()` and `get_day()` splice their argument into the SQL
+# unquoted, so a read of the private copy `..marginplyr_key_N` has to arrive
+# already quoted.
 test_that("a held key read through an unquoting DuckDB translation agrees", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()

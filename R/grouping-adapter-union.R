@@ -1217,11 +1217,11 @@ order_after_dot_outputs <- function(grouped_order,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
 # computes. On DuckDB (`quote_reads`) a read is SQL that is already quoted: a
-# held key is its private copy, because dbplyr's translations of `add_days()`
-# and `get_year()` splice a symbol into the query unquoted, and an omitted one
-# is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a NULL of that
-# column's own type which the branch's aggregate select accepts. Elsewhere an
-# omitted read is `prototypes`, else `NA`.
+# held key is its private copy, because the duckdb package's translations of
+# `add_days()` and `get_year()` splice a symbol into the query unquoted, and an
+# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
+# NULL of that column's own type which the branch's aggregate select accepts.
+# Elsewhere an omitted read is `prototypes`, else `NA`.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1259,14 +1259,14 @@ resolve_sql_key_reads <- function(select,
       if (context >= 2L) {
         NULL
       } else if (quote_reads) {
-        dbplyr::sql(dbplyr::sql_escape_ident(con, key_names[[name]]))
+        dbplyr::sql(DBI::dbQuoteIdentifier(con, key_names[[name]]))
       } else {
         rlang::sym(key_names[[name]])
       }
     } else if (context == 0L) {
       if (quote_reads) {
         dbplyr::sql(paste0(
-          "ANY_VALUE(", dbplyr::sql_escape_ident(con, name),
+          "ANY_VALUE(", DBI::dbQuoteIdentifier(con, name),
           ") FILTER (WHERE FALSE)"
         ))
       } else {
