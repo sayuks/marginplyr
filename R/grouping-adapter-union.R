@@ -1295,7 +1295,8 @@ resolve_sql_key_reads <- function(select,
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation
-# requires to be a name or a call, or `integer()` for any other call.
+# requires to be a name or a call; `NA` for a `case_match()` that names no
+# subject, and `integer()` for any other call.
 case_match_subject_index <- function(expr) {
   if (!identical(static_call_name(expr), "case_match")) {
     return(integer())
