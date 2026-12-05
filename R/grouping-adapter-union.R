@@ -1205,10 +1205,11 @@ order_after_dot_outputs <- function(grouped_order,
 # naming a grouping variable is a read of that column where dbplyr evaluates it
 # as a column's value in the SQL, and only there. A symbol in any other
 # position stays as the caller wrote it: the field name after `$`, which dbplyr
-# reads unevaluated, and the arguments of `c()`, which dbplyr combines as R
-# values, so that each column's SQL becomes a string literal that must be the
-# text the native select list gives. Another translation that does not carry a
-# column's SQL through belongs to that class, and nothing here recognises it.
+# reads unevaluated, and the arguments of a `c()` that dbplyr combines as R
+# values. The arguments it translates as values, as it does for a `c()` on a
+# `case_match()` arm's left side, are value positions. Another translation that
+# does not carry a column's SQL through belongs to the first class, and nothing
+# here recognises it.
 # The branch groups by the private copies in `key_names`, which leaves the
 # caller's own column ungrouped.
 #
@@ -1231,7 +1232,8 @@ order_after_dot_outputs <- function(grouped_order,
 # omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
 # NULL of that column's own type which the branch's aggregate select accepts;
 # the class marks it as one read, not as a name. Elsewhere an omitted read is
-# `prototypes`, else `NA`.
+# `prototypes`, else `dbplyr::sql("NULL")`: an R `NA` is what a caller wrote,
+# which `case_match()` turns into `IS NULL` on an arm's left side.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1280,8 +1282,7 @@ resolve_sql_key_reads <- function(select,
           ") FILTER (WHERE FALSE)"
         ))
       } else {
-        value <- prototypes[[name]]
-        if (is.null(value)) NA else value
+        prototypes[[name]] %||% dbplyr::sql("NULL")
       }
     }
   }
@@ -1299,9 +1300,13 @@ resolve_sql_key_reads <- function(select,
       list(
         map = function(rewrite_part) {
           subject <- case_match_subject_index(node)
+          arms <- case_match_arm_indexes(node)
           map_call_parts(node, function(part, index) {
             if (reads_operand_as_text(node, index)) {
               return(part)
+            }
+            if (index %in% arms) {
+              return(rewrite_case_match_arm(part, rewrite_part, context))
             }
             rewritten <- rewrite_part(part, context)
             if (index %in% subject && !identical(rewritten, part) &&
@@ -1327,11 +1332,44 @@ resolve_sql_key_reads <- function(select,
 }
 
 # Whether the operand of `expr` at `index` is a position where dbplyr does not
-# carry a column's SQL through as a value: the field name after `$`, and every
-# argument of `c()`.
+# carry a column's SQL through as a value: the field name after `$`, and the
+# arguments of a `c()` it combines as R values. `rewrite_case_match_arm()`
+# reads the `c()` of an arm's left side, whose arguments dbplyr translates.
 reads_operand_as_text <- function(expr, index) {
   name <- static_call_name(expr)
   identical(name, "c") || (identical(name, "$") && identical(index, 2L))
+}
+
+# `arm`, a `case_match()` argument, with each value dbplyr translates on its
+# left side rewritten by `rewrite_part(operand, context)`: the argument of a
+# `c()` there, or the whole side. Its right side is a value as well. Anything
+# but a two-sided formula is rewritten whole.
+rewrite_case_match_arm <- function(arm, rewrite_part, context) {
+  if (!rlang::is_call(arm, "~", n = 2L)) {
+    return(rewrite_part(arm, context))
+  }
+  map_call_parts(arm, function(side, index) {
+    if (index == 1L && rlang::is_call(side, "c")) {
+      map_call_parts(side, function(value, position) {
+        rewrite_part(value, context)
+      })
+    } else {
+      rewrite_part(side, context)
+    }
+  })
+}
+
+# The positions of the arms of a `case_match()`: its arguments that are neither
+# the subject nor `.default` nor `.ptype`; `integer()` for any other call.
+case_match_arm_indexes <- function(expr) {
+  if (!identical(static_call_name(expr), "case_match")) {
+    return(integer())
+  }
+  arg_names <- rlang::names2(static_call_args(expr))
+  setdiff(
+    seq_along(arg_names),
+    c(case_match_subject_index(expr), which(arg_names %in% c(".default", ".ptype")))
+  )
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation

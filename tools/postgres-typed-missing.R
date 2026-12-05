@@ -253,9 +253,8 @@ verify_case_key_reads <- function(con) {
   }
 }
 
-# A key read under `c()` (#1930): dbplyr writes the text of the arguments as a
-# string literal, so both adapters give the caller's own spelling, held or
-# omitted.
+# A grouping column under `c()` (#1930): dbplyr combines the arguments as R
+# values, so both adapters give the caller's own spelling, held or omitted.
 verify_c_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads")
   on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads"), add = TRUE)
@@ -292,6 +291,57 @@ verify_c_key_reads <- function(con) {
   }
 }
 
+# A grouping column on a `case_match()` arm's left side (#1930): dbplyr
+# translates each argument there as a value, so it is a read, held or omitted,
+# and an omitted one is a NULL that no arm matches.
+verify_arm_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "arm_key_reads", data.frame(
+    k = c("a", "p", "b", "q"), g = c("a", "b", "b", NA),
+    v = c(1L, 2L, 4L, 8L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "arm_key_reads")
+  for (held in c(TRUE, FALSE)) {
+    mode <- if (held) "held" else "omitted"
+    run <- function(duplicates) {
+      summaries <- rlang::exprs(
+        x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
+        y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+        z = dplyr::case_match(g, k ~ 1L, .default = 0L)
+      )
+      as.data.frame(dplyr::collect(
+        if (held) {
+          summarize_with_margins(
+            source, s = sum(.data$v), !!!summaries, .by = k,
+            .grouping = rollup(g), .id = "sid", .duplicates = duplicates
+          )
+        } else {
+          summarize_with_margins(
+            source, s = sum(.data$v), !!!summaries,
+            .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+          )
+        }
+      ))
+    }
+    native <- run("drop")
+    portable <- run("keep")
+    testthat::expect_equal(
+      portable[do.call(order, portable), ], native[do.call(order, native), ],
+      ignore_attr = TRUE, info = mode
+    )
+    matched <- !is.na(portable$g) & portable$g != "Total" &
+      portable$g == portable$k
+    if (!held) matched <- matched & portable$k != "Total"
+    for (column in c("x", "y", "z")) {
+      testthat::expect_identical(
+        as.integer(portable[[column]]), as.integer(matched),
+        info = paste(mode, column)
+      )
+    }
+  }
+}
+
 con <- DBI::dbConnect(RPostgres::Postgres())
 tryCatch(
   {
@@ -299,10 +349,11 @@ tryCatch(
     verify_row_typed_order(con)
     verify_case_key_reads(con)
     verify_c_key_reads(con)
+    verify_arm_key_reads(con)
   },
   finally = DBI::dbDisconnect(con)
 )
 cat(paste(
   "PostgreSQL typed-missing labels, Parent share keys, row-typed order and",
-  "case and c() key reads passed.\n"
+  "case, case_match() arm and c() key reads passed.\n"
 ))
