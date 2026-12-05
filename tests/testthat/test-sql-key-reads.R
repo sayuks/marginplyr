@@ -1,8 +1,7 @@
 # A summary that reads a grouping key outside an aggregate (#1930). The native
 # adapter's one `GROUP BY GROUPING SETS` select list gives such a read the
 # group's key where the set holds it and NULL where it omits it, and the
-# portable `UNION ALL` adapter is brought to that: the same call on the same
-# connection returns the same rows whichever adapter the options select.
+# portable `UNION ALL` adapter is brought to that.
 # `.duplicates = "keep"` with `.id` selects the portable adapter on DuckDB, so
 # the native rows are the reference and the portable rows are what is asserted.
 
