@@ -231,10 +231,7 @@ verify_case_key_reads <- function(con) {
       .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
     )))
   }
-  expected <- list(
-    when = c(rows = "big", total = "small"),
-    match = c(rows = "nine", total = "other")
-  )
+  expected <- c(when = "small", match = "other")
   for (name in names(expected)) {
     run_case <- function(duplicates) {
       if (name == "when") {
@@ -250,7 +247,7 @@ verify_case_key_reads <- function(con) {
       ignore_attr = TRUE, info = name
     )
     testthat::expect_identical(
-      unique(portable$x[portable$d %in% "Total"]), expected[[name]][["total"]],
+      unique(portable$x[portable$d %in% "Total"]), expected[[name]],
       info = name
     )
   }
