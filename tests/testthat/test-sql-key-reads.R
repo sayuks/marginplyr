@@ -285,7 +285,7 @@ test_that("the portable adapter's key read renders the held key or NULL", {
 # omitted Date or timestamp dimension read inside one needs a typed missing
 # value. `year()` and `month()` are dbplyr's own translations, which need no
 # Suggested package.
-test_that("a date-part read of an omitted Date key agrees on DuckDB", {
+test_that("a date-part read of an omitted Date or POSIXct key agrees", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -331,4 +331,93 @@ test_that("a scalar read of an omitted integer key keeps its type on DuckDB", {
     source, s = sum(v, na.rm = TRUE), x = abs(d), .grouping = rollup(d, g)
   )$portable
   expect_type(rows$x, "integer")
+})
+
+# An omitted dimension is read as the NULL of the key's own DuckDB type, so
+# the type a scalar call sees is the source column's and not one an R class
+# stands for. These keys sit in types the R class does not determine.
+duckdb_typed_key_source <- function(con) {
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE typed_key_reads (price DECIMAL(10,2), ts TIMESTAMP_S,",
+    "tt TIMETZ, iv INTERVAL, g VARCHAR, v INTEGER)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO typed_key_reads VALUES",
+    "(1.50, '2020-01-01 00:00:01', '10:30:00+00', INTERVAL 40 DAY, 'a', 1),",
+    "(2.25, '2021-01-01 00:00:02', '11:45:00+00', INTERVAL 70 DAY, 'b', 2)"
+  ))
+  dplyr::tbl(con, "typed_key_reads")
+}
+
+test_that("a filled omitted DECIMAL key keeps its scale on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- duckdb_typed_key_source(con)
+
+  rows <- expect_key_reads_agree(
+    source, s = sum(v), x = paste0(coalesce(price, 0), " EUR"),
+    .grouping = rollup(price, g)
+  )$portable
+  expect_identical(unique(rows$x[rows$price %in% "Total"]), "0.00 EUR")
+})
+
+test_that("a filled omitted TIMESTAMP_S key keeps its precision on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- duckdb_typed_key_source(con)
+
+  rows <- expect_key_reads_agree(
+    source, s = sum(v), x = coalesce(ts, "2000-01-01 00:00:00.123456"),
+    .grouping = rollup(ts, g)
+  )$portable
+  # A TIMESTAMP_S value has no fraction, and the fill is truncated to it.
+  expect_identical(
+    format(unique(rows$x[rows$ts %in% "Total"]), "%OS6"), "00.000000"
+  )
+})
+
+test_that("a date-part read of an omitted TIMETZ key binds on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- duckdb_typed_key_source(con)
+
+  rows <- expect_key_reads_agree(
+    source, s = sum(v), x = hour(tt), .grouping = rollup(tt, g)
+  )$portable
+  expect_true(all(is.na(rows$x[rows$tt %in% "Total"])))
+})
+
+# The duckdb package's translations of `add_days()`, `add_years()`,
+# `get_year()`, `get_month()` and `get_day()` splice their argument into the SQL
+# unquoted, so a read of the private copy `..marginplyr_key_N` has to arrive
+# already quoted.
+test_that("a held key read through an unquoting DuckDB translation agrees", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    dt = as.Date(c("2020-03-01", "2021-07-04", "2020-03-01")),
+    g = c("a", "b", "a"),
+    v = c(1, 2, 4)
+  )
+  source <- dplyr::copy_to(con, input, "unquoted_key_reads")
+
+  days <- expect_key_reads_agree(
+    source, s = sum(v), x = add_days(dt, 1L), .by = dt, .grouping = rollup(g)
+  )$portable
+  expect_identical(
+    as.character(days$x[days$dt %in% as.Date("2021-07-04")][[1L]]),
+    "2021-07-05"
+  )
+  expect_key_reads_agree(
+    source, s = sum(v), x = get_year(dt), .grouping = rollup(dt, g)
+  )
+  helper <- summarize_with_margins(
+    source, s = sum(v), x = add_years(dt, 1L), h = sum(grouping_bit(g) * v),
+    .by = dt, .grouping = rollup(g)
+  )
+  expect_s3_class(collected_row_bag(helper), "data.frame")
 })

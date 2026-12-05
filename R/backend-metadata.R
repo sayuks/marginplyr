@@ -865,8 +865,6 @@ postgres_margin_prototypes <- function(.data, dimensions) {
 #
 # `prototypes` stays keyed to the dimensions alone. It stands for the value a
 # branch omitting a dimension writes, and only a dimension is ever omitted.
-# `key_reads` is the same keying for the value an omitted dimension takes inside
-# a scalar call of a summary, and exists on DuckDB alone.
 #
 # No query is added. The selection proxy already holds every column for each
 # kind that can restore factors, so reading more of it is a second read of the
@@ -977,43 +975,16 @@ margin_column_info <- function(data_proxy,
     margin_list_dimensions(schema[dimensions], backend, arrow_schema),
     arrays
   )
-  key_reads <- NULL
   if (identical(backend$kind, "duckdb")) {
     # Retain R shapes for label validation before replacing omitted values.
     # DuckDB resolves SQL NULL against the included branch's SQL key type.
-    key_reads <- lapply(schema[dimensions], duckdb_key_read_missing)
     prototypes <- lapply(prototypes, function(x) dbplyr::sql("NULL"))
   }
   list(
-    factors = factors, prototypes = prototypes, key_reads = key_reads,
+    factors = factors, prototypes = prototypes,
     packed = packed, arrays = arrays, lists = lists,
     labels = margin_variable_labels(schema)
   )
-}
-
-# The missing value a grouping set that omits a key reads inside a scalar call
-# on DuckDB. An untyped NULL leaves a date-part function without an overload to
-# choose and makes `abs()` return BIGINT for an integer key. `x` is the
-# dimension's zero-row R column. A class is cast only where the cast loses no
-# value against every DuckDB type that delivers it: Date is DATE alone; POSIXct
-# is any TIMESTAMP, and a union with TIMESTAMP keeps TIMESTAMP_NS and
-# TIMESTAMPTZ and widens TIMESTAMP_S and TIMESTAMP_MS; integer is any integer
-# type up to INTEGER. Numeric comes from types of different width and difftime
-# from TIME or INTERVAL, so those and the rest keep the untyped NULL, and a
-# date-part function over an omitted TIME or INTERVAL key still fails to bind.
-duckdb_key_read_missing <- function(x) {
-  type <- if (inherits(x, "Date")) {
-    "DATE"
-  } else if (inherits(x, "POSIXct")) {
-    "TIMESTAMP"
-  } else if (inherits(x, "integer")) {
-    "INTEGER"
-  }
-  if (is.null(type)) {
-    dbplyr::sql("NULL")
-  } else {
-    dbplyr::sql(paste0("CAST(NULL AS ", type, ")"))
-  }
 }
 
 # The names of `columns`, the zero-row proxies of the dimensions, whose key is

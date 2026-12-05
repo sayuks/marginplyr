@@ -1197,9 +1197,9 @@ order_after_dot_outputs <- function(grouped_order,
 }
 
 # What a grouping set's SQL branch reads for a grouping key the caller names
-# outside an aggregate, so that it agrees with the native adapter, whose one
-# `GROUP BY GROUPING SETS` select list gives such a read the group's key where
-# the set holds it and NULL where it omits it (#1930). `select` is the branch's
+# outside an aggregate: the group's key where the set holds it and NULL where
+# it omits it, which is what the native adapter's one `GROUP BY GROUPING SETS`
+# select list gives such a read (#1930). `select` is the branch's
 # translated summary rows: dbplyr has already resolved `.data$k`, `across()`
 # and local variables to bare column symbols and constants there, so a symbol
 # naming a grouping variable is a read of that column. The branch groups by
@@ -1213,11 +1213,15 @@ order_after_dot_outputs <- function(grouped_order,
 # translate is a third, which may be an aggregate. A held key is read from its
 # private copy, which holds the same values row by row, unless an aggregate or
 # window function the dialect translates is above it, where the source column
-# stays and agrees with the native adapter. An omitted dimension reads a missing
-# value (`prototypes`, else `NA`; `duckdb_key_read_missing()` decides it on
-# DuckDB), and only where every call above it is a plain scalar, because a
-# missing value inside an aggregate or an unknown call would silently change
-# what that call computes.
+# stays, as in the native adapter. An omitted dimension reads a missing value,
+# and only where every call above it is a plain scalar, because a missing value
+# inside an aggregate or an unknown call would silently change what that call
+# computes. On DuckDB (`quote_reads`) a read is SQL that is already quoted: a
+# held key is its private copy, because the duckdb package's translations of
+# `add_days()` and `get_year()` splice a symbol into the query unquoted, and an
+# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
+# NULL of that column's own type which the branch's aggregate select accepts.
+# Elsewhere an omitted read is `prototypes`, else `NA`.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1230,7 +1234,8 @@ resolve_sql_key_reads <- function(select,
                                   grouping_set,
                                   prototypes,
                                   con,
-                                  skip = character()) {
+                                  skip = character(),
+                                  quote_reads = FALSE) {
   group_vars <- names(key_names)
   translation <- dbplyr::sql_translation(con)
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
@@ -1251,10 +1256,23 @@ resolve_sql_key_reads <- function(select,
   }
   read <- function(name, context) {
     if (name %in% grouping_set) {
-      if (context < 2L) rlang::sym(key_names[[name]]) else NULL
+      if (context >= 2L) {
+        NULL
+      } else if (quote_reads) {
+        dbplyr::sql(DBI::dbQuoteIdentifier(con, key_names[[name]]))
+      } else {
+        rlang::sym(key_names[[name]])
+      }
     } else if (context == 0L) {
-      value <- prototypes[[name]]
-      if (is.null(value)) NA else value
+      if (quote_reads) {
+        dbplyr::sql(paste0(
+          "ANY_VALUE(", DBI::dbQuoteIdentifier(con, name),
+          ") FILTER (WHERE FALSE)"
+        ))
+      } else {
+        value <- prototypes[[name]]
+        if (is.null(value)) NA else value
+      }
     }
   }
   rewrite <- function(expr) {
@@ -1537,9 +1555,9 @@ summarize_margin_union <- function(.data,
         if (backend$is_sql && length(group_vars) > 0L) {
           result$lazy_query$select <- resolve_sql_key_reads(
             result$lazy_query$select, key_names, grouping_set,
-            column_info$key_reads %||% column_info$prototypes,
-            dbplyr::remote_con(result),
-            skip = c(unname(key_names), placeholder)
+            column_info$prototypes, dbplyr::remote_con(result),
+            skip = c(unname(key_names), placeholder),
+            quote_reads = identical(backend$kind, "duckdb")
           )
         }
 
