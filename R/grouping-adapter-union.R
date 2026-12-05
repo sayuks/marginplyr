@@ -1203,14 +1203,14 @@ order_after_dot_outputs <- function(grouped_order,
 # translated summary rows: dbplyr has already resolved `.data$k`, `across()`
 # and local variables to bare column symbols and constants there. A symbol
 # naming a grouping variable is a read of that column where dbplyr evaluates it
-# as a column's value, and only there. Where the translation takes an operand
-# as R instead, the symbol is not a read and stays as the caller wrote it: the
-# field name after `$`, which dbplyr reads unevaluated, and the arguments of
-# `c()`, whose SQL text dbplyr writes as a string literal and so must be the
-# text the native select list gives. A translation that reads another operand
-# as R is not known to this rule until the sweep finds it. The branch groups by
-# the private copies in `key_names`, which leaves the caller's own column
-# ungrouped.
+# as a column's value in the SQL, and only there. A symbol in any other
+# position stays as the caller wrote it: the field name after `$`, which dbplyr
+# reads unevaluated, and the arguments of `c()`, which dbplyr combines as R
+# values, so that each column's SQL becomes a string literal that must be the
+# text the native select list gives. Another translation that does not carry a
+# column's SQL through belongs to that class, and nothing here recognises it.
+# The branch groups by the private copies in `key_names`, which leaves the
+# caller's own column ungrouped.
 #
 # A call decides the context of everything beneath it, against the
 # connection's own `dbplyr::sql_translation()` as ADR 0009's *Grouping helper
@@ -1227,11 +1227,11 @@ order_after_dot_outputs <- function(grouped_order,
 # accepts: the duckdb package's translations of `add_days()` and `get_year()`
 # splice a symbol into the query unquoted, dbplyr renders `x %in% k` as
 # `x IN k`, which DuckDB reads as `contains(k, x)`, only for an `ident`, and
-# `k$a` is a field read only for one. A held key is its
-# private copy. An omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the
-# source column, a NULL of that column's own type which the branch's aggregate
-# select accepts; the class marks it as one read, not as a name. Elsewhere an
-# omitted read is `prototypes`, else `NA`.
+# `k$a` is a field read only for one. A held key is its private copy. An
+# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
+# NULL of that column's own type which the branch's aggregate select accepts;
+# the class marks it as one read, not as a name. Elsewhere an omitted read is
+# `prototypes`, else `NA`.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1300,7 +1300,7 @@ resolve_sql_key_reads <- function(select,
         map = function(rewrite_part) {
           subject <- case_match_subject_index(node)
           map_call_parts(node, function(part, index) {
-            if (reads_operand_as_r(node, index)) {
+            if (reads_operand_as_text(node, index)) {
               return(part)
             }
             rewritten <- rewrite_part(part, context)
@@ -1326,10 +1326,10 @@ resolve_sql_key_reads <- function(select,
   select
 }
 
-# Whether dbplyr's translation of `expr` takes its operand at `index` as R
-# rather than as the SQL of a column's value: the field name after `$`, and
-# every argument of `c()`.
-reads_operand_as_r <- function(expr, index) {
+# Whether the operand of `expr` at `index` is a position where dbplyr does not
+# carry a column's SQL through as a value: the field name after `$`, and every
+# argument of `c()`.
+reads_operand_as_text <- function(expr, index) {
   name <- static_call_name(expr)
   identical(name, "c") || (identical(name, "$") && identical(index, 2L))
 }
