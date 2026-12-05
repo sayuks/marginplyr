@@ -452,7 +452,7 @@ test_that("a VARCHAR key on the right of %in% is read as a column on DuckDB", {
   )
 })
 
-test_that("a LIST or MAP key on the right of %in% is read as a column on DuckDB", {
+test_that("a LIST or MAP key on the right of %in% is read as a column", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
