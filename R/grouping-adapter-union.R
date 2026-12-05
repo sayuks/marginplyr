@@ -1216,10 +1216,12 @@ order_after_dot_outputs <- function(grouped_order,
 # stays, as in the native adapter. An omitted dimension reads a missing value,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
-# computes. The value is `prototypes`, else `NA`, except on DuckDB
-# (`source_missing`), where it is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the
-# source column: a NULL of that column's own type, which the branch's aggregate
-# select accepts.
+# computes. On DuckDB (`quote_reads`) a read is SQL that is already quoted: a
+# held key is its private copy, because dbplyr's translations of `add_days()`
+# and `get_year()` splice a symbol into the query unquoted, and an omitted one
+# is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a NULL of that
+# column's own type which the branch's aggregate select accepts. Elsewhere an
+# omitted read is `prototypes`, else `NA`.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1233,7 +1235,7 @@ resolve_sql_key_reads <- function(select,
                                   prototypes,
                                   con,
                                   skip = character(),
-                                  source_missing = FALSE) {
+                                  quote_reads = FALSE) {
   group_vars <- names(key_names)
   translation <- dbplyr::sql_translation(con)
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
@@ -1254,9 +1256,15 @@ resolve_sql_key_reads <- function(select,
   }
   read <- function(name, context) {
     if (name %in% grouping_set) {
-      if (context < 2L) rlang::sym(key_names[[name]]) else NULL
+      if (context >= 2L) {
+        NULL
+      } else if (quote_reads) {
+        dbplyr::sql(dbplyr::sql_escape_ident(con, key_names[[name]]))
+      } else {
+        rlang::sym(key_names[[name]])
+      }
     } else if (context == 0L) {
-      if (source_missing) {
+      if (quote_reads) {
         dbplyr::sql(paste0(
           "ANY_VALUE(", dbplyr::sql_escape_ident(con, name),
           ") FILTER (WHERE FALSE)"
@@ -1549,7 +1557,7 @@ summarize_margin_union <- function(.data,
             result$lazy_query$select, key_names, grouping_set,
             column_info$prototypes, dbplyr::remote_con(result),
             skip = c(unname(key_names), placeholder),
-            source_missing = identical(backend$kind, "duckdb")
+            quote_reads = identical(backend$kind, "duckdb")
           )
         }
 

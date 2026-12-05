@@ -389,3 +389,34 @@ test_that("a date-part read of an omitted TIMETZ key binds on DuckDB", {
   )$portable
   expect_true(all(is.na(rows$x[rows$tt %in% "Total"])))
 })
+
+# dbplyr's DuckDB translations of `add_days()`, `add_years()`, `get_year()`,
+# `get_month()` and `get_day()` splice their argument into the SQL unquoted, so
+# a read of the private copy `..marginplyr_key_N` has to arrive already quoted.
+test_that("a held key read through an unquoting DuckDB translation agrees", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    dt = as.Date(c("2020-03-01", "2021-07-04", "2020-03-01")),
+    g = c("a", "b", "a"),
+    v = c(1, 2, 4)
+  )
+  source <- dplyr::copy_to(con, input, "unquoted_key_reads")
+
+  days <- expect_key_reads_agree(
+    source, s = sum(v), x = add_days(dt, 1L), .by = dt, .grouping = rollup(g)
+  )$portable
+  expect_identical(
+    as.character(days$x[days$dt %in% as.Date("2021-07-04")][[1L]]),
+    "2021-07-05"
+  )
+  expect_key_reads_agree(
+    source, s = sum(v), x = get_year(dt), .grouping = rollup(dt, g)
+  )
+  helper <- summarize_with_margins(
+    source, s = sum(v), x = add_years(dt, 1L), h = sum(grouping_bit(g) * v),
+    .by = dt, .grouping = rollup(g)
+  )
+  expect_s3_class(collected_row_bag(helper), "data.frame")
+})
