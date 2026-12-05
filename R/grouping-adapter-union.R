@@ -1197,9 +1197,9 @@ order_after_dot_outputs <- function(grouped_order,
 }
 
 # What a grouping set's SQL branch reads for a grouping key the caller names
-# outside an aggregate, so that it agrees with the native adapter, whose one
-# `GROUP BY GROUPING SETS` select list gives such a read the group's key where
-# the set holds it and NULL where it omits it (#1930). `select` is the branch's
+# outside an aggregate: the group's key where the set holds it and NULL where
+# it omits it, which is what the native adapter's one `GROUP BY GROUPING SETS`
+# select list gives such a read (#1930). `select` is the branch's
 # translated summary rows: dbplyr has already resolved `.data$k`, `across()`
 # and local variables to bare column symbols and constants there, so a symbol
 # naming a grouping variable is a read of that column. The branch groups by
@@ -1213,11 +1213,13 @@ order_after_dot_outputs <- function(grouped_order,
 # translate is a third, which may be an aggregate. A held key is read from its
 # private copy, which holds the same values row by row, unless an aggregate or
 # window function the dialect translates is above it, where the source column
-# stays and agrees with the native adapter. An omitted dimension reads a missing
-# value (`prototypes`, else `NA`; `duckdb_key_read_missing()` decides it on
-# DuckDB), and only where every call above it is a plain scalar, because a
-# missing value inside an aggregate or an unknown call would silently change
-# what that call computes.
+# stays, as in the native adapter. An omitted dimension reads a missing value,
+# and only where every call above it is a plain scalar, because a missing value
+# inside an aggregate or an unknown call would silently change what that call
+# computes. The value is `prototypes`, else `NA`, except on DuckDB
+# (`source_missing`), where it is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the
+# source column: a NULL of that column's own type, which the branch's aggregate
+# select accepts.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1230,7 +1232,8 @@ resolve_sql_key_reads <- function(select,
                                   grouping_set,
                                   prototypes,
                                   con,
-                                  skip = character()) {
+                                  skip = character(),
+                                  source_missing = FALSE) {
   group_vars <- names(key_names)
   translation <- dbplyr::sql_translation(con)
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
@@ -1253,8 +1256,15 @@ resolve_sql_key_reads <- function(select,
     if (name %in% grouping_set) {
       if (context < 2L) rlang::sym(key_names[[name]]) else NULL
     } else if (context == 0L) {
-      value <- prototypes[[name]]
-      if (is.null(value)) NA else value
+      if (source_missing) {
+        dbplyr::sql(paste0(
+          "ANY_VALUE(", dbplyr::sql_escape_ident(con, name),
+          ") FILTER (WHERE FALSE)"
+        ))
+      } else {
+        value <- prototypes[[name]]
+        if (is.null(value)) NA else value
+      }
     }
   }
   rewrite <- function(expr) {
@@ -1537,9 +1547,9 @@ summarize_margin_union <- function(.data,
         if (backend$is_sql && length(group_vars) > 0L) {
           result$lazy_query$select <- resolve_sql_key_reads(
             result$lazy_query$select, key_names, grouping_set,
-            column_info$key_reads %||% column_info$prototypes,
-            dbplyr::remote_con(result),
-            skip = c(unname(key_names), placeholder)
+            column_info$prototypes, dbplyr::remote_con(result),
+            skip = c(unname(key_names), placeholder),
+            source_missing = identical(backend$kind, "duckdb")
           )
         }
 
