@@ -253,16 +253,56 @@ verify_case_key_reads <- function(con) {
   }
 }
 
+# A key read under `c()` (#1930): dbplyr writes the text of the arguments as a
+# string literal, so both adapters give the caller's own spelling, held or
+# omitted.
+verify_c_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "c_key_reads", data.frame(
+    k = c(5L, 7L, 5L), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "c_key_reads")
+  for (held in c(TRUE, FALSE)) {
+    mode <- if (held) "held" else "omitted"
+    run <- function(duplicates) {
+      as.data.frame(dplyr::collect(
+        if (held) {
+          summarize_with_margins(
+            source, s = sum(.data$v), x = c(k), y = "k" %in% c(k, "x"),
+            .by = k, .grouping = rollup(g), .id = "sid",
+            .duplicates = duplicates
+          )
+        } else {
+          summarize_with_margins(
+            source, s = sum(.data$v), x = c(k), y = "k" %in% c(k, "x"),
+            .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+          )
+        }
+      ))
+    }
+    native <- run("drop")
+    portable <- run("keep")
+    testthat::expect_equal(
+      portable[do.call(order, portable), ], native[do.call(order, native), ],
+      ignore_attr = TRUE, info = mode
+    )
+    testthat::expect_true(all(portable$x == "k"), info = mode)
+    testthat::expect_true(all(portable$y), info = mode)
+  }
+}
+
 con <- DBI::dbConnect(RPostgres::Postgres())
 tryCatch(
   {
     verify_typed_missing(con)
     verify_row_typed_order(con)
     verify_case_key_reads(con)
+    verify_c_key_reads(con)
   },
   finally = DBI::dbDisconnect(con)
 )
 cat(paste(
   "PostgreSQL typed-missing labels, Parent share keys, row-typed order and",
-  "case key reads passed.\n"
+  "case and c() key reads passed.\n"
 ))

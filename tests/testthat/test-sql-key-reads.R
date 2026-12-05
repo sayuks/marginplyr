@@ -18,14 +18,18 @@ key_read_input <- function() {
 # duplicate set and keeping one differ only in the adapter, because the plan
 # holds no duplicate set. The first formal is `.source` because a summary named
 # `s` would otherwise partially match `source`.
-key_read_rows <- function(.source, ..., .by = NULL, .grouping) {
+key_read_rows <- function(.source,
+                          ...,
+                          .by = NULL,
+                          .grouping,
+                          .margin_label = "Total") {
   summaries <- rlang::enquos(...)
   by <- rlang::enquo(.by)
   grouping <- rlang::enquo(.grouping)
   run <- function(...) {
     summarize_with_margins(
       .source, !!!summaries, .by = !!by, .grouping = !!grouping,
-      .id = "sid", ...
+      .margin_label = .margin_label, .id = "sid", ...
     )
   }
   list(
@@ -34,10 +38,15 @@ key_read_rows <- function(.source, ..., .by = NULL, .grouping) {
   )
 }
 
-expect_key_reads_agree <- function(.source, ..., .by = NULL, .grouping) {
+expect_key_reads_agree <- function(.source,
+                                   ...,
+                                   .by = NULL,
+                                   .grouping,
+                                   .margin_label = "Total") {
   rows <- key_read_rows(
     .source, ...,
-    .by = !!rlang::enquo(.by), .grouping = !!rlang::enquo(.grouping)
+    .by = !!rlang::enquo(.by), .grouping = !!rlang::enquo(.grouping),
+    .margin_label = .margin_label
   )
   expect_identical(rows$portable, rows$native)
   invisible(rows)
@@ -478,4 +487,95 @@ test_that("a LIST or MAP key on the right of %in% is read as a column", {
     source, s = sum(v), x = "p" %in% m, .grouping = rollup(g, m)
   )$portable
   expect_true(any(maps$x %in% TRUE))
+})
+
+# dbplyr reads the name after `$` as a field, whatever columns share its
+# spelling, so a STRUCT key's field called like a grouping column stays a field.
+test_that("a STRUCT field named like a grouping column is not a key read", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE struct_key_reads",
+    "(k STRUCT(g INTEGER, b VARCHAR), g VARCHAR, v INTEGER)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO struct_key_reads VALUES",
+    "({'g': 1, 'b': 'x'}, 'a', 1), ({'g': 1, 'b': 'x'}, 'b', 2),",
+    "({'g': 3, 'b': 'y'}, 'b', 4)"
+  ))
+  source <- dplyr::tbl(con, "struct_key_reads")
+
+  # A STRUCT key collects as a data frame, which a row bag cannot order, so the
+  # rows compared leave it out.
+  rows <- function(duplicates, ..., .by = NULL, .grouping) {
+    result <- dplyr::collect(summarize_with_margins(
+      source, s = sum(v), x = k$g, y = k$b, ..., .by = {{ .by }},
+      .grouping = {{ .grouping }}, .margin_label = NULL, .id = "sid",
+      .duplicates = duplicates
+    ))
+    result <- as.data.frame(result[setdiff(names(result), "k")])
+    result <- result[do.call(order, unname(as.list(result))), ]
+    rownames(result) <- NULL
+    result
+  }
+  held <- list(
+    native = rows("drop", .by = k, .grouping = rollup(g)),
+    portable = rows("keep", .by = k, .grouping = rollup(g))
+  )
+  expect_identical(held$portable, held$native)
+  expect_true(any(held$portable$x %in% 3L))
+  omitted <- list(
+    native = rows("drop", .grouping = rollup(g, k)),
+    portable = rows("keep", .grouping = rollup(g, k))
+  )
+  expect_identical(omitted$portable, omitted$native)
+  expect_true(anyNA(omitted$portable$x))
+  expect_true(any(omitted$portable$x %in% 3L))
+})
+
+# dbplyr evaluates the arguments of `c()` as R values and writes their SQL as a
+# string literal, so a key read there is the text of the caller's expression.
+test_that("a key read under c() is the caller's text on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    k = c("pq", "p", "pq"), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
+  )
+  source <- dplyr::copy_to(con, input, "c_key_reads")
+
+  held <- expect_key_reads_agree(
+    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"),
+    .by = k, .grouping = rollup(g)
+  )$portable
+  expect_true(all(held$x == "k"))
+  expect_true(all(held$y))
+  omitted <- expect_key_reads_agree(
+    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"),
+    .grouping = rollup(g, k)
+  )$portable
+  expect_true(all(omitted$x == "k"))
+  expect_true(all(omitted$y))
+})
+
+test_that("a key read under c() renders the caller's text on PostgreSQL", {
+  source <- dbplyr::lazy_frame(
+    k = "p", g = "a", v = 1, con = dbplyr::simulate_postgres()
+  )
+  for (query in list(
+    summarize_with_margins(
+      source, s = sum(v), x = c(k), .by = k, .grouping = rollup(g),
+      .id = "sid", .duplicates = "keep"
+    ),
+    summarize_with_margins(
+      source, s = sum(v), x = c(k), .grouping = rollup(g, k),
+      .id = "sid", .duplicates = "keep"
+    )
+  )) {
+    sql <- as.character(dbplyr::sql_render(query))
+    reads <- function(pattern) lengths(gregexpr(pattern, sql, fixed = TRUE))
+    expect_gt(reads('AS "x"'), 1L)
+    expect_identical(reads("'k' AS \"x\""), reads('AS "x"'))
+  }
 })
