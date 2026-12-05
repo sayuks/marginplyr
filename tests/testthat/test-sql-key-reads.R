@@ -84,7 +84,7 @@ test_that("an omitted dimension reads as NA outside an aggregate on DuckDB", {
   )
 })
 
-test_that("a read inside an aggregate keeps the source column on DuckDB", {
+test_that("a read in a translated aggregate keeps the source on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
