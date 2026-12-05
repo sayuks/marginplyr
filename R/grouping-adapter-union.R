@@ -1216,8 +1216,7 @@ order_after_dot_outputs <- function(grouped_order,
 # adapter. An omitted dimension reads the typed missing value the expansion
 # writes (`prototypes`, else `NA`), and only where every call above it is a
 # plain scalar, because a missing value inside an aggregate or an unknown call
-# would silently change what that call computes. The read it leaves is the one
-# the database refuses, or on SQLite answers an arbitrary row's.
+# would silently change what that call computes.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
