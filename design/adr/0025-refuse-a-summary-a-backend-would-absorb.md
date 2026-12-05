@@ -204,6 +204,51 @@ guard at those mutations; its Package condition names the transformation rather
 than a caller summary argument. Supported transformations stay lazy, and a
 Dataset's own refusal remains an External condition. ADR 0020 gains no exemption.
 
+## Amendment: the handler does not depend on the caller's verbosity (#1918)
+
+Arrow signals its absorption warning through `rlang::warn()`, which signals
+nothing when the caller's `rlib_warning_verbosity` is `"quiet"`, so the handler
+would have had no warning to read and Arrow would have collected the input
+before the guard refused, naming every summary of the call. The promise of a
+refusal before any row is read holds under that option, because it was made for
+the day Arrow rewords its warning and not for a setting a caller can make today.
+
+`watch_for_absorption()` is where the handler runs, for a summary branch and for
+a generated label mutation. Over an Arrow input whose caller's setting is
+`"quiet"`, it scopes the option to `"verbose"` for the one evaluation, refuses at
+the absorption warning, and muffles every other warning `rlang::warn()` emitted
+that the handler did not refuse. The evaluation is the one whose result is
+returned, so a caller's expression runs once per grouping set as it does on any
+other input. A base `warning()` is not governed by the option and is not muffled. `"verbose"` signals before rlang reads its frequency state, so a
+`.frequency = "once"` warning the caller muted is still due afterwards. The
+caller's value is restored on success and on error.
+
+The maintainer accepted a cost, decided on 2026-12-05: caller code inside the
+evaluation runs under `"verbose"`, so a caller's own `tryCatch(warning = )` or
+`withCallingHandlers(warning = )` in a summary receives an `rlang::warn()` that
+`"quiet"` would have withheld, and a value that depends on catching it can differ
+from a local frame's. The shape is a function that `tryCatch()`es its own
+`rlang::warn()` and adds the handler's answer to a sum, under `rollup(k)`: a
+local frame and a native Arrow query give 4, 4, 7 and this evaluation gives 103,
+103, 106.
+
+Rejected:
+
+- Evaluating the verb twice, once as a probe under `"verbose"` whose result is
+  discarded and once under the caller's setting. It keeps that value equal to a
+  local frame's, but it evaluates caller code twice, which changes a stateful
+  expression's value (an `runif()` stream, a counter) and doubles a `message()`.
+  Probing a zero-row table of the input's schema does not avoid it: Arrow
+  evaluates a caller's function while it translates, whatever the row count.
+- Scoping without muffling, which leaks the caller's own quieted warnings.
+- Documenting the read, which weakens "before any row is read" here, in
+  `?margin_verbs`, in `?summarize_with_margins` and in the database guide.
+- Refusing every Arrow call under `"quiet"`, which refuses lazy calls that work.
+
+A second cost is a piece of handler logic that depends on how rlang reads its
+option, gated by `test-query-policy.R`, which fails when a read happens under the
+option, and by `test-arrow-caller-warnings.R`.
+
 ## Related decisions
 
 ADR 0020 is the rule this serves and the one this corrects; its Arrow sentence is

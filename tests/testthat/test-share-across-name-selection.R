@@ -839,6 +839,49 @@ test_that("an across() selecting nothing keeps the column hint", {
   }
 })
 
+# A bare name bound to a plain vector settles an `across()` selection as
+# `any_of()` of it does; a binding that is read only by running code does not,
+# so its outputs stay unknown (#1929).
+test_that("a bare vector settles an across() selection beside its helper", {
+  data <- data.frame(g = c("a", "a", "b"), x = c(1, 2, 5), y = c(10, 20, 30))
+  withr::local_options(lifecycle_verbosity = "quiet")
+  reads <- 0L
+  env <- rlang::env(rlang::current_env(), plain = "y")
+  makeActiveBinding("active", function() {
+    reads <<- reads + 1L
+    "y"
+  }, env)
+  delayedAssign("promised", {
+    reads <<- reads + 1L
+    "y"
+  }, assign.env = env)
+  column <- c(
+    "Total share `s` refers to unknown preceding ordinary summary `x`.",
+    paste0(
+      "i `x` is a column of the input, not a summary defined earlier in the ",
+      "call."
+    ),
+    "i Pass the name of an ordinary summary defined before it, such as `md`."
+  )
+  hint <- function(selection) {
+    call <- rlang::expr(summarize_with_margins(
+      data, md = stats::median(x), dplyr::across(!!selection, sum),
+      s = share_of_total(x), .grouping = rollup(g)
+    ))
+    refused <- expect_error(
+      suppressWarnings(eval(call, env)), class = "marginplyr_error"
+    )
+    strsplit(conditionMessage(refused), "\n")[[1L]]
+  }
+
+  expect_identical(hint(quote(plain)), column)
+  expect_identical(hint(quote(plain)), hint(quote(dplyr::any_of("y"))))
+  expect_identical(reads, 0L)
+  for (name in c("active", "promised")) {
+    expect_false(identical(hint(rlang::sym(name)), column), info = name)
+  }
+})
+
 # A selection the names settle to some columns names outputs drawn from them,
 # so with known names a source none of them can produce is still an input
 # column, while one they can produce keeps the unknown-output hint.

@@ -214,3 +214,43 @@ path already drops those classes again. sf does not join the frame classes
 the guarantee above covers: generated nesting cells, whose metadata follows
 those classes, take no sf state, and the nesting verbs, whose native
 references drop sf, are unchanged.
+
+## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
+
+A step that only renames or subsets the columns of an sf result for the
+package's own bookkeeping — the private key names `summarize_with_margins()`
+restores to the caller's, and the aliases it gives a share's local binding —
+runs on the result's column frame when the result carries more than one
+geometry (`sfc`) column, and the sf result is rebuilt once through sf's
+`dplyr_reconstruct()`. The caller wrote neither step, and sf's `rename()` and
+`[` methods misread the attribute-geometry relation of such a frame, so the
+reference this verb names, each set's native `summarise()` combined natively,
+succeeds where the package's own step would not. A result with at most one
+geometry column keeps the method call it had.
+
+This is not a repair of sf: the rule adds no restoration of its own, and the
+guarantee above still adds no repair of defects in a class's own methods or
+complete equivalence to its methods. It stops where native sf does. The
+attribute-geometry relation of a two-geometry result after
+`reorder_margin_columns()` stays what sf's own `relocate()` gives, and that
+function is not routed through the frame. Where a geometry summary stands and
+what the relation holds are decided elsewhere (#1925, #1926). Refusing two
+geometry columns was rejected: it would refuse calls that work.
+
+## Amendment: a geometry summary's position follows sf (#1925)
+
+`summarize_with_margins()` documents its summaries "in the order written". On an
+sf input an explicit geometry summary followed by other summaries comes back
+last once two or more grouping sets are combined, and for any set on a
+data-frame-backed sf input. The reference moves it: sf's `vec_rbind()` method,
+reached by the combination, and `summarise(.by = )` on a data-frame-backed sf
+place the `sfc` column last, and the combined result is `identical()` to
+`bind_rows()` of the native per-set results. This amendment takes that
+position as the reference and the help page promises neither position for a
+geometry summary.
+
+Restoring the written order was not adopted: it would depart from the native
+reference and change the single-set data-frame-backed result, which equals
+native today. Accepted cost: a call with a share keeps the written order,
+because the share path restores its outputs' order afterwards, so the two paths
+differ and the help page says so.

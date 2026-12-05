@@ -738,13 +738,15 @@ is_name_only_expr <- function(expr, env, data_vars, allow_caller_code = TRUE,
   if (is_name_part(expr)) {
     # Compared with the input's names, so read as `expr_var_names()` says.
     name <- rlang::as_string(expr)
+    if (name %in% data_vars || !rlang::env_has(env, name, inherit = TRUE)) {
+      return(TRUE)
+    }
+    # A bound non-column name is settled by its value in a discarded pass,
+    # where the value is read rather than forced; elsewhere the typed pass
+    # resolves it (ADR 0008, #873 amendment).
     return(
-      name %in% data_vars ||
-        !rlang::env_has(
-          env,
-          name,
-          inherit = TRUE
-        )
+      !allow_caller_code &&
+        is_name_only_binding_value(name, env, allow_null = FALSE)
     )
   }
   # The empty argument the branch above declined. tidyselect settles one from
@@ -1155,6 +1157,18 @@ is_name_only_env_value <- function(fn, subscript, env,
   } else if (rlang::is_string(subscript)) {
     name <- rlang::as_string(subscript)
   }
+  is_name_only_binding_value(
+    name, env, allow_stringr_pattern, allow_null = TRUE
+  )
+}
+
+# Whether the lexical binding of `name` from `env` can be read as a value
+# without column types or forcing caller code: an absent binding (tidyselect
+# raises the missing-binding error from names), or an ordinary one holding a
+# helper value. An active binding, an unforced promise and the dots are not
+# read. `name` is `NULL` where the caller could not name a binding.
+is_name_only_binding_value <- function(name, env, allow_stringr_pattern = FALSE,
+                                       allow_null = FALSE) {
   # A numbered dot can force a promise without an ordinary binding.
   if (is.null(name) || !nzchar(name) || name == "..." ||
         is_numbered_dot_reference(rlang::sym(name))) {
@@ -1172,7 +1186,7 @@ is_name_only_env_value <- function(fn, subscript, env,
   }
   value <- rlang::env_get(binding_env, name)
   is_name_only_helper_value(
-    value, allow_stringr_pattern, env, allow_null = TRUE
+    value, allow_stringr_pattern, env, allow_null = allow_null
   )
 }
 

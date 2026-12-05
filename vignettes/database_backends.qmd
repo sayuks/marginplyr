@@ -132,6 +132,15 @@ keep every dimension's type instead, set `.margin_label = NULL` or
 `NA_character_`, which marks margin rows with a missing value and converts
 nothing on any backend.
 
+The same text decides `.sort = "last"` and `"first"`: a dimension that is not
+the last one orders by its displayed text, and values the database groups as
+equal can cast to different text. PostgreSQL `numeric` `10` and `10.0`, an
+interval written `1 day` and `24 hours`, a double `0` and `-0`, and a SQLite
+column declared without a type holding integer `10` and real `10.0` each display two ways, so
+their detail rows sort apart and the subtotal can stand between them. Set
+`.margin_label = NULL`, or give equal values one text with `mutate()` first,
+to keep a subtotal directly after every row it summarizes.
+
 ## One report, two execution locations
 
 The local report uses store detail, region subtotals, and a company total:
@@ -507,6 +516,19 @@ a portable query that joins one branch per grouping set with `UNION ALL`:
   to the database untranslated;
 - every `expand_with_margins()` call, DuckDB and PostgreSQL included.
 
+A summary that reads a grouping column outside an aggregate, such as
+`label = paste0(region, "!")`, `next_year = year + 1L`, or a `case_when()` arm
+that tests `year`, reads the group's value where a grouping set holds the
+column. Where the set omits a Margin dimension, it reads a missing value, which
+is what `GROUP BY GROUPING SETS` gives that column, so the Grand total row of
+`rollup(year)` holds `NA` for `next_year`. A local data frame refuses the same
+call instead, because dplyr hands the summary every row of the group, and the
+column has several values there. A read inside an aggregate the dialect
+translates, as in `sum(revenue * year)`, keeps the source column on both
+queries. An omitted Margin dimension read inside a call the dialect does not
+translate, and any grouping column read inside `sql()`, are left to the
+database.
+
 How often the portable query reads its input depends on the verb and the
 backend:
 
@@ -671,7 +693,10 @@ other names describe today's internal work and may change:
 - `"relation_catalog"`: DuckDB's catalog query, checking that the input hides
   no source work behind a view or macro.
 - `"selection_proxy"`: the zero-row read of the input that recovers column
-  types and factor levels.
+  types and factor levels. It asks for every input column, the ones the call
+  does not name included, so a column the driver cannot return to R, such as
+  a DuckDB `BIT`, `UNION` or `BIGNUM`, fails the call with the driver's own
+  error; `select()` the columns you need first to leave it out.
 - `"dynamic_pivot"`: on DuckDB, when the input's SQL contains the word
   `PIVOT`, that zero-row read sent first to a private, empty database, which
   identifies a `PIVOT` without a literal `IN` list without touching yours.

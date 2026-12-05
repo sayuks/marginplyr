@@ -173,3 +173,59 @@ check_arranged_label_collision <- function(con) {
     }
   }
 }
+
+# The observed label check over dimensions named after a function the generated
+# count calls (#1915): an earlier dimension's name must not shadow a later
+# count's call head, and the check still sends one count statement.
+check_function_named_label <- function(con) {
+  old <- options(marginplyr.audit_sql = TRUE)
+  on.exit(options(old), add = TRUE)
+  count_statements <- function() {
+    sent <- last_sent_queries(include_result = FALSE)
+    sum(sent$purpose == "observed_label_collision")
+  }
+  for (first in c("sum", "as.character", "==")) {
+    data <- tibble::tibble(w = c("u", "v", "u"), v = 1:3)
+    data[[first]] <- c("p", "q", "q")
+    remote <- dplyr::copy_to(
+      con, data, "function_named_source", temporary = TRUE, overwrite = TRUE
+    )
+    grouping <- rollup(dplyr::all_of(c(first, "w")))
+    summarize <- function(label) {
+      summarize_with_margins(
+        remote, n = dplyr::n(), .grouping = grouping,
+        .margin_label = label, .check_margin_label = TRUE
+      )
+    }
+    expand <- function(label) {
+      expand_with_margins(
+        remote, .grouping = grouping,
+        .margin_label = label, .check_margin_label = TRUE
+      )
+    }
+    unchecked <- summarize_with_margins(
+      remote, n = dplyr::n(), .grouping = grouping,
+      .check_margin_label = FALSE
+    )
+    checked <- summarize("Total")
+    expect_equal(count_statements(), 1L, info = first)
+    expect_identical(
+      collected_row_bag(checked), collected_row_bag(unchecked), info = first
+    )
+    expect_no_error(dplyr::collect(expand("Total")))
+    expect_equal(count_statements(), 1L, info = first)
+
+    for (verb in list(summarize, expand)) {
+      for (case in list(list("u", "w"), list("p", first))) {
+        error <- expect_error(
+          verb(case[[1L]]), "already present in grouping column",
+          class = "marginplyr_error", info = first
+        )
+        expect_match(
+          conditionMessage(error), case[[2L]], fixed = TRUE, info = first
+        )
+        expect_equal(count_statements(), 1L, info = first)
+      }
+    }
+  }
+}

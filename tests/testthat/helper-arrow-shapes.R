@@ -78,3 +78,22 @@ observe_arrow_collection <- function(expr) {
   result <- tryCatch(suppressWarnings(force(expr)), error = identity)
   list(result = result, entries = counter$entries, rows = counter$rows)
 }
+
+# Dropping Arrow's translation of `as.character()` is the smallest change that
+# leaves a generated label mutation Arrow cannot evaluate: a Table then
+# evaluates it by collecting and a Dataset raises
+# `arrow_not_supported`. `register_binding()` and `unregister_binding()` are
+# Arrow-internal, hence the skip where either is absent. The binding returns on
+# exit from `env`.
+local_untranslated_arrow_cast <- function(env = parent.frame()) {
+  arrow_ns <- asNamespace("arrow")
+  testthat::skip_if_not(
+    exists("register_binding", arrow_ns, inherits = FALSE) &&
+      exists("unregister_binding", arrow_ns, inherits = FALSE),
+    "Arrow does not expose its binding registry."
+  )
+  register <- get("register_binding", arrow_ns)
+  original <- get("unregister_binding", arrow_ns)("base::as.character")
+  testthat::skip_if(is.null(original), "Arrow has no `as.character()` binding.")
+  withr::defer(register("base::as.character", original), envir = env)
+}

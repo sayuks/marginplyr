@@ -1058,3 +1058,98 @@ test_that("duplicates proved before typed selection are an example", {
     }
   }
 })
+
+# A bare name bound to a plain vector is read as a value, as `all_of(bad)` and
+# `.env$bad` are, so the error its value decides precedes typed metadata
+# (#1929, ADR 0005).
+test_that("DuckDB bare-vector selection failures invoke no metadata query", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  data <- data.frame(x = 1L, value = 2L)
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  remote <- dplyr::copy_to(con, data, "bare_vector_selection_errors")
+  counter <- duckdb_query_counter()
+  on.exit(counter$untrace(), add = TRUE, after = FALSE)
+  predicates <- 0L
+  numeric_column <- function(x) {
+    predicates <<- predicates + 1L
+    is.numeric(x)
+  }
+  verbs <- forwarded_verbs[c(
+    "inspect_grouping", "summarize_with_margins", "expand_with_margins"
+  )]
+  # Each call is judged on its own sends.
+  refused <- function(call, ...) {
+    counter$queries <- 0L
+    expect_error(call, ...)
+    expect_identical(counter$queries, 0L)
+  }
+  bad <- c("x", "absent")
+  cols <- "x"
+  withr::local_options(lifecycle_verbosity = "quiet")
+
+  for (spec in list(
+    rollup(bad), rollup(c(x, bad)), rollup(bad, where(numeric_column))
+  )) {
+    for (verb in verbs) {
+      refused(
+        verb(remote, NULL, spec), class = "vctrs_error_subscript_oob"
+      )
+    }
+  }
+  expect_identical(predicates, 0L)
+
+  withr::local_options(lifecycle_verbosity = "error", warn = 0L)
+  for (verb in verbs) {
+    refused(
+      verb(remote, NULL, rollup(cols)), class = "lifecycle_error_deprecated"
+    )
+  }
+  withr::local_options(lifecycle_verbosity = "warning", warn = 2L)
+  for (verb in verbs) {
+    refused(verb(remote, NULL, rollup(cols)), "converted from warning")
+  }
+  withr::local_options(lifecycle_verbosity = "warning", warn = 0L)
+  for (verb in verbs) {
+    refused(
+      withCallingHandlers(
+        verb(remote, NULL, rollup(cols)),
+        warning = function(cnd) stop("stopped by the caller")
+      ),
+      "stopped by the caller"
+    )
+  }
+
+  # A valid vector is still resolved against column types.
+  withr::local_options(lifecycle_verbosity = "quiet", warn = 0L)
+  counter$queries <- 0L
+  plan <- inspect_grouping(remote, .grouping = rollup(cols))
+  expect_identical(plan$included, c("(x)", "()"))
+  expect_identical(counter$queries, 2L)
+})
+
+test_that("a bare-vector selection error precedes unsafe dtplyr metadata", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(x = 1L, value = 2L)
+  step <- dtplyr::lazy_dt(data) |> dplyr::mutate(x = as.character(x))
+  withr::local_options(lifecycle_verbosity = "quiet")
+  bad <- c("x", "absent")
+  cols <- "x"
+  for (verb in forwarded_verbs) {
+    for (spec in list(rollup(bad), rollup(c(x, bad)))) {
+      expect_error(verb(step, NULL, spec), class = "vctrs_error_subscript_oob")
+    }
+  }
+  withr::local_options(lifecycle_verbosity = "error")
+  for (verb in forwarded_verbs) {
+    expect_error(
+      verb(step, NULL, rollup(cols)), class = "lifecycle_error_deprecated"
+    )
+  }
+  # A valid vector is still resolved against types, which this input refuses.
+  withr::local_options(lifecycle_verbosity = "quiet")
+  expect_error(
+    inspect_grouping(step, .grouping = rollup(cols)),
+    "Can't safely determine column metadata", class = "marginplyr_error"
+  )
+})

@@ -55,12 +55,17 @@ new_margin_operation <- function(data,
 # `declared_types` names package-created result columns and their promised R
 # types, independent of what an empty SQL result lets its driver infer.
 # `output_order` carries summary expression order through subclass methods.
+# `cast_dimensions` names the dimensions whose label projection cast the column
+# in the `SELECT` that carries the `ORDER BY`, so a missingness term over the
+# bare name would read the column before the cast (ADR 0018).
 new_margin_execution <- function(result, sort_id = NULL, factor_info = NULL,
                                  declared_types = character(),
-                                 output_order = character()) {
+                                 output_order = character(),
+                                 cast_dimensions = character()) {
   structure(
     list(result = result, sort_id = sort_id, factor_info = factor_info,
-         declared_types = declared_types, output_order = output_order),
+         declared_types = declared_types, output_order = output_order,
+         cast_dimensions = cast_dimensions),
     class = "marginplyr_margin_execution"
   )
 }
@@ -663,6 +668,7 @@ order_margin_result <- function(operation, result, execution) {
         rowwise = rowwise,
         nan_columns = nan_columns,
         complex_columns = complex_columns,
+        cast_columns = execution$cast_dimensions,
         safe_name = safe_name,
         helper_namespace = if (operation$backend$kind == "dtplyr") "base"
       )
@@ -841,6 +847,11 @@ carry_margin_window_frame <- function(result, operation) {
 # `rowwise` and `nan_columns` name the local columns whose missingness term
 # `margin_missing_last_expr()` specializes; `complex_columns` those whose value
 # term `margin_sort_value_terms()` splits into parts.
+# `cast_columns` names the dimensions whose missingness term reads the
+# character cast their label projection applied. A name inside an expression
+# resolves to the `FROM` column where the `SELECT` that projects the cast
+# carries the `ORDER BY`, and the cast can change missingness (a PostgreSQL row
+# value of all-`NULL` fields is `NULL` before the cast and text after it).
 # `helper_namespace` supplies generated dtplyr helpers without resolving the
 # namespace operator in the caller's lazy root; other translators retain the
 # unqualified calls they recognize.
@@ -851,8 +862,12 @@ margin_order_terms <- function(plan,
                                rowwise = character(),
                                nan_columns = character(),
                                complex_columns = character(),
+                               cast_columns = character(),
                                safe_name = identity,
                                helper_namespace = NULL) {
+  cast_columns <- vapply(
+    cast_columns, safe_name, character(1), USE.NAMES = FALSE
+  )
   rowwise <- vapply(rowwise, safe_name, character(1), USE.NAMES = FALSE)
   nan_columns <- vapply(
     nan_columns, safe_name, character(1), USE.NAMES = FALSE
@@ -894,7 +909,8 @@ margin_order_terms <- function(plan,
     terms <- c(
       terms,
       list(margin_missing_last_expr(
-        safe_name(dimension), rowwise, nan_columns, helper_namespace
+        safe_name(dimension), rowwise, nan_columns, helper_namespace,
+        cast = safe_name(dimension) %in% cast_columns
       )),
       margin_sort_value_terms(safe_name(dimension), value_types,
                               complex_columns)
@@ -945,17 +961,21 @@ margin_sort_value_expr <- function(column, value_types) {
 # One column's missingness term, using row-vector semantics for local list
 # and array columns, and ranking `NaN` before `NA` for the local double
 # columns in `nan_columns` (ADR 0018).
+# `cast` reads the value through `as.character()`, which `margin_order_terms()`
+# documents.
 # `if_else()` produces an integer because not every dialect sorts booleans.
 margin_missing_last_expr <- function(column,
                                      rowwise,
                                      nan_columns,
-                                     helper_namespace) {
+                                     helper_namespace,
+                                     cast = FALSE) {
   value <- margin_column_pronoun(column)
+  missing_value <- if (cast) rlang::expr(as.character(!!value)) else value
   missing <- if (column %in% rowwise) {
     rlang::expr(vctrs::vec_detect_missing(!!value))
   } else {
     margin_order_helper_call(
-      "is.na", value, helper_namespace = helper_namespace
+      "is.na", missing_value, helper_namespace = helper_namespace
     )
   }
   # `is.na()` and the value term both tie `NaN` with `NA`, while `summarise()`

@@ -87,9 +87,14 @@
 #'   `"none"` leaves row order unspecified. `"last"` places each margin row
 #'   after the rows it summarizes and `"first"` before them, within each fixed
 #'   `.by` key, with missing values last. Under a non-missing
-#'   `.margin_label` a numeric dimension sorts as text; `.margin_label = NULL`
-#'   or a factor keeps numeric order. See *[Margin order][margin_verbs]* in
-#'   [margin_verbs].
+#'   `.margin_label` a dimension that is neither character nor a factor sorts as
+#'   its displayed text, so a numeric dimension sorts as text; values a
+#'   database groups as equal can display differently there, and sort apart
+#'   from their margin row.
+#'   `.margin_label = NULL` keeps the type's order, and a factor sorts by its
+#'   levels except on Arrow, which sorts a factor by value; [dplyr::mutate()]
+#'   can give the column one text first. See
+#'   *[Margin order][margin_verbs]* in [margin_verbs].
 #' @param .id `NULL`, or one non-missing, non-empty character string naming an
 #'   integer output column of one-based Grouping set identifiers. Each value
 #'   identifies one occurrence in the resolved Grouping plan. The name must not
@@ -99,8 +104,11 @@
 #' @return An ungrouped data frame, or a lazy table when `.data` is lazy,
 #'   with one row per group per grouping set. Its columns are the fixed `.by`
 #'   keys, then the Margin dimensions, then `.id` when supplied, then the
-#'   summaries in the order written. Its class follows [dplyr::summarize()],
-#'   except for the leading class described in *SQLite materialization*; see
+#'   summaries in the order written, except that on an sf input a geometry
+#'   summary's position follows sf and is not promised; see *[Result
+#'   metadata][margin_verbs]* in [margin_verbs]. Its class follows
+#'   [dplyr::summarize()], except for the leading class described in
+#'   *SQLite materialization*; see
 #'   *[Result metadata][margin_verbs]* in [margin_verbs]. On zero-row input,
 #'   the Grand total set still gives one row when there is no fixed `.by` key,
 #'   as [dplyr::summarize()] does without groups; every other grouping set,
@@ -801,6 +809,9 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
             check_share_source = check_share_source
           ),
           sort_id = margin_summary_stage_sort_id(staged_result),
+          cast_dimensions = margin_stage_cast_dimensions(
+            staged_result
+          ),
           # sf moves active summary geometry behind scalar outputs. The
           # per-dot runtime names retain their order, including unnamed frames.
           output_order = if (local_share &&
@@ -825,6 +836,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
       new_margin_execution(
         margin_summary_stage_result(staged_result),
         sort_id = margin_summary_stage_sort_id(staged_result),
+        cast_dimensions = margin_stage_cast_dimensions(staged_result),
         declared_types = declared_id
       )
     },
@@ -901,11 +913,23 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
   # attribute-geometry relation, which `names<-` leaves stale and
   # `rename.sf()` misaligns when the geometry column comes first.
   columns <- names(result)
-  for (name in names(bindings)) {
-    result[[bindings[[name]]]] <- result[[name]]
+  if (margin_has_several_geometries(result)) {
+    # `[.sf` misreads the attribute-geometry relation of a second geometry
+    # column (ADR 0044, #1924): subset the column frame and rebuild once.
+    result <- margin_sf_column_step(result, function(frame) {
+      for (name in names(bindings)) {
+        frame[[bindings[[name]]]] <- frame[[name]]
+      }
+      columns[match(names(bindings), columns)] <- unname(bindings)
+      frame[columns]
+    })
+  } else {
+    for (name in names(bindings)) {
+      result[[bindings[[name]]]] <- result[[name]]
+    }
+    columns[match(names(bindings), columns)] <- unname(bindings)
+    result <- result[columns]
   }
-  columns[match(names(bindings), columns)] <- unname(bindings)
-  result <- result[columns]
   for (column in setdiff(names(result), unname(bindings))) {
     held <- held_share_marker(result[[column]], markers)
     if (!is.null(held)) {
@@ -1123,18 +1147,25 @@ stage_margin_summaries <- function(operation,
   }
   new_margin_summary_stage(
     result, set_id_name, sort_id = sort_id,
-    parent_key_names = parent_key_names
+    parent_key_names = parent_key_names,
+    cast_dimensions = if (use_native) {
+      labelled_margin_dimensions(operation$margin_labels)
+    } else {
+      character()
+    }
   )
 }
 
 new_margin_summary_stage <- function(result, set_id_name, sort_id = NULL,
-                                     parent_key_names = character()) {
+                                     parent_key_names = character(),
+                                     cast_dimensions = character()) {
   structure(
     list(
       result = result,
       set_id_name = set_id_name,
       sort_id = sort_id,
-      parent_key_names = parent_key_names
+      parent_key_names = parent_key_names,
+      cast_dimensions = cast_dimensions
     ),
     class = "marginplyr_summary_stage"
   )
@@ -1158,6 +1189,11 @@ margin_summary_stage_set_id <- function(staged_result) {
 margin_summary_stage_sort_id <- function(staged_result) {
   check_margin_summary_stage(staged_result)
   staged_result$sort_id
+}
+
+margin_stage_cast_dimensions <- function(staged_result) {
+  check_margin_summary_stage(staged_result)
+  staged_result$cast_dimensions
 }
 
 #' @rdname summarize_with_margins
