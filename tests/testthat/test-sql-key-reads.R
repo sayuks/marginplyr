@@ -139,7 +139,43 @@ test_that("a key read in case_when() and case_match() agrees on DuckDB", {
   expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
 })
 
-test_that("SQLite reads a key in case_when() and case_match() as NULL", {
+# `case_match()` refuses a constant subject, so a key read in another arm must
+# not make the portable adapter accept what the native adapter refuses.
+test_that("a constant case_match() subject is refused alike by both adapters", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  for (duplicates in c("drop", "keep")) {
+    expect_error(
+      collected_row_bag(summarize_with_margins(
+        source, s = sum(v, na.rm = TRUE),
+        x = dplyr::case_match(9L, d ~ "x", .default = "y"),
+        .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
+      )),
+      "must be a variable or function call"
+    )
+  }
+})
+
+test_that("SQLite refuses a constant case_match() subject beside a key read", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  expect_error(
+    collected_row_bag(summarize_with_margins(
+      source, s = sum(v, na.rm = TRUE),
+      x = dplyr::case_match("a", g ~ "x", .default = "y"),
+      .grouping = rollup(d, g), .id = "sid"
+    )),
+    "must be a variable or function call"
+  )
+})
+
+test_that("SQLite case_when() and case_match() read a key by the NULL rule", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)

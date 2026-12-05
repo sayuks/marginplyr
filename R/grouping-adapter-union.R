@@ -1272,8 +1272,8 @@ resolve_sql_key_reads <- function(select,
           subject <- case_match_subject_index(node)
           map_call_parts(node, function(part, index) {
             rewritten <- rewrite_part(part, context)
-            if (index %in% subject && !is.symbol(rewritten) &&
-                  !is.call(rewritten)) {
+            if (index %in% subject && !identical(rewritten, part) &&
+                  !is.symbol(rewritten) && !is.call(rewritten)) {
               rlang::call2("(", rewritten)
             } else {
               rewritten
