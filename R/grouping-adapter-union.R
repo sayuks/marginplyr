@@ -1211,12 +1211,13 @@ order_after_dot_outputs <- function(grouped_order,
 # inside an aggregate* amendment reads it: an aggregate or window function is
 # one, a plain scalar is another, and a spelling the dialect does not
 # translate is a third, which may be an aggregate. A held key is read from its
-# private copy, which holds the same values row by row, unless an aggregate
-# is above it, where the source column stays and agrees with the native
-# adapter. An omitted dimension reads the typed missing value the expansion
-# writes (`prototypes`, else `NA`), and only where every call above it is a
-# plain scalar, because a missing value inside an aggregate or an unknown call
-# would silently change what that call computes.
+# private copy, which holds the same values row by row, unless an aggregate or
+# window function the dialect translates is above it, where the source column
+# stays and agrees with the native adapter. An omitted dimension reads the
+# typed missing value the expansion writes (`prototypes`, else `NA`), and only
+# where every call above it is a plain scalar, because a missing value inside
+# an aggregate or an unknown call would silently change what that call
+# computes.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
