@@ -283,8 +283,7 @@ test_that("the portable adapter's key read renders the held key or NULL", {
 
 # DuckDB cannot resolve a date-part function over an untyped NULL, so an
 # omitted Date or timestamp dimension read inside one needs a typed missing
-# value. `year()` and `month()` are dbplyr's own translations, which need no
-# Suggested package.
+# value.
 test_that("a date-part read of an omitted Date or POSIXct key agrees", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
