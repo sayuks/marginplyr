@@ -1216,12 +1216,15 @@ order_after_dot_outputs <- function(grouped_order,
 # stays, as in the native adapter. An omitted dimension reads a missing value,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
-# computes. On DuckDB (`quote_reads`) a read is SQL that is already quoted: a
-# held key is its private copy, because the duckdb package's translations of
-# `add_days()` and `get_year()` splice a symbol into the query unquoted, and an
-# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
-# NULL of that column's own type which the branch's aggregate select accepts.
-# Elsewhere an omitted read is `prototypes`, else `NA`.
+# computes. On DuckDB (`ident_reads`) a read is an already-quoted identifier
+# (`dbplyr::ident_q()`), the one form both consumers of a column symbol accept:
+# the duckdb package's translations of `add_days()` and `get_year()` splice a
+# symbol into the query unquoted, and dbplyr renders `x %in% k` as `x IN k`,
+# which DuckDB reads as `contains(k, x)`, only for an `ident`. A held key is its
+# private copy. An omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the
+# source column, a NULL of that column's own type which the branch's aggregate
+# select accepts; the class marks it as one read, not as a name. Elsewhere an
+# omitted read is `prototypes`, else `NA`.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1235,7 +1238,7 @@ resolve_sql_key_reads <- function(select,
                                   prototypes,
                                   con,
                                   skip = character(),
-                                  quote_reads = FALSE) {
+                                  ident_reads = FALSE) {
   group_vars <- names(key_names)
   translation <- dbplyr::sql_translation(con)
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
@@ -1258,14 +1261,14 @@ resolve_sql_key_reads <- function(select,
     if (name %in% grouping_set) {
       if (context >= 2L) {
         NULL
-      } else if (quote_reads) {
-        dbplyr::sql(DBI::dbQuoteIdentifier(con, key_names[[name]]))
+      } else if (ident_reads) {
+        dbplyr::ident_q(DBI::dbQuoteIdentifier(con, key_names[[name]]))
       } else {
         rlang::sym(key_names[[name]])
       }
     } else if (context == 0L) {
-      if (quote_reads) {
-        dbplyr::sql(paste0(
+      if (ident_reads) {
+        dbplyr::ident_q(paste0(
           "ANY_VALUE(", DBI::dbQuoteIdentifier(con, name),
           ") FILTER (WHERE FALSE)"
         ))
@@ -1557,7 +1560,7 @@ summarize_margin_union <- function(.data,
             result$lazy_query$select, key_names, grouping_set,
             column_info$prototypes, dbplyr::remote_con(result),
             skip = c(unname(key_names), placeholder),
-            quote_reads = identical(backend$kind, "duckdb")
+            ident_reads = identical(backend$kind, "duckdb")
           )
         }
 

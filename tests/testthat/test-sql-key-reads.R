@@ -420,3 +420,62 @@ test_that("a held key read through an unquoting DuckDB translation agrees", {
   )
   expect_s3_class(collected_row_bag(helper), "data.frame")
 })
+
+# dbplyr renders `x %in% k` as `x IN k` only when `k` is an identifier and as a
+# parenthesised value list otherwise. DuckDB reads `'p' IN k` as `contains(k,
+# 'p')` for a VARCHAR, LIST or MAP column and `'p' IN ('...')` as an equality,
+# so a key read that is not an identifier changes the answer.
+test_that("a VARCHAR key on the right of %in% is read as a column on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    k = c("pq", "p", "pq"), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
+  )
+  source <- dplyr::copy_to(con, input, "in_key_reads")
+
+  held <- expect_key_reads_agree(
+    source, s = sum(v), x = "p" %in% k, .by = k, .grouping = rollup(g)
+  )$portable
+  # `'p' IN 'pq'` is a substring test, so the key `pq` contains it.
+  expect_true(all(held$x[held$k %in% "pq"]))
+  expect_key_reads_agree(
+    source, s = sum(v), x = "p" %notin% k, .by = k, .grouping = rollup(g)
+  )
+  omitted <- expect_key_reads_agree(
+    source, s = sum(v), x = "p" %in% k, .grouping = rollup(g, k)
+  )$portable
+  expect_true(all(omitted$x[omitted$k %in% "pq"]))
+  expect_true(all(is.na(omitted$x[omitted$k %in% "Total"])))
+  expect_key_reads_agree(
+    source, s = sum(v), x = !("p" %in% k), .grouping = rollup(g, k)
+  )
+})
+
+test_that("a LIST or MAP key on the right of %in% is read as a column on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE nested_key_reads",
+    "(l INTEGER[], m MAP(VARCHAR, INTEGER), g VARCHAR, v INTEGER)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO nested_key_reads VALUES",
+    "([9, 1], MAP {'p': 1}, 'a', 1), ([2], MAP {'q': 2}, 'b', 2)"
+  ))
+  source <- dplyr::tbl(con, "nested_key_reads")
+
+  # The grouping holds `l` in some sets and omits it in others.
+  lists <- expect_key_reads_agree(
+    source, s = sum(v), x = 9L %in% l, .grouping = rollup(g, l)
+  )$portable
+  expect_true(any(lists$x %in% TRUE))
+  expect_key_reads_agree(
+    source, s = sum(v), x = 9L %notin% l, .grouping = rollup(g, l)
+  )
+  maps <- expect_key_reads_agree(
+    source, s = sum(v), x = "p" %in% m, .grouping = rollup(g, m)
+  )$portable
+  expect_true(any(maps$x %in% TRUE))
+})
