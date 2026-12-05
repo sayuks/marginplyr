@@ -578,7 +578,8 @@ test_that("a grouping column under c() renders as text on PostgreSQL", {
 })
 
 # dbplyr translates each argument of a `c()` on a `case_match()` arm's left
-# side as a value, so a grouping column there is a read like any other.
+# side, and an arm's right side, as a value, so a grouping column in either is
+# a read like any other.
 arm_key_input <- function() {
   data.frame(
     k = c("a", "p", "b", "q"), g = c("a", "b", "b", NA), v = c(1L, 2L, 4L, 8L)
@@ -587,13 +588,16 @@ arm_key_input <- function() {
 
 # What each arm shape gives for the group a row stands for: 1 where the held
 # `g` is the held `k`, else the default. A row that omits either is not a
-# match, whichever label it displays.
+# match, whichever label it displays. `w` reads `k` on the right side of the
+# arm for `g == "b"`: the held `k`, NA where `k` is omitted, else "z".
 expect_arm_reads <- function(rows, held_k) {
   matched <- !is.na(rows$g) & rows$g != "Total" & rows$g == rows$k
   if (!held_k) matched <- matched & rows$k != "Total"
   for (column in intersect(c("x", "y", "z"), names(rows))) {
     expect_identical(as.integer(rows[[column]]), as.integer(matched))
   }
+  read <- if (held_k) rows$k else ifelse(rows$k == "Total", NA, rows$k)
+  expect_identical(rows$w, ifelse(rows$g %in% "b", read, "z"))
 }
 
 test_that("a case_match() arm's left-side column is a read on DuckDB", {
@@ -604,18 +608,21 @@ test_that("a case_match() arm's left-side column is a read on DuckDB", {
 
   bare <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, k ~ 1L, .default = 0L),
+    w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )$portable
   expect_arm_reads(bare, held_k = TRUE)
   held <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+    w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )$portable
   expect_arm_reads(held, held_k = TRUE)
   omitted <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+    w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .grouping = rollup(g, k)
   )$portable
   expect_arm_reads(omitted, held_k = FALSE)
@@ -637,6 +644,7 @@ test_that("a case_match() arm's left-side column is a read on SQLite", {
     x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
     z = dplyr::case_match(g, k ~ 1L, .default = 0L),
+    w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )
   expect_arm_reads(held, held_k = TRUE)
@@ -646,6 +654,7 @@ test_that("a case_match() arm's left-side column is a read on SQLite", {
     x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
     z = dplyr::case_match(g, k ~ 1L, .default = 0L),
+    w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .grouping = rollup(g, k)
   )
   expect_arm_reads(omitted, held_k = FALSE)
@@ -667,4 +676,23 @@ test_that("a case_match() arm's left-side column is a read on PostgreSQL", {
   )))
   expect_match(omitted, 'IN ("..marginplyr_key_2")', fixed = TRUE)
   expect_match(omitted, 'IN ((SELECT "k" FROM', fixed = TRUE)
+})
+
+test_that("an omitted key's typed read is cast like the held one on PostgreSQL", {
+  source <- dbplyr::lazy_frame(
+    k = 1.5, g = "a", v = 1, con = dbplyr::simulate_postgres()
+  )
+  render <- function(...) {
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      source, s = sum(v), x = days(k), ..., .id = "sid", .duplicates = "keep"
+    )))
+  }
+  expect_match(
+    render(.by = k, .grouping = rollup(g)),
+    'CAST("..marginplyr_key_1" AS integer)', fixed = TRUE
+  )
+  expect_match(
+    render(.grouping = rollup(g, k)),
+    'CAST((SELECT "k" FROM', fixed = TRUE
+  )
 })
