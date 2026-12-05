@@ -1118,7 +1118,7 @@ unwrap_share_ordinary_check <- function(expr) {
 # dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
 # none can.
 # A summary is kept in `j` when it is unnamed, when its name repeats, when
-# another summary mentions that name, or when every summary is a helper: the
+# another summary names it as a symbol, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
 # the expression the caller wrote and not the integer it was rewritten to. An
@@ -1272,8 +1272,8 @@ resolve_sql_key_reads <- function(select,
           subject <- case_match_subject_index(node)
           map_call_parts(node, function(part, index) {
             rewritten <- rewrite_part(part, context)
-            if (index %in% subject && !is.symbol(rewritten) &&
-                  !is.call(rewritten)) {
+            if (index %in% subject && !identical(rewritten, part) &&
+                  !is.symbol(rewritten) && !is.call(rewritten)) {
               rlang::call2("(", rewritten)
             } else {
               rewritten
