@@ -1121,10 +1121,9 @@ unwrap_share_ordinary_check <- function(expr) {
 # another summary mentions that name, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to. A
-# read of a name by a string or a variable is refused by dtplyr's `summarise()`
-# when the step is built, and an `across()` naming its output after one is read
-# off dtplyr's own step by `helpers_stay_distinct_in_j()`.
+# the expression the caller wrote and not the integer it was rewritten to. An
+# `across()` naming its output after one is read off dtplyr's own step by
+# `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
