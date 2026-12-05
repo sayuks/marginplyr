@@ -107,6 +107,26 @@ test_that("a read inside an aggregate keeps the source column on DuckDB", {
   )
 })
 
+test_that("a held key read inside a call the dialect does not translate agrees on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  # Neither `gcd()` nor `bit_or()` is in DuckDB's translation, so each reaches
+  # the database as written, over the private copy of `d`.
+  rows <- expect_key_reads_agree(
+    source, s = sum(v, na.rm = TRUE), x = gcd(d, 4L), y = bit_or(d),
+    .by = d, .grouping = rollup(g)
+  )
+  d <- rows$portable$d
+  expect_equal(
+    as.integer(rows$portable$x),
+    unname(c(`2` = 2L, `9` = 1L, `10` = 2L)[as.character(d)])
+  )
+  expect_equal(as.integer(rows$portable$y), d)
+})
+
 test_that("a single set reads its grouped columns on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()

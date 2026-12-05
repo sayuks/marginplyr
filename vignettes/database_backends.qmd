@@ -524,8 +524,9 @@ is `NA` of the column's type, which is what `GROUP BY GROUPING SETS` gives that
 column, so the Grand total row of `rollup(year)` holds `NA` for `next_year`. A local data frame refuses the same
 call instead, because dplyr hands the summary every row of the group, and the
 column has several values there. A read inside an aggregate, as in
-`sum(revenue * year)`, keeps the source column on both queries. A read the
-dialect does not translate, or one inside `sql()`, is left to the database.
+`sum(revenue * year)`, keeps the source column on both queries. An omitted
+Margin dimension read inside a call the dialect does not translate, and any
+grouping column read inside `sql()`, are left to the database.
 
 How often the portable query reads its input depends on the verb and the
 backend:
