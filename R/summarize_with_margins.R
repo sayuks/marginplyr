@@ -90,8 +90,9 @@
 #'   `.margin_label` a non-character dimension sorts as its displayed text, so
 #'   a numeric dimension sorts as text; values a database groups as equal can
 #'   display differently there, and sort apart from their margin row.
-#'   `.margin_label = NULL` or a factor keeps the type's order, and
-#'   [dplyr::mutate()] can give the column one text first. See
+#'   `.margin_label = NULL` keeps the type's order, and a factor sorts by its
+#'   levels except on Arrow, which sorts a factor by value; [dplyr::mutate()]
+#'   can give the column one text first. See
 #'   *[Margin order][margin_verbs]* in [margin_verbs].
 #' @param .id `NULL`, or one non-missing, non-empty character string naming an
 #'   integer output column of one-based Grouping set identifiers. Each value
