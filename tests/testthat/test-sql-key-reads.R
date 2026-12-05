@@ -107,7 +107,7 @@ test_that("a read inside an aggregate keeps the source column on DuckDB", {
   )
 })
 
-test_that("a held key read inside a call the dialect does not translate agrees on DuckDB", {
+test_that("a held key read in an untranslated call agrees on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
