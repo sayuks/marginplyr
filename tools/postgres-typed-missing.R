@@ -214,12 +214,58 @@ verify_row_typed_order <- function(con) {
   )
 }
 
+# A key read in a `case_when()` or `case_match()` arm (#1930): the portable
+# adapter gives the Grand total the NULL rule's value, as the native adapter
+# does, instead of the database refusing the ungrouped column.
+verify_case_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "case_key_reads", data.frame(
+    d = c(10L, 9L, NA, 9L, 2L), g = c("a", "b", "a", NA, "b"),
+    v = c(1L, 2L, 4L, 8L, 16L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "case_key_reads")
+  run <- function(duplicates, ...) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      source, s = sum(.data$v, na.rm = TRUE), ...,
+      .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
+    )))
+  }
+  expected <- list(
+    when = c(rows = "big", total = "small"),
+    match = c(rows = "nine", total = "other")
+  )
+  for (name in names(expected)) {
+    run_case <- function(duplicates) {
+      if (name == "when") {
+        run(duplicates, x = dplyr::case_when(d > 5L ~ "big", .default = "small"))
+      } else {
+        run(duplicates, x = dplyr::case_match(d, 9L ~ "nine", .default = "other"))
+      }
+    }
+    native <- run_case("drop")
+    portable <- run_case("keep")
+    testthat::expect_equal(
+      portable[do.call(order, portable), ], native[do.call(order, native), ],
+      ignore_attr = TRUE, info = name
+    )
+    testthat::expect_identical(
+      unique(portable$x[portable$d %in% "Total"]), expected[[name]][["total"]],
+      info = name
+    )
+  }
+}
+
 con <- DBI::dbConnect(RPostgres::Postgres())
 tryCatch(
   {
     verify_typed_missing(con)
     verify_row_typed_order(con)
+    verify_case_key_reads(con)
   },
   finally = DBI::dbDisconnect(con)
 )
-cat("PostgreSQL typed-missing labels, Parent share keys and row-typed order passed.\n")
+cat(paste(
+  "PostgreSQL typed-missing labels, Parent share keys, row-typed order and",
+  "case key reads passed.\n"
+))

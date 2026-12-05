@@ -114,6 +114,66 @@ test_that("a single set reads its grouped columns on DuckDB", {
   expect_identical(result$x, as.integer(result$d) * 2L)
 })
 
+# `case_when()` and `case_match()` are translated, so a read of a key in one of
+# their arms or in `.x` follows the same two rules as any other translated call.
+# The Grand total's `d` is omitted, so its read is NULL and every arm misses.
+test_that("a key read in case_when() and case_match() agrees on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  when <- expect_key_reads_agree(
+    source, s = sum(v, na.rm = TRUE),
+    x = dplyr::case_when(d > 5L ~ "big", .default = "small"),
+    .grouping = rollup(d, g)
+  )$portable
+  expect_identical(unique(when$x[when$d %in% "Total"]), "small")
+  expect_identical(when$x[when$d %in% "10" & when$g %in% "a"], "big")
+  match <- expect_key_reads_agree(
+    source, s = sum(v, na.rm = TRUE),
+    x = dplyr::case_match(d, 9L ~ "nine", .default = "other"),
+    .grouping = rollup(d, g)
+  )$portable
+  expect_identical(unique(match$x[match$d %in% "Total"]), "other")
+  expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
+})
+
+test_that("SQLite reads a key in case_when() and case_match() by the NULL rule", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  when <- collected_row_bag(summarize_with_margins(
+    source, s = sum(v, na.rm = TRUE),
+    x = dplyr::case_when(d > 5L ~ "big", .default = "small"),
+    .grouping = rollup(d, g), .id = "sid"
+  ))
+  # SQLite would answer an arbitrary row's `d` for the omitted dimension, which
+  # is "big" for the Grand total's first row.
+  expect_identical(unique(when$x[when$d %in% "Total"]), "small")
+  match <- collected_row_bag(summarize_with_margins(
+    source, s = sum(v, na.rm = TRUE),
+    x = dplyr::case_match(d, 9L ~ "nine", .default = "other"),
+    .grouping = rollup(d, g), .id = "sid"
+  ))
+  expect_identical(unique(match$x[match$d %in% "Total"]), "other")
+  expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
+  # A call that evaluates at SQLite when the key is the only dimension.
+  year <- dplyr::copy_to(con, data.frame(
+    year = c(2020L, 2021L, 2020L, 2021L), revenue = c(1, 2, 3, 4)
+  ), "years")
+  late <- collected_row_bag(summarize_with_margins(
+    year, s = sum(revenue),
+    x = dplyr::case_match(year, 2021L ~ "late", .default = "early"),
+    .grouping = rollup(year)
+  ))
+  expect_identical(
+    late$x[order(late$year)], c("early", "late", "early")
+  )
+})
+
 test_that("SQLite reads a key as the native adapters do", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
