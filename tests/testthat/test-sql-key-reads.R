@@ -94,6 +94,13 @@ test_that("a read inside an aggregate keeps the source column on DuckDB", {
   rows <- expect_key_reads_agree(
     source, s = sum(v * d, na.rm = TRUE), .grouping = rollup(d, g)
   )
+  # Every branch of the portable query sums the source column.
+  sql <- as.character(dbplyr::sql_render(summarize_with_margins(
+    source, s = sum(v * d, na.rm = TRUE), .grouping = rollup(d, g),
+    .id = "sid", .duplicates = "keep"
+  )))
+  expect_false(grepl('SUM(v * "..marginplyr_key', sql, fixed = TRUE))
+  expect_length(gregexpr("SUM(v * d) AS s", sql, fixed = TRUE)[[1]], 3L)
   # The Grand total sums the source rows, whichever set a row stands for.
   expect_equal(
     as.numeric(rows$portable$s[rows$portable$d %in% "Total"]),
@@ -250,6 +257,7 @@ test_that("the portable adapter's key read renders the held key or NULL", {
   # NULL; the aggregate reads the source column in both.
   expect_match(sql, '"..marginplyr_key_1" * 2 AS "x"', fixed = TRUE)
   expect_match(sql, '"..marginplyr_type") * 2 AS "x"', fixed = TRUE)
-  expect_match(sql, 'SUM("v" * "d") AS "y"', fixed = TRUE)
+  expect_length(gregexpr('SUM("v" * "d") AS "y"', sql, fixed = TRUE)[[1]], 2L)
+  expect_false(grepl('SUM("v" * "..marginplyr_key', sql, fixed = TRUE))
   expect_false(grepl('"d" * 2', sql, fixed = TRUE))
 })
