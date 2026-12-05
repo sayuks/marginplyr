@@ -179,9 +179,9 @@ test_that("a helper beside an empty across() keeps every grouping set's rows", {
       eval(calls[[name]], list(input = dtplyr::lazy_dt(data)))
     )
     # dtplyr's keyed `j` sorts the rows within a set; the rows are compared.
-    by_key <- function(x) dplyr::arrange(dplyr::as_tibble(x), dplyr::across(
-      dplyr::everything()
-    ))
+    by_key <- function(x) {
+      dplyr::arrange(dplyr::as_tibble(x), dplyr::across(dplyr::everything()))
+    }
     expect_identical(by_key(result), by_key(local_frame), info = name)
   }
 })
