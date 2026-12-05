@@ -1118,7 +1118,7 @@ unwrap_share_ordinary_check <- function(expr) {
 # dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
 # none can.
 # A summary is kept in `j` when it is unnamed, when its name repeats, when a
-# summary that is not a named, unrepeated helper mentions its name, or when
+# summary that is not a named, unrepeated helper names it as a symbol, or when
 # every summary is a named, unrepeated helper: the last leaves no aggregate to
 # protect and no summary for the table to start from. The caller's own
 # constants are never marked, because the decision reads the expression the
@@ -1216,8 +1216,7 @@ order_after_dot_outputs <- function(grouped_order,
 # adapter. An omitted dimension reads the typed missing value the expansion
 # writes (`prototypes`, else `NA`), and only where every call above it is a
 # plain scalar, because a missing value inside an aggregate or an unknown call
-# would silently change what that call computes. The read it leaves is the one
-# the database refuses, or on SQLite answers an arbitrary row's.
+# would silently change what that call computes.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1296,7 +1295,8 @@ resolve_sql_key_reads <- function(select,
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation
-# requires to be a name or a call, or `integer()` for any other call.
+# requires to be a name or a call; `NA` for a `case_match()` that names no
+# subject, and `integer()` for any other call.
 case_match_subject_index <- function(expr) {
   if (!identical(static_call_name(expr), "case_match")) {
     return(integer())

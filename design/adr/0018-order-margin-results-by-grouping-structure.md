@@ -582,9 +582,9 @@ projection, which no Arrow text promises.
 
 ## Amendment: values a database groups as equal sort apart by their text (#1922)
 
-Under a non-missing `.margin_label` the key's value term for a non-character
-dimension is the result's own text, as *one identifier produces the order on
-every backend* decides. On a lazy input that text is the backend's cast, and a
+Under a non-missing `.margin_label` the key's value term for a dimension that is
+neither character nor a factor is the result's own text, as *one identifier
+produces the order on every backend* decides. On a lazy input that text is the backend's cast, and a
 database can group values as equal that cast differently: PostgreSQL `numeric`
 `10`, `10.0` and `10.00`, an interval written `1 day` and `24 hours`, a
 `DOUBLE` `0` and `-0`, a SQLite column declared without a type holding integer `10` and real
