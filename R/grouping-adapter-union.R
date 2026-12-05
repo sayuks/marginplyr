@@ -1120,10 +1120,10 @@ unwrap_share_ordinary_check <- function(expr) {
 # A summary is kept in `j` when it is unnamed, when its name repeats, when a
 # summary that is not a named, unrepeated helper names it as a symbol, or when
 # every summary is a helper: the last leaves no aggregate to protect and no
-# summary for the table to start from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to. An
-# `across()` naming its output after one is read off dtplyr's own step by
-# `helpers_stay_distinct_in_j()`.
+# summary for the table to start from. The caller's own constants are never
+# marked, because the decision reads the expression the caller wrote and not
+# the integer it was rewritten to. An `across()` naming its output after one is
+# read off dtplyr's own step by `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
