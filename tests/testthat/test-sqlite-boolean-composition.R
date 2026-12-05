@@ -335,7 +335,7 @@ test_that("SQLite raw sql() keeps rows beneath a layer naming a Boolean word", {
       expect_equal(collected[names(plain)], plain, info = info)
       expect_match(
         paste(dbplyr::sql_render(boolean), collapse = " "),
-        "marginplyr_boolean_source", info = info
+        "marginplyr_boolean_source_2", info = info
       )
     }
   }
