@@ -1201,8 +1201,14 @@ order_after_dot_outputs <- function(grouped_order,
 # it omits it, which is what the native adapter's one `GROUP BY GROUPING SETS`
 # select list gives such a read (#1930). `select` is the branch's
 # translated summary rows: dbplyr has already resolved `.data$k`, `across()`
-# and local variables to bare column symbols and constants there, so a symbol
-# naming a grouping variable is a read of that column. The branch groups by
+# and local variables to bare column symbols and constants there. A symbol
+# naming a grouping variable is a read of that column where dbplyr evaluates it
+# as a column's value, and only there. Where the translation takes an operand
+# as R instead, the symbol is not a read and stays as the caller wrote it: the
+# field name after `$`, which dbplyr reads unevaluated, and the arguments of
+# `c()`, whose SQL text dbplyr writes as a string literal and so must be the
+# text the native select list gives. A translation that reads another operand
+# as R is not known to this rule until the sweep finds it. The branch groups by
 # the private copies in `key_names`, which leaves the caller's own column
 # ungrouped.
 #
@@ -1217,10 +1223,11 @@ order_after_dot_outputs <- function(grouped_order,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
 # computes. On DuckDB (`ident_reads`) a read is an already-quoted identifier
-# (`dbplyr::ident_q()`), the one form both consumers of a column symbol accept:
-# the duckdb package's translations of `add_days()` and `get_year()` splice a
-# symbol into the query unquoted, and dbplyr renders `x %in% k` as `x IN k`,
-# which DuckDB reads as `contains(k, x)`, only for an `ident`. A held key is its
+# (`dbplyr::ident_q()`), the one form every consumer of a column symbol
+# accepts: the duckdb package's translations of `add_days()` and `get_year()`
+# splice a symbol into the query unquoted, dbplyr renders `x %in% k` as
+# `x IN k`, which DuckDB reads as `contains(k, x)`, only for an `ident`, and
+# `k$a` is a field read only for one. A held key is its
 # private copy. An omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the
 # source column, a NULL of that column's own type which the branch's aggregate
 # select accepts; the class marks it as one read, not as a name. Elsewhere an
@@ -1293,6 +1300,9 @@ resolve_sql_key_reads <- function(select,
         map = function(rewrite_part) {
           subject <- case_match_subject_index(node)
           map_call_parts(node, function(part, index) {
+            if (reads_operand_as_r(node, index)) {
+              return(part)
+            }
             rewritten <- rewrite_part(part, context)
             if (index %in% subject && !identical(rewritten, part) &&
                   !is.symbol(rewritten) && !is.call(rewritten)) {
@@ -1314,6 +1324,14 @@ resolve_sql_key_reads <- function(select,
     }
   }
   select
+}
+
+# Whether dbplyr's translation of `expr` takes its operand at `index` as R
+# rather than as the SQL of a column's value: the field name after `$`, and
+# every argument of `c()`.
+reads_operand_as_r <- function(expr, index) {
+  name <- static_call_name(expr)
+  identical(name, "c") || (identical(name, "$") && identical(index, 2L))
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation
