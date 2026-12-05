@@ -1219,9 +1219,9 @@ order_after_dot_outputs <- function(grouped_order,
 # the database refuses, or on SQLite answers an arbitrary row's.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
-# takes the context of the call around it. `case_match()` refuses a subject that
-# is neither a name nor a call, so a read rewritten to a missing value or to SQL
-# is parenthesised there.
+# takes the context of the call around it. dbplyr's translation of
+# `case_match()` refuses a subject that is neither a name nor a call, so a read
+# rewritten to a missing value or to SQL is parenthesised there.
 #
 # `skip` names the rows the adapter owns, which are never rewritten.
 resolve_sql_key_reads <- function(select,
