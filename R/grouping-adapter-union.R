@@ -1222,18 +1222,17 @@ order_after_dot_outputs <- function(grouped_order,
 # stays, as in the native adapter. An omitted dimension reads a missing value,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
-# computes. On DuckDB (`ident_reads`) a read is an already-quoted identifier
-# (`dbplyr::ident_q()`), the one form every consumer of a column symbol
-# accepts: the duckdb package's translations of `add_days()` and `get_year()`
-# splice a symbol into the query unquoted, dbplyr renders `x %in% k` as
-# `x IN k`, which DuckDB reads as `contains(k, x)`, only for an `ident`, and
-# `k$a` is a field read only for one. A held key is its private copy. An
-# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
-# NULL of that column's own type which the branch's aggregate select accepts;
-# the class marks it as one read, not as a name. Elsewhere an omitted read is
-# `prototypes`, else `dbplyr::sql("NULL")`, because dbplyr takes an R `NA` for
-# one the caller wrote and `case_match()` turns it into `IS NULL` on an arm's
-# left side.
+# computes. A typed read, such as an omitted dimension's where its type is
+# known, is an already-quoted identifier (`dbplyr::ident_q()`), so each
+# translation that treats a column specially, as a cast, `IN`, a field read or
+# an unquoted splice does, treats the read as it treats the column. With `ident_reads` (DuckDB) a
+# held key is its private copy and an omitted one is
+# `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a NULL of that
+# column's own type which the branch's aggregate select accepts; the class marks
+# it as one read, not as a name. Otherwise an omitted read is the dimension's
+# entry in `prototypes`, else `dbplyr::sql("NULL")` and not an R `NA`, because
+# dbplyr takes an `NA` for one the caller wrote and `case_match()` turns it into
+# `IS NULL` on an arm's left side.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1282,7 +1281,12 @@ resolve_sql_key_reads <- function(select,
           ") FILTER (WHERE FALSE)"
         ))
       } else {
-        prototypes[[name]] %||% dbplyr::sql("NULL")
+        prototype <- prototypes[[name]]
+        if (is.null(prototype)) {
+          dbplyr::sql("NULL")
+        } else {
+          dbplyr::ident_q(prototype)
+        }
       }
     }
   }
@@ -1331,10 +1335,10 @@ resolve_sql_key_reads <- function(select,
   select
 }
 
-# Whether the operand of `expr` at `index` is a position where dbplyr does not
-# carry a column's SQL through as a value: the field name after `$`, and the
-# arguments of a `c()` it combines as R values. The `c()` on a `case_match()`
-# arm's left side is not one: `rewrite_case_match_arm()` rewrites its arguments.
+# Whether `expr` leaves the operand at `index` as the caller wrote it: the field
+# name after `$`, or an argument of `c()`. The walk does not ask about the `c()`
+# on a `case_match()` arm's left side, whose arguments `rewrite_case_match_arm()`
+# rewrites as values.
 reads_operand_as_text <- function(expr, index) {
   name <- static_call_name(expr)
   identical(name, "c") || (identical(name, "$") && identical(index, 2L))
@@ -1362,12 +1366,13 @@ rewrite_case_match_arm <- function(arm, rewrite_part, context) {
 # The positions of the arms of a `case_match()`: its arguments that are neither
 # the subject nor `.default` nor `.ptype`; `integer()` for any other call.
 case_match_arm_indexes <- function(expr) {
-  if (!identical(static_call_name(expr), "case_match")) {
+  subject <- case_match_subject_index(expr)
+  if (length(subject) == 0L) {
     return(integer())
   }
   arg_names <- rlang::names2(static_call_args(expr))
   settings <- which(arg_names %in% c(".default", ".ptype"))
-  setdiff(seq_along(arg_names), c(case_match_subject_index(expr), settings))
+  setdiff(seq_along(arg_names), c(subject, settings))
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation
