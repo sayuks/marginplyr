@@ -1206,10 +1206,9 @@ order_after_dot_outputs <- function(grouped_order,
 # as a column's value in the SQL, and only there. A symbol in any other
 # position stays as the caller wrote it: the field name after `$`, which dbplyr
 # reads unevaluated, and the arguments of a `c()` that dbplyr combines as R
-# values. The arguments it translates as values, as it does for a `c()` on a
-# `case_match()` arm's left side, are value positions. Another translation that
-# does not carry a column's SQL through belongs to the first class, and nothing
-# here recognises it.
+# values, which it does everywhere but on a `case_match()` arm's left side,
+# where it translates each as a value. Another translation that does not carry
+# a column's SQL through belongs to that class, and nothing here recognises it.
 # The branch groups by the private copies in `key_names`, which leaves the
 # caller's own column ungrouped.
 #
@@ -1232,8 +1231,9 @@ order_after_dot_outputs <- function(grouped_order,
 # omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
 # NULL of that column's own type which the branch's aggregate select accepts;
 # the class marks it as one read, not as a name. Elsewhere an omitted read is
-# `prototypes`, else `dbplyr::sql("NULL")`: an R `NA` is what a caller wrote,
-# which `case_match()` turns into `IS NULL` on an arm's left side.
+# `prototypes`, else `dbplyr::sql("NULL")`, because dbplyr takes an R `NA` for
+# one the caller wrote and `case_match()` turns it into `IS NULL` on an arm's
+# left side.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1333,8 +1333,8 @@ resolve_sql_key_reads <- function(select,
 
 # Whether the operand of `expr` at `index` is a position where dbplyr does not
 # carry a column's SQL through as a value: the field name after `$`, and the
-# arguments of a `c()` it combines as R values. `rewrite_case_match_arm()`
-# reads the `c()` of an arm's left side, whose arguments dbplyr translates.
+# arguments of a `c()` it combines as R values. The `c()` on a `case_match()`
+# arm's left side is not one: `rewrite_case_match_arm()` rewrites its arguments.
 reads_operand_as_text <- function(expr, index) {
   name <- static_call_name(expr)
   identical(name, "c") || (identical(name, "$") && identical(index, 2L))
