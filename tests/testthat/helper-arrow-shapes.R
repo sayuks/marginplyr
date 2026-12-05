@@ -79,10 +79,9 @@ observe_arrow_collection <- function(expr) {
   list(result = result, entries = counter$entries, rows = counter$rows)
 }
 
-# Arrow evaluates every label transformation marginplyr generates, so no input
-# makes one refuse. Dropping Arrow's translation of `as.character()` is the
-# smallest change that leaves a generated label mutation Arrow cannot evaluate:
-# a Table then evaluates it by collecting and a Dataset raises
+# Dropping Arrow's translation of `as.character()` is the smallest change that
+# leaves a generated label mutation Arrow cannot evaluate: a Table then
+# evaluates it by collecting and a Dataset raises
 # `arrow_not_supported`. `register_binding()` and `unregister_binding()` are
 # Arrow-internal, hence the skip where either is absent. The binding returns on
 # exit from `env`.

@@ -517,11 +517,11 @@ a portable query that joins one branch per grouping set with `UNION ALL`:
 - every `expand_with_margins()` call, DuckDB and PostgreSQL included.
 
 The two queries agree on a summary that reads a grouping column outside an
-aggregate, such as `label = paste0(region, "!")` or `next_year = year + 1L`.
-Where a grouping set holds the column, the read is the group's value. Where the
-set omits a Margin dimension, the read is `NA` of the column's type, which is
-what `GROUP BY GROUPING SETS` gives that column, so the Grand total row of
-`rollup(year)` holds `NA` for `next_year`. A local data frame refuses the same
+aggregate, such as `label = paste0(region, "!")`, `next_year = year + 1L`, or
+a `case_when()` arm that tests `year`. Where a grouping set holds the column,
+the read is the group's value. Where the set omits a Margin dimension, the read
+is `NA` of the column's type, which is what `GROUP BY GROUPING SETS` gives that
+column, so the Grand total row of `rollup(year)` holds `NA` for `next_year`. A local data frame refuses the same
 call instead, because dplyr hands the summary every row of the group, and the
 column has several values there. A read inside an aggregate, as in
 `sum(revenue * year)`, keeps the source column on both queries. A read the

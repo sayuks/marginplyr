@@ -1121,10 +1121,9 @@ unwrap_share_ordinary_check <- function(expr) {
 # another summary mentions that name, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to. A
-# read of a name by a string or a variable is refused by dtplyr's `summarise()`
-# when the step is built, and an `across()` naming its output after one is read
-# off dtplyr's own step by `helpers_stay_distinct_in_j()`.
+# the expression the caller wrote and not the integer it was rewritten to. An
+# `across()` naming its output after one is read off dtplyr's own step by
+# `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
@@ -1219,6 +1218,11 @@ order_after_dot_outputs <- function(grouped_order,
 # would silently change what that call computes. The read it leaves is the one
 # the database refuses, or on SQLite answers an arbitrary row's.
 #
+# A formula decides nothing: the `case_when()` or `case_match()` arm it forms
+# takes the context of the call around it. `case_match()` refuses a subject that
+# is neither a name nor a call, so a read rewritten to a missing value or to SQL
+# is parenthesised there.
+#
 # `skip` names the rows the adapter owns, which are never rewritten.
 resolve_sql_key_reads <- function(select,
                                   key_names,
@@ -1231,6 +1235,9 @@ resolve_sql_key_reads <- function(select,
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
   # strongest context above a read matters, so a state is the largest seen.
   call_context <- function(expr) {
+    if (rlang::is_call(expr, "~")) {
+      return(0L)
+    }
     name <- static_call_name(expr)
     if (is.null(name)) {
       return(1L)
@@ -1262,8 +1269,15 @@ resolve_sql_key_reads <- function(select,
       context <- max(context, call_context(node))
       list(
         map = function(rewrite_part) {
+          subject <- case_match_subject_index(node)
           map_call_parts(node, function(part, index) {
-            rewrite_part(part, context)
+            rewritten <- rewrite_part(part, context)
+            if (index %in% subject && !is.symbol(rewritten) &&
+                  !is.call(rewritten)) {
+              rlang::call2("(", rewritten)
+            } else {
+              rewritten
+            }
           })
         },
         finish = identity
@@ -1278,6 +1292,17 @@ resolve_sql_key_reads <- function(select,
     }
   }
   select
+}
+
+# The position of the subject `case_match()` reads, which that call requires to
+# be a name or a call, or `integer()` for any other call.
+case_match_subject_index <- function(expr) {
+  if (!identical(static_call_name(expr), "case_match")) {
+    return(integer())
+  }
+  arg_names <- rlang::names2(static_call_args(expr))
+  index <- match(".x", arg_names)
+  if (is.na(index)) match("", arg_names) else index
 }
 
 # This is the one function in the package that evaluates the caller's own

@@ -209,9 +209,10 @@ test_that("a limit reading a binding in a helper's step reaches the caller", {
 })
 
 # What a helper's name can reach beyond a bare symbol: a string subscript, and
-# an `across()` that names its output after it. Leaving the helper in `j`, as
-# before #1920, keeps whatever dtplyr does with such a call, which is to refuse
-# it; assigning it after the grouped summary answered with other values.
+# an `across()` that names its output after it. Leaving the helper in `j` keeps
+# whatever dtplyr does with such a call, which is to refuse it. `renamed_onto`
+# carries a third summary so that its `j` is not left empty by the helper
+# leaving, which keeps the duplicated name the only reason to leave it in.
 test_that("a helper another summary reads or renames onto stays in j", {
   skip_if_suggest_absent("dtplyr")
   data <- helper_gforce_data()
@@ -226,9 +227,15 @@ test_that("a helper another summary reads or renames onto stays in j", {
       .grouping = grouping_sets(g, k)
     )),
     renamed_onto = quote(summarize_with_margins(
-      input, b = grouping_bit(g), dplyr::across(i, sum, .names = "b"),
+      input, m = sum(i), b = grouping_bit(g),
+      dplyr::across(i, sum, .names = "b"),
       .by = k, .grouping = rollup(g)
     ))
+  )
+  refusals <- c(
+    string_read = "refers to a variable created earlier",
+    variable_read = "refers to a variable created earlier",
+    renamed_onto = "duplicated column name"
   )
   column <- "b"
   for (name in names(calls)) {
@@ -240,7 +247,7 @@ test_that("a helper another summary reads or renames onto stays in j", {
       error = function(cnd) cnd
     )
     if (inherits(result, "error")) {
-      expect_s3_class(result, "error")
+      expect_match(conditionMessage(result), refusals[[name]], info = name)
     } else {
       expect_identical(
         dplyr::as_tibble(result), dplyr::as_tibble(local_frame), info = name
