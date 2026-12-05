@@ -1118,12 +1118,13 @@ unwrap_share_ordinary_check <- function(expr) {
 # dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
 # none can.
 # A summary is kept in `j` when it is unnamed, when its name repeats, when a
-# summary that is not a named, unrepeated helper names it as a symbol, or when
-# every summary is a helper: the last leaves no aggregate to protect and no
-# summary for the table to start from. The caller's own constants are never
-# marked, because the decision reads the expression the caller wrote and not
-# the integer it was rewritten to. An `across()` naming its output after one is
-# read off dtplyr's own step by `helpers_stay_distinct_in_j()`.
+# summary that is not a named, unrepeated helper mentions its name, or when
+# every summary is a named, unrepeated helper: the last leaves no aggregate to
+# protect and no summary for the table to start from. The caller's own
+# constants are never marked, because the decision reads the expression the
+# caller wrote and not the integer it was rewritten to. An `across()` naming its
+# output after one is read off dtplyr's own step by
+# `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
@@ -1140,7 +1141,7 @@ direct_helper_outputs <- function(dots) {
     dots[!direct], function(dot) all.names(rlang::quo_get_expr(dot))
   ), use.names = FALSE)
   direct <- direct & !output_names %in% read
-  if (!any(direct) || all(direct)) logical() else direct
+  if (any(direct)) direct else logical()
 }
 
 # Whether the summaries called `leaving` can leave the `j` of a grouped dtplyr
@@ -1294,8 +1295,8 @@ resolve_sql_key_reads <- function(select,
   select
 }
 
-# The position of the subject `case_match()` reads, which that call requires to
-# be a name or a call, or `integer()` for any other call.
+# The position of the subject `case_match()` reads, which dbplyr's translation
+# requires to be a name or a call, or `integer()` for any other call.
 case_match_subject_index <- function(expr) {
   if (!identical(static_call_name(expr), "case_match")) {
     return(integer())

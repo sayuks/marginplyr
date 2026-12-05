@@ -96,8 +96,9 @@ after the rows it summarizes and \code{"first"} before them, within each fixed
 \code{.margin_label} a non-character dimension sorts as its displayed text, so
 a numeric dimension sorts as text; values a database groups as equal can
 display differently there, and sort apart from their margin row.
-\code{.margin_label = NULL} or a factor keeps the type's order, and
-\code{\link[dplyr:mutate]{dplyr::mutate()}} can give the column one text first. See
+\code{.margin_label = NULL} keeps the type's order, and a factor sorts by its
+levels except on Arrow, which sorts a factor by value; \code{\link[dplyr:mutate]{dplyr::mutate()}}
+can give the column one text first. See
 \emph{\link[=margin_verbs]{Margin order}} in \link{margin_verbs}.}
 }
 \value{
