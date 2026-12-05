@@ -139,7 +139,7 @@ test_that("a key read in case_when() and case_match() agrees on DuckDB", {
   expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
 })
 
-test_that("SQLite reads a key in case_when() and case_match() by the NULL rule", {
+test_that("SQLite reads a key in case_when() and case_match() as NULL", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
