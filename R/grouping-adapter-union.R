@@ -1213,11 +1213,11 @@ order_after_dot_outputs <- function(grouped_order,
 # translate is a third, which may be an aggregate. A held key is read from its
 # private copy, which holds the same values row by row, unless an aggregate or
 # window function the dialect translates is above it, where the source column
-# stays and agrees with the native adapter. An omitted dimension reads the
-# typed missing value the expansion writes (`prototypes`, else `NA`), and only
-# where every call above it is a plain scalar, because a missing value inside
-# an aggregate or an unknown call would silently change what that call
-# computes.
+# stays and agrees with the native adapter. An omitted dimension reads a missing
+# value (`prototypes`, else `NA`; `duckdb_key_read_missing()` decides it on
+# DuckDB), and only where every call above it is a plain scalar, because a
+# missing value inside an aggregate or an unknown call would silently change
+# what that call computes.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
 # takes the context of the call around it. dbplyr's translation of
@@ -1537,7 +1537,8 @@ summarize_margin_union <- function(.data,
         if (backend$is_sql && length(group_vars) > 0L) {
           result$lazy_query$select <- resolve_sql_key_reads(
             result$lazy_query$select, key_names, grouping_set,
-            column_info$prototypes, dbplyr::remote_con(result),
+            column_info$key_reads %||% column_info$prototypes,
+            dbplyr::remote_con(result),
             skip = c(unname(key_names), placeholder)
           )
         }

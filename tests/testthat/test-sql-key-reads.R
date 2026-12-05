@@ -280,3 +280,55 @@ test_that("the portable adapter's key read renders the held key or NULL", {
   expect_false(grepl('SUM("v" * "..marginplyr_key', sql, fixed = TRUE))
   expect_false(grepl('"d" * 2', sql, fixed = TRUE))
 })
+
+# DuckDB cannot resolve a date-part function over an untyped NULL, so an
+# omitted Date or timestamp dimension read inside one needs a typed missing
+# value. `year()` and `month()` are dbplyr's own translations, which need no
+# Suggested package.
+test_that("a date-part read of an omitted Date key agrees on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    dt = as.Date(c("2020-03-01", "2021-07-04", "2020-03-01")),
+    ts = as.POSIXct(
+      c("2020-03-01 10:00:00", "2021-07-04 11:00:00", "2020-03-01 12:00:00"),
+      tz = "UTC"
+    ),
+    g = c("a", "b", "a"),
+    v = c(1, 2, 4)
+  )
+  source <- dplyr::copy_to(con, input, "date_key_reads")
+
+  year <- expect_key_reads_agree(
+    source, s = sum(v), x = year(dt), .grouping = rollup(dt, g)
+  )$portable
+  expect_identical(
+    as.integer(year$x[year$dt %in% "2021-07-04" & year$g %in% "b"]), 2021L
+  )
+  expect_true(all(is.na(year$x[year$dt %in% "Total"])))
+  expect_key_reads_agree(
+    source, s = sum(v), x = month(dt), .grouping = rollup(dt, g)
+  )
+  expect_key_reads_agree(
+    source, s = sum(v), x = year(ts), .grouping = rollup(ts, g)
+  )
+  # A helper summary reaches the portable adapter without any option.
+  helper <- summarize_with_margins(
+    source, s = sum(v), x = year(dt), h = sum(grouping_bit(g) * v),
+    .grouping = rollup(dt, g)
+  )
+  expect_s3_class(collected_row_bag(helper), "data.frame")
+})
+
+test_that("a scalar read of an omitted integer key keeps its type on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  rows <- expect_key_reads_agree(
+    source, s = sum(v, na.rm = TRUE), x = abs(d), .grouping = rollup(d, g)
+  )$portable
+  expect_type(rows$x, "integer")
+})
