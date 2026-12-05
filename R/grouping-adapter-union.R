@@ -1366,10 +1366,8 @@ case_match_arm_indexes <- function(expr) {
     return(integer())
   }
   arg_names <- rlang::names2(static_call_args(expr))
-  setdiff(
-    seq_along(arg_names),
-    c(case_match_subject_index(expr), which(arg_names %in% c(".default", ".ptype")))
-  )
+  settings <- which(arg_names %in% c(".default", ".ptype"))
+  setdiff(seq_along(arg_names), c(case_match_subject_index(expr), settings))
 }
 
 # The position of the subject `case_match()` reads, which dbplyr's translation
