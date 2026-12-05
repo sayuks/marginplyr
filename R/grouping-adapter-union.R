@@ -1118,7 +1118,7 @@ unwrap_share_ordinary_check <- function(expr) {
 # dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
 # none can.
 # A summary is kept in `j` when it is unnamed, when its name repeats, when
-# another summary mentions that name, or when every summary is a helper: the
+# another summary names it as a symbol, or when every summary is a helper: the
 # last leaves no aggregate to protect and no summary for the table to start
 # from. The caller's own constants are never marked, because the decision reads
 # the expression the caller wrote and not the integer it was rewritten to. An
