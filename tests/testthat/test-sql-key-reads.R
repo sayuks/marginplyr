@@ -160,7 +160,7 @@ test_that("a constant case_match() subject is refused alike by both adapters", {
   }
 })
 
-test_that("SQLite refuses a constant case_match() subject beside a key read", {
+test_that("a constant case_match() subject is refused on SQLite", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
