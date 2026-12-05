@@ -139,8 +139,9 @@ test_that("a key read in case_when() and case_match() agrees on DuckDB", {
   expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
 })
 
-# `case_match()` refuses a constant subject, so a key read in another arm must
-# not make the portable adapter accept what the native adapter refuses.
+# dbplyr's translation of `case_match()` refuses a constant subject, so a key
+# read in another arm must not make the portable adapter accept what the native
+# adapter refuses.
 test_that("a constant case_match() subject is refused alike by both adapters", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()

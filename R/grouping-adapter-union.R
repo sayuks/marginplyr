@@ -1117,13 +1117,13 @@ unwrap_share_ordinary_check <- function(expr) {
 # Which summaries are nothing but one Grouping helper, and can leave a grouped
 # dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
 # none can.
-# A summary is kept in `j` when it is unnamed, when its name repeats, when
-# another summary names it as a symbol, or when every summary is a helper: the
-# last leaves no aggregate to protect and no summary for the table to start
-# from. The caller's own constants are never marked, because the decision reads
-# the expression the caller wrote and not the integer it was rewritten to. An
-# `across()` naming its output after one is read off dtplyr's own step by
-# `helpers_stay_distinct_in_j()`.
+# A summary is kept in `j` when it is unnamed, when its name repeats, when a
+# summary that is not a named, unrepeated helper names it as a symbol, or when
+# every summary is a helper: the last leaves no aggregate to protect and no
+# summary for the table to start from. The caller's own constants are never
+# marked, because the decision reads the expression the caller wrote and not
+# the integer it was rewritten to. An `across()` naming its output after one is
+# read off dtplyr's own step by `helpers_stay_distinct_in_j()`.
 direct_helper_outputs <- function(dots) {
   output_names <- rlang::names2(dots)
   direct <- vapply(dots, function(dot) {
@@ -1219,9 +1219,9 @@ order_after_dot_outputs <- function(grouped_order,
 # the database refuses, or on SQLite answers an arbitrary row's.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms
-# takes the context of the call around it. `case_match()` refuses a subject that
-# is neither a name nor a call, so a read rewritten to a missing value or to SQL
-# is parenthesised there.
+# takes the context of the call around it. dbplyr's translation of
+# `case_match()` refuses a subject that is neither a name nor a call, so a read
+# rewritten to a missing value or to SQL is parenthesised there.
 #
 # `skip` names the rows the adapter owns, which are never rewritten.
 resolve_sql_key_reads <- function(select,
