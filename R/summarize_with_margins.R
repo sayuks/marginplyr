@@ -88,8 +88,9 @@
 #'   after the rows it summarizes and `"first"` before them, within each fixed
 #'   `.by` key, with missing values last. Under a non-missing
 #'   `.margin_label` a dimension that is neither character nor a factor sorts as
-#'   its displayed text, so a numeric dimension sorts as text; values a database groups as equal can
-#'   display differently there, and sort apart from their margin row.
+#'   its displayed text, so a numeric dimension sorts as text; values a
+#'   database groups as equal can display differently there, and sort apart
+#'   from their margin row.
 #'   `.margin_label = NULL` keeps the type's order, and a factor sorts by its
 #'   levels except on Arrow, which sorts a factor by value; [dplyr::mutate()]
 #'   can give the column one text first. See

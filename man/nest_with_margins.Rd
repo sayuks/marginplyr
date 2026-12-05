@@ -97,8 +97,9 @@ nothing else; see \emph{\link[=margin_verbs]{Option arguments}} in \link{margin_
 after the rows it summarizes and \code{"first"} before them, within each fixed
 \code{.by} key, with missing values last. Under a non-missing
 \code{.margin_label} a dimension that is neither character nor a factor sorts as
-its displayed text, so a numeric dimension sorts as text; values a database groups as equal can
-display differently there, and sort apart from their margin row.
+its displayed text, so a numeric dimension sorts as text; values a
+database groups as equal can display differently there, and sort apart
+from their margin row.
 \code{.margin_label = NULL} keeps the type's order, and a factor sorts by its
 levels except on Arrow, which sorts a factor by value; \code{\link[dplyr:mutate]{dplyr::mutate()}}
 can give the column one text first. See
