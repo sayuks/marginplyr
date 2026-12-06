@@ -64,7 +64,7 @@ margin_column_source <- function(data) {
 
 # Whether `data` is an sf frame with more than one geometry (`sfc`) column, the
 # shape whose attribute-geometry relation sf's own `rename()` and `[` methods
-# misread (ADR 0044, *an sf result's bookkeeping runs on the column frame*).
+# can misread (ADR 0044, *an sf result's bookkeeping runs on the column frame*).
 margin_has_several_geometries <- function(data) {
   inherits(data, "sf") &&
     sum(vapply(data, inherits, logical(1), "sfc")) > 1L

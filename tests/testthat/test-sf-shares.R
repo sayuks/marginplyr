@@ -415,7 +415,7 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
   }
 })
 
-# The alias step alone, on the shape whose attribute-geometry relation `[.sf`
+# The alias step alone, on a shape whose attribute-geometry relation `[.sf`
 # misreads: a tibble-backed result whose two geometry columns come first.
 test_that("a share alias keeps a two-geometry result's attribute relation", {
   skip_if_suggest_absent("sf")
@@ -431,4 +431,6 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
   )
   expect_named(aliased, c("a", "c", "n", "..share_p"))
   expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
+  expect_identical(attr(aliased, "sf_column"), "a")
+  expect_identical(sf::st_crs(aliased$c), sf::st_crs(4326))
 })

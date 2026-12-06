@@ -909,12 +909,9 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
       abort_share_alias_collision(alias)
     }
   }
-  # Copied and subset rather than renamed: `[.sf` keeps an sf result's
-  # attribute-geometry relation, which `names<-` leaves stale and
-  # `rename.sf()` misaligns when the geometry column comes first.
   columns <- names(result)
   if (margin_has_several_geometries(result)) {
-    # `[.sf` misreads the attribute-geometry relation of a second geometry
+    # `[.sf` can misread the attribute-geometry relation of a second geometry
     # column (ADR 0044, #1924): subset the column frame and rebuild once.
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
@@ -924,6 +921,9 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
       frame[columns]
     })
   } else {
+    # Copied and subset rather than renamed: `[.sf` keeps an sf result's
+    # attribute-geometry relation, which `names<-` leaves stale and
+    # `rename.sf()` misaligns when the geometry column comes first.
     for (name in names(bindings)) {
       result[[bindings[[name]]]] <- result[[name]]
     }
