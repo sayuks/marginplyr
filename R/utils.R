@@ -76,8 +76,8 @@ margin_has_several_geometries <- function(data) {
 # `renamed` names each column it renamed by its old name. The sf result is
 # rebuilt once through sf's `dplyr_reconstruct()`, whose crs and precision it
 # keeps, and each retained column keeps its attribute-geometry relation. The
-# caller holds a `data` with no name of the form `...` or `..j`, which sf's
-# rebuild refuses on a tibble backing.
+# caller passes a `step` that returns no name of the form `...` or `..j`, which
+# sf's rebuild refuses on a tibble backing.
 margin_sf_column_step <- function(data, step, renamed = character()) {
   new_name <- function(name) {
     hit <- match(name, names(renamed))
