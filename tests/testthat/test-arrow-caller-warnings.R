@@ -229,6 +229,20 @@ test_that("Arrow caller warnings follow the caller's verbosity", {
   expect_identical(getOption("rlib_warning_verbosity"), "quiet")
 })
 
+# A warning R raises from compiled code reaches a handler with no `warning()`
+# frame above it, so it is not one `rlang::warn()` delegated.
+test_that("a warning R raises itself is not read as an rlang warning", {
+  seen <- NULL
+  withCallingHandlers(
+    as.integer("x"),
+    warning = function(cnd) {
+      seen <<- warning_via_rlang()
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_false(seen)
+})
+
 # The verb is evaluated once whatever the caller's verbosity (#1918), so a
 # caller's function Arrow runs while translating is called once per grouping
 # set and a stateful one computes the value it would at any other setting.

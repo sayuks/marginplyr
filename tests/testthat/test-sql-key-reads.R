@@ -169,6 +169,12 @@ test_that("a key read in case_when() and case_match() agrees on DuckDB", {
   )$portable
   expect_identical(unique(match$x[match$d %in% "Total"]), "other")
   expect_identical(match$x[match$d %in% "9" & match$g %in% "b"], "nine")
+  named <- expect_key_reads_agree(
+    source, s = sum(v, na.rm = TRUE),
+    x = dplyr::case_match(.x = d, 9L ~ "nine", .default = "other"),
+    .grouping = rollup(d, g)
+  )$portable
+  expect_identical(named, match)
 })
 
 # dbplyr's translation of `case_match()` refuses a constant subject, so a key
@@ -190,6 +196,44 @@ test_that("a constant case_match() subject is refused alike by both adapters", {
       "must be a variable or function call"
     )
   }
+})
+
+# dbplyr refuses a `case_match()` arm that is not a two-sided formula. The
+# portable adapter rewrites the key read in such an arm whole, which must not
+# make it accept the call.
+test_that("a case_match() arm that is not a formula is refused alike", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, key_read_input(), "key_reads")
+
+  for (duplicates in c("drop", "keep")) {
+    expect_error(
+      collected_row_bag(summarize_with_margins(
+        source, s = sum(v, na.rm = TRUE),
+        x = dplyr::case_match(d, 9L, .default = "y"),
+        .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
+      )),
+      "subscript out of bounds",
+      info = duplicates
+    )
+  }
+})
+
+# A call with no name to look up, such as one whose head is itself a call, is
+# a spelling the dialect does not translate. dbplyr evaluates a call such as
+# `lst$f(d)` in R, so it never reaches a select list, and the rewrite is asked
+# directly.
+test_that("a call with no name reads an omitted key as the source column", {
+  select <- tibble::tibble(name = "x", expr = list(quote(f()(d))))
+  read <- function(grouping_set) {
+    resolve_sql_key_reads(
+      select, key_names = c(d = "key_d"), grouping_set = grouping_set,
+      prototypes = list(), con = dbplyr::simulate_postgres()
+    )$expr[[1L]]
+  }
+  expect_identical(read("d"), quote(f()(key_d)))
+  expect_identical(read(character()), quote(f()(d)))
 })
 
 test_that("a constant case_match() subject is refused on SQLite", {

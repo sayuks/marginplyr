@@ -226,6 +226,10 @@ test_that("a helper another summary reads or renames onto stays in j", {
       input, b = grouping_bit(g), c = max(.data[[column]]),
       .grouping = grouping_sets(g, k)
     )),
+    bare_read = quote(summarize_with_margins(
+      input, m = median(i), b = grouping_bit(g), c = max(b),
+      .grouping = grouping_sets(g, k)
+    )),
     renamed_onto = quote(summarize_with_margins(
       input, m = sum(i), b = grouping_bit(g),
       dplyr::across(i, sum, .names = "b"),
@@ -235,6 +239,7 @@ test_that("a helper another summary reads or renames onto stays in j", {
   refusals <- c(
     string_read = "refers to a variable created earlier",
     variable_read = "refers to a variable created earlier",
+    bare_read = "refers to a variable created earlier",
     renamed_onto = "duplicated column name"
   )
   column <- "b"
@@ -254,6 +259,13 @@ test_that("a helper another summary reads or renames onto stays in j", {
       )
     }
   }
+})
+
+# A step that is not a grouped summary has no `j` for a helper to leave.
+test_that("a step without a grouped j keeps every helper in j", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(helper_gforce_data())
+  expect_false(helpers_stay_distinct_in_j(step, "b"))
 })
 
 test_that("a direct helper among unnamed summaries keeps column order", {
