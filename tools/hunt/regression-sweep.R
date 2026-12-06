@@ -12,7 +12,9 @@
 # OUT. `compare` reads two such files, BASE then HEAD. A miss is a probe BASE
 # returns and HEAD fails, or returns not `identical()`. A probe BASE fails and
 # HEAD returns is a repair, listed and counted apart, for the reader to match
-# against the change's Acceptance.
+# against the change's Acceptance. A probe collects what it returns: `run`
+# stops on a `tbl_lazy` or a `dtplyr_step`, whose fields differ between two
+# runs of one build.
 args <- commandArgs(trailingOnly = TRUE)
 
 if (identical(args[[1L]], "run")) {
@@ -34,6 +36,11 @@ if (identical(args[[1L]], "run")) {
       )
     })
   })
+  lazy <- vapply(outcomes, inherits, NA, c("tbl_lazy", "dtplyr_step"))
+  if (any(lazy)) {
+    stop("These probes return a lazy value; collect it in the probe: ",
+         paste(names(outcomes)[lazy], collapse = ", "), call. = FALSE)
+  }
   saveRDS(outcomes, out)
   cat(length(outcomes), "probes,",
       sum(vapply(outcomes, inherits, NA, "sweep_error")), "errors\n")

@@ -12,8 +12,9 @@
 # (`.grouping = rollup(g, k)`).
 # The same call with `.id` and `.duplicates = "keep"` takes the portable
 # adapter. A probe counts where the native call returns. A miss is a counted
-# probe whose portable call fails or returns rows not `identical()` to native's;
-# a probe native refuses and portable returns is listed apart, not a miss.
+# probe whose portable call fails, or whose rows after `canonical()` are not
+# `identical()` to native's; a probe native refuses and portable returns is
+# listed apart, not a miss.
 #
 # `--shard=I/N` runs every N-th probe from the I-th, so N shards can run in
 # parallel; `--probes=REGEX` keeps the probes whose text matches, such as

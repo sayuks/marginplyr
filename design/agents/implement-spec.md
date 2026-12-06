@@ -6,8 +6,8 @@ where #1799's lanes lost both.
 
 ## Reference tickets
 
-Before the first dispatch, sort the tickets and record the sort in the pull
-request body. A **reference ticket** is one whose Acceptance is agreement with
+Before the first dispatch, sort the tickets, and record the sort in each pull
+request's body when it opens. A **reference ticket** is one whose Acceptance is agreement with
 something else over inputs the ticket does not list — the native adapter,
 `main`, plain dplyr, a native per-set composition — or that changes a
 mechanism several backends share. Every other ticket is local.
@@ -20,8 +20,8 @@ mechanism several backends share. Every other ticket is local.
   `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
   probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
   Each runs before the lane's first change and again at the head it reports,
-  and the lane writes a sweep or a probe file first when none covers the
-  ticket.
+  and the lane commits a sweep or a probe file under `tools/hunt/` first when
+  none covers the ticket.
 - A reference lane runs on the strongest implementer model the run has.
 - When the local pull request's third round raises an Important finding,
   revisiting the approach, among the options *Rounds* in
