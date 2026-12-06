@@ -416,7 +416,7 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
 })
 
 # A dot-dot name, on an output or on a key the result still holds privately,
-# keeps the alias step off the column frame, whose tibble rebuild refuses one.
+# keeps the alias step off the column frame.
 test_that("a share beside two geometry summaries and a dot-dot name returns", {
   skip_if_suggest_absent("sf")
   source <- sf::st_sf(
@@ -444,6 +444,7 @@ test_that("a share beside two geometry summaries and a dot-dot name returns", {
     )
     expect_named(key, c("..+1", "a", "c", "n", "p"))
     expect_equal(key$p, c(3 / 7, 4 / 7, 1))
+    expect_false(any(grepl("marginplyr_share", names(attr(key, "agr")))))
   }
 })
 
@@ -462,7 +463,7 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
     sf_column_name = "a"
   )
   aliased <- check_local_share_bindings(
-    result, c(p = "..share_p"), list(), c(p = "total")
+    result, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
   )
   expect_named(aliased, c("a", "c", "n", "..share_p"))
   expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
