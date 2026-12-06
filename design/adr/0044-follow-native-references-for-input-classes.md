@@ -232,7 +232,8 @@ This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
 complete equivalence to its methods. It stops where native sf does. The
 attribute-geometry relation of a two-geometry result after
-`reorder_margin_columns()` stays what sf's own `relocate()` gives, and that
+`reorder_margin_columns()` stays what `dplyr::relocate()` gives on the sf
+result, through sf's `[` method, and that
 function is not routed through the frame. Where a geometry summary stands and
 what the relation holds are decided elsewhere (#1925, #1926). Refusing two
 geometry columns was rejected: it would refuse calls that work.
@@ -243,16 +244,17 @@ geometry columns was rejected: it would refuse calls that work.
 sf input whose result has one geometry column, an explicit geometry summary
 followed by other summaries comes back last once two or more grouping sets are
 combined, and for any set on a data-frame-backed sf input. The reference moves
-it: sf's `vec_rbind()` method, reached by the combination, and
-`summarise(.by = )` on a data-frame-backed sf place the `sfc` column last, and
-the combined result is `identical()` to `bind_rows()` of the native per-set
-results. This amendment takes that position as the reference and the help page
-promises neither position for a geometry summary. A tibble-backed result with
-two geometry columns keeps the written order, where the native reference puts
-both geometry columns last (#1938).
+it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()` reaches when the
+sets are combined, and `summarise(.by = )` on a data-frame-backed sf place the
+`sfc` column last, where `bind_rows()` of the native per-set results puts it
+too. This amendment takes that position as the reference and the help page
+promises neither position for a geometry summary. Combined from two or more
+grouping sets, a tibble-backed result with two geometry columns keeps the
+written order, where the native reference puts both geometry columns last
+(#1938).
 
 Restoring the written order was not adopted: it would depart from the native
-reference and change the single-set data-frame-backed result, which equals
-native today. Accepted cost: a call with a share keeps the written order,
+reference and change the single-set data-frame-backed result, whose column
+positions equal native today. Accepted cost: a call with a share keeps the written order,
 because the share path restores its outputs' order afterwards, so the two paths
 differ and the help page says so.

@@ -423,7 +423,10 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
     sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), crs = 4326
   )
   result <- sf::st_as_sf(
-    dplyr::tibble(a = points, c = points, n = c(3, 4), p = c(3, 4)),
+    dplyr::tibble(
+      a = points, c = sf::st_transform(points, 3857), n = c(3, 4),
+      p = c(3, 4)
+    ),
     sf_column_name = "a"
   )
   aliased <- check_local_share_bindings(
@@ -432,5 +435,6 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
   expect_named(aliased, c("a", "c", "n", "..share_p"))
   expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
   expect_identical(attr(aliased, "sf_column"), "a")
-  expect_identical(sf::st_crs(aliased$c), sf::st_crs(4326))
+  expect_identical(sf::st_crs(aliased$a), sf::st_crs(4326))
+  expect_identical(sf::st_crs(aliased$c), sf::st_crs(3857))
 })

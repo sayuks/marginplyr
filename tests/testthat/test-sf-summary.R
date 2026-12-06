@@ -255,7 +255,7 @@ two_geometry_source <- function(tibble_backed) {
   if (tibble_backed) sf::st_as_sf(dplyr::as_tibble(input)) else input
 }
 
-test_that("two geometry fixed keys summarise as native sets combine", {
+test_that("two geometry fixed keys match native columns as sets combine", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(TRUE, FALSE)) {
     input <- two_geometry_source(tibble_backed)

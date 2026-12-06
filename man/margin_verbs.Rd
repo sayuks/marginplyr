@@ -123,7 +123,7 @@ cast to different text: PostgreSQL \code{numeric} \code{10} and \code{10.0}, an 
 written \verb{1 day} and \verb{24 hours}, a double \code{0} and \code{-0}, or a SQLite
 column declared without a type holding integer \code{10} and real \code{10.0}. Rows
 that display differently sort apart, so a subtotal can stand between the
-detail rows it summarizes rather than directly after all of them, in a
+detail rows it summarizes rather than next to all of them, in a
 dimension that is not the last one. \code{.margin_label = NULL} keeps them
 together, as does a prior \code{\link[dplyr:mutate]{dplyr::mutate()}} that gives equal values one
 text. Factor dimensions
