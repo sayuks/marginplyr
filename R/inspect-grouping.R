@@ -92,7 +92,11 @@
 #' function inside a helper, such as `all_of(sort(dims))`, can be resolved
 #' against column types too: on DuckDB it can send those metadata queries,
 #' and the inputs listed below can refuse it. Compute the vector first and
-#' pass the name: `dims <- sort(dims)`, then `all_of(dims)`.
+#' pass the name: `dims <- sort(dims)`, then `all_of(dims)`. A bare vector,
+#' `rollup(dims)`, unlike `all_of(dims)`, is resolved against column types as
+#' well, so a valid one sends those metadata queries on DuckDB and the inputs
+#' listed below refuse it; an error its value decides, such as an absent
+#' column, is still raised first.
 #' *[Fixed columns and Margin dimensions][margin_verbs]* in [margin_verbs]
 #' covers predicates by backend and those that depend on values, and
 #' [last_sent_queries()] reads back the queries an inspection sent.

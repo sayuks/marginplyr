@@ -459,7 +459,8 @@ Config/testthat/start-first:
     dtplyr-nest-by-collected-keys,
     duckdb-dynamic-pivot-probe,
     dtplyr-evaluated-labels,
-    method-formal-summary-names
+    method-formal-summary-names,
+    sql-key-reads
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

@@ -162,6 +162,251 @@ verify_typed_missing <- function(con) {
                          data.frame(g = double(), set = integer()))
 }
 
+# A row-typed dimension under a text label (#1923): `ROW(NULL, NULL) IS NULL`
+# is true before the label's cast and false after it, so the native adapter's
+# order must read the cast to match the portable adapter's.
+verify_row_typed_order <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS row_typed_order")
+  DBI::dbExecute(con, "DROP TYPE IF EXISTS row_typed_order_comp")
+  DBI::dbExecute(con, "CREATE TYPE row_typed_order_comp AS (a int, b text)")
+  on.exit({
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS row_typed_order")
+    DBI::dbExecute(con, "DROP TYPE IF EXISTS row_typed_order_comp")
+  }, add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE row_typed_order (comp row_typed_order_comp, g int,",
+    "k int, v int)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO row_typed_order VALUES",
+    "(ROW(1,'x'),1,7,1),(ROW(NULL,NULL),1,7,2),(ROW(2,NULL),2,7,4),",
+    "(NULL,2,7,8),(ROW(NULL,NULL),2,7,16)"
+  ))
+  source <- dplyr::tbl(con, "row_typed_order")
+  groupings <- list(
+    rollup_comp = rollup(comp), rollup_g_comp = rollup(g, comp),
+    cube_comp_g = cube(comp, g)
+  )
+  run <- function(grouping, sort, duplicates, ...) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      source, s = sum(.data$v, na.rm = TRUE), .grouping = grouping,
+      .sort = sort, .duplicates = duplicates, ...
+    )))
+  }
+  for (name in names(groupings)) {
+    for (sort in c("last", "first")) {
+      for (by in list(NULL, "k")) {
+        drop <- run(groupings[[name]], sort, "drop", .by = dplyr::all_of(by))
+        keep <- run(groupings[[name]], sort, "keep", .by = dplyr::all_of(by))
+        testthat::expect_equal(drop, keep, info = paste(name, sort, by))
+        # `(,)` is a named value, so it precedes the source NA.
+        first_comp <- drop$comp[!is.na(drop$comp) & drop$comp != "Total"]
+        testthat::expect_true("(,)" %in% first_comp, info = name)
+      }
+    }
+  }
+  # An integer dimension and a missing label keep their order.
+  integer_rows <- run(rollup(g), "last", "drop")
+  testthat::expect_identical(integer_rows$g, c("1", "2", "Total"))
+  unlabelled <- run(rollup(comp), "last", "drop", .margin_label = NULL)
+  testthat::expect_identical(
+    is.na(unlabelled$comp), c(rep(FALSE, 3), TRUE, TRUE)
+  )
+}
+
+# The portable adapter's rows against the native adapter's, in any order.
+expect_adapters_agree <- function(portable, native, info) {
+  testthat::expect_equal(
+    portable[do.call(order, portable), ], native[do.call(order, native), ],
+    ignore_attr = TRUE, info = info
+  )
+}
+
+# A key read in a `case_when()` arm or as a `case_match()` subject (#1930): the
+# portable adapter gives the Grand total the NULL rule's value, as the native
+# adapter does, instead of the database refusing the ungrouped column.
+verify_case_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "case_key_reads", data.frame(
+    d = c(10L, 9L, NA, 9L, 2L), g = c("a", "b", "a", NA, "b"),
+    v = c(1L, 2L, 4L, 8L, 16L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "case_key_reads")
+  run <- function(duplicates, ...) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      source, s = sum(.data$v, na.rm = TRUE), ...,
+      .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
+    )))
+  }
+  expected <- c(when = "small", match = "other")
+  for (name in names(expected)) {
+    run_case <- function(duplicates) {
+      if (name == "when") {
+        run(duplicates, x = dplyr::case_when(d > 5L ~ "big", .default = "small"))
+      } else {
+        run(duplicates, x = dplyr::case_match(d, 9L ~ "nine", .default = "other"))
+      }
+    }
+    portable <- run_case("keep")
+    expect_adapters_agree(portable, run_case("drop"), name)
+    testthat::expect_identical(
+      unique(portable$x[portable$d %in% "Total"]), expected[[name]],
+      info = name
+    )
+  }
+}
+
+# A grouping column under `c()` (#1930): dbplyr combines the arguments as R
+# values, so both adapters give the caller's own spelling, held or omitted.
+verify_c_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "c_key_reads", data.frame(
+    k = c(5L, 7L, 5L), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "c_key_reads")
+  for (held in c(TRUE, FALSE)) {
+    mode <- if (held) "held" else "omitted"
+    run <- function(duplicates) {
+      as.data.frame(dplyr::collect(
+        if (held) {
+          summarize_with_margins(
+            source, s = sum(.data$v), x = c(k), y = "k" %in% c(k, "x"),
+            .by = k, .grouping = rollup(g), .id = "sid",
+            .duplicates = duplicates
+          )
+        } else {
+          summarize_with_margins(
+            source, s = sum(.data$v), x = c(k), y = "k" %in% c(k, "x"),
+            .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+          )
+        }
+      ))
+    }
+    portable <- run("keep")
+    expect_adapters_agree(portable, run("drop"), mode)
+    testthat::expect_true(all(portable$x == "k"), info = mode)
+    testthat::expect_true(all(portable$y), info = mode)
+  }
+}
+
+# A grouping column on a `case_match()` arm (#1930): dbplyr translates each
+# argument of its left side, and its right side, as a value, so it is a read,
+# held or omitted. An omitted one is a NULL that no left side matches and that
+# a right side returns.
+verify_arm_key_reads <- function(con) {
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads")
+  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads"), add = TRUE)
+  DBI::dbWriteTable(con, "arm_key_reads", data.frame(
+    k = c("a", "p", "b", "q"), g = c("a", "b", "b", NA),
+    v = c(1L, 2L, 4L, 8L)
+  ), temporary = TRUE)
+  source <- dplyr::tbl(con, "arm_key_reads")
+  for (held in c(TRUE, FALSE)) {
+    mode <- if (held) "held" else "omitted"
+    run <- function(duplicates) {
+      summaries <- rlang::exprs(
+        x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
+        y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+        z = dplyr::case_match(g, k ~ 1L, .default = 0L),
+        w = dplyr::case_match(g, "b" ~ k, .default = "z")
+      )
+      as.data.frame(dplyr::collect(
+        if (held) {
+          summarize_with_margins(
+            source, s = sum(.data$v), !!!summaries, .by = k,
+            .grouping = rollup(g), .id = "sid", .duplicates = duplicates
+          )
+        } else {
+          summarize_with_margins(
+            source, s = sum(.data$v), !!!summaries,
+            .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+          )
+        }
+      ))
+    }
+    portable <- run("keep")
+    expect_adapters_agree(portable, run("drop"), mode)
+    matched <- !is.na(portable$g) & portable$g != "Total" &
+      portable$g == portable$k
+    if (!held) matched <- matched & portable$k != "Total"
+    for (column in c("x", "y", "z")) {
+      testthat::expect_identical(
+        as.integer(portable[[column]]), as.integer(matched),
+        info = paste(mode, column)
+      )
+    }
+    # `w` reads `k` on the right side of the arm for `g == "b"`.
+    read <- portable$k
+    if (!held) read[read == "Total"] <- NA
+    testthat::expect_identical(
+      portable$w, ifelse(portable$g %in% "b", read, "z"), info = mode
+    )
+  }
+}
+
+# A grouping column under an interval function (#1930): dbplyr casts the
+# argument to integer only when it is an identifier, so an omitted boolean,
+# double or numeric dimension's typed read (its prototype) has to be one
+# (`dbplyr::ident_q()`) for the portable adapter to bind where the native
+# adapter does.
+verify_interval_reads <- function(con) {
+  types <- c(
+    boolean = "TRUE", `double precision` = "1.5", `numeric(10,2)` = "1.50"
+  )
+  as_text <- function(rows) {
+    rows <- as.data.frame(rows)
+    rows[] <- lapply(rows, as.character)
+    rows
+  }
+  for (type in names(types)) {
+    table <- "interval_key_reads"
+    DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", table))
+    DBI::dbExecute(con, sprintf(
+      "CREATE TEMP TABLE %s (k %s, g text, v integer)", table, type
+    ))
+    DBI::dbExecute(con, sprintf(
+      "INSERT INTO %s VALUES (%s, 'a', 1), (NULL, 'b', 2), (%s, 'b', 4)",
+      table, types[[type]], types[[type]]
+    ))
+    source <- dplyr::tbl(con, table)
+    for (held in c(TRUE, FALSE)) {
+      mode <- paste(type, if (held) "held" else "omitted")
+      run <- function(duplicates) {
+        as_text(dplyr::collect(
+          if (held) {
+            summarize_with_margins(
+              source, s = sum(.data$v), x = days(k), y = years(k), .by = k,
+              .grouping = rollup(g), .id = "sid", .duplicates = duplicates
+            )
+          } else {
+            summarize_with_margins(
+              source, s = sum(.data$v), x = days(k), y = years(k),
+              .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+            )
+          }
+        ))
+      }
+      expect_adapters_agree(run("keep"), run("drop"), mode)
+    }
+  }
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS interval_key_reads")
+}
+
 con <- DBI::dbConnect(RPostgres::Postgres())
-tryCatch(verify_typed_missing(con), finally = DBI::dbDisconnect(con))
-cat("PostgreSQL typed-missing labels and Parent share keys passed.\n")
+tryCatch(
+  {
+    verify_typed_missing(con)
+    verify_row_typed_order(con)
+    verify_case_key_reads(con)
+    verify_c_key_reads(con)
+    verify_arm_key_reads(con)
+    verify_interval_reads(con)
+  },
+  finally = DBI::dbDisconnect(con)
+)
+cat(paste(
+  "PostgreSQL typed-missing labels, Parent share keys, row-typed order and",
+  "case, case_match() arm, c() and interval key reads passed.\n"
+))

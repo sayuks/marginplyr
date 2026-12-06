@@ -237,3 +237,95 @@ test_that("combined sf summaries carry the native combination's sf state", {
     expect_identical(sf::st_bbox(shares), sf::st_bbox(expected))
   }
 })
+
+# Two geometry (`sfc`) columns: ADR 0044's amendment (#1924) keeps the
+# package's own key rename off sf's `rename()` method.
+two_geometry_source <- function(tibble_backed) {
+  input <- sf::st_sf(
+    g = c("a", "a", "b"), v = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  input$pt <- sf::st_sfc(
+    sf::st_point(c(9, 9)), sf::st_point(c(9, 9)), sf::st_point(c(8, 8)),
+    crs = 4326
+  )
+  if (tibble_backed) sf::st_as_sf(dplyr::as_tibble(input)) else input
+}
+
+test_that("two geometry fixed keys match native columns as sets combine", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(TRUE, FALSE)) {
+    input <- two_geometry_source(tibble_backed)
+    for (keys in list(c("pt", "geometry"), c("geometry", "pt"))) {
+      by_set <- dplyr::summarise(
+        input, n = sum(v), .by = dplyr::all_of(c(keys, "g"))
+      )
+      grand <- dplyr::summarise(input, n = sum(v), .by = dplyr::all_of(keys))
+      grand <- dplyr::mutate(grand, g = "Total")
+      expected <- dplyr::bind_rows(by_set, grand)
+      result <- summarize_with_margins(
+        input, n = sum(v), .by = dplyr::all_of(keys), .grouping = rollup(g)
+      )
+      expect_s3_class(result, "sf")
+      expect_identical(class(result), class(input))
+      expect_identical(nrow(result), 6L)
+      expect_identical(result$g, c("a", "a", "b", "Total", "Total", "Total"))
+      expect_identical(result$n, c(1, 2, 4, 1, 2, 4))
+      expect_identical(attr(result, "sf_column"), attr(expected, "sf_column"))
+      expect_identical(sf::st_crs(result$pt), sf::st_crs(4326))
+      expect_identical(sf::st_crs(result$geometry), sf::st_crs(4326))
+      expect_identical(
+        lapply(names(expected), function(name) result[[name]]),
+        lapply(names(expected), function(name) expected[[name]])
+      )
+    }
+    only_keys <- summarize_with_margins(
+      input, n = sum(v), .by = c(pt, geometry, g)
+    )
+    native <- dplyr::summarise(input, n = sum(v), .by = c(pt, geometry, g))
+    expect_identical(class(only_keys), class(input))
+    expect_identical(
+      lapply(names(native), function(name) only_keys[[name]]),
+      lapply(names(native), function(name) native[[name]])
+    )
+    sorted <- summarize_with_margins(
+      input, n = sum(v), .by = c(pt, geometry), .grouping = rollup(g),
+      .sort = "first", .id = "sid"
+    )
+    expect_identical(class(sorted), class(input))
+    expect_identical(nrow(sorted), 6L)
+    empty <- summarize_with_margins(
+      input[integer(), ], n = sum(v), .by = c(pt, geometry),
+      .grouping = rollup(g)
+    )
+    expect_s3_class(empty, "sf")
+    expect_identical(attr(empty, "sf_column"), attr(native, "sf_column"))
+  }
+})
+
+# The two geometry columns carry different CRSs, so a swap between them
+# changes the answer.
+test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
+  skip_if_suggest_absent("sf")
+  input <- two_geometry_source(FALSE)
+  input$pt <- sf::st_set_crs(sf::st_set_crs(input$pt, NA), 3857)
+  grouped <- dplyr::group_by(input, pt, geometry)
+  result <- summarize_with_margins(grouped, n = sum(v), .grouping = rollup(g))
+  by_set <- dplyr::summarise(input, n = sum(v), .by = c(pt, geometry, g))
+  grand <- dplyr::mutate(
+    dplyr::summarise(input, n = sum(v), .by = c(pt, geometry)), g = "Total"
+  )
+  expected <- dplyr::bind_rows(by_set, grand)
+  expect_s3_class(result, "sf")
+  expect_identical(nrow(result), 6L)
+  expect_identical(attr(result, "sf_column"), attr(expected, "sf_column"))
+  expect_identical(sf::st_crs(result$pt), sf::st_crs(3857))
+  expect_identical(sf::st_crs(result$geometry), sf::st_crs(4326))
+  expect_identical(
+    lapply(names(expected), function(name) result[[name]]),
+    lapply(names(expected), function(name) expected[[name]])
+  )
+})

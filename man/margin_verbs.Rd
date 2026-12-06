@@ -117,7 +117,16 @@ wherever they appear, on every backend.
 Whether there is a label does decide how a non-factor dimension sorts: under
 a non-missing \code{.margin_label} it is character, as each verb's Value says,
 so a numeric dimension sorts as text, \code{"10"} before \code{"9"}. Keep its type
-with \code{.margin_label = NULL}, or make it a factor first. Factor dimensions
+with \code{.margin_label = NULL}, or make it a factor first. On a lazy input the
+text is the backend's own cast, and values the database groups as one can
+cast to different text: PostgreSQL \code{numeric} \code{10} and \code{10.0}, an interval
+written \verb{1 day} and \verb{24 hours}, a double \code{0} and \code{-0}, or a SQLite
+column declared without a type holding integer \code{10} and real \code{10.0}. Rows
+that display differently sort apart, so a subtotal can stand between the
+detail rows it summarizes rather than next to all of them, in a
+dimension that is not the last one. \code{.margin_label = NULL} keeps them
+together, as does a prior \code{\link[dplyr:mutate]{dplyr::mutate()}} that gives equal values one
+text. Factor dimensions
 sort by their levels, except on Arrow, which sorts a factor by value; see
 \emph{Arrow inputs}.
 \code{.margin_label_position} positions a synthetic factor level and never a
@@ -225,6 +234,12 @@ The \code{do_union} and \code{is_coverage} arguments of sf are not arguments of 
 Margin verb: a summary of either name, as of \code{.dots}, is an output
 column, where the \code{summarise()} method of sf consumes a literal one. Write
 \code{geometry = sf::st_combine(geometry)} to combine rather than union.
+\item Where an explicit geometry summary stands among the other summaries
+follows sf and is not promised. On a result that stays sf, combining two
+or more grouping sets, or any set on a data-frame-backed sf input, can
+move it after the summaries written beside it, as \code{\link[dplyr:bind_rows]{dplyr::bind_rows()}} of
+the native per-set results does, and a call with a share keeps the
+written order.
 }
 
 These guarantees cover the returned result and direct \code{\link[dplyr:collect]{dplyr::collect()}}.
@@ -330,7 +345,13 @@ Building it can still send internal queries that read no source values:
 columns marginplyr must decompose and later restore -- currently
 \code{dtplyr} and DuckDB -- to recover their levels and column prototypes. It
 references your table but reads none of it, as the zero-row read
-\code{\link[dplyr:tbl]{dplyr::tbl()}} already sends does. A derived \code{dtplyr} step whose types
+\code{\link[dplyr:tbl]{dplyr::tbl()}} already sends does. It asks for every column of the input,
+including those the call does not name, because \code{where()}, \code{everything()}
+and Grouping selections resolve against that one snapshot. A column the
+driver cannot return to R, such as a DuckDB \code{BIT}, \code{UNION} or \code{BIGNUM},
+therefore fails the call with the driver's own error even though the
+column is never used; call \code{\link[dplyr:select]{dplyr::select()}} on the columns you need
+first. A derived \code{dtplyr} step whose types
 cannot be found that way is refused; call \code{\link[dplyr:collect]{dplyr::collect()}} on it
 explicitly and pass the data frame.
 \item \strong{One DuckDB catalog query per operation at most}, reading table and

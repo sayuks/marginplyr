@@ -62,6 +62,50 @@ margin_column_source <- function(data) {
   dplyr::as_tibble(data, .name_repair = "minimal")
 }
 
+# Whether `data` is an sf frame with more than one geometry (`sfc`) column, the
+# shape whose attribute-geometry relation sf's own `rename()` and `[` methods
+# can misread (ADR 0044, *an sf result's bookkeeping runs on the column frame*).
+margin_has_several_geometries <- function(data) {
+  inherits(data, "sf") &&
+    sum(vapply(data, inherits, logical(1), "sfc")) > 1L
+}
+
+# A step that only renames or subsets an sf result's columns for the
+# package's own bookkeeping. `step` receives the result's columns as a plain
+# frame of the same backing and returns that frame with the new names;
+# `renamed` names each column it renamed by its old name. The sf result is
+# rebuilt once through sf's `dplyr_reconstruct()`, whose crs and precision it
+# keeps, and each retained column keeps its attribute-geometry relation. The
+# caller passes a `step` that keeps the active geometry column and returns no
+# name of the form `...` or `..j`, which sf's rebuild refuses on a tibble
+# backing.
+margin_sf_column_step <- function(data, step, renamed = character()) {
+  new_name <- function(name) {
+    hit <- match(name, names(renamed))
+    ifelse(is.na(hit), name, unname(renamed)[hit])
+  }
+  frame <- data
+  class(frame) <- setdiff(class(frame), "sf")
+  agr <- sf::st_agr(data)
+  attr(frame, "sf_column") <- NULL
+  attr(frame, "agr") <- NULL
+  frame <- step(frame)
+  template <- frame
+  attr(template, "sf_column") <- new_name(attr(data, "sf_column"))
+  class(template) <- class(data)
+  result <- dplyr::dplyr_reconstruct(frame, template)
+  # Each result column's relation is read from the column it came from, so a
+  # column renamed onto a name the step dropped does not take the dropped one's.
+  source <- names(result)
+  hit <- match(source, unname(renamed))
+  source[!is.na(hit)] <- names(renamed)[hit[!is.na(hit)]]
+  kept <- source %in% names(agr)
+  if (any(kept)) {
+    sf::st_agr(result)[names(result)[kept]] <- agr[source[kept]]
+  }
+  result
+}
+
 # Move known Margin columns to the front of an ungrouped result. Relocation
 # keeps selected local subclass columns in place. Selection validates dot-dot
 # output names, so local inputs with those use output aliases

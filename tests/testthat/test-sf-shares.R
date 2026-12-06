@@ -374,3 +374,123 @@ test_that("unnamed summaries retain sf geometry and share expression order", {
     }
   }
 })
+
+test_that("a share beside two geometry summaries is aliased on the frame", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), v = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    result <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .grouping = rollup(g)
+    )
+    expect_s3_class(result, "sf")
+    expect_identical(class(result), class(input))
+    expect_equal(result$p, c(3 / 7, 4 / 7, 1))
+    parent <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_parent(n), .grouping = rollup(g)
+    )
+    expect_equal(parent$p, c(3 / 7, 4 / 7, 1))
+    by_g <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .by = g
+    )
+    expect_s3_class(by_g, "sf")
+    expect_equal(by_g$p, c(1, 1))
+    later <- summarize_with_margins(
+      input, n = sum(v), p = share_of_total(n),
+      a = sf::st_union(geometry), c = sf::st_centroid(sf::st_union(geometry)),
+      m = sf::st_union(geometry), .grouping = rollup(g)
+    )
+    expect_equal(later$p, c(3 / 7, 4 / 7, 1))
+  }
+})
+
+# A dot-dot name, on an output or on a key the result still holds privately,
+# keeps the alias step off the column frame.
+test_that("a share beside two geometry summaries and a dot-dot name returns", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), v = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    output <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), ..1 = sum(v),
+      p = share_of_total(..1), .grouping = rollup(g)
+    )
+    expect_named(output, c("g", "a", "c", "..1", "p"))
+    expect_equal(output$p, c(3 / 7, 4 / 7, 1))
+    keyed <- input
+    names(keyed)[names(keyed) == "g"] <- "..+1"
+    keyed <- sf::st_set_geometry(keyed, "geometry")
+    key <- summarize_with_margins(
+      keyed, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .grouping = rollup(dplyr::all_of("..+1"))
+    )
+    expect_named(key, c("..+1", "a", "c", "n", "p"))
+    expect_equal(key$p, c(3 / 7, 4 / 7, 1))
+    expect_false(any(grepl("marginplyr_share", names(attr(key, "agr")))))
+  }
+})
+
+# The alias step alone, on a shape whose attribute-geometry relation `[.sf`
+# misreads: a tibble-backed result whose two geometry columns come first.
+test_that("a share alias keeps a two-geometry result's attribute relation", {
+  skip_if_suggest_absent("sf")
+  points <- sf::st_sfc(
+    sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), crs = 4326
+  )
+  result <- sf::st_as_sf(
+    dplyr::tibble(
+      a = points, c = sf::st_transform(points, 3857), n = c(3, 4),
+      p = c(3, 4)
+    ),
+    sf_column_name = "a"
+  )
+  aliased <- check_local_share_bindings(
+    result, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
+  )
+  expect_named(aliased, c("a", "c", "n", "..share_p"))
+  expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
+  expect_identical(attr(aliased, "sf_column"), "a")
+  expect_identical(sf::st_crs(aliased$a), sf::st_crs(4326))
+  expect_identical(sf::st_crs(aliased$c), sf::st_crs(3857))
+})
+
+# A column renamed onto a name the step drops takes its own relation, not the
+# dropped column's.
+test_that("a column step reads each relation from the column it came from", {
+  skip_if_suggest_absent("sf")
+  points <- sf::st_sfc(
+    sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), crs = 4326
+  )
+  data <- sf::st_sf(
+    k = c(1, 2), m = c(3, 4), a = points, c = points,
+    agr = c(k = "identity", m = "aggregate"), sf_column_name = "a"
+  )
+  tibble_backed <- sf::st_as_sf(dplyr::as_tibble(data))
+  sf::st_agr(tibble_backed) <- c(k = "identity", m = "aggregate")
+  for (input in list(data, tibble_backed)) {
+    stepped <- margin_sf_column_step(input, function(frame) {
+      frame$k <- NULL
+      names(frame)[names(frame) == "m"] <- "k"
+      frame
+    }, c(m = "k"))
+    expect_identical(as.character(sf::st_agr(stepped)[["k"]]), "aggregate")
+  }
+})

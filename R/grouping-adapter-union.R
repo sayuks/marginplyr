@@ -96,16 +96,36 @@ isolate_dtplyr_cached_inputs <- function(step) {
 # Preserve a prepared SQLite input as one relation before anchors and branches
 # reuse it. Compound operands cannot carry an outer LIMIT or ORDER BY. Keep
 # those clauses inside the rendered input, and retain its window-order metadata.
+# An input whose root is a set operation or collapsed SQL and that carries a
+# Boolean-word column is bound too: SQLite renames that column inside the
+# unbound subquery, so a projection of its public name fails (#1927).
 # The caller supplies known column names so creating the relation reads nothing
 # (ADR 0020).
 sqlite_margin_input <- function(.data, backend, data_vars) {
   if (!identical(backend$kind, "sql") ||
-        !inherits(dbplyr::remote_con(.data), "SQLiteConnection") ||
-        (is.null(.data$lazy_query$limit) &&
-           length(.data$lazy_query$order_by) == 0L)) {
+        !inherits(dbplyr::remote_con(.data), "SQLiteConnection")) {
+    return(.data)
+  }
+  if (is.null(.data$lazy_query$limit) &&
+        length(.data$lazy_query$order_by) == 0L &&
+        !(length(sqlite_boolean_columns(data_vars)) > 0L &&
+            sqlite_unbound_subquery_input(.data$lazy_query))) {
     return(.data)
   }
   sql_margin_input_relation(.data, backend, data_vars)
+}
+
+# Whether `query` reads its columns from a set operation or collapsed SQL,
+# through select layers only. A join stops the walk (#1927). A raw `sql()`
+# source reports SQLite's renamed column, so a Boolean-word public name
+# reaches it through any layer above it that produces an output with that
+# name, which this walk passes through.
+sqlite_unbound_subquery_input <- function(query) {
+  while (inherits(query, "lazy_select_query")) {
+    query <- query$x
+  }
+  inherits(query, c("lazy_union_query", "lazy_set_op_query")) ||
+    (inherits(query, "lazy_base_remote_query") && inherits(query$x, "sql"))
 }
 
 # Render a SQL input with only its known public columns, retaining window-order
@@ -328,8 +348,7 @@ rename_margin_branch_columns <- function(data, from, to) {
   # rename.sf() can index past the attribute-geometry relation when the frame
   # has more than one geometry column.
   if (any(margin_dot_dot_names(c(from, to))) ||
-        (inherits(data, "sf") &&
-           sum(vapply(data, inherits, logical(1), "sfc")) > 1L)) {
+        margin_has_several_geometries(data)) {
     return(rlang::set_names(
       margin_column_source(data), to[match(names(data), from)]
     ))
@@ -596,6 +615,55 @@ warning_from_arrow <- function() {
   FALSE
 }
 
+# Whether the active warning was emitted by `rlang::warn()`, which delegates
+# signalling to `base::warning()`. Called synchronously from a warning handler.
+warning_via_rlang <- function() {
+  parents <- sys.parents()
+  for (frame in rev(seq_along(parents))) {
+    if (identical(sys.function(frame), base::warning)) {
+      origin <- parents[[frame]]
+      return(origin > 0L && identical(sys.function(origin), rlang::warn))
+    }
+  }
+  FALSE
+}
+
+# Run `run()`, which evaluates a verb on `.data` once, so that an absorption is
+# refused before a row is read whatever the caller's `rlib_warning_verbosity`
+# (ADR 0025, amendment for #1918). `refuse(cnd)` raises the refusal for the
+# absorption warning `cnd`.
+#
+# Arrow signals its absorption warning through `rlang::warn()`, which signals
+# nothing under `"quiet"`, so the handler would have no warning to read. For an
+# Arrow input under that setting the option is scoped to `"verbose"` for the
+# evaluation and the handler muffles every `rlang::warn()` it does not refuse.
+# Caller code inside the evaluation therefore runs under `"verbose"`, and a
+# handler of its own sees warnings `"quiet"` would have withheld; the ADR
+# records that cost. A base `warning()` is not muffled. The
+# scope is entered under suspended interrupts so the option is always restored,
+# and `run()` alone is interruptible (`design/architecture.md`, *Exit actions
+# and interrupt suspension*).
+watch_for_absorption <- function(.data, refuse, run) {
+  quiet <- inherits(.data, arrow_input_classes()) &&
+    identical(getOption("rlib_warning_verbosity"), "quiet")
+  handler <- function(cnd) {
+    if (is_absorbing_backend_warning(cnd, .data)) {
+      refuse(cnd)
+    } else if (quiet && warning_via_rlang()) {
+      rlang::cnd_muffle(cnd)
+    }
+  }
+  if (!quiet) {
+    return(withCallingHandlers(run(), warning = handler))
+  }
+  scoped <- function() {
+    old <- options(rlib_warning_verbosity = "verbose")
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(withCallingHandlers(run(), warning = handler))
+  }
+  suspendInterrupts(scoped())
+}
+
 # The label Arrow writes an absorbed expression by, reproduced so that the
 # expression marginplyr handed it can be recognised in the warning it rendered.
 # Arrow deparses the expression, keeps the first line, and marks a longer one
@@ -732,12 +800,24 @@ abort_absorbed_summary <- function(labels) {
 # `placeholder_name` names one column the branch adds to its own summary.
 # `summarize_margin_union()` decides when it is needed and drops it after the
 # result columns are in place.
+#
+# `assign_after` is a logical vector parallel to `...`, or empty. On a grouped
+# dtplyr step a marked summary is an integer constant that would otherwise sit
+# in the grouped `j` beside the caller's aggregates, and one constant sends the
+# whole `j` out of GForce into per-group base R, which refuses an integer
+# `median()` over groups of odd and even size and drops a native label (#1920).
+# The step is built once from every summary. When `helpers_stay_distinct_in_j()`
+# answers `TRUE` for it, the marked summaries leave that step's `j` and are
+# assigned after the grouped summary, as the occurrence identifier is, and the
+# columns are put back in the order `j` held them. When it answers `FALSE` the
+# marks are dropped and every summary stays in `j`.
 summarize_margin_branch <- function(.data,
                                     ...,
                                     .by,
                                     caller_labels,
                                     placeholder_name = NULL,
-                                    native_share_outputs = character()) {
+                                    native_share_outputs = character(),
+                                    assign_after = logical()) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -748,6 +828,11 @@ summarize_margin_branch <- function(.data,
   # ungrouped `j` without an aggregate, and dtplyr translates `n()` to `.N`,
   # which it refuses after a caller's summary of that name (#1896).
   summarize_dots <- dots
+  marked <- length(assign_after) > 0L && inherits(.data, "dtplyr_step") &&
+    length(.by) > 0L
+  if (marked) {
+    stopifnot(length(assign_after) == length(dots))
+  }
   if (!is.null(placeholder_name)) {
     summarize_dots[[placeholder_name]] <- if (inherits(.data, "dtplyr_step")) {
       rlang::quo(1L)
@@ -830,20 +915,38 @@ summarize_margin_branch <- function(.data,
     }
     result
   }
-  result <- withCallingHandlers(
-    run_summary(.data),
-    warning = function(cnd) {
-      if (is_absorbing_backend_warning(cnd, .data)) {
-        abort_absorbed_summary(
-          absorbed_summary_labels(cnd, dots, caller_labels)
-        )
-      }
-    }
+  result <- watch_for_absorption(
+    .data,
+    function(cnd) {
+      abort_absorbed_summary(absorbed_summary_labels(cnd, dots, caller_labels))
+    },
+    function() run_summary(.data)
   )
 
   if (inherits(result, "dtplyr_step")) {
+    after_names <- NULL
+    if (marked && helpers_stay_distinct_in_j(
+      result, rlang::names2(dots)[assign_after]
+    )) {
+      after_names <- rlang::names2(dots)[assign_after]
+      written_names <- names(result$parent$j)[-1L]
+      result <- remove_j_outputs(result, after_names)
+    }
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
+    if (length(after_names) > 0L) {
+      grouped_order <- margin_col_names(result)
+      # After the native step, which reads the grouped `j` as the top node.
+      result <- dplyr::mutate(
+        result,
+        !!!lapply(dots[assign_after], function(dot) {
+          unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
+        })
+      )
+      result <- dplyr::select(result, dplyr::all_of(order_after_dot_outputs(
+        grouped_order, .by, after_names, written_names
+      )))
+    }
   }
 
   # A lazy input whose branch came back local was read, and both arms of this
@@ -997,6 +1100,294 @@ rewrite_dtplyr_key_dots <- function(dots, keys) {
   stats::setNames(dots, output_names)
 }
 
+# The summary expression inside the cardinality check a call with a share
+# wraps around an ordinary summary, or `expr` itself where there is no wrapper.
+# A helper's single value always satisfies that check, so a helper assigned
+# after the grouped summary drops it.
+unwrap_share_ordinary_check <- function(expr) {
+  if (rlang::is_call(expr) &&
+        identical(expr[[1L]],
+                  marginplyr_private_call("check_dtplyr_share_ordinary"))) {
+    expr[[2L]]
+  } else {
+    expr
+  }
+}
+
+# Which summaries are nothing but one Grouping helper, and can leave a grouped
+# dtplyr `j` and be assigned after the grouped summary (#1920), or empty when
+# none can.
+# A summary is kept in `j` when it is unnamed, when its name repeats, when a
+# summary that is not a named, unrepeated helper names it as a symbol, or when
+# every summary is a named, unrepeated helper: the last leaves no aggregate to
+# protect and no summary for the table to start from. The caller's own
+# constants are never marked, because the decision reads the expression the
+# caller wrote and not the integer it was rewritten to. An `across()` naming its
+# output after one is read off dtplyr's own step by
+# `helpers_stay_distinct_in_j()`.
+direct_helper_outputs <- function(dots) {
+  output_names <- rlang::names2(dots)
+  direct <- vapply(dots, function(dot) {
+    !is.null(grouping_helper_name(grouping_output_leaf(
+      unwrap_share_ordinary_check(rlang::quo_get_expr(dot))
+    )))
+  }, logical(1), USE.NAMES = FALSE)
+  direct <- direct & nzchar(output_names) &
+    !output_names %in% output_names[duplicated(output_names)]
+  if (!any(direct) || all(direct)) {
+    return(logical())
+  }
+  read <- unlist(lapply(
+    dots[!direct], function(dot) all.names(rlang::quo_get_expr(dot))
+  ), use.names = FALSE)
+  direct <- direct & !output_names %in% read
+  if (any(direct)) direct else logical()
+}
+
+# Whether the summaries called `leaving` can leave the `j` of a grouped dtplyr
+# step and be assigned after the grouped summary (#1920). `step` is the step
+# dtplyr built from every summary together, so an `across()` naming its output
+# after one of them is seen as dtplyr sees it: it leaves that name twice in
+# `j`. An `across()` that selects no column adds no entry, so `j` can hold
+# nothing but `leaving`, and data.table returns no row for a keyed set whose
+# `j` is empty. A step whose `j` is not a named call answers `FALSE`, and so
+# does one whose `j` would be left empty, which leaves every helper in `j`.
+helpers_stay_distinct_in_j <- function(step, leaving) {
+  j <- if (inherits(step, "dtplyr_step_group")) step$parent$j
+  if (!rlang::is_call(j) || is.null(names(j))) {
+    return(FALSE)
+  }
+  entries <- names(j)[-1L]
+  !anyDuplicated(entries) && !all(entries %in% leaving)
+}
+
+# The grouped step without the summaries called `names`, which
+# `helpers_stay_distinct_in_j()` has found to be single entries of its `j`. The
+# step is edited rather than built again, because dtplyr evaluates the
+# caller's bindings and `across()` arguments each time it builds one.
+remove_j_outputs <- function(step, names) {
+  parent <- step$parent
+  parent$j <- parent$j[!names(parent$j) %in% names]
+  parent$vars <- setdiff(parent$vars, names)
+  step$parent <- parent
+  step$vars <- setdiff(step$vars, names)
+  step
+}
+
+# The column order of a grouped dtplyr branch once its assigned-after summaries
+# are back where the caller wrote them (#1920). `grouped_order` is the grouped
+# result's own columns, which hold the keys and then every summary left in `j`;
+# `written_names` are the names `j` held before `after_names` left it, in the
+# order the summaries were written, so an unnamed summary such as `across()`
+# that expands to any number of columns is already counted there. Each
+# assigned-after summary goes after the columns that preceded it in `j`.
+order_after_dot_outputs <- function(grouped_order,
+                                    .by,
+                                    after_names,
+                                    written_names) {
+  summary_names <- setdiff(grouped_order, c(.by, after_names))
+  ordered <- summary_names
+  # Later insertions shift nothing before them, so walking from the last
+  # summary back keeps each anchor a position in `summary_names`.
+  for (name in rev(after_names)) {
+    preceding <- written_names[seq_len(match(name, written_names) - 1L)]
+    ordered <- append(ordered, name, after = sum(preceding %in% summary_names))
+  }
+  c(.by, ordered)
+}
+
+# What a grouping set's SQL branch reads for a grouping key the caller names
+# outside an aggregate: the group's key where the set holds it and NULL where
+# it omits it, which is what the native adapter's one `GROUP BY GROUPING SETS`
+# select list gives such a read (#1930). `select` is the branch's
+# translated summary rows: dbplyr has already resolved `.data$k`, `across()`
+# and local variables to bare column symbols and constants there. A symbol
+# naming a grouping variable is a read of that column where dbplyr evaluates it
+# as a column's value in the SQL, and only there. A symbol in any other
+# position stays as the caller wrote it: the field name after `$`, which dbplyr
+# reads unevaluated, and the arguments of a `c()` that dbplyr combines as R
+# values, which it does everywhere but on a `case_match()` arm's left side,
+# where it translates each as a value. Another translation that does not carry
+# a column's SQL through belongs to that class, and nothing here recognises it.
+# The branch groups by the private copies in `key_names`, which leaves the
+# caller's own column ungrouped.
+#
+# A call decides the context of everything beneath it, against the
+# connection's own `dbplyr::sql_translation()` as ADR 0009's *Grouping helper
+# inside an aggregate* amendment reads it: an aggregate or window function is
+# one, a plain scalar is another, and a spelling the dialect does not
+# translate is a third, which may be an aggregate. A held key is read from its
+# private copy, which holds the same values row by row, unless an aggregate or
+# window function the dialect translates is above it, where the source column
+# stays, as in the native adapter. An omitted dimension reads a missing value,
+# and only where every call above it is a plain scalar, because a missing value
+# inside an aggregate or an unknown call would silently change what that call
+# computes. With `ident_reads` (DuckDB) every read, and otherwise an omitted
+# read with an entry in `prototypes`, is an already-quoted identifier
+# (`dbplyr::ident_q()`), so each translation that treats a column specially, as
+# a cast, `IN`, a field read or an unquoted splice does, treats the read as it
+# treats the column. With `ident_reads` a held key is its private copy and an
+# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
+# NULL of that column's own type which the branch's aggregate select accepts;
+# the class marks it as one read, not as a name. Otherwise a held key is its
+# private copy as a symbol, and an omitted read is its prototype as an
+# identifier, else `dbplyr::sql("NULL")` and not an R `NA`, because dbplyr
+# takes an `NA` for one the caller wrote and `case_match()` turns it into
+# `IS NULL` on an arm's left side.
+#
+# A formula decides nothing: the `case_when()` or `case_match()` arm it forms
+# takes the context of the call around it. dbplyr's translation of
+# `case_match()` refuses a subject that is neither a name nor a call, so a read
+# rewritten to a missing value or to SQL is parenthesised there.
+#
+# `skip` names the rows the adapter owns, which are never rewritten.
+resolve_sql_key_reads <- function(select,
+                                  key_names,
+                                  grouping_set,
+                                  prototypes,
+                                  con,
+                                  skip = character(),
+                                  ident_reads = FALSE) {
+  group_vars <- names(key_names)
+  translation <- dbplyr::sql_translation(con)
+  # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
+  # strongest context above a read matters, so a state is the largest seen.
+  call_context <- function(expr) {
+    if (rlang::is_call(expr, "~")) {
+      return(0L)
+    }
+    name <- static_call_name(expr)
+    if (is.null(name)) {
+      return(1L)
+    }
+    if (exists(name, envir = translation$aggregate, inherits = FALSE) ||
+          exists(name, envir = translation$window, inherits = FALSE)) {
+      return(2L)
+    }
+    if (exists(name, envir = translation$scalar, inherits = FALSE)) 0L else 1L
+  }
+  read <- function(name, context) {
+    if (name %in% grouping_set) {
+      if (context >= 2L) {
+        NULL
+      } else if (ident_reads) {
+        dbplyr::ident_q(DBI::dbQuoteIdentifier(con, key_names[[name]]))
+      } else {
+        rlang::sym(key_names[[name]])
+      }
+    } else if (context == 0L) {
+      if (ident_reads) {
+        dbplyr::ident_q(paste0(
+          "ANY_VALUE(", DBI::dbQuoteIdentifier(con, name),
+          ") FILTER (WHERE FALSE)"
+        ))
+      } else {
+        prototype <- prototypes[[name]]
+        if (is.null(prototype)) {
+          dbplyr::sql("NULL")
+        } else {
+          dbplyr::ident_q(prototype)
+        }
+      }
+    }
+  }
+  rewrite <- function(expr) {
+    rewrite_language(expr, function(node, context) {
+      if (is_name_part(node)) {
+        name <- rlang::as_string(node)
+        replacement <- if (name %in% group_vars) read(name, context)
+        return(list(value = replacement %||% node))
+      }
+      if (!rlang::is_call(node)) {
+        return(list(value = node))
+      }
+      context <- max(context, call_context(node))
+      list(
+        map = function(rewrite_part) {
+          subject <- case_match_subject_index(node)
+          arms <- case_match_arm_indexes(node)
+          map_call_parts(node, function(part, index) {
+            if (reads_operand_as_text(node, index)) {
+              return(part)
+            }
+            if (index %in% arms) {
+              return(rewrite_case_match_arm(part, rewrite_part, context))
+            }
+            rewritten <- rewrite_part(part, context)
+            if (index %in% subject && !identical(rewritten, part) &&
+                  !is.symbol(rewritten) && !is.call(rewritten)) {
+              rlang::call2("(", rewritten)
+            } else {
+              rewritten
+            }
+          })
+        },
+        finish = identity
+      )
+    }, state = 0L)
+  }
+  for (index in which(!select$name %in% skip)) {
+    expr <- select$expr[[index]]
+    if ((is.call(expr) || is.symbol(expr)) &&
+          any(all.names(expr) %in% group_vars)) {
+      select$expr[[index]] <- rewrite(expr)
+    }
+  }
+  select
+}
+
+# Whether `expr` leaves the operand at `index` as the caller wrote it: the field
+# name after `$`, or an argument of `c()`. The walk does not ask about the
+# `c()` on a `case_match()` arm's left side, whose arguments
+# `rewrite_case_match_arm()` rewrites as values.
+reads_operand_as_text <- function(expr, index) {
+  name <- static_call_name(expr)
+  identical(name, "c") || (identical(name, "$") && identical(index, 2L))
+}
+
+# `arm`, a `case_match()` argument, with each value dbplyr translates on its
+# left side rewritten by `rewrite_part(operand, context)`: the argument of a
+# `c()` there, or the whole side. Its right side is a value as well. Anything
+# but a two-sided formula is rewritten whole.
+rewrite_case_match_arm <- function(arm, rewrite_part, context) {
+  if (!rlang::is_call(arm, "~", n = 2L)) {
+    return(rewrite_part(arm, context))
+  }
+  map_call_parts(arm, function(side, index) {
+    if (index == 1L && rlang::is_call(side, "c")) {
+      map_call_parts(side, function(value, position) {
+        rewrite_part(value, context)
+      })
+    } else {
+      rewrite_part(side, context)
+    }
+  })
+}
+
+# The positions of the arms of a `case_match()`: its arguments that are neither
+# the subject nor `.default` nor `.ptype`; `integer()` for any other call.
+case_match_arm_indexes <- function(expr) {
+  subject <- case_match_subject_index(expr)
+  if (length(subject) == 0L) {
+    return(integer())
+  }
+  arg_names <- rlang::names2(static_call_args(expr))
+  settings <- which(arg_names %in% c(".default", ".ptype"))
+  setdiff(seq_along(arg_names), c(subject, settings))
+}
+
+# The position of the subject `case_match()` reads, which dbplyr's translation
+# requires to be a name or a call; `NA` for a `case_match()` that names no
+# subject, and `integer()` for any other call.
+case_match_subject_index <- function(expr) {
+  if (!identical(static_call_name(expr), "case_match")) {
+    return(integer())
+  }
+  arg_names <- rlang::names2(static_call_args(expr))
+  index <- match(".x", arg_names)
+  if (is.na(index)) match("", arg_names) else index
+}
+
 # This is the one function in the package that evaluates the caller's own
 # summary expressions more than once, so it is the one that can report an
 # External condition once per grouping set and in names the caller never wrote:
@@ -1124,6 +1515,11 @@ summarize_margin_union <- function(.data,
   unnamed_dots <- which(
     !nzchar(rlang::names2(dots)) | !is.na(summaries$assigned_names)
   )
+  assign_after <- if (identical(backend$kind, "dtplyr")) {
+    direct_helper_outputs(dots)
+  } else {
+    logical()
+  }
   branch_schemas <- if (eager && length(plan$sets) > 1L) {
     vector("list", length(plan$sets))
   } else {
@@ -1212,11 +1608,21 @@ summarize_margin_union <- function(.data,
             .by = unname(key_names[grouping_set]),
             caller_labels = summaries$labels,
             placeholder_name = placeholder,
-            native_share_outputs = summaries$native_share_outputs
+            native_share_outputs = summaries$native_share_outputs,
+            assign_after = assign_after
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)
         )
+
+        if (backend$is_sql && length(group_vars) > 0L) {
+          result$lazy_query$select <- resolve_sql_key_reads(
+            result$lazy_query$select, key_names, grouping_set,
+            column_info$prototypes, dbplyr::remote_con(result),
+            skip = c(unname(key_names), placeholder),
+            ident_reads = identical(backend$kind, "duckdb")
+          )
+        }
 
         if (length(summaries$sql_share_sources) > 0L) {
           result$lazy_query$select <- guard_sql_share_projections(
@@ -1244,7 +1650,8 @@ summarize_margin_union <- function(.data,
         if (!is.null(share_state)) {
           result <- check_local_share_bindings(
             result, share_state$share_aliases, share_state$share_markers,
-            share_state$share_kinds
+            share_state$share_kinds,
+            dot_dot_keys = any(margin_dot_dot_names(grouping_set))
           )
         }
 
@@ -1307,6 +1714,16 @@ summarize_margin_union <- function(.data,
                                       grouping_set)
             removals <- stats::setNames(rep(list(NULL), length(old)), old)
             result <- dplyr::mutate(result, !!!values, !!!removals)
+          } else if (margin_has_several_geometries(result)) {
+            old <- unname(key_names[grouping_set])
+            result <- margin_sf_column_step(
+              result,
+              function(frame) {
+                names(frame)[match(old, names(frame))] <- grouping_set
+                frame
+              },
+              rlang::set_names(grouping_set, old)
+            )
           } else {
             result <- dplyr::rename(result, !!!rename_pairs)
           }
