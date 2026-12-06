@@ -214,6 +214,14 @@ verify_row_typed_order <- function(con) {
   )
 }
 
+# The portable adapter's rows against the native adapter's, in any order.
+expect_adapters_agree <- function(portable, native, info) {
+  testthat::expect_equal(
+    portable[do.call(order, portable), ], native[do.call(order, native), ],
+    ignore_attr = TRUE, info = info
+  )
+}
+
 # A key read in a `case_when()` or `case_match()` arm (#1930): the portable
 # adapter gives the Grand total the NULL rule's value, as the native adapter
 # does, instead of the database refusing the ungrouped column.
@@ -280,20 +288,17 @@ verify_c_key_reads <- function(con) {
         }
       ))
     }
-    native <- run("drop")
+    expect_adapters_agree(run("keep"), run("drop"), mode)
     portable <- run("keep")
-    testthat::expect_equal(
-      portable[do.call(order, portable), ], native[do.call(order, native), ],
-      ignore_attr = TRUE, info = mode
-    )
     testthat::expect_true(all(portable$x == "k"), info = mode)
     testthat::expect_true(all(portable$y), info = mode)
   }
 }
 
-# A grouping column on a `case_match()` arm's left side (#1930): dbplyr
-# translates each argument there as a value, so it is a read, held or omitted,
-# and an omitted one is a NULL that no arm matches.
+# A grouping column on a `case_match()` arm (#1930): dbplyr translates each
+# argument of its left side, and its right side, as a value, so it is a read,
+# held or omitted. An omitted one is a NULL that no left side matches and that
+# a right side returns.
 verify_arm_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads")
   on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads"), add = TRUE)
@@ -308,7 +313,8 @@ verify_arm_key_reads <- function(con) {
       summaries <- rlang::exprs(
         x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
         y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
-        z = dplyr::case_match(g, k ~ 1L, .default = 0L)
+        z = dplyr::case_match(g, k ~ 1L, .default = 0L),
+        w = dplyr::case_match(g, "b" ~ k, .default = "z")
       )
       as.data.frame(dplyr::collect(
         if (held) {
@@ -324,12 +330,8 @@ verify_arm_key_reads <- function(con) {
         }
       ))
     }
-    native <- run("drop")
     portable <- run("keep")
-    testthat::expect_equal(
-      portable[do.call(order, portable), ], native[do.call(order, native), ],
-      ignore_attr = TRUE, info = mode
-    )
+    expect_adapters_agree(portable, run("drop"), mode)
     matched <- !is.na(portable$g) & portable$g != "Total" &
       portable$g == portable$k
     if (!held) matched <- matched & portable$k != "Total"
@@ -339,7 +341,60 @@ verify_arm_key_reads <- function(con) {
         info = paste(mode, column)
       )
     }
+    # `w` reads `k` on the right side of the arm for `g == "b"`.
+    read <- portable$k
+    if (!held) read[read == "Total"] <- NA
+    testthat::expect_identical(
+      portable$w, ifelse(portable$g %in% "b", read, "z"), info = mode
+    )
   }
+}
+
+# A grouping column under an interval function (#1930): dbplyr casts the
+# argument to integer only when it is a column, so an omitted boolean, double
+# or numeric dimension has to read as one for the portable adapter to bind
+# where the native adapter does.
+verify_interval_reads <- function(con) {
+  types <- c(
+    boolean = "TRUE", `double precision` = "1.5", `numeric(10,2)` = "1.50"
+  )
+  as_text <- function(rows) {
+    rows <- as.data.frame(rows)
+    rows[] <- lapply(rows, as.character)
+    rows
+  }
+  for (type in names(types)) {
+    table <- "interval_key_reads"
+    DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", table))
+    DBI::dbExecute(con, sprintf(
+      "CREATE TEMP TABLE %s (k %s, g text, v integer)", table, type
+    ))
+    DBI::dbExecute(con, sprintf(
+      "INSERT INTO %s VALUES (%s, 'a', 1), (NULL, 'b', 2), (%s, 'b', 4)",
+      table, types[[type]], types[[type]]
+    ))
+    source <- dplyr::tbl(con, table)
+    for (held in c(TRUE, FALSE)) {
+      mode <- paste(type, if (held) "held" else "omitted")
+      run <- function(duplicates) {
+        as_text(dplyr::collect(
+          if (held) {
+            summarize_with_margins(
+              source, s = sum(.data$v), x = days(k), y = years(k), .by = k,
+              .grouping = rollup(g), .id = "sid", .duplicates = duplicates
+            )
+          } else {
+            summarize_with_margins(
+              source, s = sum(.data$v), x = days(k), y = years(k),
+              .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
+            )
+          }
+        ))
+      }
+      expect_adapters_agree(run("keep"), run("drop"), mode)
+    }
+  }
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS interval_key_reads")
 }
 
 con <- DBI::dbConnect(RPostgres::Postgres())
@@ -350,10 +405,11 @@ tryCatch(
     verify_case_key_reads(con)
     verify_c_key_reads(con)
     verify_arm_key_reads(con)
+    verify_interval_reads(con)
   },
   finally = DBI::dbDisconnect(con)
 )
 cat(paste(
   "PostgreSQL typed-missing labels, Parent share keys, row-typed order and",
-  "case, case_match() arm and c() key reads passed.\n"
+  "case, case_match() arm, c() and interval key reads passed.\n"
 ))
