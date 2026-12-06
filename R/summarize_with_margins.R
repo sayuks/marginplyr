@@ -912,7 +912,8 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
   columns <- names(result)
   if (margin_has_several_geometries(result)) {
     # `[.sf` can misread the attribute-geometry relation of a frame with a
-    # second geometry column (ADR 0044, #1924): subset the column frame and rebuild once.
+    # second geometry column (ADR 0044, #1924): subset the column frame and
+    # rebuild once.
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]
