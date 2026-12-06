@@ -222,9 +222,9 @@ expect_adapters_agree <- function(portable, native, info) {
   )
 }
 
-# A key read in a `case_when()` or `case_match()` arm (#1930): the portable
-# adapter gives the Grand total the NULL rule's value, as the native adapter
-# does, instead of the database refusing the ungrouped column.
+# A key read in a `case_when()` arm or as a `case_match()` subject (#1930): the
+# portable adapter gives the Grand total the NULL rule's value, as the native
+# adapter does, instead of the database refusing the ungrouped column.
 verify_case_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads")
   on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads"), add = TRUE)

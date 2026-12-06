@@ -414,3 +414,21 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
     expect_equal(later$p, c(3 / 7, 4 / 7, 1))
   }
 })
+
+# The alias step alone, on the shape whose attribute-geometry relation `[.sf`
+# misreads: a tibble-backed result whose two geometry columns come first.
+test_that("a share alias keeps a two-geometry result's attribute relation", {
+  skip_if_suggest_absent("sf")
+  points <- sf::st_sfc(
+    sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), crs = 4326
+  )
+  result <- sf::st_as_sf(
+    dplyr::tibble(a = points, c = points, n = c(3, 4), p = c(3, 4)),
+    sf_column_name = "a"
+  )
+  aliased <- check_local_share_bindings(
+    result, c(p = "..share_p"), list(), c(p = "total")
+  )
+  expect_named(aliased, c("a", "c", "n", "..share_p"))
+  expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
+})
