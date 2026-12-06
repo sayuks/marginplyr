@@ -342,7 +342,8 @@ verify_arm_key_reads <- function(con) {
       )
     }
     # `w` reads `k` on the right side of the arm for `g == "b"`.
-    read <- if (held) portable$k else ifelse(portable$k == "Total", NA, portable$k)
+    read <- portable$k
+    if (!held) read[read == "Total"] <- NA
     testthat::expect_identical(
       portable$w, ifelse(portable$g %in% "b", read, "z"), info = mode
     )

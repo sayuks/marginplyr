@@ -678,7 +678,7 @@ test_that("a case_match() arm's left-side column is a read on PostgreSQL", {
   expect_match(omitted, 'IN ((SELECT "k" FROM', fixed = TRUE)
 })
 
-test_that("an omitted key's typed read is cast like the held one on PostgreSQL", {
+test_that("an omitted key's typed read is cast like a held one on PostgreSQL", {
   source <- dbplyr::lazy_frame(
     k = 1.5, g = "a", v = 1, con = dbplyr::simulate_postgres()
   )

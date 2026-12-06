@@ -1225,8 +1225,8 @@ order_after_dot_outputs <- function(grouped_order,
 # computes. A typed read, such as an omitted dimension's where its type is
 # known, is an already-quoted identifier (`dbplyr::ident_q()`), so each
 # translation that treats a column specially, as a cast, `IN`, a field read or
-# an unquoted splice does, treats the read as it treats the column. With `ident_reads` (DuckDB) a
-# held key is its private copy and an omitted one is
+# an unquoted splice does, treats the read as it treats the column. With
+# `ident_reads` (DuckDB) a held key is its private copy and an omitted one is
 # `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a NULL of that
 # column's own type which the branch's aggregate select accepts; the class marks
 # it as one read, not as a name. Otherwise an omitted read is the dimension's
@@ -1336,9 +1336,9 @@ resolve_sql_key_reads <- function(select,
 }
 
 # Whether `expr` leaves the operand at `index` as the caller wrote it: the field
-# name after `$`, or an argument of `c()`. The walk does not ask about the `c()`
-# on a `case_match()` arm's left side, whose arguments `rewrite_case_match_arm()`
-# rewrites as values.
+# name after `$`, or an argument of `c()`. The walk does not ask about the
+# `c()` on a `case_match()` arm's left side, whose arguments
+# `rewrite_case_match_arm()` rewrites as values.
 reads_operand_as_text <- function(expr, index) {
   name <- static_call_name(expr)
   identical(name, "c") || (identical(name, "$") && identical(index, 2L))
