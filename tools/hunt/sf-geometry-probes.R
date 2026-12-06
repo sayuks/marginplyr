@@ -1,7 +1,6 @@
-# Probes for `regression-sweep.R`: a summary on an sf input with two geometry
-# columns, crossing geometry summaries, shares, dot-dot output and key names,
-# `.by`, the grouping, the backing and `.sort`. Each probe is
-# `summarize_with_margins()` on one combination.
+# Probes for `regression-sweep.R`, crossing geometry summaries, shares,
+# dot-dot output and key names, `.by`, the grouping, the backing and `.sort`.
+# Each probe is `summarize_with_margins()` on one combination.
 suppressMessages(library(dplyr))
 
 points <- function(...) {

@@ -1,8 +1,7 @@
 #!/usr/bin/env Rscript
 # Does the portable `UNION ALL` adapter return what the native `GROUPING SETS`
 # adapter returns when a summary reads a grouping key outside an aggregate?
-# `design/agents/bug-hunt.md` and `design/agents/implement-spec.md` say when to
-# run it.
+# `design/agents/implement-spec.md` says when to run it.
 #
 #   Rscript tools/hunt/adapter-parity-sweep.R LIBRARY BACKEND [OPTION ...]
 #
@@ -92,10 +91,9 @@ for (i in seq_along(types)) {
   tables[[names(types)[[i]]]] <- dplyr::tbl(con, name)
 }
 
-# The probes: every scalar of the translation and every operator, in each
-# argument shape the translation accepts, then the shapes a list of scalars
-# cannot reach: a field read, `c()`, `%in%` on either side, and every
-# `case_match()` arm position. `k` is the key throughout.
+# The probes: the translation's scalars outside `not_scalar`, and `operators`,
+# in each of `shapes` that `translate_sql()` accepts, then a hand-written list.
+# `k` is the key throughout.
 not_scalar <- c(
   "if", "switch", "case_when", "case_match", "desc", "runif", "random",
   "now", "today", "str_glue", "str_glue_data", "str_interp", "fixed", "as",
