@@ -94,10 +94,14 @@ margin_sf_column_step <- function(data, step, renamed = character()) {
   attr(template, "sf_column") <- new_name(attr(data, "sf_column"))
   class(template) <- class(data)
   result <- dplyr::dplyr_reconstruct(frame, template)
-  names(agr) <- new_name(names(agr))
-  kept <- intersect(names(agr), names(result))
-  if (length(kept) > 0L) {
-    sf::st_agr(result)[kept] <- agr[kept]
+  # Each result column's relation is read from the column it came from, so a
+  # column renamed onto a name the step dropped does not take the dropped one's.
+  source <- names(result)
+  hit <- match(source, unname(renamed))
+  source[!is.na(hit)] <- names(renamed)[hit[!is.na(hit)]]
+  kept <- source %in% names(agr)
+  if (any(kept)) {
+    sf::st_agr(result)[names(result)[kept]] <- agr[source[kept]]
   }
   result
 }

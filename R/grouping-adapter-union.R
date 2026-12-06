@@ -116,10 +116,10 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 }
 
 # Whether `query` reads its columns from a set operation or collapsed SQL,
-# through select layers only. A join stops the walk: native dbplyr fails there
-# too (#1927). A raw `sql()` source reports SQLite's renamed column, so a
-# Boolean-word public name reaches it through any layer above it that produces
-# an output with that name, which this walk passes through.
+# through select layers only. A join stops the walk (#1927). A raw `sql()`
+# source reports SQLite's renamed column, so a Boolean-word public name
+# reaches it through any layer above it that produces an output with that
+# name, which this walk passes through.
 sqlite_unbound_subquery_input <- function(query) {
   while (inherits(query, "lazy_select_query")) {
     query <- query$x

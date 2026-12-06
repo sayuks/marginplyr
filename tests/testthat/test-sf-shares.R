@@ -471,3 +471,26 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
   expect_identical(sf::st_crs(aliased$a), sf::st_crs(4326))
   expect_identical(sf::st_crs(aliased$c), sf::st_crs(3857))
 })
+
+# A column renamed onto a name the step drops takes its own relation, not the
+# dropped column's.
+test_that("a column step reads each relation from the column it came from", {
+  skip_if_suggest_absent("sf")
+  points <- sf::st_sfc(
+    sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), crs = 4326
+  )
+  data <- sf::st_sf(
+    k = c(1, 2), m = c(3, 4), a = points, c = points,
+    agr = c(k = "identity", m = "aggregate"), sf_column_name = "a"
+  )
+  tibble_backed <- sf::st_as_sf(dplyr::as_tibble(data))
+  sf::st_agr(tibble_backed) <- c(k = "identity", m = "aggregate")
+  for (input in list(data, tibble_backed)) {
+    stepped <- margin_sf_column_step(input, function(frame) {
+      frame$k <- NULL
+      names(frame)[names(frame) == "m"] <- "k"
+      frame
+    }, c(m = "k"))
+    expect_identical(as.character(sf::st_agr(stepped)[["k"]]), "aggregate")
+  }
+})
