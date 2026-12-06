@@ -221,11 +221,12 @@ A step that only renames or subsets the columns of an sf result for the
 package's own bookkeeping — the private key names `summarize_with_margins()`
 restores to the caller's, and the aliases it gives a share's local binding —
 runs on the result's column frame when the result carries more than one
-geometry (`sfc`) column, and the sf result is rebuilt once through sf's
-`dplyr_reconstruct()`. The caller wrote neither step, and sf's `rename()` and
-`[` methods can misread the attribute-geometry relation of such a frame, so the
-reference this verb names, each set's native `summarise()` combined natively,
-succeeds where the package's own step would not. A result with at most one
+geometry (`sfc`) column and no dot-dot name, which a tibble rebuild refuses,
+and the sf result is rebuilt once through sf's `dplyr_reconstruct()`. The
+caller wrote neither step, and sf's `rename()` and `[` methods can misread the
+attribute-geometry relation of such a frame, so the reference this verb names,
+each set's native `summarise()` combined natively, succeeds where the package's
+own step would not. A result with at most one
 geometry column keeps the method call it had.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
@@ -254,7 +255,7 @@ written order, where the native reference puts both geometry columns last
 (#1938).
 
 Restoring the written order was not adopted: it would depart from the native
-reference and change the single-set data-frame-backed result, whose column
-positions equal native today. Accepted cost: a call with a share keeps the written order,
-because the share path restores its outputs' order afterwards, so the two paths
-differ and the help page says so.
+reference and move a geometry summary in the single-set data-frame-backed
+result, which stands where native puts it today. Accepted cost: a call with a
+share keeps the written order, because the share path restores its outputs'
+order afterwards, so the two paths differ and the help page says so.

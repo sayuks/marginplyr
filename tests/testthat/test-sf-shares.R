@@ -406,6 +406,13 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
     )
     expect_s3_class(by_g, "sf")
     expect_equal(by_g$p, c(1, 1))
+    dot_dot <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), ..1 = sum(v),
+      p = share_of_total(..1), .grouping = rollup(g)
+    )
+    expect_named(dot_dot, c("g", "a", "c", "..1", "p"))
+    expect_equal(dot_dot$p, c(3 / 7, 4 / 7, 1))
     later <- summarize_with_margins(
       input, n = sum(v), p = share_of_total(n),
       a = sf::st_union(geometry), c = sf::st_centroid(sf::st_union(geometry)),

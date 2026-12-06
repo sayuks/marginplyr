@@ -348,8 +348,9 @@ verify_arm_key_reads <- function(con) {
 
 # A grouping column under an interval function (#1930): dbplyr casts the
 # argument to integer only when it is an identifier, so an omitted boolean,
-# double or numeric dimension has to be read as one (`dbplyr::ident_q()`) for
-# the portable adapter to bind where the native adapter does.
+# double or numeric dimension's typed read (its prototype) has to be one
+# (`dbplyr::ident_q()`) for the portable adapter to bind where the native
+# adapter does.
 verify_interval_reads <- function(con) {
   types <- c(
     boolean = "TRUE", `double precision` = "1.5", `numeric(10,2)` = "1.50"

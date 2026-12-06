@@ -910,10 +910,12 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
     }
   }
   columns <- names(result)
-  if (margin_has_several_geometries(result)) {
+  if (margin_has_several_geometries(result) &&
+        !any(margin_dot_dot_names(columns))) {
     # `[.sf` can misread the attribute-geometry relation of a frame with a
     # second geometry column (ADR 0044, #1924): subset the column frame and
-    # rebuild once.
+    # rebuild once. A tibble rebuild refuses a dot-dot name, so a result
+    # holding one keeps the method call.
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]
