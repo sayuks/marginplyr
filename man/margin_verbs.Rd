@@ -235,10 +235,11 @@ Margin verb: a summary of either name, as of \code{.dots}, is an output
 column, where the \code{summarise()} method of sf consumes a literal one. Write
 \code{geometry = sf::st_combine(geometry)} to combine rather than union.
 \item Where an explicit geometry summary stands among the other summaries
-follows sf and is not promised. Combining two or more grouping sets, or
-any set on a data-frame-backed sf input, can move it after the summaries
-written beside it, as \code{\link[dplyr:bind_rows]{dplyr::bind_rows()}} of the native per-set results
-does; a call with a share keeps the written order.
+follows sf and is not promised. On a result that stays sf, combining two
+or more grouping sets, or any set on a data-frame-backed sf input, can
+move it after the summaries written beside it, as \code{\link[dplyr:bind_rows]{dplyr::bind_rows()}} of
+the native per-set results does, and a call with a share keeps the
+written order.
 }
 
 These guarantees cover the returned result and direct \code{\link[dplyr:collect]{dplyr::collect()}}.

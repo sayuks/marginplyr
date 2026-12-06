@@ -1650,7 +1650,8 @@ summarize_margin_union <- function(.data,
         if (!is.null(share_state)) {
           result <- check_local_share_bindings(
             result, share_state$share_aliases, share_state$share_markers,
-            share_state$share_kinds
+            share_state$share_kinds,
+            dot_dot_keys = any(margin_dot_dot_names(group_vars))
           )
         }
 

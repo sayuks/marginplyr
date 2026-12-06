@@ -406,19 +406,44 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
     )
     expect_s3_class(by_g, "sf")
     expect_equal(by_g$p, c(1, 1))
-    dot_dot <- summarize_with_margins(
-      input, a = sf::st_union(geometry),
-      c = sf::st_centroid(sf::st_union(geometry)), ..1 = sum(v),
-      p = share_of_total(..1), .grouping = rollup(g)
-    )
-    expect_named(dot_dot, c("g", "a", "c", "..1", "p"))
-    expect_equal(dot_dot$p, c(3 / 7, 4 / 7, 1))
     later <- summarize_with_margins(
       input, n = sum(v), p = share_of_total(n),
       a = sf::st_union(geometry), c = sf::st_centroid(sf::st_union(geometry)),
       m = sf::st_union(geometry), .grouping = rollup(g)
     )
     expect_equal(later$p, c(3 / 7, 4 / 7, 1))
+  }
+})
+
+# A dot-dot name, on an output or on a key the result still holds privately,
+# keeps the alias step off the column frame, whose tibble rebuild refuses one.
+test_that("a share beside two geometry summaries and a dot-dot name returns", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), v = c(1, 2, 4),
+    geometry = sf::st_sfc(
+      sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(2, 0)),
+      crs = 4326
+    )
+  )
+  for (input in list(source, sf::st_as_sf(dplyr::as_tibble(source)))) {
+    output <- summarize_with_margins(
+      input, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), ..1 = sum(v),
+      p = share_of_total(..1), .grouping = rollup(g)
+    )
+    expect_named(output, c("g", "a", "c", "..1", "p"))
+    expect_equal(output$p, c(3 / 7, 4 / 7, 1))
+    keyed <- input
+    names(keyed)[names(keyed) == "g"] <- "..+1"
+    keyed <- sf::st_set_geometry(keyed, "geometry")
+    key <- summarize_with_margins(
+      keyed, a = sf::st_union(geometry),
+      c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+      p = share_of_total(n), .grouping = rollup(dplyr::all_of("..+1"))
+    )
+    expect_named(key, c("..+1", "a", "c", "n", "p"))
+    expect_equal(key$p, c(3 / 7, 4 / 7, 1))
   }
 })
 

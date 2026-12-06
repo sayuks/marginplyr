@@ -221,41 +221,42 @@ A step that only renames or subsets the columns of an sf result for the
 package's own bookkeeping — the private key names `summarize_with_margins()`
 restores to the caller's, and the aliases it gives a share's local binding —
 runs on the result's column frame when the result carries more than one
-geometry (`sfc`) column and no dot-dot name, which a tibble rebuild refuses,
-and the sf result is rebuilt once through sf's `dplyr_reconstruct()`. The
-caller wrote neither step, and sf's `rename()` and `[` methods can misread the
+geometry (`sfc`) column and no dot-dot name among its outputs or keys, and the
+sf result is rebuilt once through sf's `dplyr_reconstruct()`. The caller wrote
+neither step, and sf's `rename()` and `[` methods can misread the
 attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
-own step would not. A result with at most one
-geometry column keeps the method call it had.
+own step would not. A result with at most one geometry column keeps the method
+call it had.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
 complete equivalence to its methods. It stops where native sf does. The
-attribute-geometry relation of a two-geometry result after
-`reorder_margin_columns()` stays what `dplyr::relocate()` gives on the sf
-result, through sf's `[` method, and that
-function is not routed through the frame. Where a geometry summary stands and
-what the relation holds are decided elsewhere (#1925, #1926). Refusing two
-geometry columns was rejected: it would refuse calls that work.
+attribute-geometry relation of a two-geometry sf result after
+`reorder_margin_columns()` stays what `dplyr::relocate()` gives on it, through
+sf's `[` method, and that function is not routed through the frame. Where a
+geometry summary stands and what the relation holds are decided elsewhere
+(#1925, #1926). Refusing two geometry columns was rejected: it would refuse
+calls that work.
 
 ## Amendment: a geometry summary's position follows sf (#1925)
 
-`summarize_with_margins()` documents its summaries "in the order written". On an
-sf input whose result has one geometry column, an explicit geometry summary
-followed by other summaries comes back last once two or more grouping sets are
-combined, and for any set on a data-frame-backed sf input. The reference moves
-it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()` reaches when the
-sets are combined, and `summarise(.by = )` on a data-frame-backed sf place the
-`sfc` column last, where `bind_rows()` of the native per-set results puts it
-too. This amendment takes that position as the reference and the help page
-promises neither position for a geometry summary. Combined from two or more
-grouping sets, a tibble-backed result with two geometry columns keeps the
-written order, where the native reference puts both geometry columns last
-(#1938).
+`summarize_with_margins()` documents its summaries "in the order written". On
+an sf input whose result stays sf and has one geometry column, an explicit
+geometry summary followed by other summaries comes back last once two or more
+grouping sets are combined, and for any set on a data-frame-backed sf input.
+The reference moves it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()`
+reaches when the sets are combined, and `summarise(.by = )` on a
+data-frame-backed sf place the `sfc` column last, where `bind_rows()` of the
+native per-set results puts it too. This amendment takes that position as the
+reference and the help page promises neither position for a geometry summary.
+Combined from two or more grouping sets, a tibble-backed result with two
+geometry columns keeps the written order, where the native reference puts both
+geometry columns last (#1938). A result with a dot-dot named column comes back
+a plain tibble (#1939) and is outside this amendment.
 
 Restoring the written order was not adopted: it would depart from the native
-reference and move a geometry summary in the single-set data-frame-backed
+reference and move a geometry summary in the single-set data-frame-backed sf
 result, which stands where native puts it today. Accepted cost: a call with a
 share keeps the written order, because the share path restores its outputs'
 order afterwards, so the two paths differ and the help page says so.
