@@ -14,15 +14,21 @@ mechanism several backends share. Every other ticket is local.
 
 - Reference tickets get their own integration branch and pull request, so the
   local tickets do not wait on their review rounds. On #1932, 38 of the 40
-  Important findings from round 10 on were on #1930, #1924 and #1925, each
-  held to a native result.
+  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925,
+  each held to a native result.
 - A reference ticket is built against a sweep whose oracle is its reference,
-  run before the lane's first change and again at the head it reports. For
-  the native adapter that is `tools/hunt/adapter-parity-sweep.R`; for `main`
-  it is `tools/hunt/regression-sweep.R` with a probe file such as
-  `tools/hunt/sf-geometry-probes.R`, which the lane writes first when none
-  covers the ticket.
+  `tools/hunt/adapter-parity-sweep.R` for the native adapter, and against
+  `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
+  probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
+  Each runs before the lane's first change and again at the head it reports,
+  and the lane writes a sweep or a probe file first when none covers the
+  ticket.
 - A reference lane runs on the strongest implementer model the run has.
+- When the local pull request's third round raises an Important finding,
+  revisiting the approach, among the options *Rounds* in
+  [`code-review.md`](code-review.md#rounds) puts to the maintainer, is moving
+  the tickets the finding falls on to a pull request of their own as
+  reference tickets and marking the rest ready.
 
 ## The implementer brief
 
@@ -49,8 +55,8 @@ Point each implementer at its ticket and at this section.
   [*Observing one invocation*](local-checks.md#observing-one-invocation)
   defines it, so a message sent while the run is going is not the report. A
   child's sandbox may not let it write a report file outside its worktree.
-  A reference ticket's report adds its sweep's result at that head: no miss,
-  and every other line the sweep lists matched to an Acceptance item.
+  A reference ticket's report adds its sweeps' results at that head: no miss,
+  and every other line they list matched to an Acceptance item.
 
 ## Around the implementers
 
@@ -70,7 +76,5 @@ review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
 
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
-reviewer has run against the ticket's sweep, and the fixer's report carries
-the sweep rerun at its own head, the same gate as the lane's report. On
-#1932, rounds 12, 13, 15 and 22 each found a regression the previous round's
-answer had introduced, of a kind the ticket's sweep reports.
+reviewer has run against the ticket's sweeps, and the fixer's report carries
+the sweeps rerun at its own head, the same gate as the lane's report.
