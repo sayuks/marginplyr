@@ -4,6 +4,26 @@ This file holds the brief each of that skill's implementers is pointed at, and
 what the coordinator does around it. A brief written afresh for each run is
 where #1799's lanes lost both.
 
+## Reference tickets
+
+Before the first dispatch, sort the tickets and record the sort in the pull
+request body. A **reference ticket** is one whose Acceptance is agreement with
+something else over inputs the ticket does not list — the native adapter,
+`main`, plain dplyr, a native per-set composition — or that changes a
+mechanism several backends share. Every other ticket is local.
+
+- Reference tickets get their own integration branch and pull request, so the
+  local tickets do not wait on their review rounds. On #1932, 38 of the 40
+  Important findings from round 10 on were on #1930, #1924 and #1925, each
+  held to a native result.
+- A reference ticket is built against a sweep whose oracle is its reference,
+  run before the lane's first change and again at the head it reports. For
+  the native adapter that is `tools/hunt/adapter-parity-sweep.R`; for `main`
+  it is `tools/hunt/regression-sweep.R` with a probe file such as
+  `tools/hunt/sf-geometry-probes.R`, which the lane writes first when none
+  covers the ticket.
+- A reference lane runs on the strongest implementer model the run has.
+
 ## The implementer brief
 
 Point each implementer at its ticket and at this section.
@@ -29,6 +49,8 @@ Point each implementer at its ticket and at this section.
   [*Observing one invocation*](local-checks.md#observing-one-invocation)
   defines it, so a message sent while the run is going is not the report. A
   child's sandbox may not let it write a report file outside its worktree.
+  A reference ticket's report adds its sweep's result at that head: no miss,
+  and every other line the sweep lists matched to an Acceptance item.
 
 ## Around the implementers
 
@@ -46,3 +68,9 @@ converge, for the maintainer to choose merging as it stands. Before each
 round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
+
+A behaviour finding on a reference ticket reaches its fixer with a remedy the
+reviewer has run against the ticket's sweep, and the fixer's report carries
+the sweep rerun at its own head, the same gate as the lane's report. On
+#1932, rounds 12, 13, 15 and 22 each found a regression the previous round's
+answer had introduced, of a kind the ticket's sweep reports.
