@@ -248,12 +248,8 @@ verify_case_key_reads <- function(con) {
         run(duplicates, x = dplyr::case_match(d, 9L ~ "nine", .default = "other"))
       }
     }
-    native <- run_case("drop")
     portable <- run_case("keep")
-    testthat::expect_equal(
-      portable[do.call(order, portable), ], native[do.call(order, native), ],
-      ignore_attr = TRUE, info = name
-    )
+    expect_adapters_agree(portable, run_case("drop"), name)
     testthat::expect_identical(
       unique(portable$x[portable$d %in% "Total"]), expected[[name]],
       info = name
@@ -288,8 +284,8 @@ verify_c_key_reads <- function(con) {
         }
       ))
     }
-    expect_adapters_agree(run("keep"), run("drop"), mode)
     portable <- run("keep")
+    expect_adapters_agree(portable, run("drop"), mode)
     testthat::expect_true(all(portable$x == "k"), info = mode)
     testthat::expect_true(all(portable$y), info = mode)
   }

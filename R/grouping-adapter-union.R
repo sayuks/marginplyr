@@ -1222,16 +1222,17 @@ order_after_dot_outputs <- function(grouped_order,
 # stays, as in the native adapter. An omitted dimension reads a missing value,
 # and only where every call above it is a plain scalar, because a missing value
 # inside an aggregate or an unknown call would silently change what that call
-# computes. A typed read, such as an omitted dimension's where its type is
-# known, is an already-quoted identifier (`dbplyr::ident_q()`), so each
-# translation that treats a column specially, as a cast, `IN`, a field read or
-# an unquoted splice does, treats the read as it treats the column. With
-# `ident_reads` (DuckDB) a held key is its private copy and an omitted one is
-# `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a NULL of that
-# column's own type which the branch's aggregate select accepts; the class marks
-# it as one read, not as a name. Otherwise an omitted read is the dimension's
-# entry in `prototypes`, else `dbplyr::sql("NULL")` and not an R `NA`, because
-# dbplyr takes an `NA` for one the caller wrote and `case_match()` turns it into
+# computes. With `ident_reads` (DuckDB) every read, and otherwise an omitted
+# read with an entry in `prototypes`, is an already-quoted identifier
+# (`dbplyr::ident_q()`), so each translation that treats a column specially, as
+# a cast, `IN`, a field read or an unquoted splice does, treats the read as it
+# treats the column. With `ident_reads` a held key is its private copy and an
+# omitted one is `ANY_VALUE(k) FILTER (WHERE FALSE)` over the source column, a
+# NULL of that column's own type which the branch's aggregate select accepts;
+# the class marks it as one read, not as a name. Otherwise a held key is its
+# private copy as a symbol, and an omitted read is its prototype as an
+# identifier, else `dbplyr::sql("NULL")` and not an R `NA`, because dbplyr
+# takes an `NA` for one the caller wrote and `case_match()` turns it into
 # `IS NULL` on an arm's left side.
 #
 # A formula decides nothing: the `case_when()` or `case_match()` arm it forms

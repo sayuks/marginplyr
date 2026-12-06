@@ -600,7 +600,7 @@ expect_arm_reads <- function(rows, held_k) {
   expect_identical(rows$w, ifelse(rows$g %in% "b", read, "z"))
 }
 
-test_that("a case_match() arm's left-side column is a read on DuckDB", {
+test_that("a case_match() arm's column on either side is a read on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -628,7 +628,7 @@ test_that("a case_match() arm's left-side column is a read on DuckDB", {
   expect_arm_reads(omitted, held_k = FALSE)
 })
 
-test_that("a case_match() arm's left-side column is a read on SQLite", {
+test_that("a case_match() arm's column on either side is a read on SQLite", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
