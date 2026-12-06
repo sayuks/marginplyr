@@ -7,10 +7,9 @@
 #
 # LIBRARY is the private library holding the build under test. BACKEND is
 # `duckdb`, or `postgres`, which connects through the libpq environment
-# variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`). A probe applies one
-# scalar of the connection's dbplyr translation, one operator, or one
-# `case_match()` arm position to a key `k` of one column type, with `k` held
-# (`.by = k, .grouping = rollup(g)`) or omitted (`.grouping = rollup(g, k)`).
+# variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`). A probe reads a key
+# `k` of one column type, held (`.by = k, .grouping = rollup(g)`) or omitted
+# (`.grouping = rollup(g, k)`).
 # The same call with `.id` and `.duplicates = "keep"` takes the portable
 # adapter. A probe counts where the native call returns. A miss is a counted
 # probe whose portable call fails or returns rows not `identical()` to native's;

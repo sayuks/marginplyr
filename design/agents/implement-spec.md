@@ -14,8 +14,7 @@ mechanism several backends share. Every other ticket is local.
 
 - Reference tickets get their own integration branch and pull request, so the
   local tickets do not wait on their review rounds. On #1932, 38 of the 40
-  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925,
-  each held to a native result.
+  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925.
 - A reference ticket is built against a sweep whose oracle is its reference,
   `tools/hunt/adapter-parity-sweep.R` for the native adapter, and against
   `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
@@ -32,7 +31,8 @@ mechanism several backends share. Every other ticket is local.
 
 ## The implementer brief
 
-Point each implementer at its ticket and at this section.
+Point each implementer at its ticket and at this section, and a reference
+lane also at *Reference tickets*.
 
 - **Tests.** Run one test file at a time.
 - **Before reporting done**, after merging the integration tip, commit and run
@@ -55,8 +55,9 @@ Point each implementer at its ticket and at this section.
   [*Observing one invocation*](local-checks.md#observing-one-invocation)
   defines it, so a message sent while the run is going is not the report. A
   child's sandbox may not let it write a report file outside its worktree.
-  A reference ticket's report adds its sweeps' results at that head: no miss,
-  and every other line they list matched to an Acceptance item.
+  A reference ticket's report adds its sweeps' results at that head: no miss
+  against its reference, and every other line they list matched to an
+  Acceptance item.
 
 ## Around the implementers
 
@@ -70,7 +71,8 @@ its head has finished and passed.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
 *Rounds* stops it; step 8 waits for that stop, and when the review did not
-converge, for the maintainer to choose merging as it stands. Before each
+converge, for the maintainer to choose merging as it stands or, on the local
+pull request, the split *Reference tickets* describes. Before each
 round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.

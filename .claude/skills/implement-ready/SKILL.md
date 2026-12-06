@@ -18,9 +18,9 @@ Only the maintainer can start that run, by typing
   on `claude-opus-5-5`.
 - Every review round runs on `claude-opus-5-5` at `xhigh`.
 - A behaviour finding reaches its fixer with a remedy the reviewer measured
-  on a mutant, and on a reference ticket also on its sweeps.
+  on a mutant.
 - The request has made two of *Rounds*' choices in advance
-  (`design/agents/code-review.md`). When the local pull request's third round
-  raises an Important finding, the tickets it falls on move to a pull request
-  of their own and the rest is marked ready. A reference pull request runs
-  rounds until one raises no Important finding.
+  (`design/agents/code-review.md`): on the local pull request, the split
+  *Reference tickets* in `design/agents/implement-spec.md` describes, and on a
+  reference pull request, another round until one raises no Important
+  finding.
