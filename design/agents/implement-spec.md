@@ -4,9 +4,35 @@ This file holds the brief each of that skill's implementers is pointed at, and
 what the coordinator does around it. A brief written afresh for each run is
 where #1799's lanes lost both.
 
+## Reference tickets
+
+Before the first dispatch, sort the tickets, and record the sort in each pull
+request's body when it opens. A **reference ticket** is one whose Acceptance is agreement with
+something else over inputs the ticket does not list — the native adapter,
+`main`, plain dplyr, a native per-set composition — or that changes a
+mechanism several backends share. Every other ticket is local.
+
+- Reference tickets get their own integration branch and pull request, so the
+  local tickets do not wait on their review rounds. On #1932, 38 of the 40
+  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925.
+- A reference ticket is built against a sweep whose oracle is its reference,
+  `tools/hunt/adapter-parity-sweep.R` for the native adapter, and against
+  `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
+  probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
+  Each runs before the lane's first change and again at the head it reports,
+  and the lane commits a sweep or a probe file under `tools/hunt/` first when
+  none covers the ticket.
+- A reference lane runs on the strongest implementer model the run has.
+- When the local pull request's third round raises an Important finding,
+  revisiting the approach, among the options *Rounds* in
+  [`code-review.md`](code-review.md#rounds) puts to the maintainer, is moving
+  the tickets the finding falls on to a pull request of their own as
+  reference tickets and marking the rest ready.
+
 ## The implementer brief
 
-Point each implementer at its ticket and at this section.
+Point each implementer at its ticket and at this section, and a reference
+lane also at *Reference tickets*.
 
 - **Tests.** Run one test file at a time.
 - **Before reporting done**, after merging the integration tip, commit and run
@@ -29,6 +55,9 @@ Point each implementer at its ticket and at this section.
   [*Observing one invocation*](local-checks.md#observing-one-invocation)
   defines it, so a message sent while the run is going is not the report. A
   child's sandbox may not let it write a report file outside its worktree.
+  A reference ticket's report adds its sweeps' results at that head: no miss
+  against its reference, and every other line they list matched to an
+  Acceptance item.
 
 ## Around the implementers
 
@@ -42,7 +71,12 @@ its head has finished and passed.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
 *Rounds* stops it; step 8 waits for that stop, and when the review did not
-converge, for the maintainer to choose merging as it stands. Before each
+converge, for the maintainer to choose merging as it stands or, on the local
+pull request, the split *Reference tickets* describes. Before each
 round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
+
+A behaviour finding on a reference ticket reaches its fixer with a remedy the
+reviewer has run against the ticket's sweeps, and the fixer's report carries
+the sweeps rerun at its own head, the same gate as the lane's report.

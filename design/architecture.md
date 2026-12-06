@@ -870,6 +870,9 @@ amendment that makes the case again is a second copy of the ticket's, and it
 goes stale the way a comment re-deriving an ADR does — see *Code comments* in
 `AGENTS.md`.
 
+An ADR states a decision and the contract it sets, not a backend's observed
+output, such as the position a column lands in.
+
 ## Answering a review
 
 An answer lands with the thing that makes it checkable. A finding answered in
