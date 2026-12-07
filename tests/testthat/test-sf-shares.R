@@ -475,7 +475,7 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
     a = points, c = sf::st_transform(points, 3857), n = c(3, 4), p = c(3, 4)
   )
   names(dot_dot)[3] <- "..1"
-  dot_dot <- margin_sf_reconstruct(dot_dot, result)
+  dot_dot <- sf::st_as_sf(dot_dot, sf_column_name = "a")
   aliased <- check_local_share_bindings(
     dot_dot, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
   )
