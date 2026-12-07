@@ -235,9 +235,6 @@ validate_margin_label <- function(.data,
     if (length(unsupported) > 0L) {
       unsupported_geometries <- intersect(unsupported, geometries)
       if (length(labelled_geometries) > 0L) {
-        # The geometry refusal below names every omitted geometry, whatever
-        # its label, beside the labelled ones; a call that also refuses
-        # another column names all of them here, each with its remedy.
         others <- setdiff(unsupported, unsupported_geometries)
         omitted_geometries <- intersect(geometries, omitted)
         held_geometries <- setdiff(labelled_geometries, omitted)

@@ -299,7 +299,7 @@ test_that("an omitted geometry's typed-missing refusal names every column", {
   }
 })
 
-test_that("a labelled geometry's refusal names every refused column", {
+test_that("a labelled geometry's refusal names each typed-missing column", {
   skip_if_suggest_absent("sf")
   source <- as.data.frame(sf_label_source())
   source$r <- as.raw(c(1, 1, 2))
@@ -323,5 +323,33 @@ test_that("a labelled geometry's refusal names every refused column", {
       .by = geometry, .grouping = grouping_sets(c(pt_text, r), c()),
       .margin_label = list(pt_text = NULL, r = "x")
     ))
+
+    # Every geometry omitted, and every geometry held.
+    calls <- list(
+      omitted = list(
+        grouping = quote(rollup(g, r, geometry, pt)),
+        label = list(g = "T", r = NULL, geometry = "T", pt = NULL),
+        fragments = c("`r`", "`geometry`", "`pt`", "st_as_text")
+      ),
+      held = list(
+        grouping = quote(grouping_sets(c(pt, g, r), c(pt))),
+        label = list(pt = "T", g = "T", r = NULL),
+        fragments = c("`r`", "`pt`", "`.by`")
+      )
+    )
+    for (call in names(calls)) {
+      info <- paste(verb, call)
+      error <- expect_error(
+        rlang::inject(verbs[[verb]](
+          .grouping = !!calls[[call]]$grouping,
+          .margin_label = calls[[call]]$label
+        )),
+        class = "marginplyr_error", info = info
+      )
+      message <- conditionMessage(error)
+      for (fragment in calls[[call]]$fragments) {
+        expect_match(message, fragment, fixed = TRUE, info = info)
+      }
+    }
   }
 })

@@ -4,7 +4,7 @@ Investigated: 2026-12-07
 
 #1933's Decision named two remedies for a geometry Margin dimension that every
 grouping set holds and that carries a non-missing Margin label: move it to
-`.by` (or to a grouped input's groups), or give it `NULL` / `NA_character_`.
+`.by`, or give it `NULL` / `NA_character_`.
 Its Acceptance asked that each named remedy succeed when applied to the
 refused call, and its Decision said every sf summary and expansion call it
 refuses already failed. Review rounds 1 and 2 of PR #1949 measured both
@@ -21,8 +21,8 @@ calls in the same way. The failing call is sf's `rename()` method in
 `rename_margin_branch_columns()`, on a branch whose stored attribute-geometry
 relation names `NA`. The defect is #1954.
 
-With `d` a data-frame-backed sf holding `g`, `v`, `geometry` and a second
-geometry `pt`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
+With `d` a data-frame-backed sf holding `g`, a constant `h`, `v`, `geometry`
+and a second geometry `pt`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
 
 - The typed-missing remedy:
   `summarize_with_margins(st, n = sum(v), .grouping = grouping_sets(c(pt, g), c(pt)), .margin_label = NULL)`
@@ -30,8 +30,9 @@ geometry `pt`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
 - The `.by` remedy, when another dimension's label is typed-missing:
   `summarize_with_margins(st, n = sum(v), .by = pt, .grouping = rollup(g), .margin_label = list(g = NULL))`
   fails. Under the default label the same call returns.
-- The groups remedy, `dplyr::group_by(st, h, pt)` with `list(g = NULL)`, fails.
-  So does that remedy on a grouped data-frame-backed sf.
+- The groups remedy,
+  `summarize_with_margins(dplyr::group_by(st, h, pt), n = sum(v), .grouping = rollup(g), .margin_label = list(g = NULL))`,
+  fails. So does that remedy on a grouped data-frame-backed sf.
 - A remedy that pairs `.by = geometry` with a typed-missing text column,
   `.grouping = grouping_sets(pt_text, c())` and
   `.margin_label = list(pt_text = NULL)`, fails on tibble-backed sf. It
