@@ -427,6 +427,8 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
   }
   right_word <- dplyr::left_join(dplyr::union_all(plain, plain),
                                  dplyr::union_all(right, right), by = "g")
+  bare_right <- dplyr::left_join(dplyr::union_all(plain, plain), right,
+                                 by = "g")
   nested <- dplyr::left_join(dplyr::mutate(right_word, u = v * 2L), o2,
                              by = "h")
   right_false <- dplyr::copy_to(con, data.frame(g = "a", fAlSe = 10L),
@@ -448,7 +450,7 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
                       dplyr::union_all(pair, pair)),
     g, k, h, v, `TRUE`, fAlSe
   )
-  for (input in list(right_word, nested, both_words, folded_beside,
+  for (input in list(right_word, bare_right, nested, both_words, folded_beside,
                      cross_named, apart)) {
     expect_no_match(rendered(input), "marginplyr_boolean_source_2",
                     fixed = TRUE)
