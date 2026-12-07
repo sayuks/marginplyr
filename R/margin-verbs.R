@@ -77,8 +77,8 @@
 #' represent such a key; split it into separate columns if it needs display
 #' text.
 #' The same holds for a list-column dimension, locally or under dtplyr, and
-#' for an Arrow list, large list, or fixed-size list dimension. An Arrow or
-#' DuckDB struct dimension likewise takes no non-missing label. A DuckDB
+#' for an Arrow list, large list, or fixed-size list dimension. An Arrow
+#' `struct` or DuckDB `STRUCT` dimension takes no non-missing label. A DuckDB
 #' `LIST` dimension takes a label: DuckDB converts it to text itself, in a
 #' spelling that keeps distinct lists apart.
 #'
