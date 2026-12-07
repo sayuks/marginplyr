@@ -227,25 +227,17 @@ step, and sf's `rename()` and `[` methods can misread the
 attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
 own step would not. A result with at most one geometry column keeps the method
-call it had, unless it holds a dot-dot name.
+call it had.
 
 A dot-dot name (`...` or `..j`) among an sf result's outputs or as its `.id`
-sends those steps onto the column frame whatever the number of geometry
-columns, and with them the package's other steps that only rename or reorder:
-the renames around combining the sets, the column reordering, and the aliases
-under which the package reads such a column (#1939). Selection cannot rename
-to the name, `names<-` leaves the active geometry and the relations naming the
-old columns, and sf's `dplyr_reconstruct()` refuses the name on a tibble
-backing, so such a result is rebuilt by that method's conversions without the
-name check and by sf's own constructor, `st_as_sf()` naming the active
-geometry with its crs and precision, and `st_agr<-` then carrying each
-column's relation. The reference keeps the name: every per-set
-native `summarise()` or `mutate()` result is sf with it on either backing, and
-base `rbind()` of them, a native combination the #1905 amendment names, keeps
-it with the active geometry and relations. `bind_rows()`, `vec_rbind()` and
-`union_all()` repair it to `...N` on any frame, and the package's exact names
-take precedence over that repair, as on a plain input. A plain tibble with the
-sf state stripped was rejected, a class loss that comes only from the
+sends the renames around combining the sets and the column reordering onto the
+column frame (#1939). Selection cannot rename to the name, `names<-` leaves the
+active geometry and the relations naming the old columns, and sf's
+`dplyr_reconstruct()` refuses the name on a tibble backing, so such a result is
+rebuilt by that method's conversions without the name check and by sf's own
+constructor, `st_as_sf()` naming the active geometry with its crs and
+precision, and `st_agr<-` then carrying each column's relation. A plain tibble
+with the sf state stripped was rejected, a class loss that comes only from the
 package's processing, and so was refusing the name on sf, which would refuse
 calls native runs. A dot-dot grouping key is not decided here.
 

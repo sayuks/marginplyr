@@ -330,9 +330,6 @@ test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
   )
 })
 
-# ADR 0044's #1925 amendment: past the leading keys, dimensions and `.id`, a
-# combined sf result has the column order of `dplyr::bind_rows()` over the
-# native per-set summaries, whatever its number of geometry columns.
 test_that("two geometry summaries take native combination's column order", {
   skip_if_suggest_absent("sf")
   union <- quote(sf::st_union(geometry))

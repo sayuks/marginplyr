@@ -415,8 +415,8 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
   }
 })
 
-# A dot-dot name, on an output or on a key the result still holds privately,
-# keeps the alias step off the column frame.
+# A dot-dot name on a key the result still holds privately keeps the alias
+# step off the column frame.
 test_that("a share beside two geometry summaries and a dot-dot name returns", {
   skip_if_suggest_absent("sf")
   source <- sf::st_sf(

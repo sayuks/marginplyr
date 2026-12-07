@@ -113,12 +113,12 @@ margin_sf_column_step <- function(data, step, renamed = character()) {
 }
 
 # Rebuild the sf frame `template` describes from `data`, as
-# `dplyr::dplyr_reconstruct()` does through sf's method. That method's tibble
-# conversion refuses a name of the form `...` or `..j` (ADR 0044, #1939), so a
-# frame holding one takes the same steps without that check. On a data-frame
-# backing it keeps the `sfc` columns where they stand, where that method puts
-# them last: with an ordinary name in its place, the same step goes through
-# sf's `rename()` and `[` methods, which keep them.
+# `dplyr::dplyr_reconstruct()` does through sf's method. `data` holds the
+# active geometry column `template` names. That method's tibble conversion
+# refuses a name of the form `...` or `..j` (ADR 0044, #1939), so a frame
+# holding one takes the same steps without that check. On a data-frame backing
+# it keeps the `sfc` columns where they stand, where that method puts them
+# last.
 margin_sf_reconstruct <- function(data, template) {
   if (!any(margin_dot_dot_names(names(data)))) {
     return(dplyr::dplyr_reconstruct(data, template))
@@ -138,9 +138,9 @@ margin_sf_reconstruct <- function(data, template) {
 
 # Move known Margin columns to the front of an ungrouped result. Relocation
 # keeps selected local subclass columns in place. Selection validates dot-dot
-# output names, so local inputs with those use output aliases
-# and Arrow uses relocation when such names occur. dtplyr projects safe aliases
-# before restoring its public names.
+# output names, so an sf input with those reorders its column frame, other
+# local inputs use output aliases, and Arrow uses relocation when such names
+# occur. dtplyr projects safe aliases before restoring its public names.
 reorder_margin_columns <- function(data, leading) {
   if (inherits(data, "dtplyr_step") &&
         any(margin_dot_dot_names(margin_col_names(data)))) {
