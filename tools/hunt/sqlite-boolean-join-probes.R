@@ -319,10 +319,12 @@ nested <- list(
     left_join(mutate(joined, u = v * 2L), o2(), by = "h")
   }
 )
-# A probe over `build`, a function of the word, whose twin is `word2`.
-word2_probe <- function(build, word, verb, output) {
+# A probe over `build`, a function of the word, whose twin is `word2`. `also`
+# maps any further output name of the Boolean-word call to its twin's.
+word2_probe <- function(build, word, verb, output, also = character()) {
   force(build)
   force(word)
+  force(also)
   force(verb)
   force(output)
   switch(
@@ -344,7 +346,9 @@ word2_probe <- function(build, word, verb, output) {
       boolean <- count_statements(collect(build(word)))
       twin <- count_statements(collect(build("word2")))
       rows <- canonical(boolean$value, verb)
-      names(rows)[names(rows) == word] <- "word2"
+      twin_names <- c(stats::setNames("word2", word), also)
+      renamed <- names(rows) %in% names(twin_names)
+      names(rows)[renamed] <- twin_names[names(rows)[renamed]]
       if (!isTRUE(all.equal(rows, canonical(twin$value, verb))) ||
             boolean$count != twin$count) {
         stop("differs from the Boolean-free twin", call. = FALSE)
@@ -568,7 +572,14 @@ both_joins <- list(
     cross_join(x, right(tbl(con, paste0("bothc_", rw))))
   },
   cross_named = function(x, right, rw) {
-    cross_join(x, right(select(tbl(con, paste0("bothc_", rw)), all_of(rw))))
+    named <- function(t) select(t, all_of(rw))
+    table <- tbl(con, paste0("bothc_", rw))
+    # `filter()` reads `k`, so it runs before the selection drops it.
+    cross_join(x, if (identical(right, both_rights$filter)) {
+      named(right(table))
+    } else {
+      right(named(table))
+    })
   },
   chain = function(x, right, rw) {
     left_join(left_join(x, o(), by = "g"),
@@ -613,6 +624,55 @@ for (left in c("source", "folded")) {
             }
           }
         }
+      }
+    }
+  }
+}
+
+# A `rename()` or bare `mutate()` folded into a join's select list makes the
+# word from a bare right table's column that is itself the other Boolean word,
+# with a layer above the join. The twin makes `word2` from `word3`.
+DBI::dbWriteTable(con, "right_word3", data.frame(g = "a", word3 = 10L))
+renamed_from <- c(`TRUE` = "fAlSe", fAlSe = "TRUE", word2 = "word3")
+renamed_shapes <- list(
+  left_mutate = function(from, w) {
+    joined <- left_join(union_of("facts_word"),
+                        tbl(con, paste0("right_", from)), by = "g")
+    mutate(rename(joined, !!w := !!rlang::sym(from)), u = v * 2L)
+  },
+  inner_mutate = function(from, w) {
+    joined <- inner_join(union_of("facts_word"),
+                         tbl(con, paste0("right_", from)), by = "g")
+    mutate(rename(joined, !!w := !!rlang::sym(from)), u = v * 2L)
+  },
+  left_window = function(from, w) {
+    joined <- left_join(union_of("facts_word"),
+                        tbl(con, paste0("right_", from)), by = "g")
+    made <- rename(joined, !!w := !!rlang::sym(from))
+    ungroup(mutate(group_by(made, g), r = row_number()))
+  },
+  bare_mutate = function(from, w) {
+    joined <- left_join(union_of("facts_word"),
+                        tbl(con, paste0("right_", from)), by = "g")
+    mutate(mutate(joined, !!w := !!rlang::sym(from)), u = v * 2L)
+  }
+)
+renamed_probe <- function(shape, word, verb, output) {
+  force(shape)
+  force(verb)
+  build <- function(w) {
+    verbs[[verb]](renamed_shapes[[shape]](renamed_from[[w]], w))
+  }
+  # A bare `mutate()` keeps the column the word is made from.
+  word2_probe(build, word, verb, output,
+              also = stats::setNames("word3", renamed_from[[word]]))
+}
+for (shape in names(renamed_shapes)) {
+  for (word in c("TRUE", "fAlSe")) {
+    for (verb in names(verbs)) {
+      for (output in c("sql", "rows", "compute", "build", "collect", "twin")) {
+        name <- paste("renamed", shape, word, verb, output, sep = "|")
+        probes[[name]] <- renamed_probe(shape, word, verb, output)
       }
     }
   }

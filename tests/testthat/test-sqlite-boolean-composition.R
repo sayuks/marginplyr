@@ -440,8 +440,16 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
   word_alone <- dplyr::select(right_false, fAlSe)
   cross_named <- dplyr::cross_join(dplyr::union_all(boolean, boolean),
                                    dplyr::union_all(word_alone, word_alone))
+  # Every column of the right input, in its order but not adjacent in the
+  # select list, which dbplyr names one by one.
+  pair <- dplyr::copy_to(con, data.frame(k = 1L, fAlSe = 10L), "pair")
+  apart <- dplyr::select(
+    dplyr::cross_join(dplyr::union_all(boolean, boolean),
+                      dplyr::union_all(pair, pair)),
+    g, k, h, v, `TRUE`, fAlSe
+  )
   for (input in list(right_word, nested, both_words, folded_beside,
-                     cross_named)) {
+                     cross_named, apart)) {
     expect_no_match(rendered(input), "marginplyr_boolean_source_2",
                     fixed = TRUE)
   }
@@ -451,9 +459,8 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
                fixed = TRUE)
 })
 
-# dbplyr writes a right input as its star when the join takes more than one of
-# its columns, all, unrenamed and in order, so a word from it beside a left
-# word reads no name SQLite renamed there.
+# A word from a right input dbplyr writes as its star, beside a left word,
+# reads no name SQLite renamed there.
 test_that("SQLite Boolean word beside a right input's star keeps rows", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -528,5 +535,56 @@ test_that("SQLite Boolean word a join's select list makes keeps rows", {
     for (word in c("TRUE", "fAlSe")) {
       expect_equal(summarise(word), expected, info = paste(input, word))
     }
+  }
+})
+
+# A Boolean word renamed from a bare right table's column that is itself a
+# different Boolean word, with a layer above the join.
+test_that("SQLite Boolean word renamed from another right word keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  for (from in c("TRUE", "fAlSe", "word3")) {
+    right <- data.frame(g = "a", x = 10L)
+    names(right)[2L] <- from
+    DBI::dbWriteTable(con, paste0("right_", from), right)
+  }
+  inputs <- list(
+    left = function(from, to) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t),
+                                 dplyr::tbl(con, paste0("right_", from)),
+                                 by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    },
+    inner = function(from, to) {
+      joined <- dplyr::inner_join(dplyr::union_all(t, t),
+                                  dplyr::tbl(con, paste0("right_", from)),
+                                  by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    },
+    bare_mutate = function(from, to) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t),
+                                 dplyr::tbl(con, paste0("right_", from)),
+                                 by = "g")
+      dplyr::mutate(dplyr::mutate(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    }
+  )
+  for (input in names(inputs)) {
+    summarise <- function(from, to) {
+      dplyr::arrange(dplyr::collect(summarize_with_margins(
+        inputs[[input]](from, to), s = sum(v, na.rm = TRUE),
+        .grouping = rollup(g, h)
+      )), g, h)
+    }
+    expected <- summarise("word3", "word2")
+    expect_gt(nrow(expected), 3L)
+    expect_equal(summarise("TRUE", "fAlSe"), expected, info = input)
+    expect_equal(summarise("fAlSe", "TRUE"), expected, info = input)
   }
 })

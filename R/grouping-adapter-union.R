@@ -121,20 +121,19 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 # `lazy_multi_join_query` (left, inner and cross joins, folded chains
 # included) or a `lazy_semi_join_query` (semi and anti joins) (#1940). At each
 # such join:
-# - a `lazy_multi_join_query` stops the walk when its select list names a
-#   Boolean-word column it passes through from a right input that is not a
-#   bare table. dbplyr names that input's columns one by one unless it takes
-#   more than one of them, all, unrenamed and in order, which it writes as the
-#   input's star. Native dbplyr fails over a named word too, so binding would
-#   only change the SQL of a call that fails either way;
+# - a `lazy_multi_join_query` stops the walk when its select list takes a
+#   Boolean-word column from a right input that is not a bare table, and
+#   names it there: dbplyr 2.6.0's unexported `join_can_use_star()` decides
+#   whether it writes that input's star instead. Native dbplyr fails over a
+#   named word too, so binding would only change the SQL of a call that fails
+#   either way;
 # - otherwise the walk enters the left input when that input carries a
 #   Boolean-word column;
 # - it enters when a select layer or join sits above this join and a Boolean
 #   word names an output column the join's select list takes from its left
 #   input (`vars$table == 1`, or any output column of a semi join), or renames
-#   from a right column whose own name is not a Boolean word. dbplyr folds a
-#   `rename()` or bare `mutate()` into that select list, and what sits above
-#   reads the join as a subquery;
+#   from a right column. dbplyr folds a `rename()` or bare `mutate()` into that
+#   select list, and what sits above reads the join as a subquery;
 # - it enters when a join sits above this join and this join's output carries
 #   no Boolean-word column, so the word was made above it;
 # - it stops in every other case.
@@ -148,14 +147,14 @@ sqlite_unbound_subquery_input <- function(query) {
     if (inherits(query, c("lazy_multi_join_query", "lazy_semi_join_query"))) {
       vars <- query$vars
       if (inherits(query, "lazy_semi_join_query")) {
-        folded_from <- vars$name
+        left_or_renamed <- vars$name
       } else {
-        word_var <- sql_ascii_lower(vars$var) %in% c("true", "false")
+        word_var <- sqlite_boolean_word(vars$var)
         inputs <- c(list(query$x), query$joins$table)
         for (i in unique(vars$table[vars$table != 1L & word_var])) {
           bare <- inherits(inputs[[i]], "lazy_base_remote_query") &&
             !inherits(inputs[[i]]$x, "sql")
-          # dbplyr's own condition for writing the input's star.
+          # A copy of dbplyr 2.6.0's unexported `join_can_use_star()`.
           at <- which(vars$table == i)
           input_vars <- dbplyr::op_vars(inputs[[i]])
           starred <- length(input_vars) > 1L &&
@@ -165,12 +164,10 @@ sqlite_unbound_subquery_input <- function(query) {
             return(FALSE)
           }
         }
-        folded_from <- vars$name[
-          vars$table == 1L | (vars$name != vars$var & !word_var)
-        ]
+        left_or_renamed <- vars$name[vars$table == 1L | vars$name != vars$var]
       }
       folded_word <- (joined || layered) &&
-        length(sqlite_boolean_columns(folded_from)) > 0L
+        length(sqlite_boolean_columns(left_or_renamed)) > 0L
       if (length(sqlite_boolean_columns(dbplyr::op_vars(query$x))) == 0L &&
             !folded_word &&
             (!joined ||
