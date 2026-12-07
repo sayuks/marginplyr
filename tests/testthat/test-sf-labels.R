@@ -298,3 +298,30 @@ test_that("an omitted geometry's typed-missing refusal names every column", {
     ))
   }
 })
+
+test_that("a labelled geometry's refusal names every refused column", {
+  skip_if_suggest_absent("sf")
+  source <- as.data.frame(sf_label_source())
+  source$r <- as.raw(c(1, 1, 2))
+  source$pt_text <- sf::st_as_text(source$pt)
+  verbs <- sf_label_verbs(source)
+  for (verb in names(verbs)) {
+    error <- expect_error(
+      verbs[[verb]](
+        .grouping = grouping_sets(c(geometry, pt, r), c(geometry)),
+        .margin_label = list(geometry = "Total", pt = NULL, r = NULL)
+      ),
+      class = "marginplyr_error", info = verb
+    )
+    message <- conditionMessage(error)
+    for (fragment in c("`r`", "`pt`", "`geometry`", "st_as_text", "`.by`")) {
+      expect_match(message, fragment, fixed = TRUE, info = verb)
+    }
+    # Each remedy applied: `geometry` to `.by`, `pt` as text, and a
+    # non-missing label for `r`.
+    expect_no_error(verbs[[verb]](
+      .by = geometry, .grouping = grouping_sets(c(pt_text, r), c()),
+      .margin_label = list(pt_text = NULL, r = "x")
+    ))
+  }
+})
