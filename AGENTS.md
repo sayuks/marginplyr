@@ -272,9 +272,9 @@ answers whether an external system is involved at all.
 
 `R/` carries two kinds of comment, and they answer different questions.
 
-A **header** sits above a definition. An internal name has no roxygen, so its
-header is the only place to write what its caller holds before calling it; a
-definition with no such precondition needs none.
+A **header** sits above a definition. An internal name's header is where to
+write what its caller holds before calling it; a definition with no such
+precondition needs none.
 
 An **inline** comment states what only that location knows — an invariant
 established upstream and not re-checked here, an ordering constraint and what
