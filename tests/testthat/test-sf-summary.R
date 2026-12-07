@@ -329,3 +329,56 @@ test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
     lapply(names(expected), function(name) expected[[name]])
   )
 })
+
+# ADR 0044's #1925 amendment: past the leading keys, dimensions and `.id`, a
+# combined sf result has the column order of `dplyr::bind_rows()` over the
+# native per-set summaries, whatever its number of geometry columns.
+test_that("two geometry summaries take native combination's column order", {
+  skip_if_suggest_absent("sf")
+  union <- quote(sf::st_union(geometry))
+  centroid <- quote(sf::st_centroid(sf::st_union(geometry)))
+  cases <- list(
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("g", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, n = sum(v), c = !!centroid),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("g", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(cube(g, v)),
+         sets = list(c("g", "v"), "g", "v", character()),
+         names = c("g", "v", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         id = "sid", names = c("g", "sid", "n", "a", "c")),
+    list(dots = rlang::exprs(c = !!centroid, n = sum(v)), by = "pt",
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("pt", "g", "n", "c"))
+  )
+  for (tibble_backed in c(TRUE, FALSE)) {
+    input <- two_geometry_source(tibble_backed)
+    for (case in cases) {
+      native <- dplyr::bind_rows(lapply(case$sets, function(set) {
+        dplyr::summarise(
+          input, !!!case$dots, .by = dplyr::all_of(c(case$by, set))
+        )
+      }))
+      by <- if (length(case$by)) rlang::sym(case$by)
+      result <- rlang::inject(summarize_with_margins(
+        input, !!!case$dots, .by = !!by, .grouping = !!case$grouping,
+        .id = !!case$id, .margin_label = NULL
+      ))
+      leading <- c(case$by, unique(unlist(case$sets)), case$id)
+      expect_identical(names(result), case$names)
+      expect_identical(
+        setdiff(names(result), leading), setdiff(names(native), leading)
+      )
+      expect_identical(class(result), class(input))
+      expect_identical(attr(result, "sf_column"), attr(native, "sf_column"))
+      expect_identical(
+        lapply(names(native), function(name) result[[name]]),
+        lapply(names(native), function(name) native[[name]])
+      )
+    }
+  }
+})

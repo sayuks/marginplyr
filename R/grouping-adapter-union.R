@@ -300,6 +300,14 @@ bind_margin_branches <- function(branches) {
     }
   )
   result <- rename_margin_branch_columns(result, private_names, public_names)
+  if (margin_has_several_geometries(template) &&
+        !any(margin_dot_dot_names(public_names))) {
+    # The column frame bound the sets without sf's `vec_ptype2()` method,
+    # which native combination reaches and which puts every `sfc` column
+    # last; this puts them where it would (ADR 0044, #1925).
+    geometries <- vapply(result, inherits, logical(1), "sfc")
+    result <- result[c(which(!geometries), which(geometries))]
+  }
   # Native union_all restores dataset metadata after its vector binding. For
   # sf, that reconstruction is also what restores a tibble backing vctrs
   # drops; sf stays outside `standard_margin_frame()`, which also gates the
