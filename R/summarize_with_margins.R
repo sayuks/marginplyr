@@ -912,12 +912,11 @@ check_local_share_bindings <- function(result, bindings, markers, kinds,
     }
   }
   columns <- names(result)
-  if (margin_has_several_geometries(result) &&
-        !any(margin_dot_dot_names(columns)) && !dot_dot_keys) {
+  if (margin_has_several_geometries(result) && !dot_dot_keys) {
     # `[.sf` can misread the attribute-geometry relation of a frame with a
     # second geometry column (ADR 0044, #1924): subset the column frame and
-    # rebuild once. A result with a dot-dot name among its outputs or keys
-    # keeps the method call: it comes back a plain tibble (#1939).
+    # rebuild once. A grouping set with a dot-dot key keeps the method call,
+    # as its key rename keeps the column frame (#1939 leaves it undecided).
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]

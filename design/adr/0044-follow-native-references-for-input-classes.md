@@ -221,20 +221,41 @@ A step that only renames or subsets the columns of an sf result for the
 package's own bookkeeping — the private key names `summarize_with_margins()`
 restores to the caller's, and the aliases it gives a share's local binding —
 runs on the result's column frame when the result carries more than one
-geometry (`sfc`) column and no dot-dot name among its outputs or keys, and the
-sf result is rebuilt once through sf's `dplyr_reconstruct()`. The caller wrote
+geometry (`sfc`) column, and the sf result is rebuilt once through sf's
+`dplyr_reconstruct()`. The caller wrote
 neither step, and sf's `rename()` and `[` methods can misread the
 attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
 own step would not. A result with at most one geometry column keeps the method
-call it had.
+call it had, unless it holds a dot-dot name.
+
+A dot-dot name (`...` or `..j`) among an sf result's outputs or as its `.id`
+sends those steps onto the column frame whatever the number of geometry
+columns, and with them the package's other steps that only rename or reorder:
+the renames around combining the sets, the column reordering, and the aliases
+under which the package reads such a column (#1939). Selection cannot rename
+to the name, `names<-` leaves the active geometry and the relations naming the
+old columns, and sf's `dplyr_reconstruct()` refuses the name on a tibble
+backing, so such a result is rebuilt by that method's conversions without the
+name check and by sf's own constructor, `st_as_sf()` naming the active
+geometry with its crs and precision, and `st_agr<-` then carrying each
+column's relation. The reference keeps the name: every per-set
+native `summarise()` or `mutate()` result is sf with it on either backing, and
+base `rbind()` of them, a native combination the #1905 amendment names, keeps
+it with the active geometry and relations. `bind_rows()`, `vec_rbind()` and
+`union_all()` repair it to `...N` on any frame, and the package's exact names
+take precedence over that repair, as on a plain input. A plain tibble with the
+sf state stripped was rejected, a class loss that comes only from the
+package's processing, and so was refusing the name on sf, which would refuse
+calls native runs. A dot-dot grouping key is not decided here.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
 complete equivalence to its methods. It stops where native sf does. The
 attribute-geometry relation of a two-geometry sf result after
 `reorder_margin_columns()` stays what `dplyr::relocate()` gives on it, through
-sf's `[` method, and that function is not routed through the frame. Where a
+sf's `[` method, and that function is routed through the frame only for a
+result holding a dot-dot name. Where a
 geometry summary stands and what the relation holds are decided elsewhere
 (#1925, #1926). Refusing two geometry columns was rejected: it would refuse
 calls that work.
@@ -253,8 +274,8 @@ reference and the help page promises neither position for a geometry summary.
 The position is native's whatever the number of geometry columns: a result
 with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put last as sf's method would (#1938). A
-result with a dot-dot named column comes back a plain tibble (#1939) and is
-outside this amendment.
+result with a dot-dot named column puts its columns where the same call with
+an ordinary name in that place does (#1939).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf

@@ -300,8 +300,7 @@ bind_margin_branches <- function(branches) {
     }
   )
   result <- rename_margin_branch_columns(result, private_names, public_names)
-  if (margin_has_several_geometries(template) &&
-        !any(margin_dot_dot_names(public_names))) {
+  if (margin_has_several_geometries(template)) {
     # The column frame bound the sets without sf's `vec_ptype2()` method,
     # which native combination reaches and which puts every `sfc` column
     # last; this puts them where it would (ADR 0044, #1925).
@@ -312,7 +311,9 @@ bind_margin_branches <- function(branches) {
   # sf, that reconstruction is also what restores a tibble backing vctrs
   # drops; sf stays outside `standard_margin_frame()`, which also gates the
   # metadata copied onto nesting cells (ADR 0044, #1905 amendment).
-  if (standard_margin_frame(template) || inherits(template, "sf")) {
+  if (inherits(template, "sf")) {
+    result <- margin_sf_reconstruct(result, template)
+  } else if (standard_margin_frame(template)) {
     result <- dplyr::dplyr_reconstruct(result, template)
   }
   restore_margin_variable_labels(result, labels)
@@ -351,12 +352,24 @@ restore_margin_combine_args <- function(cnd, private_names, public_names) {
 }
 
 # Rename a branch's known columns through dplyr so subclass metadata follows.
-# Dot-dot names and sf branches with multiple geometries use a column frame.
+# Dot-dot names and sf branches with multiple geometries use a column frame;
+# an sf branch with one geometry and a dot-dot name is rebuilt from it.
 rename_margin_branch_columns <- function(data, from, to) {
   # rename.sf() can index past the attribute-geometry relation when the frame
   # has more than one geometry column.
-  if (any(margin_dot_dot_names(c(from, to))) ||
-        margin_has_several_geometries(data)) {
+  if (margin_has_several_geometries(data)) {
+    return(rlang::set_names(
+      margin_column_source(data), to[match(names(data), from)]
+    ))
+  }
+  if (inherits(data, "sf") && any(margin_dot_dot_names(c(from, to)))) {
+    return(margin_sf_column_step(
+      data,
+      function(frame) rlang::set_names(frame, to[match(names(frame), from)]),
+      rlang::set_names(to, from)
+    ))
+  }
+  if (any(margin_dot_dot_names(c(from, to)))) {
     return(rlang::set_names(
       margin_column_source(data), to[match(names(data), from)]
     ))
@@ -1706,8 +1719,24 @@ summarize_margin_union <- function(.data,
             rlang::syms(unname(key_names[grouping_set])),
             grouping_set
           )
-          if (is.data.frame(result) &&
-                any(margin_dot_dot_names(c(names(result), grouping_set)))) {
+          dot_dot_keys <- any(margin_dot_dot_names(grouping_set))
+          dot_dot <- is.data.frame(result) &&
+            (dot_dot_keys || any(margin_dot_dot_names(names(result))))
+          if (inherits(result, "sf") && !dot_dot_keys &&
+                (dot_dot || margin_has_several_geometries(result))) {
+            # sf's `rename()` refuses a dot-dot name and can misread a second
+            # geometry column (ADR 0044, #1924, #1939). A dot-dot key takes
+            # the column frame below: #1939 leaves its sf result undecided.
+            old <- unname(key_names[grouping_set])
+            result <- margin_sf_column_step(
+              result,
+              function(frame) {
+                names(frame)[match(old, names(frame))] <- grouping_set
+                frame
+              },
+              rlang::set_names(grouping_set, old)
+            )
+          } else if (is.data.frame(result) && dot_dot) {
             # Generic name replacement cannot maintain subclass invariants.
             # Use a column frame when tidyselect cannot rename these outputs.
             result <- margin_column_source(result)
@@ -1722,16 +1751,6 @@ summarize_margin_union <- function(.data,
                                       grouping_set)
             removals <- stats::setNames(rep(list(NULL), length(old)), old)
             result <- dplyr::mutate(result, !!!values, !!!removals)
-          } else if (margin_has_several_geometries(result)) {
-            old <- unname(key_names[grouping_set])
-            result <- margin_sf_column_step(
-              result,
-              function(frame) {
-                names(frame)[match(old, names(frame))] <- grouping_set
-                frame
-              },
-              rlang::set_names(grouping_set, old)
-            )
           } else {
             result <- dplyr::rename(result, !!!rename_pairs)
           }
