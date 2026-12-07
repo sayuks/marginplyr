@@ -230,7 +230,8 @@ own step would not.
 
 A dot-dot name (`...` or `..j`) among an sf result's outputs or as its `.id`
 sends the renames around combining the sets and the column reordering onto the
-column frame (#1939). Selection cannot rename to the name, `names<-` leaves the
+column frame, and a dot-dot output sends the key restore and the aliases its
+column reads take there too (#1939). Selection cannot rename to the name, `names<-` leaves the
 active geometry and the relations naming the old columns, and sf's
 `dplyr_reconstruct()` refuses the name on a tibble backing, so such a result is
 rebuilt by that method's conversions without the name check and by sf's own
@@ -259,9 +260,10 @@ other summaries leaves the written order once two or more grouping sets are
 combined, and for any set on a data-frame-backed sf input.
 The reference moves it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()`
 reaches when the sets are combined, and `summarise(.by = )` on a
-data-frame-backed sf place the `sfc` column last, where `bind_rows()` of the
-native per-set results puts it too. This amendment takes that position as the
-reference and the help page promises neither position for a geometry summary.
+data-frame-backed sf move the `sfc` column out of the written order, as
+`bind_rows()` of the native per-set results does too. This amendment takes
+that position as the reference and the help page promises neither position
+for a geometry summary.
 The position is native's whatever the number of geometry columns: a result
 with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put where sf's method would put them
