@@ -91,7 +91,7 @@ spelling that keeps distinct lists apart.
 A geometry (\code{sfc}) Margin dimension of a local input, sf or not, takes no
 non-missing Margin label, whether or not a grouping set omits it, because
 a text label would turn its geometries into text. One that every grouping
-set holds accepts \code{NULL} or \code{NA_character_}, or can be a \code{.by} key instead.
+set holds can be a \code{.by} key instead.
 One that a grouping set omits takes no Margin label at all: group by a new
 text column, for example from \code{sf::st_as_text()}, or leave it out of
 \code{.grouping}.

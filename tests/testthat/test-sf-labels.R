@@ -81,28 +81,25 @@ test_that("a non-missing geometry label is refused on every local input", {
   }
 })
 
-test_that("a geometry every set holds is accepted by the named remedies", {
+test_that("a geometry every set holds is accepted by the named remedy", {
   skip_if_suggest_absent("sf")
-  verbs <- sf_label_verbs(sf_label_source())
-  for (verb in names(verbs)) {
-    error <- expect_error(
-      verbs[[verb]](.grouping = grouping_sets(c(pt, g))),
-      class = "marginplyr_error", info = verb
-    )
-    message <- conditionMessage(error)
-    expect_match(message, "`.by`", fixed = TRUE, info = verb)
-    expect_match(message, "NULL", fixed = TRUE, info = verb)
-    expect_match(message, "NA_character_", fixed = TRUE, info = verb)
-    expect_no_match(message, "st_as_text", info = verb)
+  source <- sf_label_source()
+  inputs <- list(sf = source, tbl = sf::st_as_sf(dplyr::as_tibble(source)))
+  for (input in names(inputs)) {
+    verbs <- sf_label_verbs(inputs[[input]])
+    for (verb in names(verbs)) {
+      info <- paste(input, verb)
+      error <- expect_error(
+        verbs[[verb]](.grouping = grouping_sets(c(pt, g))),
+        class = "marginplyr_error", info = info
+      )
+      message <- conditionMessage(error)
+      expect_match(message, "`.by`", fixed = TRUE, info = info)
+      expect_no_match(message, "typed-missing", info = info)
+      expect_no_match(message, "st_as_text", info = info)
 
-    expect_no_error(
-      verbs[[verb]](.by = pt, .grouping = grouping_sets(g))
-    )
-    for (label in list(NULL, NA_character_)) {
       expect_no_error(
-        verbs[[verb]](
-          .grouping = grouping_sets(c(pt, g)), .margin_label = label
-        )
+        verbs[[verb]](.by = pt, .grouping = grouping_sets(g))
       )
     }
   }
@@ -174,6 +171,17 @@ test_that("a held geometry keeps its typed-missing result", {
   expect_s3_class(result, "sf")
   expect_identical(attr(result, "sf_column"), "pt")
   expect_identical(nrow(result), 4L)
+
+  verbs <- sf_label_verbs(sf_label_source())
+  for (verb in names(verbs)) {
+    for (label in list(NULL, NA_character_)) {
+      expect_no_error(
+        verbs[[verb]](
+          .grouping = grouping_sets(c(pt, g)), .margin_label = label
+        )
+      )
+    }
+  }
 })
 
 test_that("a grouped input takes a held geometry as one of its groups", {

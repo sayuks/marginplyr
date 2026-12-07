@@ -337,8 +337,6 @@ validate_margin_label <- function(.data,
   if (length(labelled_geometries) > 0L) {
     omitted_geometries <- intersect(geometries, omitted)
     held_geometries <- setdiff(labelled_geometries, omitted)
-    # A typed-missing label cannot represent an omitted geometry either, so
-    # neither refusal naming one offers it.
     if (length(omitted_geometries) > 0L && length(held_geometries) > 0L) {
       abort_marginplyr(c(
         paste0(
@@ -379,9 +377,7 @@ validate_margin_label <- function(.data,
       i = "{.var {labelled_geometries}}.",
       i = paste0(
         "Every grouping set holds {.var {labelled_geometries}}: move such a ",
-        "column to {.arg .by}, or to the groups of a grouped {.arg .data}, ",
-        "or use {.code NULL} or {.code NA_character_} for a typed-missing ",
-        "label."
+        "column to {.arg .by}, or to the groups of a grouped {.arg .data}."
       )
     ))
   }
