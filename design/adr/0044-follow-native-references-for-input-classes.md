@@ -221,9 +221,9 @@ A step that only renames or subsets the columns of an sf result for the
 package's own bookkeeping — the private key names `summarize_with_margins()`
 restores to the caller's, and the aliases it gives a share's local binding —
 runs on the result's column frame when the result carries more than one
-geometry (`sfc`) column, and the sf result is rebuilt once through sf's
-`dplyr_reconstruct()`. The caller wrote
-neither step, and sf's `rename()` and `[` methods can misread the
+geometry (`sfc`) column and its grouping set no dot-dot key, and the sf result
+is rebuilt once through sf's `dplyr_reconstruct()`. The caller wrote neither
+step, and sf's `rename()` and `[` methods can misread the
 attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
 own step would not. A result with at most one geometry column keeps the method
