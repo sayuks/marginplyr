@@ -905,6 +905,8 @@ margin_column_info <- function(data_proxy,
       x[NA_integer_]
     }
   })
+  # Read before Arrow scalars replace the R shapes of STRUCT prototypes.
+  packed <- dimensions[vapply(prototypes, is.data.frame, logical(1))]
   arrow_schema <- attr(data_proxy, "marginplyr_arrow_schema", exact = TRUE)
   if (!is.null(arrow_schema)) {
     # The R prototype loses Arrow widths, precision, and temporal units.
@@ -967,7 +969,6 @@ margin_column_info <- function(data_proxy,
     list()
   }
 
-  packed <- dimensions[vapply(prototypes, is.data.frame, logical(1))]
   arrays <- dimensions[vapply(prototypes, function(x) {
     is.array(x) && length(dim(x)) > 1L
   }, logical(1))]
