@@ -403,9 +403,10 @@ test_that("SQLite Boolean word made between joins over a union keeps rows", {
   }
 })
 
-# A word only a join's right input supplies leaves the input unbound, directly
-# below the summary or beneath a further join; the left-word control shows the
-# marker names a bound input.
+# A word a set operation on a join's right input supplies, and the join's
+# select list names, leaves the input unbound, alone or beside a word from the
+# left, directly below the summary or beneath a further join; the left-word
+# control shows the marker names a bound input.
 test_that("SQLite Boolean word from a join's right input stays unbound", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -428,7 +429,19 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
                                  dplyr::union_all(right, right), by = "g")
   nested <- dplyr::left_join(dplyr::mutate(right_word, u = v * 2L), o2,
                              by = "h")
-  for (input in list(right_word, nested)) {
+  right_false <- dplyr::copy_to(con, data.frame(g = "a", fAlSe = 10L),
+                                "right_false")
+  both_words <- dplyr::left_join(
+    dplyr::union_all(boolean, boolean),
+    dplyr::union_all(right_false, right_false), by = "g"
+  )
+  folded_beside <- dplyr::mutate(dplyr::rename(right_word, fAlSe = word),
+                                 u = v * 2L)
+  word_alone <- dplyr::select(right_false, fAlSe)
+  cross_named <- dplyr::cross_join(dplyr::union_all(boolean, boolean),
+                                   dplyr::union_all(word_alone, word_alone))
+  for (input in list(right_word, nested, both_words, folded_beside,
+                     cross_named)) {
     expect_no_match(rendered(input), "marginplyr_boolean_source_2",
                     fixed = TRUE)
   }
@@ -438,9 +451,49 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
                fixed = TRUE)
 })
 
+# dbplyr writes a right input as its star when the join takes more than one of
+# its columns, all, unrenamed and in order, so a word from it beside a left
+# word reads no name SQLite renamed there.
+test_that("SQLite Boolean word beside a right input's star keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  plain <- dplyr::copy_to(con, facts, "plain_facts")
+  names(facts)[4L] <- "TRUE"
+  boolean <- dplyr::copy_to(con, facts, "boolean_facts")
+  pair <- dplyr::copy_to(con, data.frame(k = 1L, fAlSe = 10L), "pair")
+  pair_twin <- dplyr::copy_to(con, data.frame(k = 1L, word2 = 10L),
+                              "pair_twin")
+  keyed <- dplyr::copy_to(con, data.frame(g2 = "a", fAlSe = 10L), "keyed")
+  keyed_twin <- dplyr::copy_to(con, data.frame(g2 = "a", word2 = 10L),
+                               "keyed_twin")
+  joins <- list(
+    cross = function(left, right) {
+      dplyr::cross_join(dplyr::union_all(left, left),
+                        dplyr::union_all(right, right))
+    },
+    keep = function(left, right) {
+      dplyr::left_join(dplyr::union_all(left, left),
+                       dplyr::union_all(right, right),
+                       by = dplyr::join_by(g == g2), keep = TRUE)
+    }
+  )
+  summarise <- function(input) {
+    dplyr::arrange(dplyr::collect(summarize_with_margins(
+      input, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h)
+    )), g, h)
+  }
+  expect_equal(summarise(joins$cross(boolean, pair)),
+               summarise(joins$cross(plain, pair_twin)))
+  expect_equal(summarise(joins$keep(boolean, keyed)),
+               summarise(joins$keep(plain, keyed_twin)))
+})
+
 # A `rename()` or bare `mutate()` that dbplyr folds into a join's own select
-# list makes the word from a left column; a layer or a further join above that
-# join makes the join a subquery.
+# list makes the word from a left or a right column; a layer or a further join
+# above that join makes the join a subquery.
 test_that("SQLite Boolean word a join's select list makes keeps rows", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -454,6 +507,10 @@ test_that("SQLite Boolean word a join's select list makes keeps rows", {
     above = function(name) {
       joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
       dplyr::mutate(dplyr::rename(joined, !!name := word), u = v * 2L)
+    },
+    right = function(name) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!name := w), u = v * 2L)
     },
     semi = function(name) {
       renamed <- dplyr::rename(dplyr::union_all(t, t), !!name := word)

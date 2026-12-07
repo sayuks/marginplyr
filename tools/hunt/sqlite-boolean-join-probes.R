@@ -4,13 +4,13 @@
 #
 # `sql` is the rendered query of a call that collects, and fails where
 # collecting fails, so a repaired call is a repair rather than a changed
-# rendering; `render` is the rendered query whether or not it collects, for the
-# shapes that stay out of reach. `rows` is the collected rows, `compute` the
-# rows collected after `compute()`, `build` and `collect` the number of
-# statements sent while building the call and while collecting it. A `twin`
-# probe stops unless the Boolean-word call collects the twin's rows, with the
-# word renamed back, and sends as many statements; a twin agreement therefore
-# shows as a repair or not at all.
+# rendering; `render` is the rendered query whether or not it collects.
+# `rows` is the collected rows, `compute` the rows collected after
+# `compute()`, `build` and `collect` the number of statements sent while
+# building the call and while collecting it. A `twin` probe stops unless the
+# Boolean-word call collects the twin's rows, with the word renamed back, and
+# sends as many statements; a twin agreement therefore shows as a repair or
+# not at all.
 suppressMessages(library(dplyr))
 
 con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -376,9 +376,7 @@ for (input in names(nested)) {
 # list makes the word from a left column of a Boolean-free source. The word
 # stays in that select list at the top level (`above_none`); every other shape
 # puts a layer or a join above it, or, for `semi_below_join2`, a join above
-# the semi join the word is folded into. Two stay out of reach and also record
-# `render`: `above_mutate_select`, where native fails too, and the summaries
-# of `above_arrange` over a plain table, which native returns.
+# the semi join the word is folded into.
 folded_sources <- list(
   union_all = function() union_of("facts_word"),
   collapse = function() collapse(tbl(con, "facts_word")),
@@ -447,6 +445,172 @@ for (source in names(folded_sources)) {
                           sep = "|")
             probes[[name]] <- folded_probe(source, maker, shape, word, verb,
                                            output)
+          }
+        }
+      }
+    }
+  }
+}
+
+# A `rename()` or bare `mutate()` folded into a join's select list makes the
+# word from a right column whose own name is not a Boolean word: `w` of `o`,
+# or, in `chain_above_mutate`, `z` of `o2`, the third table of a folded chain.
+# That table joins as itself, as a union of itself or as its collapse.
+# `above_none` keeps the word in the select list at the top level; every other
+# shape puts a layer or a join above it.
+right_folded_lefts <- list(
+  union_all = function() union_of("facts_word"),
+  table = function() tbl(con, "facts_word")
+)
+right_folded_rights <- list(
+  table = function(t) t,
+  union_all = function(t) union_all(t, t),
+  collapse = function(t) collapse(t)
+)
+right_folded_makers <- list(
+  rename = function(x, from, w) rename(x, !!w := !!rlang::sym(from)),
+  bare_mutate = function(x, from, w) mutate(x, !!w := !!rlang::sym(from))
+)
+right_folded_shapes <- list(
+  above_none = function(x, right, make, w) {
+    make(left_join(x, right(o()), by = "g"), "w", w)
+  },
+  above_mutate = function(x, right, make, w) {
+    mutate(make(left_join(x, right(o()), by = "g"), "w", w), u = v * 2L)
+  },
+  above_join2 = function(x, right, make, w) {
+    made <- make(left_join(x, right(o()), by = "g"), "w", w)
+    left_join(made, o2(), by = "h")
+  },
+  inner_above_mutate = function(x, right, make, w) {
+    mutate(make(inner_join(x, right(o()), by = "g"), "w", w), u = v * 2L)
+  },
+  chain_above_mutate = function(x, right, make, w) {
+    chained <- left_join(left_join(x, o(), by = "g"), right(o2()), by = "h")
+    mutate(make(chained, "z", w), u = v * 2L)
+  }
+)
+right_folded_probe <- function(left, right, maker, shape, word, verb,
+                               output) {
+  force(left)
+  force(right)
+  force(maker)
+  force(shape)
+  force(verb)
+  build <- function(w) {
+    verbs[[verb]](right_folded_shapes[[shape]](
+      right_folded_lefts[[left]](), right_folded_rights[[right]],
+      right_folded_makers[[maker]], w
+    ))
+  }
+  word2_probe(build, word, verb, output)
+}
+for (left in names(right_folded_lefts)) {
+  for (right in names(right_folded_rights)) {
+    for (maker in names(right_folded_makers)) {
+      for (shape in names(right_folded_shapes)) {
+        for (word in c("TRUE", "fAlSe")) {
+          for (verb in names(verbs)) {
+            outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+            for (output in outputs) {
+              name <- paste("right_folded", left, right, maker, shape, word,
+                            verb, output, sep = "|")
+              probes[[name]] <- right_folded_probe(left, right, maker, shape,
+                                                   word, verb, output)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+# One Boolean word on each side of a join: the left word is the source's own
+# (`source`), or one a `rename()` folded into the join's select list makes
+# from `word` (`folded`); the right word comes from a table joined as itself
+# or as a union, collapse or filter of itself. `chain` takes the right word
+# from the second join of a folded chain. `cross` and `left_keep` take every
+# column of a right input with more than one, which dbplyr writes as that
+# input's star; `cross_named` takes the word alone, which it names. Where it
+# names the word of a right input that is not a bare table, native fails, and
+# the shape also records `render`.
+for (word in c("TRUE", "fAlSe")) {
+  DBI::dbWriteTable(con, paste0("both_", word),
+                    stats::setNames(data.frame("a", 1L, 10L),
+                                    c("g", "k", word)))
+  DBI::dbWriteTable(con, paste0("bothh_", word),
+                    stats::setNames(data.frame("x", 1L, 10L),
+                                    c("h", "k", word)))
+  DBI::dbWriteTable(con, paste0("bothk_", word),
+                    stats::setNames(data.frame("a", 1L, 10L),
+                                    c("g2", "k", word)))
+  DBI::dbWriteTable(con, paste0("bothc_", word),
+                    stats::setNames(data.frame(1L, 10L), c("k", word)))
+}
+both_rights <- list(
+  table = function(t) t,
+  union_all = function(t) union_all(t, t),
+  collapse = function(t) collapse(t),
+  filter = function(t) filter(t, k > 0L)
+)
+both_joins <- list(
+  left = function(x, right, rw) {
+    left_join(x, right(tbl(con, paste0("both_", rw))), by = "g")
+  },
+  inner = function(x, right, rw) {
+    inner_join(x, right(tbl(con, paste0("both_", rw))), by = "g")
+  },
+  left_keep = function(x, right, rw) {
+    left_join(x, right(tbl(con, paste0("bothk_", rw))),
+              by = join_by(g == g2), keep = TRUE)
+  },
+  cross = function(x, right, rw) {
+    cross_join(x, right(tbl(con, paste0("bothc_", rw))))
+  },
+  cross_named = function(x, right, rw) {
+    cross_join(x, right(select(tbl(con, paste0("bothc_", rw)), all_of(rw))))
+  },
+  chain = function(x, right, rw) {
+    left_join(left_join(x, o(), by = "g"),
+              right(tbl(con, paste0("bothh_", rw))), by = "h")
+  }
+)
+both_above <- list(
+  none = function(x) x,
+  mutate = function(x) mutate(x, u = v * 2L)
+)
+both_build <- function(left, lw, right, join, above) {
+  rw <- setdiff(c("TRUE", "fAlSe"), lw)
+  source <- if (left == "source") paste0("facts_", lw) else "facts_word"
+  joined <- both_joins[[join]](union_of(source), both_rights[[right]], rw)
+  if (left == "folded") joined <- rename(joined, !!lw := "word")
+  both_above[[above]](joined)
+}
+both_probe <- function(left, right, join, above, word, verb, output) {
+  force(left)
+  force(right)
+  force(join)
+  force(above)
+  force(verb)
+  build <- function(w) verbs[[verb]](both_build(left, w, right, join, above))
+  word2_probe(build, word, verb, output)
+}
+for (left in c("source", "folded")) {
+  for (right in names(both_rights)) {
+    for (join in names(both_joins)) {
+      for (above in names(both_above)) {
+        for (word in c("TRUE", "fAlSe")) {
+          for (verb in names(verbs)) {
+            outputs <- c("sql", "rows", "build", "collect")
+            if (right != "table" && !join %in% c("cross", "left_keep")) {
+              outputs <- c(outputs, "render")
+            }
+            for (output in outputs) {
+              name <- paste("both", left, right, join, above, word, verb,
+                            output, sep = "|")
+              probes[[name]] <- both_probe(left, right, join, above, word,
+                                           verb, output)
+            }
           }
         }
       }
