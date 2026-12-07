@@ -2,16 +2,15 @@
 # reached through joins, over a table whose fourth column is an unreferenced
 # Boolean word (`TRUE`, `fAlSe`) or its Boolean-free twin (`word`).
 #
-# A probe name is `|`-separated: the column word, the source, the join shape,
-# the verb, then what the probe returns. `sql` is the rendered query of a call
-# that collects, and fails where collecting fails, so a repaired call is a
-# repair rather than a changed rendering; `render` is the rendered query
-# whether or not it collects, for the shapes that stay out of reach. `rows` is
-# the collected rows, `compute` the rows collected after `compute()`,
-# `build` and `collect` the number of statements sent while building the call
-# and while collecting it. A `twin` probe stops unless the Boolean-word call
-# collects the twin's rows, with the word renamed back, and sends as many
-# statements; a twin agreement therefore shows as a repair or not at all.
+# `sql` is the rendered query of a call that collects, and fails where
+# collecting fails, so a repaired call is a repair rather than a changed
+# rendering; `render` is the rendered query whether or not it collects, for the
+# shapes that stay out of reach. `rows` is the collected rows, `compute` the
+# rows collected after `compute()`, `build` and `collect` the number of
+# statements sent while building the call and while collecting it. A `twin`
+# probe stops unless the Boolean-word call collects the twin's rows, with the
+# word renamed back, and sends as many statements; a twin agreement therefore
+# shows as a repair or not at all.
 suppressMessages(library(dplyr))
 
 con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -47,6 +46,7 @@ joins <- list(
   none = function(x) x,
   left = function(x) left_join(x, o(), by = "g"),
   inner = function(x) inner_join(x, o(), by = "g"),
+  cross = function(x) cross_join(x, select(o(), w)),
   semi = function(x) semi_join(x, o(), by = "g"),
   anti = function(x) anti_join(x, o(), by = "g"),
   left_left = function(x) left_join(left_join(x, o(), by = "g"), o2(),
@@ -172,8 +172,6 @@ for (word in words) {
   }
 }
 
-# Shapes outside the source-by-join grid, each with a Boolean word somewhere
-# the grid does not put it.
 union_of <- function(name) {
   t <- tbl(con, name)
   union_all(t, t)
@@ -283,6 +281,86 @@ for (input in names(extras)) {
     for (output in outputs) {
       name <- paste("extra", input, verb, output, sep = "|")
       probes[[name]] <- extra_probe(input, verb, output)
+    }
+  }
+}
+
+# A layer dbplyr cannot fold into a join, between two joins over a
+# Boolean-free union. Each shape takes the word it names, `word2` for its twin;
+# in the last two the word reaches the inner join from its right input.
+for (word in c("TRUE", "fAlSe", "word2")) {
+  right <- data.frame(g = "a", x = 10L)
+  names(right)[2L] <- word
+  DBI::dbWriteTable(con, paste0("right_", word), right)
+}
+nested <- list(
+  mutate_between_joins = function(w) {
+    joined <- left_join(union_of("facts_word"), o(), by = "g")
+    left_join(mutate(joined, !!w := word * 2L), o2(), by = "h")
+  },
+  mutate_between_semi = function(w) {
+    joined <- semi_join(union_of("facts_word"), o(), by = "g")
+    left_join(mutate(joined, !!w := word * 2L), o2(), by = "h")
+  },
+  summarise_between_joins = function(w) {
+    joined <- left_join(union_of("facts_word"), o(), by = "g")
+    counted <- summarise(group_by(joined, g, h), v = sum(v, na.rm = TRUE),
+                         !!w := n(), .groups = "drop")
+    left_join(counted, o2(), by = "h")
+  },
+  right_table_word_nested = function(w) {
+    joined <- left_join(union_of("facts_word"), tbl(con, paste0("right_", w)),
+                        by = "g")
+    left_join(mutate(joined, u = v * 2L), o2(), by = "h")
+  },
+  right_union_word_nested = function(w) {
+    joined <- left_join(union_of("facts_word"),
+                        union_of(paste0("right_", w)), by = "g")
+    left_join(mutate(joined, u = v * 2L), o2(), by = "h")
+  }
+)
+nested_probe <- function(input, word, verb, output) {
+  force(input)
+  force(word)
+  force(verb)
+  force(output)
+  build <- function(w) verbs[[verb]](nested[[input]](w))
+  switch(
+    output,
+    sql = function() {
+      query <- build(word)
+      collect(query)
+      as.character(dbplyr::sql_render(query))
+    },
+    render = function() as.character(dbplyr::sql_render(build(word))),
+    rows = function() canonical(collect(build(word)), verb),
+    build = function() count_statements(build(word))$count,
+    collect = function() {
+      query <- build(word)
+      count_statements(collect(query))$count
+    },
+    twin = function() {
+      boolean <- count_statements(collect(build(word)))
+      twin <- count_statements(collect(build("word2")))
+      rows <- canonical(boolean$value, verb)
+      names(rows)[names(rows) == word] <- "word2"
+      if (!isTRUE(all.equal(rows, canonical(twin$value, verb))) ||
+            boolean$count != twin$count) {
+        stop("differs from the Boolean-free twin", call. = FALSE)
+      }
+      TRUE
+    }
+  )
+}
+for (input in names(nested)) {
+  for (word in c("TRUE", "fAlSe")) {
+    for (verb in names(verbs)) {
+      outputs <- c("sql", "rows", "build", "collect", "twin")
+      if (input == "right_union_word_nested") outputs <- c(outputs, "render")
+      for (output in outputs) {
+        name <- paste("nested", input, word, verb, output, sep = "|")
+        probes[[name]] <- nested_probe(input, word, verb, output)
+      }
     }
   }
 }
