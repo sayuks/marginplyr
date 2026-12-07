@@ -437,3 +437,39 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
   expect_match(rendered(left_word), "marginplyr_boolean_source_2",
                fixed = TRUE)
 })
+
+# A `rename()` or bare `mutate()` that dbplyr folds into a join's own select
+# list makes the word from a left column; a layer or a further join above that
+# join makes the join a subquery.
+test_that("SQLite Boolean word a join's select list makes keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  inputs <- list(
+    above = function(name) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!name := word), u = v * 2L)
+    },
+    semi = function(name) {
+      renamed <- dplyr::rename(dplyr::union_all(t, t), !!name := word)
+      dplyr::left_join(dplyr::semi_join(renamed, o, by = "g"), o2, by = "h")
+    }
+  )
+  for (input in names(inputs)) {
+    summarise <- function(name) {
+      dplyr::arrange(dplyr::collect(summarize_with_margins(
+        inputs[[input]](name), s = sum(v, na.rm = TRUE),
+        .grouping = rollup(g, h)
+      )), g, h)
+    }
+    expected <- summarise("word2")
+    for (word in c("TRUE", "fAlSe")) {
+      expect_equal(summarise(word), expected, info = paste(input, word))
+    }
+  }
+})

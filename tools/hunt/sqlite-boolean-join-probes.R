@@ -319,12 +319,12 @@ nested <- list(
     left_join(mutate(joined, u = v * 2L), o2(), by = "h")
   }
 )
-nested_probe <- function(input, word, verb, output) {
-  force(input)
+# A probe over `build`, a function of the word, whose twin is `word2`.
+word2_probe <- function(build, word, verb, output) {
+  force(build)
   force(word)
   force(verb)
   force(output)
-  build <- function(w) verbs[[verb]](nested[[input]](w))
   switch(
     output,
     sql = function() {
@@ -334,6 +334,7 @@ nested_probe <- function(input, word, verb, output) {
     },
     render = function() as.character(dbplyr::sql_render(build(word))),
     rows = function() canonical(collect(build(word)), verb),
+    compute = function() canonical(collect(compute(build(word))), verb),
     build = function() count_statements(build(word))$count,
     collect = function() {
       query <- build(word)
@@ -352,6 +353,12 @@ nested_probe <- function(input, word, verb, output) {
     }
   )
 }
+nested_probe <- function(input, word, verb, output) {
+  force(input)
+  force(verb)
+  word2_probe(function(w) verbs[[verb]](nested[[input]](w)), word, verb,
+              output)
+}
 for (input in names(nested)) {
   for (word in c("TRUE", "fAlSe")) {
     for (verb in names(verbs)) {
@@ -360,6 +367,88 @@ for (input in names(nested)) {
       for (output in outputs) {
         name <- paste("nested", input, word, verb, output, sep = "|")
         probes[[name]] <- nested_probe(input, word, verb, output)
+      }
+    }
+  }
+}
+
+# A `rename()` or bare `mutate()` that dbplyr folds into a join's own select
+# list makes the word from a left column of a Boolean-free source. The word
+# stays in that select list at the top level (`above_none`); every other shape
+# puts a layer or a join above it, or, for `semi_below_join2`, a join above
+# the semi join the word is folded into. Two stay out of reach and also record
+# `render`: `above_mutate_select`, where native fails too, and the summaries
+# of `above_arrange` over a plain table, which native returns.
+folded_sources <- list(
+  union_all = function() union_of("facts_word"),
+  collapse = function() collapse(tbl(con, "facts_word")),
+  table = function() tbl(con, "facts_word")
+)
+folded_makers <- list(
+  rename = function(x, w) rename(x, !!w := word),
+  bare_mutate = function(x, w) mutate(x, !!w := word)
+)
+folded_shapes <- list(
+  above_none = function(x, make, w) make(left_join(x, o(), by = "g"), w),
+  above_join2 = function(x, make, w) {
+    left_join(make(left_join(x, o(), by = "g"), w), o2(), by = "h")
+  },
+  above_mutate = function(x, make, w) {
+    mutate(make(left_join(x, o(), by = "g"), w), u = v * 2L)
+  },
+  above_window = function(x, make, w) {
+    made <- make(left_join(x, o(), by = "g"), w)
+    ungroup(mutate(group_by(made, g), r = row_number()))
+  },
+  above_mutate_select = function(x, make, w) {
+    made <- mutate(make(left_join(x, o(), by = "g"), w), u = v * 2L)
+    select(made, -all_of("w"))
+  },
+  above_arrange = function(x, make, w) {
+    arrange(make(left_join(x, o(), by = "g"), w), v)
+  },
+  semi_below_join2 = function(x, make, w) {
+    left_join(semi_join(make(x, w), o(), by = "g"), o2(), by = "h")
+  },
+  inner_above_mutate = function(x, make, w) {
+    mutate(make(inner_join(x, o(), by = "g"), w), u = v * 2L)
+  },
+  below_left_mutate = function(x, make, w) {
+    mutate(left_join(make(x, w), o(), by = "g"), u = v * 2L)
+  },
+  above_mutate_join2 = function(x, make, w) {
+    made <- make(left_join(x, o(), by = "g"), w)
+    left_join(mutate(made, u = v * 2L), o2(), by = "h")
+  }
+)
+folded_probe <- function(source, maker, shape, word, verb, output) {
+  force(source)
+  force(maker)
+  force(shape)
+  force(verb)
+  build <- function(w) {
+    verbs[[verb]](folded_shapes[[shape]](folded_sources[[source]](),
+                                         folded_makers[[maker]], w))
+  }
+  word2_probe(build, word, verb, output)
+}
+for (source in names(folded_sources)) {
+  for (maker in names(folded_makers)) {
+    for (shape in names(folded_shapes)) {
+      for (word in c("TRUE", "fAlSe")) {
+        for (verb in names(verbs)) {
+          outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+          if (shape == "above_mutate_select" ||
+                (shape == "above_arrange" && source == "table")) {
+            outputs <- c(outputs, "render")
+          }
+          for (output in outputs) {
+            name <- paste("folded", source, maker, shape, word, verb, output,
+                          sep = "|")
+            probes[[name]] <- folded_probe(source, maker, shape, word, verb,
+                                           output)
+          }
+        }
       }
     }
   }
