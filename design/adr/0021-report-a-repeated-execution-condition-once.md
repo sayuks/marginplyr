@@ -197,9 +197,6 @@ its warning is one of those:
   fails where the database has no function of that name. A call dbplyr evaluates
   in R while it translates, such as `local()`, raises during the verb.
 
-A data frame and Arrow therefore come under the contract, and `dtplyr` and SQL
-do not, apart from what is raised while the verb builds their query.
-
 A `message()` is outside this, and is the one External condition kind left
 where it was. dplyr attaches no context to one and does not aggregate them, so
 a message from a summary expression is already emitted once per group rather
