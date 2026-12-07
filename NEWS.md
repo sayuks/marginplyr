@@ -38,7 +38,8 @@ Initial CRAN release.
 
 * `.margin_label` sets the display label of removed dimensions (`"Total"` by
   default, one label per dimension, or `NULL` for typed missing values, the
-  only kind a list-column, matrix, or packed dimension accepts),
+  only kind a list-column, matrix, or packed dimension accepts, and one a
+  geometry (`sfc`) dimension accepts only when every grouping set holds it),
   `.margin_label_position` places that label in a factor's levels, and
   `.check_margin_label` refuses a label that collides with a source value, by
   default on local data and on a dtplyr step given to `nest_by_with_margins()`.
