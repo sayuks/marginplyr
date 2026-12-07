@@ -37,10 +37,10 @@ geometry `pt`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
   `.margin_label = list(pt_text = NULL)`, fails on tibble-backed sf. It
   returns on data-frame-backed sf.
 
-PR #1949 named only the remedy that did not depend on #1954 under the
-refused call's own labels: `.by`, or a grouped input's groups. It made no
-change on these inputs. Making every named remedy succeed on them is #1954's
-fix, which amends ADR 0044's #1924 column-frame rule rather than #1933's.
+PR #1949 dropped the typed-missing remedy and named `.by`, or a grouped
+input's groups. On these inputs those still failed when another dimension's
+label was typed-missing. Making every named remedy succeed on them is #1954's
+fix, outside #1933.
 
 ## Not every refused sf call failed before
 
@@ -48,7 +48,8 @@ An sf summary with one geometry in `.by` and another as a Margin dimension
 returned on main, deparsing the second geometry to text, and is refused by
 #1933. For example,
 `summarize_with_margins(d, n = sum(v), .by = geometry, .grouping = rollup(g, pt))`
-returned an sf whose `pt` held text such as `"c(9, 9)"` and `"Total"`. The same holds for
-`.by = pt, .grouping = rollup(g, geometry)`, and on tibble-backed sf. The
+returned an sf whose `pt` held text such as `"c(9, 9)"` and `"Total"`. The
+same holds for `.by = pt, .grouping = rollup(g, geometry)`, and on
+tibble-backed sf. The
 probe file `tools/hunt/sf-margin-label-probes.R` held no `.by` shape on that
 date, so its sweep did not count these calls.
