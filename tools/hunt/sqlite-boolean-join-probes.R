@@ -1,0 +1,288 @@
+# Probes for `regression-sweep.R`: SQLite set-operation and collapsed inputs
+# reached through joins, over a table whose fourth column is an unreferenced
+# Boolean word (`TRUE`, `fAlSe`) or its Boolean-free twin (`word`).
+#
+# A probe name is `|`-separated: the column word, the source, the join shape,
+# the verb, then what the probe returns. `sql` is the rendered query of a call
+# that collects, and fails where collecting fails, so a repaired call is a
+# repair rather than a changed rendering; `render` is the rendered query
+# whether or not it collects, for the shapes that stay out of reach. `rows` is
+# the collected rows, `compute` the rows collected after `compute()`,
+# `build` and `collect` the number of statements sent while building the call
+# and while collecting it. A `twin` probe stops unless the Boolean-word call
+# collects the twin's rows, with the word renamed back, and sends as many
+# statements; a twin agreement therefore shows as a repair or not at all.
+suppressMessages(library(dplyr))
+
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                    word = 4:6)
+words <- c("TRUE", "fAlSe", "word")
+for (word in words) {
+  data <- facts
+  names(data)[4L] <- word
+  DBI::dbWriteTable(con, paste0("facts_", word), data)
+}
+DBI::dbWriteTable(con, "o", data.frame(g = "a", w = 10L))
+DBI::dbWriteTable(con, "o2", data.frame(h = c("x", "y"), z = c(100L, 200L)))
+# A right-hand table carrying the Boolean word, for a Boolean-free left input.
+DBI::dbWriteTable(con, "o_true", data.frame(g = "a", `TRUE` = 10L,
+                                            check.names = FALSE))
+DBI::dbWriteTable(con, "facts_raw", data.frame(
+  g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3, flag = 4:6
+))
+
+sources <- list(
+  union_all = function(t) union_all(t, t),
+  union = function(t) union(t, t),
+  intersect = function(t) intersect(t, t),
+  setdiff = function(t) setdiff(t, filter(t, v > 100L)),
+  collapse = function(t) collapse(t),
+  filtered = function(t) filter(union_all(t, t), v > 0L)
+)
+o <- function() tbl(con, "o")
+o2 <- function() tbl(con, "o2")
+# Each takes the source and returns the input the verb receives.
+joins <- list(
+  none = function(x) x,
+  left = function(x) left_join(x, o(), by = "g"),
+  inner = function(x) inner_join(x, o(), by = "g"),
+  semi = function(x) semi_join(x, o(), by = "g"),
+  anti = function(x) anti_join(x, o(), by = "g"),
+  left_left = function(x) left_join(left_join(x, o(), by = "g"), o2(),
+                                    by = "h"),
+  left_filter_left = function(x) {
+    left_join(filter(left_join(x, o(), by = "g"), v > 0L), o2(), by = "h")
+  },
+  filter_above = function(x) filter(left_join(x, o(), by = "g"), v > 0L),
+  mutate_above = function(x) mutate(left_join(x, o(), by = "g"), u = v * 2L),
+  select_above = function(x) select(left_join(x, o(), by = "g"), g, h, v),
+  mutate_below = function(x) left_join(mutate(x, u = v * 2L), o(), by = "g"),
+  # Out of scope: native fails on each of these too.
+  right_side = function(x) left_join(o(), x, by = "g"),
+  right = function(x) right_join(x, o(), by = "g"),
+  full = function(x) full_join(x, o(), by = "g")
+)
+verbs <- list(
+  rollup_none = function(x) {
+    summarize_with_margins(x, s = sum(v, na.rm = TRUE),
+                           .grouping = rollup(g, h), .sort = "none")
+  },
+  rollup_last = function(x) {
+    summarize_with_margins(x, s = sum(v, na.rm = TRUE),
+                           .grouping = rollup(g, h), .sort = "last")
+  },
+  set_none = function(x) {
+    summarize_with_margins(x, s = sum(v, na.rm = TRUE),
+                           .grouping = grouping_set(g, h), .sort = "none")
+  },
+  set_last = function(x) {
+    summarize_with_margins(x, s = sum(v, na.rm = TRUE),
+                           .grouping = grouping_set(g, h), .sort = "last")
+  },
+  expand_none = function(x) {
+    expand_with_margins(x, .grouping = rollup(g, h), .sort = "none")
+  },
+  expand_last = function(x) {
+    expand_with_margins(x, .grouping = rollup(g, h), .sort = "last")
+  }
+)
+
+# The value of `code` and the number of statements sent while evaluating it.
+count_statements <- function(code) {
+  count <- 0L
+  send <- DBI::dbSendQuery
+  value <- testthat::with_mocked_bindings(
+    code, .package = "DBI",
+    dbSendQuery = function(...) {
+      count <<- count + 1L
+      send(...)
+    }
+  )
+  list(value = value, count = count)
+}
+# Rows in a fixed order where the call asked for none, so a plan that returns
+# the same rows in another order is not a difference.
+canonical <- function(rows, verb) {
+  rows <- as.data.frame(rows)
+  if (endsWith(verb, "_none")) {
+    rows <- rows[do.call(order, unname(as.list(rows))), , drop = FALSE]
+    rownames(rows) <- NULL
+  }
+  rows
+}
+
+# A probe evaluates its arguments when it runs, after the loops have moved on,
+# so it holds its own forced copies.
+probe_for <- function(word, source, join, verb, output) {
+  force(word)
+  force(source)
+  force(join)
+  force(verb)
+  force(output)
+  build <- function(w) {
+    verbs[[verb]](joins[[join]](sources[[source]](tbl(con, paste0("facts_",
+                                                                  w)))))
+  }
+  switch(
+    output,
+    sql = function() {
+      query <- build(word)
+      collect(query)
+      as.character(dbplyr::sql_render(query))
+    },
+    render = function() as.character(dbplyr::sql_render(build(word))),
+    rows = function() canonical(collect(build(word)), verb),
+    compute = function() canonical(collect(compute(build(word))), verb),
+    build = function() count_statements(build(word))$count,
+    collect = function() {
+      query <- build(word)
+      count_statements(collect(query))$count
+    },
+    twin = function() {
+      boolean <- count_statements(collect(build(word)))
+      twin <- count_statements(collect(build("word")))
+      rows <- canonical(boolean$value, verb)
+      names(rows)[names(rows) == word] <- "word"
+      if (!isTRUE(all.equal(rows, canonical(twin$value, verb))) ||
+            boolean$count != twin$count) {
+        stop("differs from the Boolean-free twin", call. = FALSE)
+      }
+      TRUE
+    }
+  )
+}
+
+probes <- list()
+for (word in words) {
+  for (source in names(sources)) {
+    for (join in names(joins)) {
+      for (verb in names(verbs)) {
+        outputs <- c("sql", "rows", "compute", "build", "collect")
+        if (word != "word") outputs <- c(outputs, "twin")
+        if (join %in% c("right_side", "right", "full")) {
+          outputs <- c(outputs, "render")
+        }
+        for (output in outputs) {
+          name <- paste(word, source, join, verb, output, sep = "|")
+          probes[[name]] <- probe_for(word, source, join, verb, output)
+        }
+      }
+    }
+  }
+}
+
+# Shapes outside the source-by-join grid, each with a Boolean word somewhere
+# the grid does not put it.
+union_of <- function(name) {
+  t <- tbl(con, name)
+  union_all(t, t)
+}
+# An expansion naming the word, collected into a table so the summary reads it
+# as the caller's own data.
+expanded <- function() {
+  compute(
+    expand_with_margins(union_of("facts_TRUE"), .grouping = rollup(g, h)),
+    name = "expanded_TRUE", overwrite = TRUE, temporary = TRUE
+  )
+}
+extras <- list(
+  plain_union_left_of_word = function() {
+    left_join(union_of("facts_word"), tbl(con, "o_true"), by = "g")
+  },
+  plain_union_left_of_word_union = function() {
+    left_join(union_of("facts_word"), union_of("o_true"), by = "g")
+  },
+  word_union_both_sides = function() {
+    right <- select(union_of("facts_word"), g, z = word)
+    left_join(union_of("facts_TRUE"), distinct(right, g, .keep_all = TRUE),
+              by = "g")
+  },
+  raw_mutate_left = function() {
+    raw <- tbl(con, sql("SELECT * FROM facts_raw"))
+    left_join(mutate(raw, `TRUE` = flag), o(), by = "g")
+  },
+  raw_plain_left_of_word = function() {
+    raw <- tbl(con, sql("SELECT * FROM facts_word"))
+    left_join(raw, tbl(con, "o_true"), by = "g")
+  },
+  raw_left = function() {
+    raw <- tbl(con, sql("SELECT * FROM facts_TRUE"))
+    left_join(raw, o(), by = "g")
+  },
+  table_left = function() left_join(tbl(con, "facts_TRUE"), o(), by = "g"),
+  mutate_word_above_join = function() {
+    mutate(left_join(union_of("facts_word"), o(), by = "g"), `TRUE` = word)
+  },
+  rename_word_above_join = function() {
+    rename(left_join(union_of("facts_word"), o(), by = "g"), `TRUE` = word)
+  },
+  # A layer dbplyr cannot fold into the join creates the word over a
+  # Boolean-free source; one it folds (`rename()`, a bare `mutate()`) lands in
+  # the join's own select list instead.
+  mutate_word_below_join = function() {
+    left_join(mutate(union_of("facts_word"), `TRUE` = word * 2L), o(),
+              by = "g")
+  },
+  summarise_word_below_join = function() {
+    counted <- summarise(group_by(union_of("facts_word"), g, h),
+                         v = sum(v, na.rm = TRUE), `TRUE` = n(),
+                         .groups = "drop")
+    left_join(counted, o(), by = "g")
+  },
+  raw_mutate_word_below_join = function() {
+    raw <- tbl(con, sql("SELECT * FROM facts_raw"))
+    left_join(mutate(raw, `TRUE` = flag * 2L), o(), by = "g")
+  },
+  rename_word_below_join = function() {
+    left_join(rename(union_of("facts_word"), `TRUE` = word), o(), by = "g")
+  },
+  # A plain table under a filter, which the join makes a subquery; native
+  # returns over it.
+  filtered_table_left = function() {
+    left_join(filter(tbl(con, "facts_TRUE"), v > 0L), o(), by = "g")
+  },
+  semi_then_left = function() {
+    left_join(semi_join(union_of("facts_TRUE"), o(), by = "g"), o2(),
+              by = "h")
+  },
+  expanded_left = function() {
+    left_join(filter(expanded(), !is.na(v)), o(), by = "g")
+  }
+)
+extra_probe <- function(input, verb, output) {
+  force(input)
+  force(verb)
+  force(output)
+  build <- function() verbs[[verb]](extras[[input]]())
+  switch(
+    output,
+    sql = function() {
+      query <- build()
+      collect(query)
+      as.character(dbplyr::sql_render(query))
+    },
+    render = function() as.character(dbplyr::sql_render(build())),
+    rows = function() canonical(collect(build()), verb),
+    build = function() count_statements(build())$count,
+    collect = function() {
+      query <- build()
+      count_statements(collect(query))$count
+    }
+  )
+}
+for (input in names(extras)) {
+  for (verb in names(verbs)) {
+    outputs <- c("sql", "rows", "build", "collect")
+    # Shapes #1940 leaves failing: the word reaches the first only from the
+    # right, where native fails too; the second reads a plain table.
+    if (input %in% c("plain_union_left_of_word_union",
+                     "filtered_table_left")) {
+      outputs <- c(outputs, "render")
+    }
+    for (output in outputs) {
+      name <- paste("extra", input, verb, output, sep = "|")
+      probes[[name]] <- extra_probe(input, verb, output)
+    }
+  }
+}
