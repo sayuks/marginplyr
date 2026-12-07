@@ -143,3 +143,64 @@ test_that("Arrow included-only STRUCT expansion preserves parent validity", {
     }
   }
 })
+
+test_that("Arrow STRUCT dimensions reject a non-missing label", {
+  skip_if_suggest_absent("arrow")
+  table <- arrow_struct_table()
+  inner <- arrow::struct(b = arrow::int32())
+  nested <- arrow::Table$create(dim = arrow::Array$create(
+    tibble::tibble(a = data.frame(b = 1L)),
+    type = arrow::struct(a = inner)
+  ))
+  sources <- c(arrow_struct_sources(table), list(
+    filtered = dplyr::filter(table, .data$row_id > 0L)
+  ))
+  refused <- function(call, dimension) {
+    expect_error(
+      call,
+      paste0("cannot label packed[\\s\\S]*`", dimension, "`"),
+      class = "marginplyr_error", perl = TRUE
+    )
+  }
+  for (source in sources) {
+    refused(expand_with_margins(source, .grouping = rollup(g)), "g")
+    refused(
+      expand_with_margins(source, .grouping = rollup(g),
+                          .margin_label = "Total"),
+      "g"
+    )
+    refused(
+      summarize_with_margins(source, n = dplyr::n(), .grouping = rollup(g),
+                             .margin_label = "Total"),
+      "g"
+    )
+  }
+  refused(expand_with_margins(nested, .grouping = rollup(dim)), "dim")
+})
+
+test_that("Arrow per-dimension labels refuse only the STRUCT dimension", {
+  skip_if_suggest_absent("arrow")
+  table <- arrow::Table$create(
+    dim = arrow::Array$create(
+      data.frame(a = 1L), type = arrow::struct(a = arrow::int32())
+    ),
+    o = "x"
+  )
+  error <- expect_error(
+    expand_with_margins(table, .grouping = cube(dim, o),
+                        .margin_label = list(dim = "Total", o = NULL)),
+    "cannot label packed",
+    class = "marginplyr_error"
+  )
+  expect_match(conditionMessage(error), "`dim`", fixed = TRUE)
+  expect_no_match(conditionMessage(error), "`o`", fixed = TRUE)
+
+  result <- dplyr::collect(expand_with_margins(
+    table, .grouping = rollup(dim, o),
+    .margin_label = list(dim = NULL, o = "Total"), .id = "sid"
+  ))
+  result <- result[order(result$sid), ]
+  expect_identical(result$sid, 1:3)
+  expect_identical(result$dim$a, c(1L, 1L, NA))
+  expect_identical(result$o, c("x", "Total", "Total"))
+})
