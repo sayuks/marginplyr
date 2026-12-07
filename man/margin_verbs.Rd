@@ -89,6 +89,14 @@ for an Arrow list, large list, or fixed-size list dimension. An Arrow
 \code{LIST} dimension takes a label: DuckDB converts it to text itself, in a
 spelling that keeps distinct lists apart.
 
+A geometry (\code{sfc}) Margin dimension of a local input, sf or not, takes no
+non-missing Margin label, whether or not a grouping set omits it, because
+a text label would turn its geometries into text. One that every grouping
+set holds accepts \code{NULL} or \code{NA_character_}, or can be a \code{.by} key instead.
+One that a grouping set omits takes no Margin label at all: group by a new
+text column, for example from \code{sf::st_as_text()}, or leave it out of
+\code{.grouping}.
+
 A factor observation that uses an NA level can print as \verb{<NA>} while
 \code{is.na()} is false. A missing factor code has \code{is.na()} equal to true.
 Source missing values and typed-missing Margin values may display

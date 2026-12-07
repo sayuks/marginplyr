@@ -860,8 +860,9 @@ postgres_margin_prototypes <- function(.data, dimensions) {
 # columns those are is settled by `prepare_margin_operation()`'s
 # `carried_columns`.
 #
-# `packed`, `arrays` and `lists` retain the dimension names whose shapes reject
-# a non-missing label, even when their omitted values use backend-native NULLs.
+# `packed`, `arrays`, `lists` and `geometries` retain the dimension names whose
+# shapes reject a non-missing label, even when their omitted values use
+# backend-native NULLs.
 #
 # `prototypes` stays keyed to the dimensions alone. It stands for the value a
 # branch omitting a dimension writes, and only a dimension is ever omitted.
@@ -976,6 +977,11 @@ margin_column_info <- function(data_proxy,
     margin_list_dimensions(schema[dimensions], backend, arrow_schema),
     arrays
   )
+  geometries <- if (identical(backend$kind, "local")) {
+    dimensions[vapply(schema[dimensions], inherits, logical(1), "sfc")]
+  } else {
+    character()
+  }
   if (identical(backend$kind, "duckdb")) {
     # Retain R shapes for label validation before replacing omitted values.
     # DuckDB resolves SQL NULL against the included branch's SQL key type.
@@ -983,7 +989,7 @@ margin_column_info <- function(data_proxy,
   }
   list(
     factors = factors, prototypes = prototypes,
-    packed = packed, arrays = arrays, lists = lists,
+    packed = packed, arrays = arrays, lists = lists, geometries = geometries,
     labels = margin_variable_labels(schema)
   )
 }

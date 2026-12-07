@@ -306,10 +306,11 @@ that `.id` forces under `.duplicates = "keep"`.
 
 *The key really is the result's own leading grouping columns*, which the
 in-aggregate `ORDER BY` could not have been. The aggregate query holds the
-pre-label values, so a labelled dimension that is not already character would
-have ordered by its input type there and as character on a local input — the
-same code producing a different first row on a different backend, which is
-what this decision exists to remove.
+pre-label values, so a labelled dimension that is neither character nor a
+factor would have ordered by its input type there and as character on a local
+input — the same code producing a different first row on a different backend,
+which is what this decision exists to remove. *Factor
+dimensions sort by level* owns a factor's order.
 
 *Contextual shares compose.* They join the staged result, and no `ORDER BY`
 a join reads survives into the query the caller receives, so ordering has to
