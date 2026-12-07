@@ -228,11 +228,34 @@ validate_margin_label <- function(.data,
       logical(1)
     )]
     if (length(unsupported) > 0L) {
-      abort_marginplyr(c(
-        "A typed-missing {.arg .margin_label} cannot be represented for:",
-        i = "{.var {unsupported}}.",
-        i = "Choose a supported non-missing label or change the grouping."
-      ))
+      omitted_geometries <- intersect(unsupported, column_info$geometries)
+      if (length(labelled_margin_dimensions(
+        margin_labels[column_info$geometries]
+      )) > 0L) {
+        # The geometry refusal below names every omitted geometry, whatever
+        # its label, beside the labelled ones.
+        unsupported <- setdiff(unsupported, omitted_geometries)
+      } else if (length(omitted_geometries) > 0L) {
+        # A geometry takes no non-missing label either, so this names none.
+        # A new column, because sf refuses text in place of its active
+        # geometry.
+        abort_marginplyr(c(
+          "A typed-missing {.arg .margin_label} cannot be represented for:",
+          i = "{.var {omitted_geometries}}.",
+          i = paste0(
+            "A grouping set omits {.var {omitted_geometries}}: for each, ",
+            "group by its text in a new column, for example from ",
+            "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+          )
+        ))
+      }
+      if (length(unsupported) > 0L) {
+        abort_marginplyr(c(
+          "A typed-missing {.arg .margin_label} cannot be represented for:",
+          i = "{.var {unsupported}}.",
+          i = "Choose a supported non-missing label or change the grouping."
+        ))
+      }
     }
   }
 
@@ -288,6 +311,62 @@ validate_margin_label <- function(.data,
         "A non-missing scalar label cannot represent a list key. ",
         "Use {.code NULL} or {.code NA_character_} for a typed-missing ",
         "label, or split the key into separate columns."
+      )
+    ))
+  }
+
+  geometries <- column_info$geometries
+  labelled_geometries <- geometries[!vapply(
+    margin_labels[geometries], is_missing_margin_label, logical(1)
+  )]
+  if (length(labelled_geometries) > 0L) {
+    omitted_geometries <- intersect(geometries, omitted)
+    held_geometries <- setdiff(labelled_geometries, omitted)
+    # A typed-missing label cannot represent an omitted geometry either, so
+    # neither refusal naming one offers it.
+    if (length(omitted_geometries) > 0L && length(held_geometries) > 0L) {
+      abort_marginplyr(c(
+        paste0(
+          "{.arg .margin_label} cannot label geometry ",
+          "Margin dimensions:"
+        ),
+        i = "{.var {union(labelled_geometries, omitted_geometries)}}.",
+        i = paste0(
+          "A grouping set omits {.var {omitted_geometries}}: for each, group ",
+          "by its text in a new column, for example from ",
+          "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+        ),
+        i = paste0(
+          "Every grouping set holds {.var {held_geometries}}: move such a ",
+          "column to {.arg .by}, or to the groups of a grouped {.arg .data}."
+        )
+      ))
+    }
+    if (length(omitted_geometries) > 0L) {
+      abort_marginplyr(c(
+        paste0(
+          "{.arg .margin_label} cannot label geometry ",
+          "Margin dimensions:"
+        ),
+        i = "{.var {omitted_geometries}}.",
+        i = paste0(
+          "A grouping set omits {.var {omitted_geometries}}: for each, group ",
+          "by its text in a new column, for example from ",
+          "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+        )
+      ))
+    }
+    abort_marginplyr(c(
+      paste0(
+        "A non-missing {.arg .margin_label} cannot label geometry ",
+        "Margin dimensions:"
+      ),
+      i = "{.var {labelled_geometries}}.",
+      i = paste0(
+        "Every grouping set holds {.var {labelled_geometries}}: move such a ",
+        "column to {.arg .by}, or to the groups of a grouped {.arg .data}, ",
+        "or use {.code NULL} or {.code NA_character_} for a typed-missing ",
+        "label."
       )
     ))
   }

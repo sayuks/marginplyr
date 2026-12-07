@@ -260,3 +260,19 @@ reference and move a geometry summary in the single-set data-frame-backed sf
 result, which stands where native puts it today. Accepted cost: a call with a
 share keeps the written order, because the share path restores its outputs'
 order afterwards, so the two paths differ and the help page says so.
+
+## Amendment: a geometry Margin dimension takes no string label (#1933)
+
+An `sfc` Margin dimension of a local input is refused under a non-missing
+Margin label, on every Margin verb and whether or not a grouping set omits it.
+The display conversion in the table above comes before the native reference,
+and a string label cannot represent a geometry key: converting one leaves an
+sf result whose `sf_column` names a character column, or text that spells a
+POINT and a one-point MULTIPOINT alike, the defect #1702 refused for
+list-column dimensions. A geometry no set omits is not exempted, since `.by`
+already says that every set holds it.
+
+Accepted cost: calls that returned the converted text are now refused. They
+are nesting calls, calls on a data frame that is not sf, and an sf expansion
+over a geometry other than the active one. This refuses a label rather than
+geometry columns, so it is not the refusal the #1924 amendment above rejected.
