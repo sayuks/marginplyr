@@ -229,7 +229,13 @@ validate_margin_label <- function(.data,
     )]
     if (length(unsupported) > 0L) {
       omitted_geometries <- intersect(unsupported, column_info$geometries)
-      if (length(omitted_geometries) > 0L) {
+      if (length(labelled_margin_dimensions(
+        margin_labels[column_info$geometries]
+      )) > 0L) {
+        # The geometry refusal below names every omitted geometry, whatever
+        # its label, beside the labelled ones.
+        unsupported <- setdiff(unsupported, omitted_geometries)
+      } else if (length(omitted_geometries) > 0L) {
         # A geometry takes no non-missing label either, so this names none.
         # A new column, because sf refuses text in place of its active
         # geometry.
@@ -243,11 +249,13 @@ validate_margin_label <- function(.data,
           )
         ))
       }
-      abort_marginplyr(c(
-        "A typed-missing {.arg .margin_label} cannot be represented for:",
-        i = "{.var {unsupported}}.",
-        i = "Choose a supported non-missing label or change the grouping."
-      ))
+      if (length(unsupported) > 0L) {
+        abort_marginplyr(c(
+          "A typed-missing {.arg .margin_label} cannot be represented for:",
+          i = "{.var {unsupported}}.",
+          i = "Choose a supported non-missing label or change the grouping."
+        ))
+      }
     }
   }
 
@@ -312,17 +320,17 @@ validate_margin_label <- function(.data,
     margin_labels[geometries], is_missing_margin_label, logical(1)
   )]
   if (length(labelled_geometries) > 0L) {
-    omitted_geometries <- intersect(labelled_geometries, omitted)
+    omitted_geometries <- intersect(geometries, omitted)
     held_geometries <- setdiff(labelled_geometries, omitted)
     # A typed-missing label cannot represent an omitted geometry either, so
     # neither refusal naming one offers it.
     if (length(omitted_geometries) > 0L && length(held_geometries) > 0L) {
       abort_marginplyr(c(
         paste0(
-          "A non-missing {.arg .margin_label} cannot label geometry ",
+          "{.arg .margin_label} cannot label geometry ",
           "Margin dimensions:"
         ),
-        i = "{.var {labelled_geometries}}.",
+        i = "{.var {union(labelled_geometries, omitted_geometries)}}.",
         i = paste0(
           "A grouping set omits {.var {omitted_geometries}}: for each, group ",
           "by its text in a new column, for example from ",
@@ -337,7 +345,7 @@ validate_margin_label <- function(.data,
     if (length(omitted_geometries) > 0L) {
       abort_marginplyr(c(
         paste0(
-          "A non-missing {.arg .margin_label} cannot label geometry ",
+          "{.arg .margin_label} cannot label geometry ",
           "Margin dimensions:"
         ),
         i = "{.var {omitted_geometries}}.",

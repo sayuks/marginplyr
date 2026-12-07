@@ -217,3 +217,47 @@ test_that("a refusal of held and omitted geometries gives each its remedy", {
     )
   }
 })
+
+test_that("a per-dimension label names each refused geometry with its remedy", {
+  skip_if_suggest_absent("sf")
+  source <- sf_label_source()
+  source$pt_text <- sf::st_as_text(source$pt)
+  source$geometry_text <- sf::st_as_text(source$geometry)
+  verbs <- sf_label_verbs(source)
+  for (verb in names(verbs)) {
+    held <- expect_error(
+      verbs[[verb]](
+        .grouping = grouping_sets(c(geometry, pt), c(geometry)),
+        .margin_label = list(geometry = "Total", pt = NULL)
+      ),
+      class = "marginplyr_error", info = verb
+    )
+    for (fragment in c("`geometry`", "`pt`", "`.by`", "`.grouping`")) {
+      expect_match(
+        conditionMessage(held), fragment, fixed = TRUE, info = verb
+      )
+    }
+    expect_no_error(verbs[[verb]](
+      .by = geometry, .grouping = grouping_sets(pt_text, c()),
+      .margin_label = list(pt_text = NULL)
+    ))
+    omitted <- expect_error(
+      verbs[[verb]](
+        .grouping = rollup(g, geometry, pt),
+        .margin_label = list(g = "Total", geometry = "Total", pt = NULL)
+      ),
+      class = "marginplyr_error", info = verb
+    )
+    for (fragment in c("`geometry`", "`pt`", "st_as_text")) {
+      expect_match(
+        conditionMessage(omitted), fragment, fixed = TRUE, info = verb
+      )
+    }
+    expect_no_error(verbs[[verb]](
+      .grouping = rollup(g, geometry_text, pt_text),
+      .margin_label = list(
+        g = "Total", geometry_text = "Total", pt_text = NULL
+      )
+    ))
+  }
+})
