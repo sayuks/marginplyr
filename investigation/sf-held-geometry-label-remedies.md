@@ -2,7 +2,7 @@
 
 Investigated: 2026-12-07
 
-#1933's Decision named two remedies for a geometry Margin dimension that every
+#1933's Desired behavior named two remedies for a geometry Margin dimension that every
 grouping set holds and that carries a non-missing Margin label: move it to
 `.by`, or give it `NULL` / `NA_character_`.
 Its Acceptance asked that each named remedy succeed when applied to the
@@ -21,8 +21,8 @@ calls in the same way. The failing call is sf's `rename()` method in
 `rename_margin_branch_columns()`, on a branch whose stored attribute-geometry
 relation names `NA`. The defect is #1954.
 
-With `d` a data-frame-backed sf holding `g`, a constant `h`, `v`, `geometry`
-and a second geometry `pt`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
+With `d` a data-frame-backed sf holding `g`, a constant `h`, `v`, `geometry`,
+a second geometry `pt` and its text `pt_text <- sf::st_as_text(pt)`, and `st <- sf::st_as_sf(dplyr::as_tibble(d))`:
 
 - The typed-missing remedy:
   `summarize_with_margins(st, n = sum(v), .grouping = grouping_sets(c(pt, g), c(pt)), .margin_label = NULL)`
