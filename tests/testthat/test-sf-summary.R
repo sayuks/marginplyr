@@ -412,7 +412,8 @@ test_that("a dot-dot geometry summary on sf gives the ordinary-name result", {
     )) {
       call <- function(name) {
         rlang::inject(summarize_with_margins(
-          input, n = sum(v), !!name := sf::st_union(geometry), !!!grouping
+          input, n = sum(v), !!name := sf::st_union(geometry),
+          p = share_of_total(n), !!!grouping
         ))
       }
       result <- call("..1")

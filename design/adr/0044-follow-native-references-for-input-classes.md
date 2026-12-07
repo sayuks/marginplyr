@@ -226,8 +226,7 @@ is rebuilt once through sf's `dplyr_reconstruct()`. The caller wrote neither
 step, and sf's `rename()` and `[` methods can misread the
 attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
-own step would not. A result with at most one geometry column keeps the method
-call it had.
+own step would not.
 
 A dot-dot name (`...` or `..j`) among an sf result's outputs or as its `.id`
 sends the renames around combining the sets and the column reordering onto the
@@ -256,8 +255,8 @@ calls that work.
 
 `summarize_with_margins()` documents its summaries "in the order written". On
 an sf input whose result stays sf, an explicit geometry summary followed by
-other summaries comes back last once two or more grouping sets are combined,
-and for any set on a data-frame-backed sf input.
+other summaries leaves the written order once two or more grouping sets are
+combined, and for any set on a data-frame-backed sf input.
 The reference moves it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()`
 reaches when the sets are combined, and `summarise(.by = )` on a
 data-frame-backed sf place the `sfc` column last, where `bind_rows()` of the
@@ -265,9 +264,9 @@ native per-set results puts it too. This amendment takes that position as the
 reference and the help page promises neither position for a geometry summary.
 The position is native's whatever the number of geometry columns: a result
 with two or more, whose per-set results the package binds as column frames
-(#1924), has its geometry columns put last as sf's method would (#1938). A
-result with a dot-dot named column puts its columns where the same call with
-an ordinary name in that place does (#1939).
+(#1924), has its geometry columns put where sf's method would put them
+(#1938). A result with a dot-dot named column puts its columns where the same
+call with an ordinary name in that place does (#1939).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf
