@@ -242,18 +242,19 @@ calls that work.
 ## Amendment: a geometry summary's position follows sf (#1925)
 
 `summarize_with_margins()` documents its summaries "in the order written". On
-an sf input whose result stays sf and has one geometry column, an explicit
-geometry summary followed by other summaries comes back last once two or more
-grouping sets are combined, and for any set on a data-frame-backed sf input.
+an sf input whose result stays sf, an explicit geometry summary followed by
+other summaries comes back last once two or more grouping sets are combined,
+and for any set on a data-frame-backed sf input.
 The reference moves it: sf's `vec_ptype2()` method, which `vctrs::vec_rbind()`
 reaches when the sets are combined, and `summarise(.by = )` on a
 data-frame-backed sf place the `sfc` column last, where `bind_rows()` of the
 native per-set results puts it too. This amendment takes that position as the
 reference and the help page promises neither position for a geometry summary.
-Combined from two or more grouping sets, a tibble-backed result with two
-geometry columns keeps the written order, where the native reference puts both
-geometry columns last (#1938). A result with a dot-dot named column comes back
-a plain tibble (#1939) and is outside this amendment.
+The position is native's whatever the number of geometry columns: a result
+with two or more, whose per-set results the package binds as column frames
+(#1924), has its geometry columns put last as sf's method would (#1938). A
+result with a dot-dot named column comes back a plain tibble (#1939) and is
+outside this amendment.
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf
