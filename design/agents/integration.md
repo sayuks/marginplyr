@@ -9,10 +9,13 @@ baseline does not perform it:
 
 ```sh
 git fetch origin main
-base_sha=$(git rev-parse FETCH_HEAD)
+base_sha=$(git rev-parse refs/remotes/origin/main)
 branch_sha=$(git rev-parse HEAD)
 git merge-tree --write-tree "$base_sha" "$branch_sha"
 ```
+
+`FETCH_HEAD` is not read: every agent in the worktree writes it, so another
+agent's fetch can leave it naming a pull request instead of `main`.
 
 Stop if fetching or resolving either revision fails; a stale local `main`
 does not establish compatibility. `merge-tree` examines the prospective merge
