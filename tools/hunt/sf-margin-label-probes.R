@@ -41,6 +41,9 @@ groupings <- list(
   held_omitted_raw = list(
     quote(grouping_sets(c(geometry, pt, r), c(geometry))),
     c("geometry", "pt", "r")
+  ),
+  two_omitted_raw = list(
+    quote(rollup(g, r, geometry, pt)), c("g", "r", "geometry", "pt")
   )
 )
 geometry_columns <- c("geometry", "pt")
@@ -68,6 +71,13 @@ labels <- list(
   },
   list_geometry_na = function(columns) {
     list(.margin_label = per_dimension(columns, NA_character_, "Total"))
+  },
+  # The first geometry, if any, takes a string and every other dimension
+  # `NULL`.
+  list_first_geometry_string = function(columns) {
+    labels <- per_dimension(columns, NULL, NULL)
+    labels[head(intersect(columns, geometry_columns), 1L)] <- list("Total")
+    list(.margin_label = labels)
   }
 )
 verbs <- list(
