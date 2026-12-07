@@ -376,3 +376,64 @@ test_that("SQLite raw sql() keeps rows beneath a layer naming a Boolean word", {
     }
   }
 })
+
+# A layer between two joins can create the word over a Boolean-free union; the
+# outer join's left input then carries it and the inner join's does not.
+test_that("SQLite Boolean word made between joins over a union keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  summarise <- function(name) {
+    joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+    input <- dplyr::left_join(dplyr::mutate(joined, !!name := word * 2L), o2,
+                              by = "h")
+    summarize_with_margins(input, s = sum(v, na.rm = TRUE),
+                           .grouping = rollup(g, h))
+  }
+  expected <- dplyr::arrange(dplyr::collect(summarise("word2")), g, h)
+  expect_gt(nrow(expected), 3L)
+  for (word in c("TRUE", "fAlSe")) {
+    expect_equal(dplyr::arrange(dplyr::collect(summarise(word)), g, h),
+                 expected, info = word)
+  }
+})
+
+# A word only a join's right input supplies leaves the input unbound, directly
+# below the summary or beneath a further join; the left-word control shows the
+# marker names a bound input.
+test_that("SQLite Boolean word from a join's right input stays unbound", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  plain <- dplyr::copy_to(con, facts, "plain_facts")
+  names(facts)[4L] <- "TRUE"
+  boolean <- dplyr::copy_to(con, facts, "boolean_facts")
+  right <- dplyr::copy_to(con, data.frame(g = "a", `TRUE` = 10L,
+                                          check.names = FALSE), "right")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  rendered <- function(input) {
+    paste(dbplyr::sql_render(summarize_with_margins(
+      input, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h)
+    )), collapse = " ")
+  }
+  right_word <- dplyr::left_join(dplyr::union_all(plain, plain),
+                                 dplyr::union_all(right, right), by = "g")
+  nested <- dplyr::left_join(dplyr::mutate(right_word, u = v * 2L), o2,
+                             by = "h")
+  for (input in list(right_word, nested)) {
+    expect_no_match(rendered(input), "marginplyr_boolean_source_2",
+                    fixed = TRUE)
+  }
+  left_word <- dplyr::left_join(dplyr::union_all(boolean, boolean), o,
+                                by = "g")
+  expect_match(rendered(left_word), "marginplyr_boolean_source_2",
+               fixed = TRUE)
+})
