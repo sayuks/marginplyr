@@ -1,7 +1,8 @@
 #!/usr/bin/env Rscript
 # Does one build return what another returns, probe for probe? The base is
 # usually the merge-base with `main` and the head a branch under review.
-# `design/agents/implement-spec.md` says when to run it.
+# `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
+# run it.
 #
 #   Rscript tools/hunt/regression-sweep.R run LIBRARY PROBES OUT
 #   Rscript tools/hunt/regression-sweep.R compare BASE HEAD

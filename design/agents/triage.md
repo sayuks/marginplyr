@@ -14,22 +14,22 @@ to its hardest decision.
 ## Measuring
 
 Measure every claim at fetched `main` and at the head of each open pull request
-the issue cites or that edits the code its fix would change. An issue is
-usually measured at a mid-review SHA that has since moved.
+the issue cites or that edits the code its fix would change.
 
-Pin each revision by SHA and build from the SHA:
+Pin each revision by SHA and build from the SHA. `main` is pinned as
+[the integration assessment](integration.md#check-the-current-base) pins it,
+and never through `FETCH_HEAD`, for the reason given there. A pull request's
+head:
 
 ```sh
 sha=$(gh pr view <n> --json headRefOid --jq .headRefOid)
 git fetch origin "$sha"
+dir=$(mktemp -d "$TMPDIR/triage-<n>.XXXXXX")
 git archive "$sha" | tar -x -C "$dir"
 ```
 
-`FETCH_HEAD` belongs to the worktree, and every agent working there writes it,
-so a lane that reads it can measure another lane's pull request.
-`git worktree add` is refused by the sandbox; a tree from `git archive` loads
-with `pkgload::load_all("$dir")`, and installs into a private library for
-`tools/hunt/regression-sweep.R`.
+The tree loads with `pkgload::load_all("$dir")`, and installs into a private
+library for `tools/hunt/regression-sweep.R`.
 
 ## Replaying a decision
 
@@ -37,6 +37,8 @@ A decision that changes behaviour is replayed as a mutant: the adopted change,
 applied to a scratch copy of the base it will be built on. The replay runs the
 issue's shapes, and `tools/hunt/regression-sweep.R` from that base against the
 mutant over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
+Where no probe file covers a verb the change reaches, the lane writes one in
+its scratch directory first and sweeps it too.
 
 The replay is done when every sweep has run to completion and every miss is
 either listed in the brief as an intended change or has changed the decision.
