@@ -272,6 +272,7 @@ POINT and a one-point MULTIPOINT alike, the defect #1702 refused for
 list-column dimensions. A geometry no set omits is not exempted, since `.by`
 already says that every set holds it.
 
-Accepted cost: nesting calls, and calls on a plain data frame or tibble, that
-returned the converted text are now refused. This refuses a label rather than
+Accepted cost: calls that returned the converted text are now refused. They
+are nesting calls, calls on a data frame that is not sf, and an sf expansion
+over a geometry other than the active one. This refuses a label rather than
 geometry columns, so it is not the refusal the #1924 amendment above rejected.

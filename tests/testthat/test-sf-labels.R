@@ -194,3 +194,26 @@ test_that("a grouped input takes a held geometry as one of its groups", {
     expect_no_error(grouped_verbs[[verb]](.grouping = grouping_sets(g)))
   }
 })
+
+test_that("a refusal of held and omitted geometries gives each its remedy", {
+  skip_if_suggest_absent("sf")
+  source <- sf_label_source()
+  source$pt_text <- sf::st_as_text(source$pt)
+  verbs <- sf_label_verbs(source)
+  for (verb in names(verbs)) {
+    error <- expect_error(
+      verbs[[verb]](.grouping = grouping_sets(c(geometry, pt), c(geometry))),
+      class = "marginplyr_error", info = verb
+    )
+    message <- conditionMessage(error)
+    for (fragment in c("`geometry`", "`pt`", "`.by`", "`.grouping`")) {
+      expect_match(message, fragment, fixed = TRUE, info = verb)
+    }
+    # `NULL` is refused for the omitted `pt`, so it is not offered.
+    expect_no_match(message, "typed-missing", info = verb)
+
+    expect_no_error(
+      verbs[[verb]](.by = geometry, .grouping = grouping_sets(pt_text, c()))
+    )
+  }
+})

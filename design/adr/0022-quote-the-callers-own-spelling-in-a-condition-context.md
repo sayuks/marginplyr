@@ -113,12 +113,9 @@ adapter, so the native grouping-sets adapter hands dplyr the same rewritten
 expressions.
 
 What confines this instead is which backends hold `native_grouping_sets`:
-duckdb and postgres, both lazy. A branch `summarize()` there builds a query
-without evaluating the caller's expression, so there is no condition raised
-while the verb runs and nothing to restate — the reason ADR 0021 gives for
-leaving SQL outside its contract. The exception is an error raised while dbplyr
-translates the rewritten expression, which does arrive while the verb runs and
-is left quoting the rewrite.
+duckdb and postgres, both lazy. The one condition raised there while the verb
+runs that quotes the rewrite is an error raised while dbplyr translates the
+rewritten expression, and it is left quoting the rewrite.
 
 ## dplyr's rendering is reproduced only as far as it is observable
 
@@ -251,11 +248,9 @@ The only other thing that moves in #411 is forcing that call out of the check's
 lazy argument, which keeps the check's own Package conditions outside the
 catch.
 
-Errors only. A branch `summarize()` on a `native_grouping_sets` backend still
-builds a query without evaluating the caller's expression, so everything the
-original reasoning covers is still covered by it; a translation *warning* was
-searched for and not produced, and writing the mechanism against an unmeasured
-shape is what the rest of this decision declines to do.
+Errors only. A translation *warning* was searched for and not produced, and
+writing the mechanism against an unmeasured shape is what the rest of this
+decision declines to do.
 
 `restate_argument_bullet()`'s pattern requires a trailing period, and dbplyr's
 bullet does not carry one, so the mechanism reads the native bullet as matching
