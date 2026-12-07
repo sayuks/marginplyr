@@ -1,6 +1,6 @@
 # Probes for `regression-sweep.R`, crossing a geometry Margin dimension's
-# Margin label with the grouping, other columns a typed-missing label cannot
-# represent (raw and list), the four Margin verbs and the input class.
+# Margin label with the grouping, raw and list Margin dimensions beside it,
+# the four Margin verbs and the input class.
 suppressMessages(library(dplyr))
 
 points <- function(...) {

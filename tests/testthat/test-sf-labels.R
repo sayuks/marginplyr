@@ -278,6 +278,10 @@ test_that("an omitted geometry's typed-missing refusal names every column", {
       for (fragment in c("`r`", "`pt`", "st_as_text")) {
         expect_match(message, fragment, fixed = TRUE, info = verb)
       }
+      expect_match(
+        message, "Give `r` a supported non-missing label",
+        fixed = TRUE, info = verb
+      )
     }
     # Each remedy applied: `pt` as text, and a non-missing label for `r`.
     expect_no_error(verbs[[verb]](
