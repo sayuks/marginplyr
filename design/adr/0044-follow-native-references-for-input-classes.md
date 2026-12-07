@@ -228,15 +228,14 @@ attribute-geometry relation of such a frame, so the reference this verb names,
 each set's native `summarise()` combined natively, succeeds where the package's
 own step would not.
 
-A dot-dot name (`...` or `..j`) among an sf result's outputs or as its `.id`
-sends the renames around combining the sets and the column reordering onto the
-column frame, and a dot-dot output sends the key restore and the aliases its
-column reads take there too (#1939). Selection cannot rename to the name, `names<-` leaves the
-active geometry and the relations naming the old columns, and sf's
+An sf result with a dot-dot name (`...` or `..j`) among its outputs or as its
+`.id` stays sf, as the same call with an ordinary name in that place does
+(#1939). Selection cannot rename to the name, `names<-` leaves the active
+geometry and the relations naming the old columns, and sf's
 `dplyr_reconstruct()` refuses the name on a tibble backing, so such a result is
 rebuilt by that method's conversions without the name check and by sf's own
 constructor, `st_as_sf()` naming the active geometry with its crs and
-precision, and `st_agr<-` then carrying each column's relation. A plain tibble
+precision. A plain tibble
 with the sf state stripped was rejected, a class loss that comes only from the
 package's processing, and so was refusing the name on sf, which would refuse
 calls native runs. A dot-dot grouping key is not decided here.

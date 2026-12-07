@@ -419,6 +419,14 @@ test_that("a dot-dot geometry summary on sf gives the ordinary-name result", {
       result <- call("..1")
       expect_s3_class(result, "sf")
       expect_identical(result, rename_sf_dot_dot_twin(call("u"), "u", "..1"))
+      first <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, !!name := sf::st_union(geometry), n = sum(v), !!!grouping
+        ))
+      }
+      expect_identical(
+        first("..1"), rename_sf_dot_dot_twin(first("u"), "u", "..1")
+      )
     }
   }
 })
