@@ -118,21 +118,26 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 
 # Whether `query` reads its columns from a set operation, collapsed SQL or a
 # raw `sql()` source, through select layers and the left input (`x`) of a
-# `lazy_multi_join_query` (left and inner joins, folded chains included) or a
-# `lazy_semi_join_query` (semi and anti joins) (#1940). The walk enters a
-# join's left input only when that input carries a Boolean-word column; a
-# word only the right input supplies is not renamed in the left subquery. A
-# join's right input and a `lazy_rf_join_query` (right and full joins) stop
-# the walk: native dbplyr fails there too, because the failing reference is
-# inside the join's own SQL. A raw `sql()` source reports SQLite's renamed
-# column whichever layer the walk passed through produced the Boolean-word
-# name.
+# `lazy_multi_join_query` (left, inner and cross joins, folded chains
+# included) or a `lazy_semi_join_query` (semi and anti joins) (#1940). At the
+# first join the walk meets, it enters the left input only when that input
+# carries a Boolean-word column; a word only the right input supplies is not
+# renamed in the left subquery. Past that join, a layer above may have made
+# the word, so the walk stops at a join only when the join's output carries a
+# Boolean-word column and its left input carries none. A join's right input
+# and a `lazy_rf_join_query` (right and full joins) stop the walk. A raw
+# `sql()` source reports SQLite's renamed column whichever layer the walk
+# passed through produced the Boolean-word name.
 sqlite_unbound_subquery_input <- function(query) {
+  joined <- FALSE
   repeat {
     if (inherits(query, c("lazy_multi_join_query", "lazy_semi_join_query"))) {
-      if (length(sqlite_boolean_columns(dbplyr::op_vars(query$x))) == 0L) {
+      if (length(sqlite_boolean_columns(dbplyr::op_vars(query$x))) == 0L &&
+            (!joined ||
+               length(sqlite_boolean_columns(dbplyr::op_vars(query))) > 0L)) {
         return(FALSE)
       }
+      joined <- TRUE
     } else if (!inherits(query, "lazy_select_query")) {
       break
     }
