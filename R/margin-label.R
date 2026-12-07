@@ -197,6 +197,18 @@ margin_prototype_is_missing <- function(x) {
   vctrs::vec_detect_missing(x)[[1L]]
 }
 
+# The remedy for a geometry dimension some grouping set omits, which takes
+# neither a missing nor a non-missing label. The caller's message holds those
+# columns as `gone`. A new column, because sf refuses text in place of its
+# active geometry.
+omitted_geometry_remedy <- function() {
+  paste0(
+    "A grouping set omits {.var {gone}}: for each, group by its text in a ",
+    "new column, for example from {.code sf::st_as_text()}, or remove it ",
+    "from {.arg .grouping}."
+  )
+}
+
 validate_margin_label <- function(.data,
                                   dimensions,
                                   omitted,
@@ -228,10 +240,19 @@ validate_margin_label <- function(.data,
       logical(1)
     )]
     if (length(unsupported) > 0L) {
+      gone <- intersect(unsupported, column_info$geometries)
+      others <- setdiff(unsupported, gone)
       abort_marginplyr(c(
         "A typed-missing {.arg .margin_label} cannot be represented for:",
         i = "{.var {unsupported}}.",
-        i = "Choose a supported non-missing label or change the grouping."
+        # A geometry takes no non-missing label either.
+        i = if (length(others) > 0L) {
+          paste0(
+            "Choose a supported non-missing label for {.var {others}} or ",
+            "change the grouping."
+          )
+        },
+        i = if (length(gone) > 0L) omitted_geometry_remedy()
       ))
     }
   }
@@ -289,6 +310,30 @@ validate_margin_label <- function(.data,
         "Use {.code NULL} or {.code NA_character_} for a typed-missing ",
         "label, or split the key into separate columns."
       )
+    ))
+  }
+
+  geometries <- column_info$geometries
+  labelled_geometries <- geometries[!vapply(
+    margin_labels[geometries], is_missing_margin_label, logical(1)
+  )]
+  if (length(labelled_geometries) > 0L) {
+    held <- setdiff(labelled_geometries, omitted)
+    gone <- intersect(labelled_geometries, omitted)
+    abort_marginplyr(c(
+      paste0(
+        "A non-missing {.arg .margin_label} cannot label geometry ",
+        "Margin dimensions:"
+      ),
+      i = "{.var {labelled_geometries}}.",
+      i = if (length(held) > 0L) {
+        paste0(
+          "Every grouping set holds {.var {held}}: move such a column to ",
+          "{.arg .by}, or to the groups of a grouped {.arg .data}, or use ",
+          "{.code NULL} or {.code NA_character_} for a typed-missing label."
+        )
+      },
+      i = if (length(gone) > 0L) omitted_geometry_remedy()
     ))
   }
 
