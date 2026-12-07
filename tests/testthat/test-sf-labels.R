@@ -261,3 +261,28 @@ test_that("a per-dimension label names each refused geometry with its remedy", {
     ))
   }
 })
+
+test_that("an omitted geometry's typed-missing refusal names every column", {
+  skip_if_suggest_absent("sf")
+  source <- as.data.frame(sf_label_source())
+  source$r <- as.raw(c(1, 1, 2))
+  source$pt_text <- sf::st_as_text(source$pt)
+  verbs <- sf_label_verbs(source)
+  for (verb in names(verbs)) {
+    for (label in list(NULL, NA_character_)) {
+      error <- expect_error(
+        verbs[[verb]](.grouping = rollup(g, r, pt), .margin_label = label),
+        class = "marginplyr_error", info = verb
+      )
+      message <- conditionMessage(error)
+      for (fragment in c("`r`", "`pt`", "st_as_text")) {
+        expect_match(message, fragment, fixed = TRUE, info = verb)
+      }
+    }
+    # Each remedy applied: `pt` as text, and a non-missing label for `r`.
+    expect_no_error(verbs[[verb]](
+      .grouping = rollup(g, r, pt_text),
+      .margin_label = list(g = NULL, r = "x", pt_text = NULL)
+    ))
+  }
+})
