@@ -421,6 +421,9 @@ collect_dtplyr_operation <- function(operation) {
     data, operation$plan$dimensions,
     backend = operation$backend, carried = operation$data_vars
   )
+  # A dtplyr input is outside the geometry label refusal (#1933), though its
+  # collected rows are local.
+  operation$column_info$geometries <- character()
   operation
 }
 

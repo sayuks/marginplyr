@@ -353,3 +353,17 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
     }
   }
 })
+
+# The public call needs dtplyr and sf together, which no test may require
+# (AGENTS.md, *Release matrix*), so the step that collects a dtplyr operation
+# is called directly.
+test_that("a collected dtplyr operation is outside the geometry refusal", {
+  skip_if_suggest_absent("sf")
+  data <- as.data.frame(sf_label_source())
+  operation <- list(
+    data = data, plan = list(dimensions = c("g", "pt")),
+    data_vars = names(data)
+  )
+  collected <- collect_dtplyr_operation(operation)
+  expect_identical(collected$column_info$geometries, character())
+})
