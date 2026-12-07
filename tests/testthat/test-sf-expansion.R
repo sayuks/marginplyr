@@ -125,3 +125,24 @@ test_that("two geometry expansions take native combination's column order", {
     )
   }
 })
+
+# #1939: a dot-dot `.id` gives the result an ordinary one gives.
+test_that("a dot-dot .id on an sf expansion gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      quote(rollup(g)), quote(grouping_sets(c(), g)),
+      quote(grouping_sets(g, c()))
+    )) {
+      expand <- function(name) {
+        expand_with_margins(input, .grouping = !!grouping, .id = name)
+      }
+      result <- expand("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(
+        result, rename_sf_dot_dot_twin(expand("sid"), "sid", "..1")
+      )
+    }
+  }
+})

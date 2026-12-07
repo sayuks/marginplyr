@@ -382,3 +382,69 @@ test_that("two geometry summaries take native combination's column order", {
     }
   }
 })
+
+# #1939: a dot-dot name gives the result the same call gives with an ordinary
+# name in its place.
+test_that("a dot-dot summary name on sf gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      list(.by = quote(g)), list(.grouping = quote(rollup(g))),
+      list(.grouping = quote(grouping_sets(c(), g))),
+      list(.grouping = quote(grouping_sets(g, c())))
+    )) {
+      call <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, !!name := sum(v), !!!grouping
+        ))
+      }
+      result <- call("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(call("n"), "n", "..1"))
+    }
+  }
+})
+
+test_that("a dot-dot geometry summary on sf gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      list(.by = quote(g)), list(.grouping = quote(rollup(g)))
+    )) {
+      call <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, n = sum(v), !!name := sf::st_union(geometry), !!!grouping
+        ))
+      }
+      result <- call("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(call("u"), "u", "..1"))
+    }
+  }
+})
+
+test_that("a dot-dot share measure or .id on sf gives the ordinary result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    share <- function(name) {
+      summarize_with_margins(
+        input, !!name := sum(v), p = share_of_total(!!rlang::sym(name)),
+        .grouping = rollup(g)
+      )
+    }
+    result <- share("..1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(share("n"), "n", "..1"))
+    id <- function(name) {
+      summarize_with_margins(
+        input, n = sum(v), .grouping = rollup(g), .id = name
+      )
+    }
+    result <- id("..1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(id("sid"), "sid", "..1"))
+  }
+})

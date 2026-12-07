@@ -1,0 +1,144 @@
+# Probes for `regression-sweep.R`, and the cases `sf-dot-dot-sweep.R` compares:
+# calls on an sf input with dot-dot names in some places (a summary, a share's
+# measure, a geometry summary, `.id`) and the same call with ordinary names
+# there, crossing the backing, `sf::st_agr()`, a grouped, zero-row or
+# two-geometry input, the grouping and the order of its sets, a geometry `.by`
+# and `.sort`. Each case is two probes, the dot-dot call and its twin.
+suppressMessages(library(dplyr))
+
+points <- function(...) {
+  sf::st_sfc(lapply(list(...), sf::st_point))
+}
+d0 <- sf::st_sf(
+  g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"), v = c(1, 2, 4, 8),
+  geometry = sf::st_set_crs(
+    points(c(0, 0), c(1, 0), c(2, 0), c(3, 1)), 4326
+  )
+)
+tbl <- sf::st_as_sf(as_tibble(d0))
+with_pt <- function(data) {
+  data$pt <- sf::st_set_crs(
+    points(c(9, 9), c(9, 9), c(8, 8), c(8, 8)), 3857
+  )
+  data
+}
+relations <- c(g = "identity", h = "constant", v = "aggregate")
+inputs <- list(
+  df = d0, tbl = tbl,
+  agr_df = sf::st_set_agr(d0, relations),
+  agr_tbl = sf::st_set_agr(tbl, relations),
+  grouped = group_by(tbl, h),
+  zero_df = d0[0, ], zero_tbl = tbl[0, ],
+  pt_df = with_pt(d0), pt_tbl = with_pt(tbl)
+)
+
+# Each shape builds its call's arguments from the names `x` it puts in its
+# places; `twin` holds the ordinary names, and `dot_dot` the sets of names it
+# is tried with, each as long as `twin`.
+union <- quote(sf::st_union(geometry))
+summary_of <- function(name, expr) rlang::set_names(list(expr), name)
+shapes <- list(
+  sum = list(
+    twin = "n", dot_dot = list("..1", "...", "..+1", ".. 1"),
+    args = function(x) summary_of(x, quote(sum(v)))
+  ),
+  total = list(
+    twin = "n", dot_dot = list("..1", "..+1"),
+    args = function(x) {
+      c(summary_of(x, quote(sum(v))),
+        list(p = rlang::call2("share_of_total", as.symbol(x))))
+    }
+  ),
+  parent = list(
+    twin = "n", dot_dot = list("..1"),
+    args = function(x) {
+      c(summary_of(x, quote(sum(v))),
+        list(p = rlang::call2("share_of_parent", as.symbol(x))))
+    }
+  ),
+  geometry_last = list(
+    twin = "u", dot_dot = list("..1", "...", "..+1"),
+    args = function(x) c(list(n = quote(sum(v))), summary_of(x, union))
+  ),
+  geometry_first = list(
+    twin = "u", dot_dot = list("..1"),
+    args = function(x) c(summary_of(x, union), list(n = quote(sum(v))))
+  ),
+  geometry_share = list(
+    twin = "u", dot_dot = list("..1"),
+    args = function(x) {
+      c(summary_of(x, union),
+        list(n = quote(sum(v)), p = quote(share_of_total(n))))
+    }
+  ),
+  id = list(
+    twin = "sid", dot_dot = list("..1", "...", "..+1"),
+    args = function(x) list(n = quote(sum(v)), .id = x)
+  ),
+  sum_id = list(
+    twin = c("n", "sid"), dot_dot = list(c("..1", "..2")),
+    args = function(x) {
+      c(summary_of(x[[1L]], quote(sum(v))), list(.id = x[[2L]]))
+    }
+  ),
+  expand_id = list(
+    twin = "sid", dot_dot = list("..1", "..."), verb = "expand_with_margins",
+    args = function(x) list(.id = x)
+  )
+)
+groupings <- list(
+  by = list(.by = quote(g)),
+  single = list(.grouping = quote(grouping_sets(g))),
+  rollup = list(.grouping = quote(rollup(g))),
+  total_first = list(.grouping = quote(grouping_sets(c(), g))),
+  total_last = list(.grouping = quote(grouping_sets(g, c()))),
+  cube = list(.grouping = quote(cube(g, h))),
+  by_rollup = list(.by = quote(h), .grouping = quote(rollup(g))),
+  by_geometry = list(.by = quote(geometry), .grouping = quote(rollup(g)))
+)
+sorts <- list(none = list(), first = list(.sort = "first"))
+
+cases <- list()
+for (shape in names(shapes)) {
+  verb <- shapes[[shape]]$verb
+  if (is.null(verb)) verb <- "summarize_with_margins"
+  for (input in names(inputs)) {
+    for (grouping in names(groupings)) {
+      # An expansion has no `.by`-only form.
+      if (verb == "expand_with_margins" && grouping == "by") next
+      for (sort in names(sorts)) {
+        for (dot_dot in shapes[[shape]]$dot_dot) {
+          name <- paste(shape, input, grouping, sort,
+                        paste(dot_dot, collapse = ","), sep = "|")
+          cases[[name]] <- list(
+            verb = verb, data = inputs[[input]],
+            grouping = c(groupings[[grouping]], sorts[[sort]]),
+            args = shapes[[shape]]$args, names = dot_dot,
+            twin = shapes[[shape]]$twin
+          )
+        }
+      }
+    }
+  }
+}
+
+# The call a case makes with `names` in its places.
+run_case <- function(case, names) {
+  rlang::inject(get(case$verb, asNamespace("marginplyr"))(
+    case$data, !!!case$args(names), !!!case$grouping
+  ))
+}
+
+probes <- list()
+# A probe runs after the loops have moved on, so it holds forced copies.
+probe <- function(case, names) {
+  force(case)
+  force(names)
+  function() run_case(case, names)
+}
+for (name in names(cases)) {
+  probes[[paste(name, "dot_dot", sep = "|")]] <-
+    probe(cases[[name]], cases[[name]]$names)
+  probes[[paste(name, "twin", sep = "|")]] <-
+    probe(cases[[name]], cases[[name]]$twin)
+}
