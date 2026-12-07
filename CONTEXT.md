@@ -320,7 +320,7 @@ that identity, since it is the part that necessarily differs, and neither is a
 rewrite that differs between grouping sets because the occurrences sit in
 different ones. A Margin verb reports a Repeated
 condition once, and says how many further grouping sets raised it. It answers
-only for the occurrences raised while it runs: a lazy input evaluates the
-caller's expression when the caller later collects the result, and that is the
-collecting call's to report.
+only for the occurrences raised while it runs: what a backend raises when the
+caller later collects the result is the collecting call's to report, and ADR
+0021 records which inputs run the caller's function at which of the two.
 _Avoid_: Duplicate warning, redundant condition, repeated diagnostic

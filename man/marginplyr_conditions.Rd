@@ -55,9 +55,14 @@ later dplyr lays out differently -- the quotation stays as dplyr wrote it.
 
 A warning that every grouping set raises is reported once, saying how many
 further grouping sets raised it; warnings that differ from each other are
-reported one by one. A lazy input is outside this, and visibly so: its
-summary expressions run when you collect the result rather than while the
-verb runs, so what they raise is the collecting call's to report.
+reported one by one. This covers what is raised while the verb runs, and when
+a function of yours runs is the backend's choice. A data frame and Arrow run
+it while the verb runs, except that Arrow runs a function registered with
+\code{arrow::register_scalar_function()} when you collect the result. dtplyr runs
+it when you collect, so what it raises there is the collecting call's to
+report. A database does not run a function that dbplyr translates into SQL:
+it raises no R warning, and collecting fails where the database has no
+function of that name.
 }
 
 \section{Interrupts and earlier errors}{
