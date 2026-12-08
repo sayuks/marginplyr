@@ -32,13 +32,14 @@ investigators worked read-only and reported before any candidate was shared:
 | deparse | What a function that reads the expression, a name or an environment returns from a rewritten summary where R evaluates it | Plain `dplyr::summarise()` per grain, `identical()` after dropping environments | claude-opus-5-5, high | 3 |
 
 The coordinator (claude-fable-5-2) replayed all twelve first-round candidates
-in a fresh R process; each reproduced. `tools/hunt/known-issues.R` attached no
-open or closed issue that held any of them. Three pairs shared a cause, which
-left nine groups. Each group went to one fresh-context refuter on a model
+in a fresh R process; each reproduced. Three pairs shared a cause, which left
+nine groups. Each group went to one fresh-context refuter on a model
 other than its finder's (claude-fable-5-2 for six groups found on
-claude-opus-5-5, claude-sonnet-5-5 for one at P4 found there, claude-opus-5-5
-for the two found on claude-sonnet-5-5), which argued that the candidate was
-not a defect.
+claude-opus-5-5, claude-sonnet-5-5 for the dtplyr nested-verb candidate found
+there, claude-opus-5-5 for the two found on claude-sonnet-5-5), which argued
+that the candidate was not a defect and judged the hits
+`tools/hunt/known-issues.R` had attached. Every attached hit was a closed
+issue sharing a function or a word with the candidate, and none held it.
 
 The coordinator then replayed in memory the remedy each decision adopted,
 against the package's own tests where a test file pinned the neighbourhood.
@@ -89,11 +90,13 @@ The adapter-parity sweep did not finish as one process inside thirty minutes
 and was run as six shards per backend.
 
 The first round returned three candidates from one cause, a held grouping key
-read outside an aggregate on a backend that is not SQL. With #1930 they were
-the family's second, third and fourth finding, and #1969 was filed as the rule
-that ends the family (refuse outside SQL) instead of as shapes. A refusal has
-no value to compare, so no sweep was added: `adapter-parity-sweep.R` holds the
-SQL side, and the acceptance criteria of #1969 hold the other.
+read outside an aggregate on a backend that is not SQL. Two of them were the
+same dtplyr call reached from two lanes, so the hunt held two shapes of the
+family, the dtplyr duplication and the Arrow `.data[[k]]` read, below the
+three findings in one hunt at which the procedure adds a sweep. With #1930
+they were filed as #1969, the rule that ends the family (refuse outside SQL),
+instead of as shapes. No sweep was added; `adapter-parity-sweep.R` holds the
+SQL side only.
 
 ## Confirmed findings
 
@@ -158,8 +161,9 @@ first round's issues as known:
 | r2sqlfrag | What a caller's `sql()` fragment can name through the layers the package puts above the caller's table (next to #1971) | claude-opus-5-5, high | 2 |
 
 All four candidates reproduced in the coordinator's replay and went to four
-refuters (claude-fable-5-2 for r2frame and one r2sqlfrag candidate,
-claude-sonnet-5-5 for the other, claude-opus-5-5 for r2kind).
+refuters (claude-fable-5-2 for r2frame and the r2sqlfrag window candidate,
+claude-sonnet-5-5 for the other r2sqlfrag candidate, claude-opus-5-5 for
+r2kind).
 
 | Finding | Decision | What it costs | Script | Issue |
 | --- | --- | --- | --- | --- |
@@ -179,8 +183,12 @@ claude-sonnet-5-5 for the other, claude-opus-5-5 for r2kind).
   sum))` refused with "`x` must be size 1, not 65". Both are a caller's reader
   seeing the rewritten tree, the reading #1975 writes down, and were not made
   candidates.
-- The ops investigator's RPostgres session aborted on depth-3 random trees
-  holding `%%`, natively as well; those trees were left out on PostgreSQL.
+- The ops investigator saw RPostgres abort the R process, or garble the
+  error text, when the server's error message held a percent sign (`sum(d) %%
+  1.5`), under native `summarise()` on the same connection too; depth-3
+  random trees holding `%%` were left out on PostgreSQL. The aborted
+  processes left 24 `hunt_ops_` schemas behind, which the investigator
+  dropped, and the coordinator found no `hunt` schema at the end.
 - The r2head lane's brief named PostgreSQL and the shared finder brief
   limited it to four first-round lanes, so that lane did not connect.
 - Issues #1962 to #1968 were opened by other work while the hunt ran; none
@@ -265,7 +273,6 @@ candidate (1.5.6) only. The coordinator's replays did not cover the Arrow arm
 of #1969 beyond the refuter's own, any remedy for #1972 inside the package
 beyond the refuters' two, or the documentation issues.
 
-Twenty-five agents ran against a plan of about 22: 8 finders and 9 refuters
-in the first round, 4 finders and 4 refuters in the second, with no retry and
-no duplicate lookup; the plan had estimated eight first-round cause groups
-and two second-round ones.
+Twenty-five agents ran: 8 finders and 9 refuters in the first round, 4
+finders and 4 refuters in the second, one refuter per cause group, with no
+retry and no duplicate lookup. Every planned lane ran.
