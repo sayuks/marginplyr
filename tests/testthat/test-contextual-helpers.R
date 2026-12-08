@@ -1027,13 +1027,16 @@ test_that("`group_indices()` of a table the caller names runs (#1968)", {
   data <- dplyr::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   caller <- dplyr::group_by(dplyr::tibble(z = 1:3), z)
   `%>%` <- magrittr::`%>%`
+  # magrittr's pipe is the syntax under test.
+  piped <- quote(
+    max(caller %>% dplyr::group_indices()) # nolint: pipe_consistency_linter.
+  )
   result <- summarize_with_margins(
     data,
     grouped = max(dplyr::group_indices(caller)),
     ungrouped = max(dplyr::group_indices(data)),
     picked = max(dplyr::group_indices(pick(v))),
-    # magrittr's pipe is the syntax under test.
-    piped = max(caller %>% dplyr::group_indices()), # nolint: pipe_consistency_linter.
+    piped = !!piped,
     .grouping = rollup(g),
     .sort = "last"
   )
