@@ -272,9 +272,9 @@ answers whether an external system is involved at all.
 
 `R/` carries two kinds of comment, and they answer different questions.
 
-A **header** sits above a definition and documents it. An internal name has no
-roxygen, so its header is the only place its contract is written: for a
-function, what it answers and what its caller holds before calling it.
+A **header** sits above a definition. An internal name's header is where to
+write what its caller holds before calling it; a definition with no such
+precondition needs none.
 
 An **inline** comment states what only that location knows — an invariant
 established upstream and not re-checked here, an ordering constraint and what
@@ -309,8 +309,8 @@ needs and stop, and delete a claim found false rather than restate it — a
 restatement is a new claim about the same thing and the next reading has it to
 measure too, which is how a fix's prose grows past the fix. Neither reaches a
 sentence carrying what this file requires to be written down, a header's
-contract here or the reason a `# nolint` in R code names under *Linting*: that
-one is kept, and corrected where it is wrong.
+precondition here or the reason a `# nolint` in R code names under *Linting*:
+that one is kept, and corrected where it is wrong.
 
 These rules are audited by hand, as *Dependency metadata* above is. Before
 changing comment enforcement, read *Structural gates* in
