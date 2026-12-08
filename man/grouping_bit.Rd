@@ -128,6 +128,13 @@ inside an aggregate, such as \code{sum(v * grouping_bit(b))}, or inside any
 call the SQL dialect of the backend does not translate as a plain scalar,
 takes the portable \verb{UNION ALL} path, where the helper is the literal.
 
+Where a database runs \verb{GROUP BY GROUPING SETS}, a helper written as a start
+or end position of \code{substr()}, \code{substring()} or \code{stringr::str_sub()} is
+refused, because dbplyr translates those positions only from an R constant.
+Branch on the helper with \code{if_else()} or \code{case_when()} instead, with
+constant positions in each branch, as in
+\code{if_else(grouping_bit(a) == 1L, substr(x, 2L, 3L), substr(x, 1L, 3L))}.
+
 The flag or identifier is the same value on every backend, but an
 aggregate whose argument varies with rows only through a helper, such as
 \code{sum(grouping_id(a, b))}, aggregates a constant and follows its
