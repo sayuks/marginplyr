@@ -73,8 +73,7 @@ a caller who binds `n` gets their own function, exactly as under
 Arity decides `group_indices` because dplyr returns `cur_group_id()` for the
 argument-less call, while a call given a table answers about that table and
 says nothing about a branch (#1968). The registry records the condition with
-the name. A `group_indices()` on the right of a `%>%`, `%!>%` or `%T>%` is
-given the left side as its argument, so it is ordinary lookup too. A forwarded
+the name. A `group_indices()` on the right of a data pipe is given the left side as its argument, so it is ordinary lookup too. A forwarded
 `...` is a written argument, so `(function(...) group_indices(...))()` stays
 ordinary lookup and returns the branch-local id.
 
