@@ -2106,6 +2106,15 @@ known_context_constant <- function(expr, lookup) {
   NULL
 }
 
+# The helpers `is_static_name_selection()` reads by their arguments alone: each
+# selects by those and the column names.
+static_name_selection_helpers <- function() {
+  c(
+    "all_of", "any_of", "contains", "ends_with", "everything", "last_col",
+    "matches", "num_range", "starts_with"
+  )
+}
+
 # Recognizes name-only tidyselect syntax on a known schema. Tidyselect owns
 # bare helper bindings; helper arguments must be constant base expressions.
 is_static_name_selection <- function(expr, lookup) {
@@ -2150,9 +2159,7 @@ is_static_name_selection <- function(expr, lookup) {
     }, logical(1))))
   }
   helpers <- intersect(
-    names(tidyselect::vars_select_helpers),
-    c("all_of", "any_of", "contains", "ends_with", "everything", "last_col",
-      "matches", "num_range", "starts_with")
+    names(tidyselect::vars_select_helpers), static_name_selection_helpers()
   )
   if (is.null(name) || !name %in% helpers ||
         (!is.null(namespace) && !namespace %in% c("dplyr", "tidyselect"))) {

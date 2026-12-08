@@ -771,23 +771,25 @@ test_that("the nested-verb registry names every data-mask verb (#1819)", {
   }
 })
 
+# The text of each part of a help topic carrying `tag`.
+rd_section <- function(rd, tag) {
+  parts <- Filter(function(part) identical(attr(part, "Rd_tag"), tag), rd)
+  vapply(parts, function(part) paste(unlist(part), collapse = ""),
+         character(1))
+}
+
 # The written set above is this package's reading. dplyr's help pages mark an
 # argument evaluated against the verb's own input as `<data-masking>` or
 # `<tidy-select>`, so a verb the installed dplyr adds shows there first.
 test_that("each export dplyr documents as masking is registered (#1819)", {
-  section <- function(rd, tag) {
-    parts <- Filter(function(part) identical(attr(part, "Rd_tag"), tag), rd)
-    vapply(parts, function(part) paste(unlist(part), collapse = ""),
-           character(1))
-  }
   exports <- getNamespaceExports("dplyr")
   documented <- unlist(lapply(tools::Rd_db("dplyr"), function(rd) {
-    arguments <- paste(section(rd, "\\arguments"), collapse = "")
+    arguments <- paste(rd_section(rd, "\\arguments"), collapse = "")
     if (!grepl("<data-masking>|<tidy-select>", arguments)) return(NULL)
-    usage <- paste(section(rd, "\\usage"), collapse = "")
+    usage <- paste(rd_section(rd, "\\usage"), collapse = "")
     Filter(function(alias) {
       grepl(paste0("(^|[^A-Za-z0-9_.])", alias, "[(]"), usage)
-    }, intersect(section(rd, "\\alias"), exports))
+    }, intersect(rd_section(rd, "\\alias"), exports))
   }), use.names = FALSE)
   # The Contextual selections and the scoped verbs' helpers capture an
   # expression for a verb and own no input; `with_groups()` takes its verb as
@@ -847,6 +849,203 @@ test_that("each tidyr function calling a dplyr mask is classified (#1965)", {
   expect_type(imported, "character")
   expect_gt(length(imported), 0L)
   expect_length(intersect(imported, masks), 0L)
+})
+
+# Fails naming `names`, where there are any.
+expect_no_names <- function(names, problem) {
+  expect(length(names) == 0L, paste0(problem, ": ", toString(names)))
+}
+
+# The functions `package` defines and exports whose first formal is a table
+# argument's name. A re-export's environment is another namespace.
+table_functions <- function(package) {
+  ns <- asNamespace(package)
+  Filter(function(name) {
+    fn <- getExportedValue(package, name)
+    identical(environment(fn), ns) &&
+      any(names(formals(fn))[1L] %in% c(".data", ".tbl", "data", "x", "tbl"))
+  }, getNamespaceExports(package))
+}
+
+# Why each of those is in no mask registry: each class states the reason for
+# the names under it. A name no longer exported may stay.
+mask_exclusions <- function() {
+  list(
+    dplyr = list(
+      "owns no mask: vector function" = c(
+        "between", "cumall", "cumany", "cume_dist", "cummean", "dense_rank",
+        "desc", "first", "lag", "last", "lead", "min_rank", "na_if", "near",
+        "nth", "ntile", "percent_rank", "recode_values", "replace_values",
+        "replace_when", "row_number"
+      ),
+      "owns no mask: two-table verb" = c(
+        "anti_join", "auto_copy", "cross_join", "full_join", "inner_join",
+        "left_join", "nest_join", "right_join", "rows_append", "rows_delete",
+        "rows_insert", "rows_patch", "rows_update", "rows_upsert",
+        "same_src", "semi_join", "symdiff", "union_all"
+      ),
+      # The dots of `group_indices()` and `group_keys()` are defunct.
+      "owns no mask: table verb with no caller-written masked argument" = c(
+        "collapse", "collect", "compute", "explain", "group_indices",
+        "group_keys", "group_trim", "show_query"
+      ),
+      "owns no mask: accessor, constructor, validator or extension generic" = c(
+        "db_desc", "dim_desc", "dplyr_col_modify", "dplyr_reconstruct",
+        "dplyr_row_slice", "group_by_drop_default", "group_data",
+        "group_rows", "group_size", "group_vars", "grouped_df", "groups",
+        "is.grouped_df", "is.src", "is.tbl", "is_grouped_df", "n_groups",
+        "new_grouped_df", "new_rowwise_df", "src_tbls", "tbl_nongroup_vars",
+        "tbl_ptype", "tbl_vars", "validate_grouped_df", "validate_rowwise_df"
+      ),
+      "owns no mask: defunct" = c(
+        "add_count_", "add_tally_", "arrange_", "as.tbl", "count_",
+        "distinct_", "do_", "filter_", "group_by_", "group_indices_",
+        "mutate_", "mutate_each", "mutate_each_", "rename_", "select_",
+        "slice_", "src_local", "summarise_", "summarise_each",
+        "summarise_each_", "summarize_", "summarize_each", "summarize_each_",
+        "tally_", "tbl_df", "transmute_"
+      ),
+      "decided out: takes a function (#1652)" = c("group_map", "group_walk"),
+      "decided out: takes a function (#1652); a selection in its dots is
+       refused (#1984)" = c("group_modify", "with_groups")
+    ),
+    tidyr = list(
+      "owns no mask: vector function" = c("extract_numeric", "full_seq"),
+      "owns no mask: table verb with no caller-written masked argument" = c(
+        "pivot_longer_spec", "replace_na"
+      ),
+      "owns no mask: deprecated standard-evaluation variant taking strings or
+       formulas" = c(
+        "crossing_", "drop_na_", "extract_", "fill_", "gather_", "nesting_",
+        "separate_", "separate_rows_", "spread_", "unite_"
+      ),
+      "decided out: hands no dplyr data-mask verb a caller-written
+       data-masking argument (ADR 0019, #1844, #1965)" = c(
+        "build_longer_spec", "build_wider_spec", "chop", "drop_na", "extract",
+        "fill", "gather", "hoist", "nest", "nest_legacy", "pack",
+        "pivot_longer", "pivot_wider", "pivot_wider_spec", "separate",
+        "separate_longer_delim", "separate_longer_position", "separate_rows",
+        "separate_wider_delim", "separate_wider_position",
+        "separate_wider_regex", "spread", "unchop", "unite", "unnest_auto",
+        "unnest_longer", "unnest_wider", "unpack"
+      ),
+      "decided out: the input's class picks the mask, so a selection is
+       refused instead (ADR 0019, #1967)" = c(
+        "complete", "complete_", "expand", "expand_"
+      )
+    )
+  )
+}
+
+test_that("each table function dplyr and tidyr export is classified (#1964)", {
+  exclusions <- mask_exclusions()
+  for (package in names(exclusions)) {
+    registry <- paste0(package, "_mask")
+    registered <- static_spelling_names(registry)
+    excluded <- unlist(exclusions[[package]], use.names = FALSE)
+    found <- table_functions(package)
+    expect_no_names(
+      setdiff(found, c(registered, excluded)),
+      paste0("Neither in `", registry, "` nor excluded from it by class")
+    )
+    expect_no_names(
+      c(intersect(registered, excluded), excluded[duplicated(excluded)]),
+      paste0("Classified twice for `", registry, "`")
+    )
+    expect_no_names(
+      setdiff(registered, found),
+      paste0("In `", registry, "` but not enumerated")
+    )
+  }
+})
+
+# The families `selection` and `refused` are held against two readings of
+# dplyr: the help topics documenting them, and the exports whose body calls
+# one. `group_indices`, which only the second returns, is refused only with no
+# written argument (#1968).
+test_that("each dplyr selection and context function is classified (#1964)", {
+  exports <- getNamespaceExports("dplyr")
+  topics <- c("context", "across", "pick", "c_across", "deprec-context")
+  by_topic <- unlist(lapply(tools::Rd_db("dplyr"), function(rd) {
+    if (any(trimws(rd_section(rd, "\\name")) %in% topics)) {
+      intersect(rd_section(rd, "\\alias"), exports)
+    }
+  }), use.names = FALSE)
+  held <- c(
+    static_spelling_names("selection"), static_spelling_names("refused")
+  )
+  by_body <- Filter(function(name) {
+    fn <- getExportedValue("dplyr", name)
+    found <- FALSE
+    if (is.function(fn)) {
+      visit_calls(body(fn), function(expr) {
+        if (any(static_call_name(expr) %in% held)) found <<- TRUE
+      })
+    }
+    found
+  }, exports)
+  expect_no_names(
+    setdiff(c(
+      "across", "if_any", "if_all", "pick", "c_across", "cur_group",
+      "cur_group_id", "cur_group_rows", "cur_data", "cur_data_all"
+    ), by_topic),
+    "The help topics no longer return"
+  )
+  expect_no_names(
+    setdiff(c("if_any", "if_all"), by_body),
+    "The body walk no longer returns"
+  )
+  # What a summary may call freely, and why.
+  free <- c(
+    n = "counts the rows of the group a Grouping set forms",
+    cur_column = "names the column `across()` is on, whatever the Grouping set"
+  )
+  classified <- c(held, names(free))
+  found <- union(by_topic, by_body)
+  expect_no_names(
+    setdiff(found, classified),
+    "Neither `selection`, `refused` nor free for a summary to call"
+  )
+  expect_no_names(classified[duplicated(classified)], "Classified twice")
+  expect_no_names(setdiff(held, found), "Held but not enumerated")
+})
+
+# Both lists prove that a selection depends on column names alone, so a helper
+# listed in either without that property gives a wrong proof.
+test_that("each tidyselect helper is classified for name-only lists (#1964)", {
+  helpers <- names(tidyselect::vars_select_helpers)
+  lists <- list(
+    selection_leaf_helpers = list(
+      listed = selection_leaf_helpers(),
+      own_branch = character(0),
+      not_name_only = "where"
+    ),
+    static_name_selection_helpers = list(
+      listed = static_name_selection_helpers(),
+      # `is_static_name_selection()` reads it by a branch of its own.
+      own_branch = "one_of",
+      not_name_only = "where"
+    )
+  )
+  for (list_name in names(lists)) {
+    classes <- lists[[list_name]]
+    classified <- unlist(classes, use.names = FALSE)
+    expect_no_names(
+      setdiff(helpers, classified),
+      paste0(
+        "Decide whether the result depends on column names alone before ",
+        "classifying it for `", list_name, "()`"
+      )
+    )
+    expect_no_names(
+      classified[duplicated(classified)],
+      paste0("Classified twice for `", list_name, "()`")
+    )
+    expect_no_names(
+      setdiff(classes$listed, helpers),
+      paste0("`", list_name, "()` lists no tidyselect helper called")
+    )
+  }
 })
 
 # The eager pipe's infix spelling is what the registry is asked to recognise.
