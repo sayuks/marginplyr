@@ -17,13 +17,15 @@
 #
 # For a revision, `run` also keeps its result in that cache, keyed by the full
 # SHA, the probe file's content, the shard, R's version and the `MARGINPLYR_*`
-# environment, and reuses it while every package the run loaded is installed
-# at the version it ran with. A probe that depends on anything else, such as
-# the clock, defeats the cache; give BUILD as a library to run it afresh.
+# environment, and reuses it while every package on the library path is
+# installed at the version it was when the result was kept. A probe that
+# depends on anything else, such as the clock, defeats the cache; give BUILD
+# as a library to run it afresh.
 #
 # `--shard I/N` runs every N-th probe from the I-th, so N processes started
 # together split one sweep. `merge` writes their N outputs to OUT as one
-# sweep, and refuses unless they are the N shards of one probe list.
+# sweep, and refuses unless they are the N shards of one build's run of one
+# probe file.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
@@ -34,10 +36,10 @@ args <- commandArgs(trailingOnly = TRUE)
 cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
                         "regression-sweep")
 
-# The shard a `run` takes, as c(index, count); c(1, 1) without `--shard`.
+# The shard a `run` takes, as list(index, count); 1 of 1 without `--shard`.
 parse_shard <- function(rest) {
   if (length(rest) == 0L) {
-    return(c(1L, 1L))
+    return(list(index = 1L, count = 1L))
   }
   if (length(rest) != 2L || !identical(rest[[1L]], "--shard") ||
         !grepl("^[0-9]+/[0-9]+$", rest[[2L]])) {
@@ -48,7 +50,7 @@ parse_shard <- function(rest) {
   if (shard[[2L]] < 1L || shard[[1L]] < 1L || shard[[1L]] > shard[[2L]]) {
     stop("`--shard I/N` needs 1 <= I <= N.", call. = FALSE)
   }
-  shard
+  list(index = shard[[1L]], count = shard[[2L]])
 }
 
 git <- function(...) {
@@ -103,22 +105,28 @@ result_path <- function(sha, probes, shard) {
   env <- env[startsWith(names(env), "MARGINPLYR_")]
   key_file <- tempfile()
   writeLines(c(sha, unname(tools::md5sum(probes)), R.version.string,
-               paste(shard, collapse = "/"), paste0(names(env), "=", env)),
+               paste0(shard$index, "/", shard$count),
+               paste0(names(env), "=", env)),
              key_file)
   file.path(cache_root, "results",
             paste0(unname(tools::md5sum(key_file)), ".rds"))
 }
 
-# Whether every package `versions` names is installed at that version.
-same_packages <- function(versions) {
-  installed <- vapply(names(versions), function(package) {
-    tryCatch(as.character(utils::packageVersion(package)),
-             error = function(cnd) NA_character_)
-  }, character(1))
-  identical(unname(installed), unname(versions))
+# The version of every package on the library path, the first copy of each
+# as library() finds it. A probe that failed because a package was missing
+# reads differently once it is installed, so the whole table is compared.
+installed_versions <- function() {
+  table <- utils::installed.packages(lib.loc = .libPaths(),
+                                     fields = "Version")
+  table <- table[!duplicated(table[, "Package"]), , drop = FALSE]
+  versions <- table[, "Version"]
+  names(versions) <- table[, "Package"]
+  versions[order(names(versions))]
 }
 
-run_probes <- function(probes, shard) {
+# Runs shard `shard` of the probe file `probes` against the attached
+# marginplyr; `build` names that build in the output, for `merge` to compare.
+run_probes <- function(probes, shard, build) {
   options(duckdb.home = file.path(tempdir(), "duckdb"))
   Sys.setenv(LANGUAGE = "en")
   suppressMessages(library(marginplyr))
@@ -127,7 +135,11 @@ run_probes <- function(probes, shard) {
   probe_env <- new.env()
   source(probes, local = probe_env)
   all_names <- names(probe_env$probes)
-  taken <- (seq_along(all_names) - shard[[1L]]) %% shard[[2L]] == 0L
+  if (is.null(all_names) || !all(nzchar(all_names)) ||
+        anyDuplicated(all_names)) {
+    stop("Every probe needs a name of its own.", call. = FALSE)
+  }
+  taken <- (seq_along(all_names) - shard$index) %% shard$count == 0L
   outcomes <- lapply(probe_env$probes[taken], function(probe) {
     tryCatch(suppressWarnings(probe()), error = function(cnd) {
       structure(
@@ -142,7 +154,10 @@ run_probes <- function(probes, shard) {
     stop("These probes return a lazy value; collect it in the probe: ",
          paste(names(outcomes)[lazy], collapse = ", "), call. = FALSE)
   }
-  attr(outcomes, "sweep") <- list(shard = shard, probes = all_names)
+  attr(outcomes, "sweep") <- list(
+    shard = shard, probes = all_names, build = build,
+    probe_file = unname(tools::md5sum(probes))
+  )
   outcomes
 }
 
@@ -153,29 +168,31 @@ report <- function(outcomes, note = "") {
 }
 
 if (identical(args[[1L]], "run")) {
+  shard <- parse_shard(args[-(1:4)])
   build <- resolve_build(args[[2L]])
   probes <- args[[3L]]
   out <- args[[4L]]
-  shard <- parse_shard(args[-(1:4)])
   .libPaths(c(build$library, .libPaths()))
+  versions <- installed_versions()
   cached <- if (!is.null(build$sha)) result_path(build$sha, probes, shard)
-  if (!is.null(cached) && file.exists(cached)) {
-    entry <- readRDS(cached)
-    if (same_packages(entry$versions)) {
-      saveRDS(entry$outcomes, out)
-      report(entry$outcomes, " (cached)")
-      quit(save = "no")
-    }
+  # An entry a killed run left unreadable is run again.
+  entry <- if (!is.null(cached) && file.exists(cached)) {
+    tryCatch(readRDS(cached), error = function(cnd) NULL)
   }
-  outcomes <- run_probes(probes, shard)
+  if (!is.null(entry) && identical(entry$versions, versions)) {
+    saveRDS(entry$outcomes, out)
+    report(entry$outcomes, " (cached)")
+    quit(save = "no")
+  }
+  outcomes <- run_probes(probes, shard,
+                         build$sha %||% normalizePath(build$library))
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
-    loaded <- loadedNamespaces()
-    versions <- vapply(loaded, function(package) {
-      as.character(getNamespaceVersion(package))
-    }, character(1))
+    # Written whole and then moved, so a reader never sees half an entry.
     dir.create(dirname(cached), recursive = TRUE, showWarnings = FALSE)
-    saveRDS(list(outcomes = outcomes, versions = versions), cached)
+    partial <- tempfile("entry-", tmpdir = dirname(cached))
+    saveRDS(list(outcomes = outcomes, versions = versions), partial)
+    file.rename(partial, cached)
   }
   report(outcomes)
 } else if (identical(args[[1L]], "merge")) {
@@ -184,22 +201,26 @@ if (identical(args[[1L]], "run")) {
   if (length(parts) == 0L || any(vapply(info, is.null, NA))) {
     stop("`merge` takes the outputs of `run --shard`.", call. = FALSE)
   }
-  count <- info[[1L]]$shard[[2L]]
-  all_names <- info[[1L]]$probes
-  indices <- vapply(info, function(x) x$shard[[1L]], integer(1))
+  first <- info[[1L]]
+  count <- first$shard$count
+  indices <- vapply(info, function(x) x$shard$index, integer(1))
   one_sweep <- vapply(info, function(x) {
-    x$shard[[2L]] == count && identical(x$probes, all_names)
+    x$shard$count == count && identical(x$probes, first$probes) &&
+      identical(x$build, first$build) &&
+      identical(x$probe_file, first$probe_file)
   }, NA)
   if (length(parts) != count || !all(one_sweep) ||
         !setequal(indices, seq_len(count))) {
-    stop("`merge` needs the ", count, " shards of one probe list, ",
-         "each once.", call. = FALSE)
+    stop("`merge` needs the ", count, " shards of one build's run of one ",
+         "probe file, each once.", call. = FALSE)
   }
+  all_names <- first$probes
   merged <- do.call(c, lapply(parts, function(part) {
     attributes(part) <- list(names = names(part))
     part
   }))[all_names]
-  attr(merged, "sweep") <- list(shard = c(1L, 1L), probes = all_names)
+  first$shard <- list(index = 1L, count = 1L)
+  attr(merged, "sweep") <- first
   saveRDS(merged, args[[2L]])
   report(merged)
 } else if (identical(args[[1L]], "compare")) {
@@ -207,7 +228,7 @@ if (identical(args[[1L]], "run")) {
   head <- readRDS(args[[3L]])
   for (side in list(base, head)) {
     shard <- attr(side, "sweep")$shard
-    if (!is.null(shard) && shard[[2L]] > 1L) {
+    if (!is.null(shard) && shard$count > 1L) {
       stop("`compare` reads whole sweeps; `merge` the shards first.",
            call. = FALSE)
     }

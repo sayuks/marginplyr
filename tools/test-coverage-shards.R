@@ -112,6 +112,18 @@ main <- function() {
   expect(annotated$status == 1L && grepl(
     "::error file=R/gamma.R,line=5::", annotated$output, fixed = TRUE) &&
     !grepl("::error", whole$output, fixed = TRUE), annotated$output)
+  # The repeat prints the verdict from the tally on, without the commands, or
+  # the last lines of a log that has no tally.
+  log <- file.path(workspace, "verdict.log")
+  writeLines(annotated$output, log)
+  repeated <- run(c("--repeat-verdict", log))
+  shown <- verdict(annotated$output)
+  expect(repeated$status == 0L && identical(repeated$output,
+    paste(shown[!startsWith(shown, "::")], collapse = "\n")), repeated$output)
+  writeLines(c("Error: no shard results", "Execution halted"), log)
+  repeated <- run(c("--repeat-verdict", log))
+  expect(identical(repeated$output,
+    "Error: no shard results\nExecution halted"), repeated$output)
 
   shards <- file.path(workspace, "shards")
   dir.create(shards)
