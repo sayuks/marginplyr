@@ -529,6 +529,15 @@ queries. An omitted Margin dimension read inside a call the dialect does not
 translate, and any grouping column read inside `sql()`, are left to the
 database.
 
+A portable summary with a Margin dimension or a `.by` column reads its input
+through a derived table. There, SQLite, DuckDB, and PostgreSQL refuse a `sql()`
+fragment that names the source table's qualifier, as in
+`sql("SUM(sales.revenue)")`, or its row identifier, `rowid` or `ctid`. Read the
+column by its bare name instead, as in `sql("SUM(revenue)")`. For a row
+identifier, add it to the input as a column before the Margin verb, as in
+`mutate(sales, row_id = sql("rowid"))` on SQLite or DuckDB, and read `row_id`
+in the fragment.
+
 How often the portable query reads its input depends on the verb and the
 backend:
 
