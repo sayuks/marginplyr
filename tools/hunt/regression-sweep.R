@@ -130,8 +130,9 @@ installed_versions <- function() {
   versions[order(names(versions), method = "radix")]
 }
 
-# Runs shard `shard` of the probe file `probes` against the attached
-# marginplyr; `build` names that build in the output, for `merge` to compare.
+# The caller has put BUILD's library first on .libPaths(). Runs shard `shard`
+# of the probe file `probes`; `build` names that build in the output, for
+# `merge` to compare.
 run_probes <- function(probes, shard, build) {
   options(duckdb.home = file.path(tempdir(), "duckdb"))
   Sys.setenv(LANGUAGE = "en")
@@ -192,10 +193,12 @@ if (identical(args[[1L]], "run")) {
   # A library is named by its path and the build stamp of the marginplyr
   # library() will attach, read before any probe runs, so a reinstall between
   # two shards keeps them apart.
-  label <- build$sha %||% paste(
-    normalizePath(build$library),
-    utils::packageDescription("marginplyr")$Built
-  )
+  label <- if (is.null(build$sha)) {
+    paste(normalizePath(build$library),
+          utils::packageDescription("marginplyr")$Built)
+  } else {
+    build$sha
+  }
   outcomes <- run_probes(probes, shard, label)
   saveRDS(outcomes, out)
   if (!is.null(cached)) {

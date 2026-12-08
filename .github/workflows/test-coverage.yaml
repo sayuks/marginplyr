@@ -153,4 +153,3 @@ jobs:
       - name: Repeat the coverage verdict
         if: ${{ failure() && hashFiles('coverage-verdict.log') != '' }}
         run: Rscript tools/coverage-check.R --repeat-verdict coverage-verdict.log
-

@@ -59,6 +59,7 @@ fresh <- function(result) {
     fixed = TRUE), result$output)
 }
 installing <- "* installing *source* package"
+not_one_sweep <- "shards of one build's run of one probe file"
 r_cmd_install <- function(library, source) {
   expect(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "-l",
     library, source), stdout = FALSE, stderr = FALSE) == 0L,
@@ -155,18 +156,18 @@ writeLines(c("probes <- list(",
 succeeds(in_repo("run", library, reinstalling, path("r1.rds"), "--shard=1/2"))
 succeeds(in_repo("run", library, reinstalling, path("r2.rds"), "--shard=2/2"))
 refused(in_repo("merge", path("bad.rds"), path("r1.rds"), path("r2.rds")),
-  "shards of one build's run of one probe file")
+  not_one_sweep)
 
 # Shards of two revisions, or of two probe files, are not one sweep.
 second <- commit_package(3L)
 succeeds(in_repo("run", second, probes, path("other-s2.rds"), "--shard=2/2"))
 refused(in_repo("merge", path("bad.rds"), path("s1.rds"),
-  path("other-s2.rds")), "shards of one build's run of one probe file")
+  path("other-s2.rds")), not_one_sweep)
 succeeds(in_repo("run", first, edited, path("edited-s2.rds"), "--shard=2/2"))
 refused(in_repo("merge", path("bad.rds"), path("s1.rds"),
-  path("edited-s2.rds")), "shards of one build's run of one probe file")
+  path("edited-s2.rds")), not_one_sweep)
 refused(in_repo("merge", path("bad.rds"), path("s1.rds")),
-  "shards of one build's run of one probe file")
+  not_one_sweep)
 
 # compare reads whole sweeps and counts each changed value as a miss.
 refused(in_repo("compare", path("s1.rds"), path("whole.rds")),
@@ -187,6 +188,8 @@ third <- commit_package(4L)
 refused(in_repo("run", third, probes, path("bad.rds"), "--shard=3/2"),
   "needs 1 <= I <= N")
 installed <- file.path(cache, "R", "marginplyr", "regression-sweep", "lib")
+expect(dir.exists(file.path(installed, first)),
+  "The fixture does not know where revisions are installed")
 expect(!dir.exists(file.path(installed, third)),
   "A refused shard installed its revision")
 cat("Regression sweep command fixtures passed.\n")
