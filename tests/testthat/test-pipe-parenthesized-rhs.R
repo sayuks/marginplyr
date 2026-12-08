@@ -19,12 +19,14 @@ expect_pipe_value <- function(input, expr) {
   )
 }
 
-# magrittr fixes the pipes' names and their infix spellings are what is under
-# test; `v` is a column the summary's data mask resolves.
+# magrittr fixes the pipes' names and their infix spellings, `%<>%`'s assigning
+# one among them, are what is under test; `v` is a column the summary's data
+# mask resolves.
 # nolint start: object_usage_linter, pipe_consistency_linter.
 pipe_rhs_cases <- function() {
   `%>%` <- magrittr::`%>%`
   `%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
+  `%<>%` <- magrittr::`%<>%` # nolint: object_name_linter.
   list(
     literal = rlang::quo(v %>% (function(x) sum(x))),
     lambda = rlang::quo(v %>% (\(x) sum(x))),
@@ -35,7 +37,17 @@ pipe_rhs_cases <- function() {
     prefix = rlang::quo(magrittr::`%>%`(v, (function(x) sum(x)))),
     tee = rlang::quo(sum(v %T>% (function(x) invisible(x)))),
     scaled = rlang::quo(sum(v %>% (function(x) x * 2))),
-    nested = rlang::quo(sum(sapply(v, function(y) y %>% (base::sum))))
+    nested = rlang::quo(sum(sapply(v, function(y) y %>% (base::sum)))),
+    assigned_literal = rlang::quo({
+      x <- v
+      x %<>% (function(z) sum(z)) # nolint: assignment_linter.
+      x
+    }),
+    assigned_exported = rlang::quo({
+      x <- v
+      x %<>% (base::sum) # nolint: assignment_linter.
+      x
+    })
   )
 }
 # nolint end
@@ -83,7 +95,7 @@ test_that("a pipe's parenthesized function keeps its pair on dtplyr", {
   withr::local_package("magrittr")
   input <- dtplyr::lazy_dt(pipe_rhs_input())
   for (expr in pipe_rhs_cases()[
-    c("literal", "lambda", "prefix", "tee", "scaled")
+    c("literal", "lambda", "prefix", "tee", "scaled", "assigned_literal")
   ]) {
     expect_pipe_value(input, expr)
   }
