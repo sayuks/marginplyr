@@ -87,6 +87,10 @@ Keep each field under 1,500 characters; a script's output carries the rest.
 - `strongest_argument_against`: the single best argument that this is not a
   defect, even if you conclude it stands.
 - `remedy_tradeoffs`: options and what each costs; in-memory replay results.
+  The issue quotes this field, `cause_reading` and
+  `strongest_argument_against` to a reader who has the repository and not
+  your scripts: name the checkout's functions and files, and say what a script
+  of yours ran instead of naming it.
 - `side_observations`: anything else odd you saw while refuting that is not
   this candidate (one line each; do not pursue).
 - `scripts`: paths of what you ran.

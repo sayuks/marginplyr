@@ -14,6 +14,10 @@ branch_sha=$(git rev-parse HEAD)
 git merge-tree --write-tree "$base_sha" "$branch_sha"
 ```
 
+Run it on the commit the record will name. A `branch_sha` that
+`git merge-base --is-ancestor "$branch_sha" "$base_sha"` accepts holds no
+commit of the branch, and its clean merge assesses nothing.
+
 `FETCH_HEAD` is not read: every agent in the worktree writes it, so another
 agent's fetch can leave it naming a pull request instead of `main`.
 

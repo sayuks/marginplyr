@@ -53,8 +53,9 @@ the oracle its expectations come from. Count the things a lane brief names
 Size the hunt by [the budget](#budget), and split it so that each phase fits
 one usage window: finders, then verification, then a second round.
 
-Done when each lane brief names its starting point, its oracle and the notes it
-must not repeat, and the planned agent count is written.
+Done when each lane brief names its starting point, its oracle, the notes it
+must not repeat and the optional engines it may use, and `<scratch>/plan.md`
+holds each lane's model and the agent count planned for each phase.
 
 ### 4. Find
 
@@ -102,8 +103,11 @@ Done when every cause group has a verdict from the model assigned to it.
 
 ### 7. Decide and file
 
-For each surviving claim, replay it once more, read the cause code, and where
-the decision rests on a remedy, replay that remedy in memory. Then decide:
+For each surviving claim, replay it once more and read the cause code. Where
+the decision rests on a remedy, replay that remedy in memory or in a scratch
+copy, on the claim and on every test file that pins the code it changes. The
+spec's `replayed` section names the files run and what each returned, and a
+remedy that was not replayed says so there. Then decide:
 
 - a defect becomes `bug` with `ready-for-agent`;
 - a question of specification is decided here, with the decision and what it
@@ -123,7 +127,8 @@ Rscript tools/hunt/issue-body.R <scratch> <spec.md>
 it is decided.
 
 Done when every candidate is one of: filed, folded into a named issue, or
-rejected with its reason, in the ledger.
+rejected with its reason, in the ledger, and every spec whose decision rests
+on a remedy has its `replayed` section.
 
 ### 8. Second round
 
@@ -133,7 +138,9 @@ only for families that have no sweep. Steps 5 to 7 apply unchanged.
 ### 9. Record
 
 Write the dated note and its script directory under `investigation/`, following
-`investigation/README.md`; every script exits 0 from the repository root.
+`investigation/README.md`; every script exits 0 from the repository root. Read
+each count, model name and lookup result the note states from `plan.md`, a
+journal or a candidate's `## known` section as you write it.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
 Review-ready with the scope [Local checks](local-checks.md) selects, push, and
 open the pull request under [PR preparation](pr.md).
@@ -170,7 +177,13 @@ needs it.
 
 - PostgreSQL does not start inside the sandbox. The user starts a temporary
   cluster and gives the socket; an agent that uses it creates one schema named
-  `hunt_<lane>_<suffix>`, keeps every object there, and drops it.
+  `hunt_<lane>_<suffix>`, keeps every object there, and drops it. The
+  coordinator lists the schemas matching `hunt%` before reporting and drops
+  what an aborted process left.
+- The cluster's role is whatever its `initdb` named, so take the socket, the
+  port, the role and the database from the user and give them as `PGHOST`,
+  `PGPORT`, `PGUSER` and `PGDATABASE` in front of each command: a variable
+  does not outlive its Bash call.
 - An older DuckDB and the DuckDB json extension may be in the package's R cache
   directory, `tools::R_user_dir("marginplyr", "cache")`: look under
   `duckdb-2-compatibility/` and `duckdb-json/` before writing that an engine
@@ -178,6 +191,12 @@ needs it.
 - `gh issue view <n> --comments` prints nothing inside the sandbox and exits 0.
   Read an issue with `gh issue view <n> --json title,body,labels,comments`.
 - `gh` fails outside a git checkout; run it from the worktree root.
+- The main checkout's `.git/config` is read-only in a worktree's sandbox, so a
+  command that records an upstream ends with `unable to write upstream branch
+  configuration` after its other work: `git push -u` has pushed, and
+  `git switch -c <branch> origin/main` has created the branch and stayed where
+  it was. Write `git push origin <branch>` and
+  `git switch -c <branch> --no-track <ref>`.
 - A workflow agent cannot write a report file. Its structured return is its
   report; it can write scripts.
 - A long workflow result is cut in the task's output file. The whole of it is

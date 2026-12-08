@@ -61,11 +61,12 @@ an open-source R data-summary package.
 <VERSIONS: R and each dependency, as measured for this hunt.>
 
 <ENGINES: for each optional engine that answered -- an older DuckDB library,
-the DuckDB json extension, a PostgreSQL socket -- the one line that loads or
-connects to it, and the lanes that may use it. A lane using PostgreSQL
-creates one schema named `hunt_<lane>_<suffix>`, keeps every object in it,
-drops it on exit, and confirms before reporting that none of its schemas
-remains. Nobody starts, stops or reconfigures the cluster.>
+the DuckDB json extension, a PostgreSQL socket -- the one line that loads it,
+or the variables in front of a command that connect to it. A finder uses the
+engines its lane brief names. A lane using PostgreSQL creates one schema named
+`hunt_<lane>_<suffix>`, keeps every object in it, drops it on exit, and
+confirms before reporting that none of its schemas remains. Nobody starts,
+stops or reconfigures the cluster.>
 
 ## Where the contract lives
 
@@ -152,7 +153,21 @@ starts elsewhere.>
 For each candidate, write a script `S/lanes/<lane>/cand-<k>.R` that runs with
 `Rscript` from any directory in a fresh process, prints the expected value,
 the observed value and the native control's result, and exits zero (wrap an
-expected error in `tryCatch`). Then report, per candidate:
+expected error in `tryCatch`). The script moves into the repository once the
+hunt ends, so apart from its `# hunt-load` line it holds nothing of this
+session:
+
+- a PostgreSQL arm connects with `DBI::dbConnect(RPostgres::Postgres())`,
+  which reads `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE`, and runs only
+  where `nzchar(Sys.getenv("PGHOST"))`; start it as
+  `PGHOST=... PGPORT=... PGUSER=... PGDATABASE=... Rscript <script>`;
+- an older DuckDB comes from
+  `file.path(tools::R_user_dir("marginplyr", "cache"), "duckdb-2-compatibility", <version>)`,
+  and the arm prints that it did not run where that directory is absent;
+- its comments describe the call and what it shows, and the candidate number
+  and the lane stay in the report.
+
+Then report, per candidate:
 
 - `title`: one sentence naming the boundary and the effect.
 - `contract_source`: the file and heading or ADR number, with the sentence

@@ -17,8 +17,10 @@
 # listed apart, not a miss.
 #
 # `--shard=I/N` runs every N-th probe from the I-th, so N shards can run in
-# parallel; `--probes=REGEX` keeps the probes whose text matches, such as
-# `%in%` for a focused rerun.
+# parallel. Run the whole set as shards: a process prints its counts in its
+# last line, which a time limit that ends it never reaches.
+# `--probes=REGEX` keeps the probes whose text matches, such as `%in%` for a
+# focused rerun.
 args <- commandArgs(trailingOnly = TRUE)
 .libPaths(c(args[[1L]], .libPaths()))
 backend <- args[[2L]]
