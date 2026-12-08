@@ -762,11 +762,13 @@ test_that("a verb on the right of %<>% owns its arguments (#1966)", {
   })
   expect_nested_verb_value(input, prefix, 2L)
   expect_nested_verb_value(as.data.frame(input), prefix, 2L)
-  expect_nested_verb_value(input, rlang::quo({
+  replaced <- rlang::quo({
     ng <- nested_g
     ng %<>% dplyr::mutate(dplyr::across(dplyr::everything(), ~ 1))
     sum(ng == 1)
-  }), 6L)
+  })
+  expect_nested_verb_value(input, replaced, 6L)
+  expect_nested_verb_value(as.data.frame(input), replaced, 6L)
   expect_nested_verb_value(input, rlang::quo({
     ng <- nested_g
     ng %<>% summarize_with_margins(k = dplyr::n(), .grouping = NULL)
