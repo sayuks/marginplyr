@@ -13,9 +13,9 @@
 # `repro`, `expected`, `observed`, `control`, `executed`, `rendered`, each
 # replacing the candidate's own text, `argument`, `remedies`, each replacing
 # the refutation's, and `cause`, replacing the candidate's cause site and the
-# refutation's reading of it together. `environment.md` in SCRATCH is the paragraph
-# every body ends with: the pinned SHA, the versions and where the evidence is
-# recorded.
+# refutation's reading of it together. `environment.md` in SCRATCH is the
+# paragraph every body ends with: the pinned SHA, the versions and where the
+# evidence is recorded.
 #
 # Run it from the repository root. A line ending in the finder brief's
 # `# hunt-load` mark becomes `library(marginplyr)`, and the body is then read
@@ -93,8 +93,9 @@ section <- function(title, text) {
 # the repository root.
 session_lines <- function(body) {
   lines <- unlist(strsplit(body, "\n", fixed = TRUE))
-  tracked <- system2("git", c("ls-files", shQuote("*.R")), stdout = TRUE)
-  roots <- unique(sub("/.*$", "", grep("/", tracked, value = TRUE)))
+  files <- system2("git", "ls-files", stdout = TRUE)
+  tracked <- grep("[.]R$", files, value = TRUE)
+  roots <- unique(sub("/.*$", "", grep("/", files, value = TRUE)))
   named <- gsub("https?://[^ )>]+", "", lines)
   scripts <- regmatches(named, gregexpr(
     "[A-Za-z0-9_./-]+[.]R\\b(?![(])", named, perl = TRUE
