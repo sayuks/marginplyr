@@ -116,7 +116,7 @@ static_spelling_rules <- function() {
       list(
         namespaces = c("magrittr", "dplyr"),
         contextual = FALSE,
-        names = c("%>%", "%!>%", "%T>%")
+        names = c("%>%", "%!>%", "%T>%", "%<>%")
       )
     },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
