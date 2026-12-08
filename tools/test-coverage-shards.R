@@ -58,23 +58,25 @@ write_fixture <- function(root) {
 }
 
 # Each invocation gets its own RUNNER_TEMP, as each CI leg has its own runner;
-# covr would otherwise reuse the previous install and its traces.
-run <- function(args, summary = NULL) {
+# covr would otherwise reuse the previous install and its traces. GITHUB_ACTIONS
+# is set either way, so the verdict's output does not depend on where this runs.
+run <- function(args, summary = NULL, github = FALSE) {
   runner <- tempfile("runner-")
   dir.create(runner)
   on.exit(unlink(runner, recursive = TRUE), add = TRUE)
   output <- suppressWarnings(system2(rscript, c("tools/coverage-check.R", args),
     stdout = TRUE, stderr = TRUE, env = c(paste0("RUNNER_TEMP=", runner),
+      paste0("GITHUB_ACTIONS=", tolower(github)),
       if (!is.null(summary)) paste0("GITHUB_STEP_SUMMARY=", summary))))
   status <- attr(output, "status")
   list(status = if (is.null(status)) 0L else status,
     output = paste(output, collapse = "\n"))
 }
 
-in_root <- function(root, args, summary = NULL) {
+in_root <- function(root, args, summary = NULL, github = FALSE) {
   previous <- setwd(root)
   on.exit(setwd(previous), add = TRUE)
-  run(args, summary)
+  run(args, summary, github)
 }
 
 # The verdict lines a reader compares: the tally and the uncovered list.
@@ -105,6 +107,11 @@ main <- function() {
   expect(whole$status == 1L, whole$output)
   expected <- verdict(whole$output)
   expect(any(expected == "R/gamma.R:5"), whole$output)
+  # Under GitHub Actions each uncovered line is also a workflow command.
+  annotated <- in_root(root, character(), github = TRUE)
+  expect(annotated$status == 1L && grepl(
+    "::error file=R/gamma.R,line=5::", annotated$output, fixed = TRUE) &&
+    !grepl("::error", whole$output, fixed = TRUE), annotated$output)
 
   shards <- file.path(workspace, "shards")
   dir.create(shards)

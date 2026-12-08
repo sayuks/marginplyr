@@ -135,6 +135,12 @@ coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
     cat("Uncovered source lines:\n")
     write.table(missed, row.names = FALSE, col.names = FALSE, quote = FALSE,
       sep = ":")
+    # A workflow command per line, which GitHub shows on the pull request's
+    # diff and lists in the check run's annotations.
+    if (identical(Sys.getenv("GITHUB_ACTIONS"), "true")) {
+      cat(sprintf("::error file=%s,line=%d::Not covered by the test suite.\n",
+        missed$filename, as.integer(missed$line)), sep = "")
+    }
     return(1L)
   }
   cat("Strict line coverage passed.\n")

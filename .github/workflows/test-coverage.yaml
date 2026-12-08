@@ -113,10 +113,12 @@ jobs:
           path: coverage-shards
 
       - name: Test coverage
+        shell: bash
         run: >-
           Rscript tools/coverage-check.R --merge coverage-shards
           --cobertura cobertura.xml
           --durations coverage-shard-durations.tsv
+          2>&1 | tee coverage-verdict.log
 
       - uses: actions/upload-artifact@v7
         if: ${{ always() && hashFiles('coverage-shard-durations.tsv') != '' }}
@@ -143,3 +145,16 @@ jobs:
           name: coverage-report
           path: cobertura.xml
           retention-days: 7
+
+      # The upload steps above write past the verdict, so a reader of the
+      # log's tail would see them instead; this repeats it last, from the
+      # tally on, or the last lines when the merge stopped before one. The
+      # workflow commands are left out so each annotation appears once.
+      - name: Repeat the coverage verdict
+        if: ${{ failure() && hashFiles('coverage-verdict.log') != '' }}
+        run: >-
+          Rscript -e 'log <- readLines("coverage-verdict.log");
+          tally <- grep("^covr [^:]+: [0-9]+/[0-9]+ lines", log);
+          shown <- if (length(tally) > 0L) log[tally[[1L]]:length(log)] else utils::tail(log, 40L);
+          writeLines(shown[!startsWith(shown, "::")])'
+
