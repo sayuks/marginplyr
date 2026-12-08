@@ -22,6 +22,11 @@ mechanism several backends share. Every other ticket is local.
   Each runs before the lane's first change and again at the head it reports,
   and the lane commits a sweep or a probe file under `tools/hunt/` first when
   none covers the ticket.
+- Where an Acceptance item lets a change to inputs that return on `main` stand
+  once the shapes it reaches are named, name them by the rule that decides
+  them: the predicate or function whose answer differs from `main`'s, with the
+  sweep's measured families as examples. On #1947 a list of families measured
+  short in two rounds, and the review converged once the rule replaced it.
 - A reference lane runs on the strongest implementer model the run has.
 - When the local pull request's third round raises an Important finding,
   revisiting the approach, among the options *Rounds* in
