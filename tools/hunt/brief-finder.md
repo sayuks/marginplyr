@@ -61,11 +61,11 @@ an open-source R data-summary package.
 <VERSIONS: R and each dependency, as measured for this hunt.>
 
 <ENGINES: for each optional engine that answered -- an older DuckDB library,
-the DuckDB json extension, a PostgreSQL socket -- the one line that loads or
-connects to it. The lane brief names the engines its lane may use. A lane
-using PostgreSQL creates one schema named `hunt_<lane>_<suffix>`, keeps every
-object in it, drops it on exit, and confirms before reporting that none of its
-schemas remains. Nobody starts, stops or reconfigures the cluster.>
+the DuckDB json extension, a PostgreSQL socket -- the one line that loads it,
+or the variables in front of a command that connect to it. A finder uses the
+engines its lane brief names. A lane using PostgreSQL creates one schema named
+`hunt_<lane>_<suffix>`, keeps every object in it, drops it on exit, and
+confirms before reporting that none of its schemas remains. Nobody starts, stops or reconfigures the cluster.>
 
 ## Where the contract lives
 

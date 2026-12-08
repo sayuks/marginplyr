@@ -127,7 +127,8 @@ Rscript tools/hunt/issue-body.R <scratch> <spec.md>
 it is decided.
 
 Done when every candidate is one of: filed, folded into a named issue, or
-rejected with its reason, in the ledger.
+rejected with its reason, in the ledger, and every spec whose decision rests
+on a remedy has its `replayed` section.
 
 ### 8. Second round
 
@@ -139,7 +140,7 @@ only for families that have no sweep. Steps 5 to 7 apply unchanged.
 Write the dated note and its script directory under `investigation/`, following
 `investigation/README.md`; every script exits 0 from the repository root. Read
 each count, model name and lookup result the note states from `plan.md`, a
-journal or a lookup file as you write it.
+journal or a candidate's `## known` section as you write it.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
 Review-ready with the scope [Local checks](local-checks.md) selects, push, and
 open the pull request under [PR preparation](pr.md).

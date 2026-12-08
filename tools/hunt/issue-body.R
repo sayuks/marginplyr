@@ -10,17 +10,19 @@
 # `refuter` (the model), `what`, `acceptance`. Optional: `decision`,
 # `interacts`, `blocked`, `replayed` (the coordinator's replay of the remedy
 # it chose: the test files run and what each returned), and `contract`,
-# `repro`, `expected`, `observed`, `control`, `cause`, `executed`, `rendered`,
-# each replacing the candidate's own text, and `argument`, `remedies`, each
-# replacing the refutation's. `environment.md` in SCRATCH is the paragraph
+# `repro`, `expected`, `observed`, `control`, `executed`, `rendered`, each
+# replacing the candidate's own text, `argument`, `remedies`, each replacing
+# the refutation's, and `cause`, replacing the candidate's cause site and the
+# refutation's reading of it together. `environment.md` in SCRATCH is the paragraph
 # every body ends with: the pinned SHA, the versions and where the evidence is
 # recorded.
 #
-# Run it from the repository root. A body is written and then read as its
-# reader will read it, with the repository and without the session: the run
-# fails, listing each line, on a script the checkout does not hold, on a line
-# number, on the brief's `# hunt-load` mark and on a first-person `My`. Replace
-# the section that carries the line in SPEC.md and run again.
+# Run it from the repository root. The finder brief's `# hunt-load` line
+# becomes `library(marginplyr)`, and the body is then read as its reader will
+# read it, with the repository and without the session. `session_lines()`
+# holds what that reading refuses. A refused body goes to
+# SCRATCH/issues/<id>.rejected.md and the run fails, listing each line:
+# replace the section that carries it in SPEC.md and run again.
 #
 # The body goes to SCRATCH/issues/<id>.body.md and the title and labels to
 # SCRATCH/issues/<id>.meta. Another finding is written `{{<its id>}}`;
@@ -74,31 +76,34 @@ candidate <- read_sections(file.path(scratch, "cands", paste0(id, ".md")))
 refutation <- read_sections(
   file.path(scratch, "refs", paste0(id, "-refute.md"))
 )
-# The spec's text where it has one, else the candidate's.
-chosen <- function(name, field) {
-  if (is.null(spec[[name]])) candidate[[field]] else spec[[name]]
+# The spec's text where it has one, else the field of the candidate, or of
+# the refutation where `from` is that.
+chosen <- function(name, field, from = candidate) {
+  if (is.null(spec[[name]])) from[[field]] else spec[[name]]
 }
 section <- function(title, text) {
   if (!is.null(text) && nzchar(text)) c(paste("##", title), "", text, "")
 }
-# The spec's text for a field of the refutation where it has one.
-refuted <- function(name, field) {
-  if (is.null(spec[[name]])) refutation[[field]] else spec[[name]]
-}
-# The lines of `body` that only the session can read, each with its reason.
-# The working directory is the repository root, where `R/` is looked up.
+# The lines of `body` that only the session can read, each with its reason:
+# a script named outside a URL that is neither a tracked file, the base name
+# of one, nor under `investigation/`, where the hunt's own scripts land later;
+# and a line number, written `line N`, `<file>.R:N` or `#LN`. Another
+# project's file is cited by permalink. The working directory is the
+# repository root.
 session_lines <- function(body) {
   lines <- unlist(strsplit(body, "\n", fixed = TRUE))
-  held <- basename(list.files(c("R", "tests/testthat"), pattern = "[.]R$"))
-  scripts <- regmatches(lines, gregexpr("[A-Za-z0-9_./-]+[.]R\\b", lines))
+  tracked <- system2("git", c("ls-files", shQuote("*.R")), stdout = TRUE)
+  named <- gsub("https?://[^ )>]+", "", lines)
+  scripts <- regmatches(named, gregexpr(
+    "[A-Za-z0-9_./-]+[.]R\\b(?![(])", named, perl = TRUE
+  ))
   unknown <- vapply(scripts, function(names) {
-    any(!file.exists(names) & !(names %in% held))
+    any(!(names %in% c(tracked, basename(tracked))) &
+          !startsWith(names, "investigation/"))
   }, logical(1L))
   reasons <- list(
-    "a script the checkout does not hold" = unknown,
-    "a line number" = grepl("\\blines? ~?[0-9]", lines),
-    "the brief's load mark" = grepl("hunt-load", lines, fixed = TRUE),
-    "first person" = grepl("\\bMy\\b", lines)
+    "a script the checkout does not track" = unknown,
+    "a line number" = grepl("\\blines? ~?[0-9]|[.]R:[0-9]|#L[0-9]", lines)
   )
   unlist(lapply(names(reasons), function(reason) {
     found <- trimws(substr(lines[reasons[[reason]]], 1L, 160L))
@@ -123,11 +128,11 @@ body <- c(
   paste0(
     "The strongest argument that this is not a defect, from the independent ",
     "refutation (", spec$refuter, ", verdict `", refutation$verdict, "`): ",
-    refuted("argument", "strongest_argument_against")
+    chosen("argument", "strongest_argument_against", refutation)
   ), "",
   section("Decision", spec$decision),
   section("Remedies replayed in memory by the refuter",
-          refuted("remedies", "remedy_tradeoffs")),
+          chosen("remedies", "remedy_tradeoffs", refutation)),
   section("Remedy replayed by the coordinator", spec$replayed),
   section("Acceptance criteria", spec$acceptance),
   "## Backends", "",
@@ -142,12 +147,15 @@ body <- c(
 )
 # A reader has no use for the session's own paths.
 body <- gsub(scratch, "<scratch>", body, fixed = TRUE)
+body <- unlist(strsplit(body, "\n", fixed = TRUE))
+body[grepl("# hunt-load", body, fixed = TRUE)] <- "library(marginplyr)"
+found <- session_lines(body)
+if (length(found)) {
+  writeLines(body, file.path(issues, paste0(id, ".rejected.md")))
+  stop(id, " holds what only the session can read:\n",
+       paste0("  ", found, collapse = "\n"), call. = FALSE)
+}
 writeLines(body, file.path(issues, paste0(id, ".body.md")))
 writeLines(c(spec$title, spec$labels), file.path(issues, paste0(id, ".meta")))
 cat(id, ":", sum(nchar(body)), "characters |", spec$title, "|", spec$labels,
     "\n")
-found <- session_lines(body)
-if (length(found)) {
-  stop(id, " holds what only the session can read:\n",
-       paste0("  ", found, collapse = "\n"), call. = FALSE)
-}
