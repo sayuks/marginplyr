@@ -180,13 +180,22 @@ Deduplication is observable, not silent: the surviving occurrence says how many
 further grouping sets raised it, following the precedent dplyr sets when it
 aggregates warnings within one call.
 
-Only eager inputs are covered, and this is a property of the contract rather
-than an unfinished part of it. On a `dtplyr`, Arrow, or non-native SQL input,
-the branch `summarize()` builds a query without evaluating the caller's
-expression; the warning is raised later, inside the caller's own `collect()`,
-where no marginplyr frame is on the stack. There is nothing to intercept, and
-the Repeated-condition contract says so directly by answering only for what a
-Margin verb raises while it runs.
+The Repeated-condition contract answers only for what a Margin verb raises
+while it runs, and this is a property of the contract rather than an unfinished
+part of it. The backend decides when a caller's function runs, and so whether
+its warning is one of those:
+
+- A data frame runs it during the verb.
+- Arrow runs it while it translates the expression, so during the verb, as a
+  plain `dplyr::summarize()` over the same input does;
+  `test-arrow-caller-warnings.R` holds this. A function registered with
+  `arrow::register_scalar_function()` runs at the caller's `collect()` instead.
+- `dtplyr` builds a query without running it. The warning is raised only inside
+  the caller's own `collect()`, where no marginplyr frame is on the stack.
+- SQL through dbplyr never runs in R a function that dbplyr translates into an
+  SQL function call, so that function raises no R warning at all: `collect()`
+  fails where the database has no function of that name. A call dbplyr evaluates
+  in R while it translates, such as `local()`, raises during the verb.
 
 A `message()` is outside this, and is the one External condition kind left
 where it was. dplyr attaches no context to one and does not aggregate them, so

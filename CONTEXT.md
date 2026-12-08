@@ -113,8 +113,10 @@ _Avoid_: Duplicate label, ambiguous margin
 **Margin order**:
 The row order a Margin operation produces when it is asked to order its
 result. Within each fixed key, every Margin dimension contributes its
-Grouping bit before its own value, so a margin row sits with the rows it
-summarizes rather than wherever its Margin label falls among the values. Every
+Grouping bit before its own value, so, where group identity and displayed text
+coincide, a margin row sits with the rows it summarizes rather than wherever its
+Margin label falls among the values; the *Margin order* section of
+`?margin_verbs` and ADR 0018's #1922 amendment own where they differ. Every
 column in the key carries a missingness term, fixed keys included, so missing
 values come last wherever they appear. It is a property of the
 result a Margin verb returns, not of any table derived from it — except a
@@ -320,7 +322,7 @@ that identity, since it is the part that necessarily differs, and neither is a
 rewrite that differs between grouping sets because the occurrences sit in
 different ones. A Margin verb reports a Repeated
 condition once, and says how many further grouping sets raised it. It answers
-only for the occurrences raised while it runs: a lazy input evaluates the
-caller's expression when the caller later collects the result, and that is the
-collecting call's to report.
+only for the occurrences raised while it runs: what a backend raises when the
+caller later collects the result is the collecting call's to report, and ADR
+0021 records which inputs run the caller's function at which of the two.
 _Avoid_: Duplicate warning, redundant condition, repeated diagnostic
