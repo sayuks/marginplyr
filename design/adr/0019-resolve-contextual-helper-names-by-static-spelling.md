@@ -58,6 +58,8 @@ recorded with the name.
 | `grouping_id`, `grouping_bit` | Contextual helper |
 | `share_of_parent`, `share_of_total` | Contextual helper |
 | `cur_group`, `cur_group_id`, `cur_group_rows`, `cur_data`, `cur_data_all` | Contextual helper — refused |
+| `group_indices` with no written argument | Contextual helper — refused |
+| `group_indices` with any argument | ordinary lookup |
 | `across`, `if_any`, `if_all`, `pick` | Contextual helper |
 | `where` | Contextual helper |
 | `grouping_set`, `grouping_sets`, `rollup`, `cube`, `grouping_spec` | ordinary lookup; the spelling gates *evaluation only*, in a Nested specification position |
@@ -67,6 +69,14 @@ recorded with the name.
 a habit. dplyr's `n()` has real semantics that marginplyr does not rewrite, so
 a caller who binds `n` gets their own function, exactly as under
 `dplyr::summarise()`.
+
+Arity decides `group_indices` because dplyr returns `cur_group_id()` for the
+argument-less call, while a call given a table answers about that table and
+says nothing about a branch (#1968). The registry records the condition with
+the name. A `group_indices()` on the right of a `%>%`, `%!>%` or `%T>%` is
+given the left side as its argument, so it is ordinary lookup too. A forwarded
+`...` is a written argument, so `(function(...) group_indices(...))()` stays
+ordinary lookup and returns the branch-local id.
 
 The constructor row is the one entry that is not a Contextual helper and is
 still read statically. Its five spellings are the `constructor` fields of
