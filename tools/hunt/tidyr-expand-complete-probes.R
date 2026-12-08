@@ -2,10 +2,9 @@
 # underscored forms nested in a Margin summary, over a nested frame that is
 # grouped or not (#1967).
 #
-# A probe's name is `verb:input:spelling:shape:grouping`. A `native` probe is
-# plain dplyr's `summarise(.by = )` of the same expression, the reference the
-# marginplyr probe of the same verb, input, spelling and shape is read
-# against; it is the same on both builds.
+# A `native` probe is plain dplyr's `summarise(.by = )` of the same
+# expression, the reference the marginplyr probe is read against; it is the
+# same on both builds.
 suppressMessages({
   library(dplyr)
   library(tidyr)

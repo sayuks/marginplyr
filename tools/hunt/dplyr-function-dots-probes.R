@@ -2,10 +2,9 @@
 # `dplyr::group_modify()` pass on to `.f`, nested in a Margin summary, beside
 # the verbs and functions that forward dots otherwise (#1984).
 #
-# A probe's name is `form:shape:grouping`. A `native` probe is plain dplyr's
-# `summarise(.by = )` of the same expression, the reference the marginplyr
-# probe of the same form and shape is read against; it is the same on both
-# builds.
+# A `native` probe is plain dplyr's `summarise(.by = )` of the same
+# expression, the reference the marginplyr probe is read against; it is the
+# same on both builds.
 suppressMessages({
   library(dplyr)
   library(magrittr)

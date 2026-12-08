@@ -17,7 +17,6 @@ margins <- function(...) {
   as.data.frame(summarize_with_margins(d, ..., .grouping = rollup(g, h)))
 }
 
-# nolint start: pipe_consistency_linter.
 shapes <- list(
   unnest_legacy = quote(sum(tidyr::unnest_legacy(
     nested_g, k = as.integer(if_any(everything(), ~ .x == "x"))
@@ -102,7 +101,6 @@ shapes <- list(
   group_keys_dots = quote(nrow(group_keys(nested_g, g))),
   group_indices_dots = quote(sum(group_indices(nested_g, g)))
 )
-# nolint end
 
 probes <- lapply(shapes, function(shape) {
   force(shape)

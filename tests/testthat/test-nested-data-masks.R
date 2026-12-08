@@ -735,8 +735,8 @@ test_that("with_groups() keeps ordinary traversal (#1819)", {
 })
 
 # The written set of verbs that evaluate caller arguments against their own
-# input at the required dplyr version; see `dplyr_mask` in
-# `static_spelling_rules()` for what is left out and why.
+# input at the required dplyr version; see `mask_exclusions()` for what is left
+# out and why.
 test_that("the nested-verb registry names every data-mask verb (#1819)", {
   scoped <- c(
     "mutate", "transmute", "summarise", "summarize", "filter", "arrange",
