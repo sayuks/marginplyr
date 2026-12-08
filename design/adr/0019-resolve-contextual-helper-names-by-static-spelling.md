@@ -781,8 +781,12 @@ read through, in one place* was not confined to a diagnostic echo. dbplyr
 renders an infix operator as text and groups its operands only where a `(`
 node stands, so a summary on a lazy SQL input written `a - (b - c)` ran as
 `a - b - c`, and `p & (q | r)` as `p & q | r`, with no diagnostic. R
-evaluates the rebuilt tree the same either way, which is why no local,
-dtplyr or Arrow result showed it.
+computes the same value from the rebuilt tree's operands, which is why no
+local, dtplyr or Arrow result showed it. A function that reads its argument's
+text, such as `deparse(substitute())` or a constructor naming a column
+automatically, can tell the difference, and the rule below accepts that: it
+sees the staged expression, with one pair around a rebuilt call where several
+stood, and none around a rebuilt `list()` or `c()`.
 
 A call rebuilt after its head and arguments were read through a pair around
 the whole call keeps one pair around the rebuilt call, on every backend.
