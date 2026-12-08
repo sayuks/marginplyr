@@ -165,6 +165,8 @@
 #'   because a result combining several grouping sets has no single group or
 #'   data mask for them to describe. Use [grouping_bit()] or [grouping_id()]
 #'   to identify margin rows.
+#' - [dplyr::group_indices()] with no argument is `cur_group_id()` and is
+#'   refused the same way. A call given an argument is an ordinary call.
 #'
 #' @section Relationship to dplyr summaries:
 #' The `...` expressions use [dplyr::summarize()] data-masking semantics.

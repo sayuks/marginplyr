@@ -207,6 +207,8 @@ refused by name, even when you have bound one to a function of your own,
 because a result combining several grouping sets has no single group or
 data mask for them to describe. Use \code{\link[=grouping_bit]{grouping_bit()}} or \code{\link[=grouping_id]{grouping_id()}}
 to identify margin rows.
+\item \code{\link[dplyr:group_indices]{dplyr::group_indices()}} with no argument is \code{cur_group_id()} and is
+refused the same way. A call given an argument is an ordinary call.
 }
 }
 

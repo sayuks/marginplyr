@@ -2298,6 +2298,18 @@ find_summary_context_helpers <- function(expr) {
     if (!rlang::is_call(expr)) {
       return(NULL)
     }
+    # A data pipe gives its right-hand call an argument, so an `argless_only`
+    # name there is not the argument-less call (ADR 0019).
+    if (!is.null(static_spelling_name(expr, "data_pipe"))) {
+      args <- static_call_args(expr)
+      supplied <- length(args) == 2L && isTRUE(
+        static_spelling_name(args[[2L]], "refused") %in%
+          static_spelling_rule("refused")$argless_only
+      )
+      if (supplied) {
+        return(list(parts = args[1L]))
+      }
+    }
     # The arguments the mask evaluates, and the language the call evaluates. A
     # helper name the caller quoted describes no grouping this call has to
     # combine -- nothing calls it -- and refusing the call over one refused a
