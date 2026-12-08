@@ -112,6 +112,8 @@ jobs:
           pattern: coverage-shard-*
           path: coverage-shards
 
+      # An explicit `shell: bash` runs with pipefail, so the step still fails
+      # when coverage-check.R does and not only when tee does.
       - name: Test coverage
         shell: bash
         run: >-

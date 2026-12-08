@@ -19,9 +19,8 @@
 # SHA, the probe file's content, this script's content, the shard, R's version
 # and the `MARGINPLYR_*` environment, and reuses it while every package on the
 # library path is installed at the version and build it was when the result
-# was kept. A probe that
-# depends on anything else, such as the clock, defeats the cache; give BUILD
-# as a library to run it afresh.
+# was kept. A probe that depends on anything else, such as the clock, defeats
+# the cache; give BUILD as a library to run it afresh.
 #
 # `--shard=I/N` runs every N-th probe from the I-th, so N processes started
 # together split one sweep. `merge` writes their N outputs to OUT as one
@@ -38,7 +37,7 @@ cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
                         "regression-sweep")
 
 # The shard a `run` takes, as list(index, count); 1 of 1 without `--shard`.
-# The `=` form is the one the other sweeps under tools/hunt/ take.
+# The `=` form is the one `adapter-parity-sweep.R` takes.
 parse_shard <- function(rest) {
   if (length(rest) == 0L) {
     return(list(index = 1L, count = 1L))
@@ -107,7 +106,8 @@ result_path <- function(sha, probes, shard) {
   env <- env[startsWith(names(env), "MARGINPLYR_")]
   key_file <- tempfile()
   script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  script <- sub("^--file=", "", script)
+  # Rscript writes each space in the path as `~+~`.
+  script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
   writeLines(c(sha, unname(tools::md5sum(c(probes, script))),
                R.version.string,
                paste0(shard$index, "/", shard$count),
@@ -190,11 +190,13 @@ if (identical(args[[1L]], "run")) {
     quit(save = "no")
   }
   # A library is named by its path and the build stamp of the marginplyr
-  # library() will attach, so a reinstall between two shards keeps them apart.
-  outcomes <- run_probes(probes, shard, build$sha %||% paste(
+  # library() will attach, read before any probe runs, so a reinstall between
+  # two shards keeps them apart.
+  label <- build$sha %||% paste(
     normalizePath(build$library),
     utils::packageDescription("marginplyr")$Built
-  ))
+  )
+  outcomes <- run_probes(probes, shard, label)
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
     # Written whole and then moved, so a reader never sees half an entry.
