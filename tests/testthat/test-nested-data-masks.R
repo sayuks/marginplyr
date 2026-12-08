@@ -1332,6 +1332,13 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
     )))),
     rep(3L, 3L)
   )
+  # A selection written directly in the input reads the summary's data.
+  expect_identical(
+    sort(value(quote(nrow(tidyr::expand(
+      nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], g
+    ))))),
+    c(1L, 1L, 2L)
+  )
   expect_identical(
     value(quote(nrow(tidyr::expand(
       dplyr::group_by(nested_g, aa),
@@ -1420,6 +1427,10 @@ test_that("with_groups() refuses a selection passed on to .f (#1984)", {
     )),
     quote(nested_g |> with_groups(
       aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    # The pipe supplies `.data`, so the third position written is in `...`.
+    quote(nested_g %>% with_groups(
+      aa, filter, if_any(where(is.character), ~ .x == "x")
     )),
     # A `.` the caller wrote takes the input's place in the pipe.
     quote(nested_g %>% with_groups(
@@ -1566,6 +1577,18 @@ test_that("a selection .f is not passed is accepted (#1984)", {
       mutate(df, k = if_any(where(is.character), ~ .x == "x"))
     }))$k))),
     rep(1L, 3L)
+  )
+  expect_identical(
+    value(quote(nrow(nested_g %>% with_groups(
+      ., aa,
+      if (sum(if_any(where(is.numeric), ~ .x > 1)) > 1) {
+        function(df, n) head(df, n)
+      } else {
+        function(df, n) df
+      },
+      1L
+    )))),
+    c(3L, 3L, 1L)
   )
   # A formal named in full leaves the positions before it to the others.
   expect_identical(
