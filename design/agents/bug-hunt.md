@@ -190,6 +190,12 @@ needs it.
 - `gh issue view <n> --comments` prints nothing inside the sandbox and exits 0.
   Read an issue with `gh issue view <n> --json title,body,labels,comments`.
 - `gh` fails outside a git checkout; run it from the worktree root.
+- The main checkout's `.git/config` is read-only in a worktree's sandbox, so a
+  command that records an upstream ends with `unable to write upstream branch
+  configuration` after its other work: `git push -u` has pushed, and
+  `git switch -c <branch> origin/main` has created the branch and stayed where
+  it was. Write `git push origin <branch>` and
+  `git switch -c <branch> --no-track <ref>`.
 - A workflow agent cannot write a report file. Its structured return is its
   report; it can write scripts.
 - A long workflow result is cut in the task's output file. The whole of it is
