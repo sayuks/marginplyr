@@ -906,7 +906,9 @@ mask_exclusions <- function() {
         "tally_", "tbl_df", "transmute_"
       ),
       "decided out: takes a function (#1652)" = c("group_map", "group_walk"),
-      "decided out: takes a function (#1652); dots refused (#1984)" = c("group_modify", "with_groups")
+      "decided out: takes a function (#1652); dots refused (#1984)" = c(
+        "group_modify", "with_groups"
+      )
     ),
     tidyr = list(
       "owns no mask: vector function" = c("extract_numeric", "full_seq"),
