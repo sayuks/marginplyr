@@ -96,9 +96,10 @@ isolate_dtplyr_cached_inputs <- function(step) {
 # Preserve a prepared SQLite input as one relation before anchors and branches
 # reuse it. Compound operands cannot carry an outer LIMIT or ORDER BY. Keep
 # those clauses inside the rendered input, and retain its window-order metadata.
-# An input whose root is a set operation or collapsed SQL and that carries a
+# An input that `sqlite_unbound_subquery_input()` walks to a set operation,
+# collapsed SQL or raw `sql()`, and that carries a
 # Boolean-word column is bound too: SQLite renames that column inside the
-# unbound subquery, so a projection of its public name fails (#1927).
+# unbound subquery, so a projection of its public name fails (#1927, #1940).
 # The caller supplies known column names so creating the relation reads nothing
 # (ADR 0020).
 sqlite_margin_input <- function(.data, backend, data_vars) {
@@ -115,13 +116,70 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
   sql_margin_input_relation(.data, backend, data_vars)
 }
 
-# Whether `query` reads its columns from a set operation or collapsed SQL,
-# through select layers only. A join stops the walk (#1927). A raw `sql()`
-# source reports SQLite's renamed column, so a Boolean-word public name
-# reaches it through any layer above it that produces an output with that
-# name, which this walk passes through.
+# Whether `query` reads its columns from a set operation, collapsed SQL or a
+# raw `sql()` source, through select layers and the left input (`x`) of a
+# `lazy_multi_join_query` (left, inner and cross joins, folded chains
+# included) or a `lazy_semi_join_query` (semi and anti joins) (#1940). At each
+# such join:
+# - a `lazy_multi_join_query` stops the walk when its select list takes a
+#   Boolean-word column from a right input that is not a bare table, and
+#   names it there: dbplyr 2.6.0's unexported `join_can_use_star()` decides
+#   whether it writes that input's star instead. Native dbplyr fails over a
+#   named word too, so binding would only change the SQL of a call that fails
+#   either way;
+# - otherwise the walk enters the left input when that input carries a
+#   Boolean-word column;
+# - it enters when a select layer or join sits above this join and a Boolean
+#   word names an output column the join's select list takes from its left
+#   input (`vars$table == 1`, or any output column of a semi join), or renames
+#   from a right column. dbplyr folds a `rename()` or bare `mutate()` into that
+#   select list, and what sits above reads the join as a subquery;
+# - it enters when a join sits above this join and this join's output carries
+#   no Boolean-word column, so the word was made above it;
+# - it stops in every other case.
+# A join's right input and a `lazy_rf_join_query` (right and full joins) stop
+# the walk. A raw `sql()` source reports SQLite's renamed column whichever
+# layer the walk passed through produced the Boolean-word name.
 sqlite_unbound_subquery_input <- function(query) {
-  while (inherits(query, "lazy_select_query")) {
+  joined <- FALSE
+  layered <- FALSE
+  repeat {
+    if (inherits(query, c("lazy_multi_join_query", "lazy_semi_join_query"))) {
+      vars <- query$vars
+      if (inherits(query, "lazy_semi_join_query")) {
+        left_or_renamed <- vars$name
+      } else {
+        word_var <- sqlite_boolean_word(vars$var)
+        inputs <- c(list(query$x), query$joins$table)
+        for (i in unique(vars$table[vars$table != 1L & word_var])) {
+          bare <- inherits(inputs[[i]], "lazy_base_remote_query") &&
+            !inherits(inputs[[i]]$x, "sql")
+          # A copy of dbplyr 2.6.0's unexported `join_can_use_star()`.
+          at <- which(vars$table == i)
+          input_vars <- dbplyr::op_vars(inputs[[i]])
+          starred <- length(input_vars) > 1L &&
+            identical(vars$var[at], input_vars) &&
+            identical(vars$name[at], input_vars) && all(diff(at) == 1L)
+          if (!bare && !starred) {
+            return(FALSE)
+          }
+        }
+        left_or_renamed <- vars$name[vars$table == 1L | vars$name != vars$var]
+      }
+      folded_word <- (joined || layered) &&
+        length(sqlite_boolean_columns(left_or_renamed)) > 0L
+      if (length(sqlite_boolean_columns(dbplyr::op_vars(query$x))) == 0L &&
+            !folded_word &&
+            (!joined ||
+               length(sqlite_boolean_columns(dbplyr::op_vars(query))) > 0L)) {
+        return(FALSE)
+      }
+      joined <- TRUE
+    } else if (inherits(query, "lazy_select_query")) {
+      layered <- TRUE
+    } else {
+      break
+    }
     query <- query$x
   }
   inherits(query, c("lazy_union_query", "lazy_set_op_query")) ||

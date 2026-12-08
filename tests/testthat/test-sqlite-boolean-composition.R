@@ -204,6 +204,22 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
     collapse = function(t) dplyr::collapse(t),
     filtered = function(t) dplyr::filter(dplyr::union_all(t, t), v > 0L)
   )
+  # Each places the input where the walk reaches it: bare, or through select
+  # layers and the left input of joins.
+  joins <- list(
+    none = function(x, con) x,
+    left = function(x, con) dplyr::left_join(x, dplyr::tbl(con, "o"), by = "g"),
+    inner = function(x, con) {
+      dplyr::inner_join(x, dplyr::tbl(con, "o"), by = "g")
+    },
+    semi = function(x, con) dplyr::semi_join(x, dplyr::tbl(con, "o"), by = "g"),
+    anti = function(x, con) dplyr::anti_join(x, dplyr::tbl(con, "o"), by = "g"),
+    chained = function(x, con) {
+      dplyr::left_join(joins$left(x, con), dplyr::tbl(con, "o2"), by = "h")
+    },
+    filtered = function(x, con) dplyr::filter(joins$left(x, con), v > 0L),
+    mutated = function(x, con) dplyr::mutate(joins$left(x, con), u = v * 2L)
+  )
   # The collected value and the number of statements sent while collecting it.
   count_statements <- function(code) {
     count <- 0L
@@ -223,30 +239,38 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
     names(data)[4L] <- word
     DBI::dbWriteTable(con, "boolean_facts", data)
     DBI::dbWriteTable(con, "plain_facts", facts)
+    DBI::dbWriteTable(con, "o", data.frame(g = "a", w = 10L))
+    DBI::dbWriteTable(con, "o2", data.frame(h = c("x", "y"), z = 1:2))
     for (input in names(inputs)) {
-      for (plan in list(rollup(g, h), grouping_set(g, h))) {
-        for (sort in c("none", "last")) {
-          info <- paste(word, input, sort)
-          summarise <- function(table) {
-            summarize_with_margins(
-              inputs[[input]](dplyr::tbl(con, table)),
-              s = sum(v, na.rm = TRUE), .grouping = plan, .sort = sort
-            )
+      for (join in names(joins)) {
+        # Every input meets a left join; the other join shapes take one
+        # compound and one collapsed input.
+        if (!join %in% c("none", "left") &&
+              !input %in% c("union_all", "collapse")) next
+        for (plan in list(rollup(g, h), grouping_set(g, h))) {
+          for (sort in c("none", "last")) {
+            info <- paste(word, input, join, sort)
+            summarise <- function(table) {
+              summarize_with_margins(
+                joins[[join]](inputs[[input]](dplyr::tbl(con, table)), con),
+                s = sum(v, na.rm = TRUE), .grouping = plan, .sort = sort
+              )
+            }
+            plain <- summarise("plain_facts")
+            boolean <- summarise("boolean_facts")
+            expected <- dplyr::collect(plain)
+            sent <- count_statements(dplyr::collect(boolean))
+            collected <- sent$value
+            expect_identical(sent$count,
+                             count_statements(dplyr::collect(plain))$count,
+                             info = info)
+            expect_identical(names(collected), names(expected), info = info)
+            expect_equal(dplyr::arrange(collected, g, h),
+                         dplyr::arrange(expected, g, h), info = info)
+            computed <- dplyr::collect(dplyr::compute(boolean))
+            expect_equal(dplyr::arrange(computed, g, h),
+                         dplyr::arrange(expected, g, h), info = info)
           }
-          plain <- summarise("plain_facts")
-          boolean <- summarise("boolean_facts")
-          expected <- dplyr::collect(plain)
-          sent <- count_statements(dplyr::collect(boolean))
-          collected <- sent$value
-          expect_identical(sent$count,
-                           count_statements(dplyr::collect(plain))$count,
-                           info = info)
-          expect_identical(names(collected), names(expected), info = info)
-          expect_equal(dplyr::arrange(collected, g, h),
-                       dplyr::arrange(expected, g, h), info = info)
-          computed <- dplyr::collect(dplyr::compute(boolean))
-          expect_equal(dplyr::arrange(computed, g, h),
-                       dplyr::arrange(expected, g, h), info = info)
         }
       }
     }
@@ -269,24 +293,36 @@ test_that("SQLite set-operation expansions keep rows beside a Boolean word", {
   )
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  joins <- list(
+    none = function(x) x,
+    left = function(x) dplyr::left_join(x, o, by = "g"),
+    semi = function(x) dplyr::semi_join(x, o, by = "g"),
+    chained = function(x) {
+      dplyr::left_join(dplyr::left_join(x, o, by = "g"), o2, by = "h")
+    }
+  )
   boolean <- facts
   names(boolean)[4L] <- "TRUE"
   DBI::dbWriteTable(con, "boolean_facts", boolean)
   DBI::dbWriteTable(con, "plain_facts", facts)
   for (input in names(inputs)) {
-    for (sort in c("none", "last")) {
-      expand <- function(table) {
-        dplyr::collect(expand_with_margins(
-          inputs[[input]](dplyr::tbl(con, table)),
-          .grouping = rollup(g, h), .sort = sort
-        ))
+    for (join in names(joins)) {
+      for (sort in c("none", "last")) {
+        expand <- function(table) {
+          dplyr::collect(expand_with_margins(
+            joins[[join]](inputs[[input]](dplyr::tbl(con, table))),
+            .grouping = rollup(g, h), .sort = sort
+          ))
+        }
+        plain <- expand("plain_facts")
+        boolean <- expand("boolean_facts")
+        names(boolean)[names(boolean) == "TRUE"] <- "word"
+        info <- paste(input, join, sort)
+        expect_gt(nrow(plain), nrow(facts))
+        expect_equal(boolean[names(plain)], plain, info = info)
       }
-      plain <- expand("plain_facts")
-      boolean <- expand("boolean_facts")
-      names(boolean)[names(boolean) == "TRUE"] <- "word"
-      info <- paste(input, sort)
-      expect_gt(nrow(plain), nrow(facts))
-      expect_equal(boolean[names(plain)], plain, info = info)
     }
   }
 })
@@ -338,5 +374,219 @@ test_that("SQLite raw sql() keeps rows beneath a layer naming a Boolean word", {
         "marginplyr_boolean_source_2", info = info
       )
     }
+  }
+})
+
+# A layer between two joins can create the word over a Boolean-free union; the
+# outer join's left input then carries it and the inner join's does not.
+test_that("SQLite Boolean word made between joins over a union keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  summarise <- function(name) {
+    joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+    input <- dplyr::left_join(dplyr::mutate(joined, !!name := word * 2L), o2,
+                              by = "h")
+    summarize_with_margins(input, s = sum(v, na.rm = TRUE),
+                           .grouping = rollup(g, h))
+  }
+  expected <- dplyr::arrange(dplyr::collect(summarise("word2")), g, h)
+  expect_gt(nrow(expected), 3L)
+  for (word in c("TRUE", "fAlSe")) {
+    expect_equal(dplyr::arrange(dplyr::collect(summarise(word)), g, h),
+                 expected, info = word)
+  }
+})
+
+# A word a set operation on a join's right input supplies, and the join's
+# select list names, leaves the input unbound, alone or beside a word from the
+# left, directly below the summary or beneath a further join; the left-word
+# control shows the marker names a bound input.
+test_that("SQLite Boolean word from a join's right input stays unbound", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  plain <- dplyr::copy_to(con, facts, "plain_facts")
+  names(facts)[4L] <- "TRUE"
+  boolean <- dplyr::copy_to(con, facts, "boolean_facts")
+  right <- dplyr::copy_to(con, data.frame(g = "a", `TRUE` = 10L,
+                                          check.names = FALSE), "right")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  rendered <- function(input) {
+    paste(dbplyr::sql_render(summarize_with_margins(
+      input, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h)
+    )), collapse = " ")
+  }
+  right_word <- dplyr::left_join(dplyr::union_all(plain, plain),
+                                 dplyr::union_all(right, right), by = "g")
+  bare_right <- dplyr::left_join(dplyr::union_all(plain, plain), right,
+                                 by = "g")
+  nested <- dplyr::left_join(dplyr::mutate(right_word, u = v * 2L), o2,
+                             by = "h")
+  right_false <- dplyr::copy_to(con, data.frame(g = "a", fAlSe = 10L),
+                                "right_false")
+  both_words <- dplyr::left_join(
+    dplyr::union_all(boolean, boolean),
+    dplyr::union_all(right_false, right_false), by = "g"
+  )
+  folded_beside <- dplyr::mutate(dplyr::rename(right_word, fAlSe = word),
+                                 u = v * 2L)
+  word_alone <- dplyr::select(right_false, fAlSe)
+  cross_named <- dplyr::cross_join(dplyr::union_all(boolean, boolean),
+                                   dplyr::union_all(word_alone, word_alone))
+  # Every column of the right input, in its order but not adjacent in the
+  # select list, which dbplyr names one by one.
+  pair <- dplyr::copy_to(con, data.frame(k = 1L, fAlSe = 10L), "pair")
+  apart <- dplyr::select(
+    dplyr::cross_join(dplyr::union_all(boolean, boolean),
+                      dplyr::union_all(pair, pair)),
+    g, k, h, v, `TRUE`, fAlSe
+  )
+  for (input in list(right_word, bare_right, nested, both_words, folded_beside,
+                     cross_named, apart)) {
+    expect_no_match(rendered(input), "marginplyr_boolean_source_2",
+                    fixed = TRUE)
+  }
+  left_word <- dplyr::left_join(dplyr::union_all(boolean, boolean), o,
+                                by = "g")
+  expect_match(rendered(left_word), "marginplyr_boolean_source_2",
+               fixed = TRUE)
+})
+
+# A word from a right input dbplyr writes as its star, beside a left word,
+# reads no name SQLite renamed there.
+test_that("SQLite Boolean word beside a right input's star keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                      word = 4:6)
+  plain <- dplyr::copy_to(con, facts, "plain_facts")
+  names(facts)[4L] <- "TRUE"
+  boolean <- dplyr::copy_to(con, facts, "boolean_facts")
+  pair <- dplyr::copy_to(con, data.frame(k = 1L, fAlSe = 10L), "pair")
+  pair_twin <- dplyr::copy_to(con, data.frame(k = 1L, word2 = 10L),
+                              "pair_twin")
+  keyed <- dplyr::copy_to(con, data.frame(g2 = "a", fAlSe = 10L), "keyed")
+  keyed_twin <- dplyr::copy_to(con, data.frame(g2 = "a", word2 = 10L),
+                               "keyed_twin")
+  joins <- list(
+    cross = function(left, right) {
+      dplyr::cross_join(dplyr::union_all(left, left),
+                        dplyr::union_all(right, right))
+    },
+    keep = function(left, right) {
+      dplyr::left_join(dplyr::union_all(left, left),
+                       dplyr::union_all(right, right),
+                       by = dplyr::join_by(g == g2), keep = TRUE)
+    }
+  )
+  summarise <- function(input) {
+    dplyr::arrange(dplyr::collect(summarize_with_margins(
+      input, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h)
+    )), g, h)
+  }
+  expect_equal(summarise(joins$cross(boolean, pair)),
+               summarise(joins$cross(plain, pair_twin)))
+  expect_equal(summarise(joins$keep(boolean, keyed)),
+               summarise(joins$keep(plain, keyed_twin)))
+})
+
+# A `rename()` or bare `mutate()` that dbplyr folds into a join's own select
+# list makes the word from a left or a right column; a layer or a further join
+# above that join makes the join a subquery.
+test_that("SQLite Boolean word a join's select list makes keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  o <- dplyr::copy_to(con, data.frame(g = "a", w = 10L), "o")
+  o2 <- dplyr::copy_to(con, data.frame(h = c("x", "y"), z = 1:2), "o2")
+  inputs <- list(
+    above = function(name) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!name := word), u = v * 2L)
+    },
+    right = function(name) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t), o, by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!name := w), u = v * 2L)
+    },
+    semi = function(name) {
+      renamed <- dplyr::rename(dplyr::union_all(t, t), !!name := word)
+      dplyr::left_join(dplyr::semi_join(renamed, o, by = "g"), o2, by = "h")
+    }
+  )
+  for (input in names(inputs)) {
+    summarise <- function(name) {
+      dplyr::arrange(dplyr::collect(summarize_with_margins(
+        inputs[[input]](name), s = sum(v, na.rm = TRUE),
+        .grouping = rollup(g, h)
+      )), g, h)
+    }
+    expected <- summarise("word2")
+    for (word in c("TRUE", "fAlSe")) {
+      expect_equal(summarise(word), expected, info = paste(input, word))
+    }
+  }
+})
+
+# A Boolean word renamed from a bare right table's column that is itself a
+# different Boolean word, with a layer above the join.
+test_that("SQLite Boolean word renamed from another right word keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  t <- dplyr::copy_to(con, data.frame(g = c("a", "a", "b"),
+                                      h = c("x", "y", "x"), v = 1:3,
+                                      word = 4:6), "facts")
+  for (from in c("TRUE", "fAlSe", "word3")) {
+    right <- data.frame(g = "a", x = 10L)
+    names(right)[2L] <- from
+    DBI::dbWriteTable(con, paste0("right_", from), right)
+  }
+  inputs <- list(
+    left = function(from, to) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t),
+                                 dplyr::tbl(con, paste0("right_", from)),
+                                 by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    },
+    inner = function(from, to) {
+      joined <- dplyr::inner_join(dplyr::union_all(t, t),
+                                  dplyr::tbl(con, paste0("right_", from)),
+                                  by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    },
+    bare_mutate = function(from, to) {
+      joined <- dplyr::left_join(dplyr::union_all(t, t),
+                                 dplyr::tbl(con, paste0("right_", from)),
+                                 by = "g")
+      dplyr::mutate(dplyr::mutate(joined, !!to := !!rlang::sym(from)),
+                    u = v * 2L)
+    }
+  )
+  for (input in names(inputs)) {
+    summarise <- function(from, to) {
+      dplyr::arrange(dplyr::collect(summarize_with_margins(
+        inputs[[input]](from, to), s = sum(v, na.rm = TRUE),
+        .grouping = rollup(g, h)
+      )), g, h)
+    }
+    expected <- summarise("word3", "word2")
+    expect_gt(nrow(expected), 3L)
+    expect_equal(summarise("TRUE", "fAlSe"), expected, info = input)
+    expect_equal(summarise("fAlSe", "TRUE"), expected, info = input)
   }
 })

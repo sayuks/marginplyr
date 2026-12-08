@@ -1,7 +1,12 @@
 # Boolean-word aliases are not retained in SQLite subqueries or CREATE TABLE AS.
 # The caller supplies public names from a prepared live SQLite result.
 sqlite_boolean_columns <- function(names) {
-  names[sql_ascii_lower(names) %in% c("true", "false")]
+  names[sqlite_boolean_word(names)]
+}
+
+# Whether each of `names` is `TRUE` or `FALSE` in any ASCII case.
+sqlite_boolean_word <- function(names) {
+  sql_ascii_lower(names) %in% c("true", "false")
 }
 
 # Bind an executable input's known outputs by position before SQLite can

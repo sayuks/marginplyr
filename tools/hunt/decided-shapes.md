@@ -353,8 +353,8 @@ Filed, open on that date:
 - #1925 documentation: an sf geometry summary stands where sf's own
   combination puts it; the share path differs and neither is promised.
 - #1927 on SQLite a summary over a set-operation or collapsed input with an
-  unreferenced Boolean-word column fails; a union inside a join fails
-  natively too.
+  unreferenced Boolean-word column fails. #1940 extends it to such an input
+  on the left of a left, inner, cross, semi or anti join.
 - #1929 a `.grouping` selection written as a bare external vector is admitted
   to the discarded leading pass, so its error precedes typed metadata. A
   valid bare vector and `.by = dims` still resolve against types (ADR 0008,
