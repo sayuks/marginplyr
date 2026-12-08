@@ -319,40 +319,52 @@ check_summary_context_helpers <- function(dots) {
 
 # What a call of each spelling family refuses, where which data mask evaluates
 # some of its arguments depends on a value (ADR 0019, *Amendment: independent
-# data-mask ownership*). `helpers` are the selection helpers refused, and
+# data-mask ownership*). `helpers` are the selection helpers refused,
 # `searched(call, family, piped)` the arguments they are refused in, `piped`
-# saying a data pipe supplies the input. `explanation` follows the refusal's
-# opening bullets and is a template naming `verb`.
+# saying a data pipe supplies the input, and `refuse(helpers, verb)` raises
+# the refusal.
 selection_refusal_rules <- function() {
   list(
     tidyr_class_mask = list(
       helpers = c("across", "if_any", "if_all"),
-      searched = function(call, family, piped) {
-        args <- static_call_args(call)
-        if (piped) {
-          return(args)
-        }
-        name <- static_spelling_name(call, family)
-        formal <- static_spelling_rule(family)$inputs[[name]]
-        input <- input_argument_index(args, formal)
-        if (input > 0L) args[-input] else args
-      },
-      explanation = c(
-        i = paste0(
-          "Which data mask evaluates that argument depends on whether the ",
-          "input of {.fun {verb}} is grouped."
-        ),
-        i = paste0(
-          "To select from the input's columns, compute the selection with a ",
-          "dplyr verb such as {.fun dplyr::mutate} in the input argument."
-        ),
-        i = paste0(
-          "To select from the summary's data, bind the selection to a local ",
-          "variable outside the call to {.fun {verb}}."
-        )
-      )
+      searched = non_input_args,
+      refuse = refuse_class_masked_selection
     )
   )
+}
+
+# The arguments of a call of `family`, whose entry records its input formal,
+# other than the input.
+non_input_args <- function(call, family, piped) {
+  args <- static_call_args(call)
+  if (piped) {
+    return(args)
+  }
+  name <- static_spelling_name(call, family)
+  input <- input_argument_index(
+    args, static_spelling_rule(family)$inputs[[name]]
+  )
+  if (input > 0L) args[-input] else args
+}
+
+refuse_class_masked_selection <- function(helpers, verb) {
+  abort_marginplyr(c(
+    "{.fun summarize_with_margins} does not support:",
+    i = "{.fun {helpers}}.",
+    i = "Written in an argument of {.fun {verb}} other than its input.",
+    i = paste0(
+      "Which data mask evaluates that argument depends on whether the ",
+      "input of {.fun {verb}} is grouped."
+    ),
+    i = paste0(
+      "To select from the input's columns, compute the selection with a ",
+      "dplyr verb such as {.fun dplyr::mutate} in the input argument."
+    ),
+    i = paste0(
+      "To select from the summary's data, bind the selection to a local ",
+      "variable outside the call to {.fun {verb}}."
+    )
+  ))
 }
 
 # Refuses the first call in `dots` that writes a selection helper where
@@ -366,15 +378,7 @@ check_refused_mask_selections <- function(dots) {
         found$args, find_selection_helpers, helpers = rule$helpers
       )))
       if (length(helpers) > 0L) {
-        # `verb` is read from the cli templates and nowhere else, which
-        # `codetools` cannot follow into.
-        verb <- found$verb # nolint: object_usage_linter.
-        abort_marginplyr(c(
-          "{.fun summarize_with_margins} does not support:",
-          i = "{.fun {helpers}}.",
-          i = "Written in an argument of {.fun {verb}} other than its input.",
-          rule$explanation
-        ))
+        rule$refuse(helpers, found$verb)
       }
     }
   }
