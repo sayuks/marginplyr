@@ -2,7 +2,10 @@
 # `tidyr::unnest()` and `tidyr::unnest_legacy()` written inside a summary, in
 # bare, qualified, `%>%`, `%!>%` and `|>` spellings (#1965). DuckDB values are
 # sorted, because row order is not guaranteed.
-suppressMessages(library(dplyr))
+suppressMessages({
+  library(dplyr)
+  library(tidyr)
+})
 `%!>%` <- magrittr::`%!>%`
 
 d <- tibble::tibble(g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4))
