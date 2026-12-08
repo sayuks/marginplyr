@@ -683,16 +683,13 @@ owning the same arguments is read correctly too. tidyr's other verbs are not
 registered (#1844): a spelling is recognized with its namespace absent, so
 `extract`, `fill`, `expand` or `nest` written bare would claim another
 package's call and take its arguments out of the dependency walk. This ground
-governs only the verbs that fail the test above. A nested
+governs only a verb that does not do so whatever its input. A nested
 tidyr verb whose column shares an earlier summary's name is refused as a
-dependency instead, which renaming answers.
-
-A registered bare name, written with an argument beyond its input, also claims
-a same-named SQL function on a lazy input (`filter`, `unnest`; #1965).
-
-A verb taking a function, such as
+dependency instead, which renaming answers. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not one: which mask owns that
-function's body depends on its value (#1652). Recognition follows the same namespace and redundant
+function's body depends on its value (#1652). A registered bare name, written
+with an argument beyond its input, also claims a same-named SQL function on a
+lazy input (`filter`, `unnest`; #1965). Recognition follows the same namespace and redundant
 parenthesis rules as other registered spellings; it does not resolve a caller
 binding or qualify the operation's head. An unrecognized or computed operation
 head retains ordinary recursive traversal. Function literals, their defaults,

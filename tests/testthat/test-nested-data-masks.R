@@ -590,7 +590,9 @@ test_that("cur_group_id() inside prepare helpers and unnest is dplyr's", {
 })
 
 # Each of these passes its caller's arguments to a dplyr verb of its own
-# input, so a selection there reads the nested frame.
+# input, so a selection there reads the nested frame. The magrittr spelling is
+# what the registry is asked to recognise.
+# nolint start: pipe_consistency_linter.
 test_that("prepare helpers and unnest verbs own their selections (#1965)", {
   input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   nested_g <- nested_verb_frame()
@@ -630,14 +632,19 @@ test_that("prepare helpers and unnest verbs own their selections (#1965)", {
   suppressWarnings({
     expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest(
       nl, l,
-      k = as.integer(dplyr::if_any(tidyselect::where(is.character), ~ .x == "x"))
+      k = as.integer(dplyr::if_any(
+        tidyselect::where(is.character), ~ .x == "x"
+      ))
     )$k)), 2L)
     expect_nested_verb_value(input, rlang::quo(sum((nl %>% tidyr::unnest(
       l,
-      k = as.integer(dplyr::if_any(tidyselect::where(is.character), ~ .x == "x"))
+      k = as.integer(dplyr::if_any(
+        tidyselect::where(is.character), ~ .x == "x"
+      ))
     ))$k)), 2L)
   })
 })
+# nolint end
 
 # dplyr expands this `pick()` against the outer group, so there is no native
 # value to agree with; the registered verbs read their own frame.
@@ -739,7 +746,8 @@ test_that("the nested-verb registry names every data-mask verb (#1819)", {
     "add_count", "add_tally", "arrange", "count", "distinct", "do", "filter",
     "filter_out", "group_by", "group_nest", "group_split", "mutate",
     "nest_by", "pull", "reframe", "relocate", "rename", "rename_with",
-    "distinct_prepare", "group_by_prepare", "rowwise", "sample_frac", "sample_n", "select", "slice", "slice_head",
+    "distinct_prepare", "group_by_prepare", "rowwise", "sample_frac",
+    "sample_n", "select", "slice", "slice_head",
     "slice_max", "slice_min", "slice_sample", "slice_tail", "summarise",
     "summarize", "tally", "top_frac", "top_n", "transmute", "ungroup",
     paste0(rep(scoped, each = 3L), c("_all", "_at", "_if"))
@@ -835,6 +843,8 @@ test_that("each tidyr function calling a dplyr mask is classified (#1965)", {
   expect_setequal(verbs[!is.na(verbs)], static_spelling_names("tidyr_mask"))
   imported <- getNamespaceImports(ns)
   imported <- unlist(imported[names(imported) == "dplyr"], use.names = FALSE)
+  # A whole-namespace `import(dplyr)` is recorded as `TRUE`, not as names.
+  expect_type(imported, "character")
   expect_gt(length(imported), 0L)
   expect_length(intersect(imported, masks), 0L)
 })

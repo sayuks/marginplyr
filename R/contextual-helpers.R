@@ -120,8 +120,9 @@ static_spelling_rules <- function() {
       )
     },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
-    # selects, each with its input formal, as `tidyr_mask` holds tidyr's.
-    # `test-nested-data-masks.R` holds both lists against written sets.
+    # selects, each with its input formal. `test-nested-data-masks.R`'s "the
+    # nested-verb registry names every data-mask verb" holds this list and
+    # `tidyr_mask` against written sets.
     dplyr_mask = function() {
       scoped <- c(
         "mutate", "transmute", "summarise", "summarize", "filter", "arrange",
