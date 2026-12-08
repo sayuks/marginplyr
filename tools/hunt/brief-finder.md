@@ -65,7 +65,8 @@ the DuckDB json extension, a PostgreSQL socket -- the one line that loads it,
 or the variables in front of a command that connect to it. A finder uses the
 engines its lane brief names. A lane using PostgreSQL creates one schema named
 `hunt_<lane>_<suffix>`, keeps every object in it, drops it on exit, and
-confirms before reporting that none of its schemas remains. Nobody starts, stops or reconfigures the cluster.>
+confirms before reporting that none of its schemas remains. Nobody starts,
+stops or reconfigures the cluster.>
 
 ## Where the contract lives
 

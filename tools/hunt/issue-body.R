@@ -17,12 +17,13 @@
 # every body ends with: the pinned SHA, the versions and where the evidence is
 # recorded.
 #
-# Run it from the repository root. The finder brief's `# hunt-load` line
-# becomes `library(marginplyr)`, and the body is then read as its reader will
-# read it, with the repository and without the session. `session_lines()`
-# holds what that reading refuses. A refused body goes to
-# SCRATCH/issues/<id>.rejected.md and the run fails, listing each line:
-# replace the section that carries it in SPEC.md and run again.
+# Run it from the repository root. A line ending in the finder brief's
+# `# hunt-load` mark becomes `library(marginplyr)`, and the body is then read
+# as its reader will read it, with the repository and without the session.
+# `session_lines()` holds what that reading refuses. A refused body goes to
+# SCRATCH/issues/<id>.rejected.md, with no `<id>.body.md` beside it, and the
+# run fails, listing each line: replace the section that carries it in SPEC.md
+# and run again.
 #
 # The body goes to SCRATCH/issues/<id>.body.md and the title and labels to
 # SCRATCH/issues/<id>.meta. Another finding is written `{{<its id>}}`;
@@ -84,26 +85,28 @@ chosen <- function(name, field, from = candidate) {
 section <- function(title, text) {
   if (!is.null(text) && nzchar(text)) c(paste("##", title), "", text, "")
 }
-# The lines of `body` that only the session can read, each with its reason:
-# a script named outside a URL that is neither a tracked file, the base name
-# of one, nor under `investigation/`, where the hunt's own scripts land later;
-# and a line number, written `line N`, `<file>.R:N` or `#LN`. Another
-# project's file is cited by permalink. The working directory is the
-# repository root.
+# The lines of `body` that only the session can read, each with its reason,
+# URLs set aside: a script written as an absolute path, or as neither a
+# tracked file, the base name of one, nor a path under a directory of the
+# repository root, where a file the issue proposes also goes; and a line
+# number, written `line N`, `<file>.R:N` or `#LN`. The working directory is
+# the repository root.
 session_lines <- function(body) {
   lines <- unlist(strsplit(body, "\n", fixed = TRUE))
   tracked <- system2("git", c("ls-files", shQuote("*.R")), stdout = TRUE)
+  roots <- unique(sub("/.*$", "", grep("/", tracked, value = TRUE)))
   named <- gsub("https?://[^ )>]+", "", lines)
   scripts <- regmatches(named, gregexpr(
     "[A-Za-z0-9_./-]+[.]R\\b(?![(])", named, perl = TRUE
   ))
   unknown <- vapply(scripts, function(names) {
-    any(!(names %in% c(tracked, basename(tracked))) &
-          !startsWith(names, "investigation/"))
+    names <- sub("^[.]/", "", names)
+    placed <- grepl("/", names) & sub("/.*$", "", names) %in% roots
+    any(!(names %in% c(tracked, basename(tracked))) & !placed)
   }, logical(1L))
   reasons <- list(
-    "a script the checkout does not track" = unknown,
-    "a line number" = grepl("\\blines? ~?[0-9]|[.]R:[0-9]|#L[0-9]", lines)
+    "a script the checkout does not place" = unknown,
+    "a line number" = grepl("\\blines? ~?[0-9]|[.]R:[0-9]|#L[0-9]", named)
   )
   unlist(lapply(names(reasons), function(reason) {
     found <- trimws(substr(lines[reasons[[reason]]], 1L, 160L))
@@ -147,15 +150,17 @@ body <- c(
 )
 # A reader has no use for the session's own paths.
 body <- gsub(scratch, "<scratch>", body, fixed = TRUE)
-body <- unlist(strsplit(body, "\n", fixed = TRUE))
-body[grepl("# hunt-load", body, fixed = TRUE)] <- "library(marginplyr)"
+body <- gsub("(?m)^.*# hunt-load[ \t]*$", "library(marginplyr)", body,
+             perl = TRUE)
+outputs <- file.path(issues, paste0(id, c(".body.md", ".rejected.md")))
+unlink(outputs)
 found <- session_lines(body)
 if (length(found)) {
-  writeLines(body, file.path(issues, paste0(id, ".rejected.md")))
+  writeLines(body, outputs[[2L]])
   stop(id, " holds what only the session can read:\n",
        paste0("  ", found, collapse = "\n"), call. = FALSE)
 }
-writeLines(body, file.path(issues, paste0(id, ".body.md")))
+writeLines(body, outputs[[1L]])
 writeLines(c(spec$title, spec$labels), file.path(issues, paste0(id, ".meta")))
 cat(id, ":", sum(nchar(body)), "characters |", spec$title, "|", spec$labels,
     "\n")
