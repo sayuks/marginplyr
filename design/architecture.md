@@ -551,11 +551,13 @@ isolated lazy-query node, and renders that node for confirmed native dialects.
 It receives the compiled plan and executor-prepared inputs; it does not
 prepare, validate, or finalize a Margin operation.
 
-It owes a Condition context too, over the one condition it can raise while the
-verb runs: an error dbplyr raises translating the caller's rewritten summary
-expressions. It restates that error's argument and its blamed call, and needs
-no third part, because it groups by the caller's own columns. See
-[ADR 0022](adr/0022-quote-the-callers-own-spelling-in-a-condition-context.md).
+It owes a Condition context too, over the condition raised while the verb runs
+that quotes the rewritten expression: an error dbplyr raises translating the
+caller's rewritten summary expressions. It restates that error's argument and
+its blamed call, and needs no third part, because it groups by the caller's own
+columns. See
+[ADR 0022](adr/0022-quote-the-callers-own-spelling-in-a-condition-context.md),
+whose *Scope* is why that error is all it restates.
 
 ### Portable adapter (`R/grouping-adapter-union.R`)
 

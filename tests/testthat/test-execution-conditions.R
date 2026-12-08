@@ -1057,11 +1057,10 @@ test_that("a Package condition raised while branches run is untouched", {
 })
 
 # The non-goal, pinned so that a later reader does not read it as this bug
-# unfixed. A lazy input's branch `summarize()` builds a query without
-# evaluating the caller's expression, so the warning is raised inside the
-# caller's own `collect()` with no marginplyr frame on the stack to intercept
-# it -- and CONTEXT.md's *Repeated condition* says so: a verb answers only for
-# the occurrences raised while it runs.
+# unfixed. The branch `summarize()` over this `dtplyr` input builds a query
+# without running it, so the warning is raised inside the caller's own
+# `collect()`, which the verb does not answer for: CONTEXT.md's *Repeated
+# condition*, and ADR 0021 for when each input runs the caller's function.
 test_that("a lazy input leaves its execution warnings to the caller", {
   skip_if_suggest_absent("dtplyr")
 
