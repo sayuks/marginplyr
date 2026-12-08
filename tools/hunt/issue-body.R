@@ -8,10 +8,19 @@
 # SPEC.md holds `## name` sections. Required: `id` (the candidate's, as in
 # SCRATCH/cands/<id>.md and SCRATCH/refs/<id>-refute.md), `title`, `labels`,
 # `refuter` (the model), `what`, `acceptance`. Optional: `decision`,
-# `interacts`, `blocked`, and `contract`, `repro`, `expected`, `observed`,
-# `control`, `cause`, `executed`, `rendered`, each replacing the candidate's
-# own text. `environment.md` in SCRATCH is the paragraph every body ends with:
-# the pinned SHA, the versions and where the evidence is recorded.
+# `interacts`, `blocked`, `replayed` (the coordinator's replay of the remedy
+# it chose: the test files run and what each returned), and `contract`,
+# `repro`, `expected`, `observed`, `control`, `cause`, `executed`, `rendered`,
+# each replacing the candidate's own text, and `argument`, `remedies`, each
+# replacing the refutation's. `environment.md` in SCRATCH is the paragraph
+# every body ends with: the pinned SHA, the versions and where the evidence is
+# recorded.
+#
+# Run it from the repository root. A body is written and then read as its
+# reader will read it, with the repository and without the session: the run
+# fails, listing each line, on a script the checkout does not hold, on a line
+# number, on the brief's `# hunt-load` mark and on a first-person `My`. Replace
+# the section that carries the line in SPEC.md and run again.
 #
 # The body goes to SCRATCH/issues/<id>.body.md and the title and labels to
 # SCRATCH/issues/<id>.meta. Another finding is written `{{<its id>}}`;
@@ -19,6 +28,9 @@
 # bodies gives it (two tab-separated columns, id and number) and stops on one
 # left over. glue's own `{{` is left alone: only a listed id is a reference.
 args <- commandArgs(trailingOnly = TRUE)
+if (!file.exists("DESCRIPTION")) {
+  stop("Run tools/hunt/issue-body.R from the repository root.", call. = FALSE)
+}
 scratch <- args[[1L]]
 issues <- file.path(scratch, "issues")
 dir.create(issues, showWarnings = FALSE)
@@ -69,6 +81,30 @@ chosen <- function(name, field) {
 section <- function(title, text) {
   if (!is.null(text) && nzchar(text)) c(paste("##", title), "", text, "")
 }
+# The spec's text for a field of the refutation where it has one.
+refuted <- function(name, field) {
+  if (is.null(spec[[name]])) refutation[[field]] else spec[[name]]
+}
+# The lines of `body` that only the session can read, each with its reason.
+# The working directory is the repository root, where `R/` is looked up.
+session_lines <- function(body) {
+  lines <- unlist(strsplit(body, "\n", fixed = TRUE))
+  held <- basename(list.files(c("R", "tests/testthat"), pattern = "[.]R$"))
+  scripts <- regmatches(lines, gregexpr("[A-Za-z0-9_./-]+[.]R\\b", lines))
+  unknown <- vapply(scripts, function(names) {
+    any(!file.exists(names) & !(names %in% held))
+  }, logical(1L))
+  reasons <- list(
+    "a script the checkout does not hold" = unknown,
+    "a line number" = grepl("\\blines? ~?[0-9]", lines),
+    "the brief's load mark" = grepl("hunt-load", lines, fixed = TRUE),
+    "first person" = grepl("\\bMy\\b", lines)
+  )
+  unlist(lapply(names(reasons), function(reason) {
+    found <- trimws(substr(lines[reasons[[reason]]], 1L, 160L))
+    sprintf("%s: %s", rep(reason, length(found)), found)
+  }))
+}
 body <- c(
   section("What to build", spec$what),
   "## Contract and minimal reproduction", "",
@@ -87,11 +123,12 @@ body <- c(
   paste0(
     "The strongest argument that this is not a defect, from the independent ",
     "refutation (", spec$refuter, ", verdict `", refutation$verdict, "`): ",
-    refutation$strongest_argument_against
+    refuted("argument", "strongest_argument_against")
   ), "",
   section("Decision", spec$decision),
   section("Remedies replayed in memory by the refuter",
-          refutation$remedy_tradeoffs),
+          refuted("remedies", "remedy_tradeoffs")),
+  section("Remedy replayed by the coordinator", spec$replayed),
   section("Acceptance criteria", spec$acceptance),
   "## Backends", "",
   paste("Executed:", chosen("executed", "executed_backends")), "",
@@ -109,3 +146,8 @@ writeLines(body, file.path(issues, paste0(id, ".body.md")))
 writeLines(c(spec$title, spec$labels), file.path(issues, paste0(id, ".meta")))
 cat(id, ":", sum(nchar(body)), "characters |", spec$title, "|", spec$labels,
     "\n")
+found <- session_lines(body)
+if (length(found)) {
+  stop(id, " holds what only the session can read:\n",
+       paste0("  ", found, collapse = "\n"), call. = FALSE)
+}
