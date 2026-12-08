@@ -906,21 +906,18 @@ mask_exclusions <- function() {
         "tally_", "tbl_df", "transmute_"
       ),
       "decided out: takes a function (#1652)" = c("group_map", "group_walk"),
-      "decided out: takes a function (#1652); a selection in its dots is
-       refused (#1984)" = c("group_modify", "with_groups")
+      "decided out: takes a function (#1652); dots refused (#1984)" = c("group_modify", "with_groups")
     ),
     tidyr = list(
       "owns no mask: vector function" = c("extract_numeric", "full_seq"),
       "owns no mask: table verb with no caller-written masked argument" = c(
         "pivot_longer_spec", "replace_na"
       ),
-      "owns no mask: deprecated standard-evaluation variant taking strings or
-       formulas" = c(
+      "owns no mask: deprecated variant taking strings or formulas" = c(
         "crossing_", "drop_na_", "extract_", "fill_", "gather_", "nesting_",
         "separate_", "separate_rows_", "spread_", "unite_"
       ),
-      "decided out: hands no dplyr data-mask verb a caller-written
-       data-masking argument (ADR 0019, #1844, #1965)" = c(
+      "decided out: masks nothing in dplyr (ADR 0019, #1844, #1965)" = c(
         "build_longer_spec", "build_wider_spec", "chop", "drop_na", "extract",
         "fill", "gather", "hoist", "nest", "nest_legacy", "pack",
         "pivot_longer", "pivot_wider", "pivot_wider_spec", "separate",
@@ -929,8 +926,7 @@ mask_exclusions <- function() {
         "separate_wider_regex", "spread", "unchop", "unite", "unnest_auto",
         "unnest_longer", "unnest_wider", "unpack"
       ),
-      "decided out: the input's class picks the mask, so a selection is
-       refused instead (ADR 0019, #1967)" = c(
+      "decided out: class-dependent mask, refused (ADR 0019, #1967)" = c(
         "complete", "complete_", "expand", "expand_"
       )
     )
@@ -1008,6 +1004,9 @@ test_that("each dplyr selection and context function is classified (#1964)", {
   )
   expect_no_names(classified[duplicated(classified)], "Classified twice")
   expect_no_names(setdiff(held, found), "Held but not enumerated")
+  expect_true(
+    "group_indices" %in% static_spelling_rule("refused")$argless_only
+  )
 })
 
 # Both lists prove that a selection depends on column names alone, so a helper
