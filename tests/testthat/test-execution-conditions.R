@@ -865,11 +865,11 @@ test_that("a branch error quotes the caller's own spelling", {
   expect_s3_class(error$parent, "condition")
 })
 
-# The one condition the native adapter raises while the verb runs, and the
-# only part of ADR 0022 that reaches it: an error dbplyr raises translating the
-# rewritten expression. Both directions are asserted, because a restoration
-# that quietly stopped happening reads exactly like a package whose contexts
-# were all still faithful.
+# The condition the native adapter raises while the verb runs that quotes the
+# rewrite, and the only part of ADR 0022 that reaches that adapter: an error
+# dbplyr raises translating the rewritten expression. Both directions are
+# asserted, because a restoration that quietly stopped happening reads exactly
+# like a package whose contexts were all still faithful.
 test_that("a native translation error quotes the caller's own spelling", {
   error <- expect_error(native_translation_failure())
 
