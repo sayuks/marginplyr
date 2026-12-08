@@ -681,10 +681,19 @@ The registry records these ordinary operation spellings, their namespaces,
 and their input formal. It covers every exported dplyr verb that evaluates
 caller-written arguments against its own input, as a data mask or a tidyselect
 selection, at the dplyr version `DESCRIPTION` requires, superseded verbs
-included, and tidyr's `uncount()` (#1819). tidyr's other verbs are not
+included (#1819).
+
+It covers a tidyr verb that hands a caller-written data-masking argument to a
+dplyr data-mask verb whatever its input: `uncount()`, `unnest()` and
+`unnest_legacy()` (#1819, #1965). A selection helper there reads the nested
+frame, so leaving such a verb unregistered returns a wrong value, and
+registration, which makes a verb own its arguments for every input, matches
+what it does. A same-named export of another package that is a data-frame verb
+owning the same arguments is read correctly too. tidyr's other verbs are not
 registered (#1844): a spelling is recognized with its namespace absent, so
 `extract`, `fill`, `expand` or `nest` written bare would claim another
-package's call and take its arguments out of the dependency walk. A nested
+package's call and take its arguments out of the dependency walk. This ground
+governs only a verb that does not do so whatever its input. A nested
 tidyr verb whose column shares an earlier summary's name is refused as a
 dependency instead, which renaming answers; for `expand()` and `complete()`
 the refusal also covers a selection in their arguments. Those two are left
@@ -696,7 +705,9 @@ the input, underscored forms included, are refused instead (#1967). That
 refusal is not a registration: it owns no argument, so the dependency walk
 the clash ground protects is unchanged. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not registered: which mask owns that
-function's body depends on its value (#1652). Recognition follows the same
+function's body depends on its value (#1652). A registered bare name, written
+with an argument beyond its input, also claims a same-named SQL function on a
+lazy input (`filter`, `unnest`; #1965). Recognition follows the same
 namespace and redundant parenthesis rules as other registered spellings; it
 does not resolve a caller binding or qualify the operation's head. An
 unrecognized or computed operation

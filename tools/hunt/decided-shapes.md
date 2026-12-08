@@ -152,12 +152,12 @@ Second round, repaired by PR #1838:
   for a hunt. Still admitted by ADR 0020: a statement naming no relation and
   no call head, for which no catalog is read, and a name reached only from
   syntax the forms do not hold.
-- #1844 (`wontfix`): a nested tidyr verb other than `uncount()` is read as
-  ordinary code, so a column of the nested frame that shares an earlier
-  summary's name is refused as a dependency. Registering tidyr's bare names
-  would claim other packages' calls. `expand()` and `complete()` refuse a
-  selection in their arguments (#1967) rather than evaluating it against the
-  outer summary.
+- #1844 (`wontfix`): a nested tidyr verb other than `uncount()`, `unnest()` and
+  `unnest_legacy()` (#1965) is read as ordinary code, so a column of the nested
+  frame that shares an earlier summary's name is refused as a dependency.
+  Registering tidyr's other bare names would claim other packages' calls.
+  `expand()` and `complete()` refuse a selection in their arguments (#1967)
+  rather than evaluating it against the outer summary.
 - #1845: the share dependency walk knows callees by name and the set is open
   (`cli::format_error("{sh}")`, `tibble::tibble_("sum(sh)")`,
   `glue::identity_transformer()`, `purrr::invoke_map()` on that date). One
