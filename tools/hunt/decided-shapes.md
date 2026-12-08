@@ -373,3 +373,61 @@ Decided and closed as not planned:
 Rejected, so not findings: on DuckDB `SET default_order = 'desc'` reversing a
 Margin order (ADR 0018: `.sort` inherits `arrange()`'s contract, and native
 `arrange()` of the documented key flips alike).
+
+## The hunt of 2026-12-08
+
+Filed, open on that date:
+
+- #1969 is the rule for a held grouping key read outside an aggregate where
+  the backend is not SQL: refused. dtplyr checks a key-reading summary for one
+  value per group (duplicated rows before); Arrow gives `.data[[k]]` what the
+  bare name gets (`NA` before). With #1930 for SQL the family has two outcomes
+  and no third, so one more spelling of the read is one of these two, and
+  `tools/hunt/adapter-parity-sweep.R` holds the SQL side. The cost is decided:
+  a key-reading summary on dtplyr leaves GForce.
+- #1970 on SQL the pair around a parenthesized qualified call head,
+  `(base::as.integer)(2.7)`, is kept, as #1826 kept a pipe's right-hand side.
+  Decided with it: `(base::sum)(v)` on SQL and `(dplyr::n)()` on SQL and
+  dtplyr are refused as native refuses them. The `.fns` position keeps
+  dropping the pair (#1602, #1613).
+- #1971 on SQLite a `sql()` fragment holding a Boolean-word column's name as a
+  token outside a single-quoted literal is refused where the input has such a
+  column outside the grouping columns; the package does not rewrite caller
+  SQL. A fragment using the Boolean literal itself on such an input is
+  refused too.
+- #1972 an unnamed, rewritten argument of a recognized frame constructor
+  (`tibble::tibble()`, `data.frame()`, and the same functions as
+  `dplyr::tibble()`, `dplyr::data_frame()`) is named from the caller's
+  spelling; `pick()` is left alone and a frame-valued inner argument keeps
+  unpacking.
+- #1973 a Grouping helper as the subject of `case_match()` on SQL is
+  parenthesised at that position only; a literal subject the caller wrote
+  stays refused.
+- #1974 on dtplyr a nested independent mask whose input reads the enclosing
+  `pick()` is not shielded; every other nested mask keeps the shield (#1819).
+- #1976 a `sql()` fragment holding `OVER` as a token outside a single-quoted
+  literal takes the portable adapter, so a caller's window runs per grain on
+  both adapters. Decided with it: a caller-written `PARTITION BY GROUPING(g)`
+  becomes the database's error.
+- #1975 documentation: ADR 0019's "R evaluates the rebuilt tree the same
+  either way" holds for the value and not for a function reading its
+  argument's text. #1977 documentation: on the portable query a `sql()`
+  fragment cannot name the table qualifier or the row identifier (`rowid`,
+  `ctid`). #1978 documentation: a helper in an argument dbplyr requires as an
+  R constant (`start` and `stop` of `substr()`, `substring()`, `str_sub()`)
+  is refused on native grouping sets.
+
+Rejected, so not findings:
+
+- On PostgreSQL `grouping_id(a, b) / 2L` is 0.5 on the native path and 0 on
+  the portable one: ADR 0033 lets a helper's type differ by path, and
+  `?grouping_bit` leaves the arithmetic around it to the backend.
+- A function that reads its argument's text (`deparse(substitute())`, a
+  constructor's automatic name, `stopifnot()`'s message, a stored formula)
+  sees the staged expression: one pair where the caller wrote several, none
+  around a `list()` or `c()`, the generated tree for `across()`. ADR 0019
+  decides the pairs and #1975 writes the consequence down.
+- `tibble::tibble_row()`, `tibble::lst()`, `cbind()`, `identity(tibble(...))`
+  and a caller's own wrapper name an unnamed rewritten argument from the
+  staged expression. They are that same open class; #1972 covers the
+  registered constructors only.
