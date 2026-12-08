@@ -68,21 +68,23 @@ fill <- function(call, input, shape) {
 }
 
 # The value of one summary of `expr` over `data`, by marginplyr or by dplyr.
-# `expr` is evaluated from the global environment, where the fixtures are.
+# `expr` is evaluated from the environment this file is sourced into, where
+# the fixtures are.
+fixtures <- environment()
 margin_value <- function(expr, by, data = d) {
   eval(rlang::expr(
     marginplyr::summarize_with_margins(
       !!data, n = !!expr,
       .grouping = marginplyr::rollup(!!!rlang::syms(by)), .sort = "last"
     )
-  ), globalenv()) |>
+  ), fixtures) |>
     collect() |>
     pull(n)
 }
 native_value <- function(expr, by) {
   eval(rlang::expr(
     summarise(d, n = !!expr, .by = !!rlang::call2("c", !!!rlang::syms(by)))
-  ), globalenv())$n
+  ), fixtures)$n
 }
 
 # A probe evaluates its arguments when it runs, after the loops have moved on,
