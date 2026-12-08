@@ -969,7 +969,10 @@ test_that("a refused spelling is found wherever the summary evaluates it", {
     function(call) rlang::expr(eval(quote(!!call))),
     function(call) rlang::expr(if (FALSE) !!call else 0L),
     function(call) rlang::expr(across(v, ~ !!call)),
-    function(call) rlang::expr(x %>% f(!!call))
+    # magrittr's pipe is the syntax under test.
+    function(call) {
+      rlang::expr(x %>% f(!!call)) # nolint: pipe_consistency_linter.
+    }
   )
   for (name in static_spelling_names("refused")) {
     for (shape in shapes) {
@@ -1029,7 +1032,8 @@ test_that("`group_indices()` of a table the caller names runs (#1968)", {
     grouped = max(dplyr::group_indices(caller)),
     ungrouped = max(dplyr::group_indices(data)),
     picked = max(dplyr::group_indices(pick(v))),
-    piped = max(caller %>% dplyr::group_indices()),
+    # magrittr's pipe is the syntax under test.
+    piped = max(caller %>% dplyr::group_indices()), # nolint: pipe_consistency_linter.
     .grouping = rollup(g),
     .sort = "last"
   )
