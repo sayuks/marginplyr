@@ -436,6 +436,16 @@ check_refused_mask_selections <- function(dots) {
   invisible(NULL)
 }
 
+# The right-hand side of `expr` where `expr` is a registered data pipe and that
+# side is a call, and `NULL` otherwise.
+data_piped_call <- function(expr) {
+  if (!is.null(static_spelling_name(expr, "data_pipe")) &&
+        length(static_call_args(expr)) == 2L &&
+        rlang::is_call(static_call_args(expr)[[2L]])) {
+    static_call_args(expr)[[2L]]
+  }
+}
+
 # Every call in `expr` that a rule in `rules` applies to, each as its family,
 # verb name, and the arguments to search. A call a data pipe supplies is read
 # once, as piped.
@@ -444,9 +454,11 @@ find_refusing_calls <- function(expr, rules) {
     if (!rlang::is_call(expr)) {
       return(NULL)
     }
-    piped <- !is.null(static_spelling_name(expr, "data_pipe")) &&
-      length(static_call_args(expr)) == 2L
-    call <- if (piped) static_call_args(expr)[[2L]] else expr
+    call <- data_piped_call(expr)
+    piped <- !is.null(call)
+    if (!piped) {
+      call <- expr
+    }
     for (family in names(rules)) {
       verb <- static_spelling_name(call, family)
       if (!is.null(verb)) {
@@ -2358,15 +2370,12 @@ find_summary_context_helpers <- function(expr) {
     }
     # A data pipe gives its right-hand call an argument, so an `argless_only`
     # name there is not the argument-less call (ADR 0019).
-    if (!is.null(static_spelling_name(expr, "data_pipe"))) {
-      args <- static_call_args(expr)
-      supplied <- length(args) == 2L && isTRUE(
-        static_spelling_name(args[[2L]], "refused") %in%
-          static_spelling_rule("refused")$argless_only
-      )
-      if (supplied) {
-        return(list(parts = args[1L]))
-      }
+    supplied <- isTRUE(
+      static_spelling_name(data_piped_call(expr), "refused") %in%
+        static_spelling_rule("refused")$argless_only
+    )
+    if (supplied) {
+      return(list(parts = static_call_args(expr)[1L]))
     }
     # The arguments the mask evaluates, and the language the call evaluates. A
     # helper name the caller quoted describes no grouping this call has to

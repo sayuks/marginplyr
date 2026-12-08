@@ -1592,6 +1592,14 @@ test_that("a selection .f is not passed is accepted (#1984)", {
     })),
     c(1L, 1L, 2L)
   )
+  # A pipe whose right-hand side is empty keeps magrittr's own error.
+  for (pipe in list(quote(magrittr::`%>%`), quote(magrittr::`%<>%`))) {
+    empty_rhs <- call(
+      "nrow", rlang::call2(pipe, quote(nested_g), rlang::missing_arg())
+    )
+    failed <- expect_error(value(empty_rhs))
+    expect_false(inherits(failed, "missingArgError"))
+  }
 })
 # nolint end
 
