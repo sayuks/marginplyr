@@ -1231,6 +1231,11 @@ test_that("with_groups() refuses a selection passed on to .f (#1984)", {
     )),
     quote(with_groups(
       nested_g, aa, filter, if_any(where(is.character), ~ .x == "x")
+    )),
+    # Formals named in part take no position, so the selection reaches `...`.
+    quote(with_groups(
+      .d = nested_g, .g = aa, filter,
+      if_any(where(is.character), ~ .x == "x")
     ))
   )) {
     expect_selection_refused(input, call("nrow", expr), "if_any")
@@ -1298,7 +1303,6 @@ test_that("group_modify() refuses a selection passed on to .f (#1984)", {
     expect_selection_refused(input, call("nrow", expr), "if_any")
   }
 })
-# nolint end
 
 test_that("a selection .f is not passed is accepted (#1984)", {
   withr::local_package("dplyr")
@@ -1363,7 +1367,7 @@ test_that("a selection .f is not passed is accepted (#1984)", {
     }))$k))),
     rep(1L, 3L)
   )
-  # A formal named in part is matched to it.
+  # A formal named in full leaves the positions before it to the others.
   expect_identical(
     value(quote(sum(with_groups(
       nested_g, aa, .f = function(df) {
@@ -1389,6 +1393,7 @@ test_that("a selection .f is not passed is accepted (#1984)", {
     c(1L, 1L, 2L)
   )
 })
+# nolint end
 
 test_that("with_groups() refuses a selection on a dtplyr input (#1984)", {
   skip_if_suggest_absent("dtplyr")

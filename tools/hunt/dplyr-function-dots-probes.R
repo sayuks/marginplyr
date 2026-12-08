@@ -263,15 +263,16 @@ local({
   }))
 })
 
-# Lazy inputs: the issue's shape and the two rewrites.
+# Lazy inputs: the issue's shape, on its data, and the two rewrites.
+lazy_d <- d[c("g", "v")]
 lazy <- list(
-  dtplyr = function() dtplyr::lazy_dt(d),
+  dtplyr = function() dtplyr::lazy_dt(lazy_d),
   duckdb = function() {
     con <- DBI::dbConnect(duckdb::duckdb())
-    DBI::dbWriteTable(con, "d", d)
+    DBI::dbWriteTable(con, "d", lazy_d)
     tbl(con, "d")
   },
-  arrow = function() arrow::arrow_table(d)
+  arrow = function() arrow::arrow_table(lazy_d)
 )
 lazy_shapes <- list(
   issue = quote(sum(with_groups(

@@ -712,11 +712,9 @@ there are refused instead (#1984); `group_map()` and `group_walk()` force
 theirs in the enclosing summary and keep ordinary traversal. A registered bare
 name, written with an argument beyond its input, also claims a same-named SQL
 function on a lazy input (`filter`, `unnest`; #1965). Recognition follows the
-same
-namespace and redundant parenthesis rules as other registered spellings; it
-does not resolve a caller binding or qualify the operation's head. An
-unrecognized or computed operation
-head retains ordinary recursive traversal. Function literals, their defaults,
+same namespace and redundant parenthesis rules as other registered spellings;
+it does not resolve a caller binding or qualify the operation's head. An
+unrecognized or computed operation head retains ordinary recursive traversal. Function literals, their defaults,
 and visibly evaluated language retain the traversal established above.
 
 For a `%>%` pipe, magrittr's eager `%!>%`, its tee `%T>%` or its assignment
