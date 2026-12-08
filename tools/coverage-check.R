@@ -6,13 +6,14 @@
 # test file's duration; a merge of every shard's result reports all of those
 # durations and reaches the verdict the unsharded run would; its durations
 # output is the shard-balancing table's format, so refreshing that table is a
-# copy of it.
+# copy of it. A repeat prints again the verdict a saved log of a run holds.
 
 args <- commandArgs(trailingOnly = TRUE)
 usage <- paste0("Usage: coverage-check.R [--cobertura <output>]\n",
   "       coverage-check.R --shard <index>/<count> --output <result.rds>\n",
   "       coverage-check.R --merge <directory> [--cobertura <output>]",
-  " [--durations <output.tsv>]")
+  " [--durations <output.tsv>]\n",
+  "       coverage-check.R --repeat-verdict <log>")
 option <- function(name) {
   position <- match(name, args)
   if (is.na(position)) NULL else args[[position + 1L]]
@@ -27,6 +28,8 @@ mode <- if (identical(flags, character()) || identical(flags, "--cobertura")) {
            all(flags %in% c("--cobertura", "--durations", "--merge")) &&
            !anyDuplicated(flags)) {
   "merge"
+} else if (identical(flags, "--repeat-verdict")) {
+  "repeat"
 } else {
   stop(usage, call. = FALSE)
 }
@@ -47,6 +50,7 @@ status <- switch(mode,
       coverage_write_durations(durations, option("--durations"))
     }
     coverage_verdict(cov, option("--cobertura"))
-  }
+  },
+  `repeat` = coverage_repeat_verdict(option("--repeat-verdict"))
 )
 quit(status = status, save = "no")

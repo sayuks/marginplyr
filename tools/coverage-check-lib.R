@@ -106,6 +106,9 @@ coverage_measure <- function(root = ".", path = root) {
     clean = FALSE, install_path = install_path)
 }
 
+# The tally line coverage_verdict() prints before the uncovered lines.
+coverage_tally_pattern <- "^covr [^:]+: [0-9]+/[0-9]+ lines"
+
 # Applies the complete-coverage verdict to a measured or merged result.
 coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
   lines <- covr::tally_coverage(cov, by = "line")
@@ -135,9 +138,28 @@ coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
     cat("Uncovered source lines:\n")
     write.table(missed, row.names = FALSE, col.names = FALSE, quote = FALSE,
       sep = ":")
+    if (identical(Sys.getenv("GITHUB_ACTIONS"), "true")) {
+      cat(sprintf("::error file=%s,line=%d::Not covered by the test suite.\n",
+        missed$filename, as.integer(missed$line)), sep = "")
+    }
     return(1L)
   }
   cat("Strict line coverage passed.\n")
+  0L
+}
+
+# Prints again the verdict a log of coverage-check.R holds, from the tally
+# on, or its last lines when the run stopped before one. Workflow commands are
+# left out, so each annotation is raised once.
+coverage_repeat_verdict <- function(log) {
+  lines <- readLines(log)
+  tally <- grep(coverage_tally_pattern, lines)
+  shown <- if (length(tally) > 0L) {
+    lines[tally[[1L]]:length(lines)]
+  } else {
+    utils::tail(lines, 40L)
+  }
+  writeLines(shown[!startsWith(shown, "::")])
   0L
 }
 
