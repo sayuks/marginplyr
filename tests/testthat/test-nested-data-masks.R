@@ -1372,6 +1372,14 @@ test_that("a selection .f is not passed is accepted (#1984)", {
     )$k))),
     rep(1L, 3L)
   )
+  # An empty argument is one the search has nothing to read.
+  trailing <- rlang::call2(
+    "with_groups", quote(nested_g), quote(aa), quote(mutate), k = 1L,
+    rlang::missing_arg(), .ns = "dplyr"
+  )
+  expect_identical(
+    value(call("sum", call("$", trailing, quote(k)))), rep(3L, 3L)
+  )
   # The refusal's rewrite for selecting from the summary's own data.
   expect_identical(
     value(quote({
