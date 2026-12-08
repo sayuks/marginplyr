@@ -4,10 +4,17 @@
 # the limit lands on. The wait evaluates R rather than sleeping because R
 # checks a limit while evaluating, and off Windows a sleep that outlasts it
 # does not deliver it.
+# The loop after the wait is for a process stalled across the wait's end,
+# which leaves it before R has checked the expired limit. It counts
+# evaluations, not time, since a second stall could end a timed wait the same
+# way: R polls about once in a thousand of them, and R_CheckTimeLimits() skips
+# several polls between two time checks. Inside an interrupt suspension no
+# poll happens, and the call returns with the limit undelivered.
 expire_time_limit <- function() {
   setTimeLimit(elapsed = 0.1, transient = TRUE)
   deadline <- proc.time()[["elapsed"]] + 0.5
   while (proc.time()[["elapsed"]] < deadline) NULL
+  for (i in seq_len(1e4)) NULL
 }
 
 # Evaluates `code`, in which `expire_time_limit()` is reached, and returns
