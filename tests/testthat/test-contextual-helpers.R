@@ -120,7 +120,8 @@ contextual_probes <- function() {
     cur_group_id = summary_probe(arguments()),
     cur_group_rows = summary_probe(arguments()),
     cur_data = summary_probe(arguments()),
-    cur_data_all = summary_probe(arguments())
+    cur_data_all = summary_probe(arguments()),
+    group_indices = summary_probe(arguments())
   )
 }
 # nolint end
@@ -193,7 +194,10 @@ contextual_registry_table <- function(families = static_spelling_families()) {
     function(family) {
       lapply(
         static_spelling_names(family),
-        function(name) list(family = family, name = name)
+        function(name) {
+          argless_only <- name %in% static_spelling_rule(family)$argless_only
+          list(family = family, name = name, argless_only = argless_only)
+        }
       )
     }
   )
@@ -924,6 +928,115 @@ test_that("parentheses leave an injected quosure its own environment", {
     ))$k,
     c(30, 70, 100)
   )
+})
+
+test_that("a conditionally refused spelling needs an empty argument list", {
+  conditional <- Filter(
+    function(entry) entry$argless_only,
+    contextual_registry_table()
+  )
+  expect_identical(
+    vapply(conditional, `[[`, character(1), "name"),
+    "group_indices"
+  )
+  written <- list(
+    list(quote(x)),
+    list(quote(...)),
+    list(.data = rlang::missing_arg())
+  )
+  for (entry in conditional) {
+    spellings <- contextual_owned_spellings(entry$family, entry$name)
+    for (writing in contextual_writings(spellings)) {
+      for (args in written) {
+        call <- writing$spell(args)
+        expect_null(
+          static_spelling_name(call, entry$family),
+          info = rlang::expr_deparse(call)
+        )
+        expect_identical(
+          find_summary_context_helpers(call),
+          character(),
+          info = rlang::expr_deparse(call)
+        )
+      }
+    }
+  }
+})
+
+test_that("a refused spelling is found wherever the summary evaluates it", {
+  shapes <- list(
+    function(call) rlang::call2(rlang::expr((function() !!call))),
+    function(call) rlang::expr(eval(quote(!!call))),
+    function(call) rlang::expr(if (FALSE) !!call else 0L),
+    function(call) rlang::expr(across(v, ~ !!call)),
+    function(call) rlang::expr(x %>% f(!!call))
+  )
+  for (name in static_spelling_names("refused")) {
+    for (shape in shapes) {
+      expr <- shape(rlang::call2(name))
+      expect_identical(
+        find_summary_context_helpers(expr),
+        name,
+        info = rlang::expr_deparse(expr)
+      )
+    }
+  }
+})
+
+test_that("an argument-less `group_indices()` is refused (#1968)", {
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  inputs <- list(
+    data.frame = data,
+    tibble = dplyr::as_tibble(data),
+    lazy = dbplyr::tbl_lazy(data, con = dbplyr::simulate_postgres())
+  )
+  message <- "does not support:\ni `group_indices()`."
+  for (input in inputs) {
+    rolled <- expect_error(
+      summarize_with_margins(
+        input, k = group_indices(), .grouping = rollup(g)
+      ),
+      message, fixed = TRUE, class = "marginplyr_error"
+    )
+    expect_error(
+      summarize_with_margins(input, k = dplyr::group_indices(), .by = g),
+      message, fixed = TRUE, class = "marginplyr_error"
+    )
+  }
+  expect_error(
+    summarize_with_margins(data, k = group_indices(!!!list()), .by = g),
+    message, fixed = TRUE, class = "marginplyr_error"
+  )
+  expect_error(
+    local({
+      group_indices <- function(...) 99L
+      summarize_with_margins(data, k = group_indices(), .by = g)
+    }),
+    message, fixed = TRUE, class = "marginplyr_error"
+  )
+  expect_error(
+    summarize_with_margins(data, k = stats::group_indices(), .by = g),
+    "not an exported object"
+  )
+})
+
+test_that("`group_indices()` of a table the caller names runs (#1968)", {
+  data <- dplyr::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  caller <- dplyr::group_by(dplyr::tibble(z = 1:3), z)
+  `%>%` <- magrittr::`%>%`
+  result <- summarize_with_margins(
+    data,
+    grouped = max(dplyr::group_indices(caller)),
+    ungrouped = max(dplyr::group_indices(data)),
+    picked = max(dplyr::group_indices(pick(v))),
+    piped = max(caller %>% dplyr::group_indices()),
+    .grouping = rollup(g),
+    .sort = "last"
+  )
+  expect_identical(result$grouped, c(3L, 3L, 3L))
+  expect_identical(result$ungrouped, c(1L, 1L, 1L))
+  expect_identical(result$picked, c(1L, 1L, 1L))
+  expect_identical(result$piped, c(3L, 3L, 3L))
 })
 
 # Family names are package-owned, so an unknown one signals an internal typo.
