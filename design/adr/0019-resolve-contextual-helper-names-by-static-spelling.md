@@ -705,9 +705,14 @@ the input, underscored forms included, are refused instead (#1967). That
 refusal is not a registration: it owns no argument, so the dependency walk
 the clash ground protects is unchanged. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not registered: which mask owns that
-function's body depends on its value (#1652). A registered bare name, written
-with an argument beyond its input, also claims a same-named SQL function on a
-lazy input (`filter`, `unnest`; #1965). Recognition follows the same
+function's body depends on its value (#1652). The arguments `with_groups()`
+and `group_modify()` pass on to that function are forced wherever the function
+forces them, so `across()`, `if_any()`, `if_all()` and `c_across()` written
+there are refused instead (#1984); `group_map()` and `group_walk()` force
+theirs in the enclosing summary and keep ordinary traversal. A registered bare
+name, written with an argument beyond its input, also claims a same-named SQL
+function on a lazy input (`filter`, `unnest`; #1965). Recognition follows the
+same
 namespace and redundant parenthesis rules as other registered spellings; it
 does not resolve a caller binding or qualify the operation's head. An
 unrecognized or computed operation

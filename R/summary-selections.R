@@ -329,6 +329,11 @@ selection_refusal_rules <- function() {
       helpers = c("across", "if_any", "if_all"),
       searched = non_input_args,
       refuse = refuse_class_masked_selection
+    ),
+    dplyr_function_dots = list(
+      helpers = c("across", "if_any", "if_all", "c_across"),
+      searched = args_matched_to_dots,
+      refuse = refuse_forwarded_selection
     )
   )
 }
@@ -359,6 +364,52 @@ refuse_class_masked_selection <- function(helpers, verb) {
     i = paste0(
       "To select from the input's columns, compute the selection with a ",
       "dplyr verb such as {.fun dplyr::mutate} in the input argument."
+    ),
+    i = paste0(
+      "To select from the summary's data, bind the selection to a local ",
+      "variable outside the call to {.fun {verb}}."
+    )
+  ))
+}
+
+# The arguments of a call of `family`, whose entry records its formals before
+# and after `...`, that R matches to `...`.
+args_matched_to_dots <- function(call, family, piped) {
+  verb <- static_spelling_name(call, family)
+  formals <- static_spelling_rule(family)$formals[[verb]]
+  args <- static_call_args(call)
+  arg_names <- argument_names(args)
+  matched <- arg_names %in% c(formals$before, formals$after)
+  free <- setdiff(formals$before, arg_names)
+  # R matches a name given in part only to a formal before `...`.
+  for (index in which(!matched & nzchar(arg_names))) {
+    formal <- free[startsWith(free, arg_names[[index]])]
+    if (length(formal) == 1L) {
+      matched[[index]] <- TRUE
+      free <- setdiff(free, formal)
+    }
+  }
+  # A data pipe passes its input as one more positional argument, unless the
+  # call writes `.` as an argument of its own.
+  inserted <- piped && !any(vapply(args, identical, logical(1), quote(.)))
+  positional <- which(!nzchar(arg_names))
+  slots <- max(length(free) - inserted, 0L)
+  matched[utils::head(positional, slots)] <- TRUE
+  args[!matched]
+}
+
+refuse_forwarded_selection <- function(helpers, verb) {
+  abort_marginplyr(c(
+    "{.fun summarize_with_margins} does not support:",
+    i = "{.fun {helpers}}.",
+    i = "Written in an argument {.fun {verb}} passes on to {.arg .f}.",
+    i = paste0(
+      "Which data mask evaluates that argument depends on the function ",
+      "given as {.arg .f}."
+    ),
+    i = paste0(
+      "To select from the columns {.arg .f} is given, write the verb call ",
+      "inside the function given as {.arg .f}."
     ),
     i = paste0(
       "To select from the summary's data, bind the selection to a local ",

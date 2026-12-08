@@ -1185,3 +1185,228 @@ test_that("expand() and complete() are not registered verbs (#1967)", {
     )
   }
 })
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# refusal is asked to read.
+# nolint start: object_name_linter, pipe_consistency_linter.
+test_that("with_groups() refuses a selection passed on to .f (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  `%<>%` <- magrittr::`%<>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(dplyr::with_groups(
+      nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, mutate,
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )),
+    quote(with_groups(
+      .f = mutate, nested_g, aa,
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %!>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %T>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g |> with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    # A `.` the caller wrote takes the input's place in the pipe.
+    quote(nested_g %>% with_groups(
+      ., aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, function(df, ...) mutate(df, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, filter, if_any(where(is.character), ~ .x == "x")
+    ))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+  expect_selection_refused(input, quote({
+    ng <- nested_g
+    ng %<>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )
+    nrow(ng)
+  }), "if_any")
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = if_all(where(is.character), ~ .x == "x")
+    ))),
+    "if_all"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = ncol(across(everything()))
+    ))),
+    "across"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = length(c_across(everything()))
+    ))),
+    "c_across"
+  )
+  expect_error(
+    summarize_with_margins(
+      input,
+      n = nrow(with_groups(
+        nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+      )),
+      .grouping = rollup(g)
+    ),
+    "depends on the function given as `.f`",
+    fixed = TRUE
+  )
+})
+
+test_that("group_modify() refuses a selection passed on to .f (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(group_modify(
+      group_by(nested_g, aa), function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(dplyr::group_modify(
+      nested_g, function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(group_by(nested_g, aa) %>% group_modify(
+      function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    ))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+})
+# nolint end
+
+test_that("a selection .f is not passed is accepted (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  value <- function(expr, grouping = quote(rollup(g))) {
+    summarize_with_margins(
+      input, n = !!expr, .grouping = !!grouping, .sort = "last"
+    )$n
+  }
+  # dplyr expands `pick()` against the Margin summary's data.
+  expect_identical(
+    value(
+      quote(sum(with_groups(
+        nested_g, aa, mutate, k = ncol(pick(where(is.character)))
+      )$k)),
+      quote(rollup(g, h))
+    ),
+    rep(0L, 6L)
+  )
+  # `group_map()` and `group_walk()` evaluate their dots before `.f` runs.
+  expect_identical(
+    value(quote(sum(dplyr::bind_rows(group_map(
+      group_by(nested_g, aa), function(x, y, ...) mutate(x, ...),
+      k = sum(if_any(where(is.numeric), ~ .x > 1))
+    ))$k))),
+    c(3L, 3L, 6L)
+  )
+  expect_identical(
+    value(quote(nrow(group_walk(
+      group_by(nested_g, aa), function(x, y, ...) NULL,
+      k = sum(if_any(where(is.numeric), ~ .x > 1))
+    )))),
+    rep(3L, 3L)
+  )
+  # `.data` belongs to the enclosing scope, `.f` is not passed on, and a
+  # registered verb owns its own arguments wherever it is written.
+  expect_identical(
+    value(quote(nrow(with_groups(
+      tibble::tibble(k = if_any(where(is.numeric), ~ .x > 1)), NULL, identity
+    )))),
+    c(2L, 1L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(with_groups(
+      nested_g, aa, mutate,
+      k = nrow(filter(nested_g, if_any(where(is.character), ~ .x == "x")))
+    )$k))),
+    rep(3L, 3L)
+  )
+  lambda <- quote(sum(with_groups(nested_g, aa, function(df) {
+    mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+  })$k))
+  expect_identical(value(lambda), rep(1L, 3L))
+  # A `.` the caller wrote leaves the lambda matched to `.f`.
+  expect_identical(
+    value(quote(sum((nested_g %>% with_groups(., aa, function(df) {
+      mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+    }))$k))),
+    rep(1L, 3L)
+  )
+  # A formal named in part is matched to it.
+  expect_identical(
+    value(quote(sum(with_groups(
+      nested_g, aa, .f = function(df) {
+        mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+      }
+    )$k))),
+    rep(1L, 3L)
+  )
+  # The refusal's rewrite for selecting from the summary's own data.
+  expect_identical(
+    value(quote({
+      s <- sum(if_any(where(is.numeric), ~ .x > 1))
+      nrow(with_groups(nested_g, aa, head, n = s))
+    })),
+    c(1L, 1L, 2L)
+  )
+})
+
+test_that("with_groups() refuses a selection on a dtplyr input (#1984)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  nested_g <- expand_frame()
+  expect_selection_refused(
+    input,
+    quote(sum(with_groups(
+      nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )$k)),
+    "if_any"
+  )
+})
+
+# The refusal owns no argument, and its argument matching reads these formals.
+test_that("with_groups() and group_modify() are not registered (#1984)", {
+  verbs <- c("with_groups", "group_modify")
+  expect_setequal(static_spelling_names("dplyr_function_dots"), verbs)
+  for (verb in verbs) {
+    expect_null(independent_mask_input(rlang::call2(verb, quote(x))))
+    recorded <- static_spelling_rule("dplyr_function_dots")$formals[[verb]]
+    expect_identical(
+      names(formals(getExportedValue("dplyr", verb))),
+      c(recorded$before, "...", recorded$after),
+      label = verb
+    )
+  }
+})

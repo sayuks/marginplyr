@@ -158,6 +158,10 @@ Second round, repaired by PR #1838:
   Registering tidyr's other bare names would claim other packages' calls.
   `expand()` and `complete()` refuse a selection in their arguments (#1967)
   rather than evaluating it against the outer summary.
+- #1984: `with_groups()` and `group_modify()` refuse a selection in the
+  arguments they pass on to `.f`. A function other than dplyr's that forwards
+  its dots to a verb given as a value, such as `lapply()` or `purrr::map()`, is
+  beyond the static walk (#1652).
 - #1845: the share dependency walk knows callees by name and the set is open
   (`cli::format_error("{sh}")`, `tibble::tibble_("sum(sh)")`,
   `glue::identity_transformer()`, `purrr::invoke_map()` on that date). One
