@@ -162,6 +162,21 @@ static_spelling_rules <- function() {
         names = names(inputs)
       )
     },
+    # tidyr's verbs whose arguments are masked by a value rather than by
+    # their spelling, so `selection_refusal_rules()` refuses a selection there
+    # (ADR 0019, *Amendment: independent data-mask ownership*). Absent from
+    # `independent_mask_input()`: none owns an argument.
+    tidyr_class_mask = function() {
+      inputs <- mask_inputs(
+        "data", c("expand", "complete", "expand_", "complete_")
+      )
+      list(
+        namespaces = "tidyr",
+        contextual = FALSE,
+        inputs = inputs,
+        names = names(inputs)
+      )
+    },
     margin_mask = function() {
       inputs <- mask_inputs(".data", c(
         "summarize_with_margins", "summarise_with_margins",
@@ -192,13 +207,7 @@ independent_mask_call_parts <- function(expr) {
   formal <- independent_mask_input(expr)
   if (!is.null(formal)) {
     owned[] <- TRUE
-    arg_names <- argument_names(args)
-    input <- match(formal, arg_names, nomatch = 0L)
-    if (input == 0L) {
-      input <- match(TRUE, nzchar(arg_names) & startsWith(formal, arg_names),
-                     nomatch = 0L)
-    }
-    if (input == 0L) input <- match("", arg_names, nomatch = 0L)
+    input <- input_argument_index(args, formal)
     if (input > 0L) owned[[input]] <- FALSE
   } else if (!is.null(static_spelling_name(expr, "data_pipe")) &&
                length(args) == 2L &&
@@ -208,6 +217,19 @@ independent_mask_call_parts <- function(expr) {
     owned[[2L]] <- TRUE
   }
   owned
+}
+
+# The position in `args` of the argument R matches to an operation's input
+# formal, its first, and `0L` where the call writes none.
+input_argument_index <- function(args, formal) {
+  arg_names <- argument_names(args)
+  input <- match(formal, arg_names, nomatch = 0L)
+  if (input == 0L) {
+    input <- match(TRUE, nzchar(arg_names) & startsWith(formal, arg_names),
+                   nomatch = 0L)
+  }
+  if (input == 0L) input <- match("", arg_names, nomatch = 0L)
+  input
 }
 
 # The input formal of a statically named independent data-mask operation, or

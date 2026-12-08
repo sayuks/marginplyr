@@ -736,3 +736,178 @@ test_that("a verb on the right of %T>% owns its arguments (#1826)", {
   )
 })
 # nolint end
+
+# Two groups under `aa`, so a grouped nested frame answers differently from
+# the Margin summary's own data.
+expand_frame <- function() {
+  tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+}
+
+expect_selection_refused <- function(input, expr, helper) {
+  condition <- expect_error(
+    summarize_with_margins(
+      input, n = !!expr, .grouping = rollup(dplyr::all_of("g"))
+    ),
+    "does not support",
+    class = "marginplyr_error"
+  )
+  expect_match(
+    conditionMessage(condition), paste0("`", helper, "()`"), fixed = TRUE
+  )
+}
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# refusal is asked to read.
+# nolint start: object_name_linter, pipe_consistency_linter.
+test_that("expand() and complete() refuse a selection argument (#1967)", {
+  withr::local_package("dplyr")
+  withr::local_package("tidyr")
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(expand(
+      dplyr::group_by(nested_g, aa),
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )),
+    quote(dplyr::group_by(nested_g, aa) %>%
+            tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(dplyr::group_by(nested_g, aa) |>
+            tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
+    # The pipe supplies the input, so the first written argument is searched.
+    quote(nested_g %>% expand(if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %!>% expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %T>% expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(tidyr::complete(
+      dplyr::group_by(nested_g, aa),
+      g = dplyr::if_else(
+        if_any(where(is.character), ~ .x == "y"), "w", g
+      )
+    )),
+    quote(tidyr::expand(
+      k = if_any(where(is.character), ~ .x == "x"), data = nested_g
+    )),
+    quote(tidyr::expand(
+      nested_g, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(complete(nested_g, k = if_any(where(is.character), ~ .x == "x")))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+  expect_selection_refused(
+    input,
+    quote(sum(tidyr::expand(nested_g, k = ncol(across(everything())))$k)),
+    "across"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(tidyr::expand(
+      nested_g, k = if_all(where(is.character), ~ .x == "x")
+    ))),
+    "if_all"
+  )
+  for (verb in c("expand_", "complete_")) {
+    underscored <- rlang::call2(
+      verb, quote(nested_g),
+      quote(list(k = ~ if_any(where(is.character), ~ .x == "x"))),
+      .ns = "tidyr"
+    )
+    expect_selection_refused(input, call("nrow", underscored), "if_any")
+  }
+})
+# nolint end
+
+test_that("expand() accepts a selection it does not evaluate (#1967)", {
+  withr::local_package("dplyr")
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  value <- function(expr) {
+    summarize_with_margins(input, n = !!expr, .grouping = rollup(g))$n
+  }
+  # dplyr expands `pick()` against the Margin summary's data, as `c_across()`
+  # reads it, whether or not the nested frame is grouped.
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = ncol(pick(everything()))
+    )$k))),
+    rep(4L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = length(c_across(everything()))
+    )$k))),
+    rep(0L, 3L)
+  )
+  # The input belongs to the enclosing scope, and a registered verb owns its
+  # own arguments wherever it is written.
+  expect_identical(
+    value(quote(nrow(tidyr::expand(
+      dplyr::mutate(
+        dplyr::group_by(nested_g, aa),
+        k = if_any(where(is.character), ~ .x == "x")
+      ),
+      k
+    )))),
+    rep(3L, 3L)
+  )
+  expect_identical(
+    value(quote(nrow(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = nrow(dplyr::filter(
+        nested_g, if_any(where(is.character), ~ .x == "x")
+      ))
+    )))),
+    rep(2L, 3L)
+  )
+  # The refusal's rewrite for selecting from the summary's own data.
+  expect_identical(
+    value(quote({
+      s <- if_any(where(is.character), ~ .x == "x")
+      nrow(tidyr::expand(nested_g, k = s))
+    })),
+    rep(1L, 3L)
+  )
+  # An empty argument is one the search has nothing to read.
+  trailing <- rlang::call2(
+    "expand", quote(nested_g), quote(aa), rlang::missing_arg(), .ns = "tidyr"
+  )
+  expect_identical(value(call("nrow", trailing)), rep(2L, 3L))
+})
+
+test_that("expand() refuses a selection on a dtplyr input (#1967)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  nested_g <- expand_frame()
+  expect_selection_refused(
+    input,
+    quote(nrow(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = if_any(where(is.character), ~ .x == "x")
+    ))),
+    "if_any"
+  )
+})
+
+# The refusal owns no argument, so these stay out of the masking families and
+# the share dependency walk reads them as it reads any call.
+test_that("expand() and complete() are not registered verbs (#1967)", {
+  verbs <- c("expand", "complete", "expand_", "complete_")
+  expect_setequal(static_spelling_names("tidyr_class_mask"), verbs)
+  for (verb in verbs) {
+    expect_null(independent_mask_input(rlang::call2(verb, quote(x))))
+    formals <- names(formals(getExportedValue("tidyr", verb)))
+    expect_identical(
+      formals[[1L]], static_spelling_rule("tidyr_class_mask")$inputs[[verb]],
+      label = verb
+    )
+  }
+})

@@ -317,6 +317,117 @@ check_summary_context_helpers <- function(dots) {
   ))
 }
 
+# What a call of each spelling family refuses, where which data mask evaluates
+# some of its arguments depends on a value (ADR 0019, *Amendment: independent
+# data-mask ownership*). `helpers` are the selection helpers refused, and
+# `searched(call, family, piped)` the arguments they are refused in, `piped`
+# saying a data pipe supplies the input. `explanation` follows the refusal's
+# opening bullets and is a template naming `verb`.
+selection_refusal_rules <- function() {
+  list(
+    tidyr_class_mask = list(
+      helpers = c("across", "if_any", "if_all"),
+      searched = function(call, family, piped) {
+        args <- static_call_args(call)
+        if (piped) {
+          return(args)
+        }
+        name <- static_spelling_name(call, family)
+        formal <- static_spelling_rule(family)$inputs[[name]]
+        input <- input_argument_index(args, formal)
+        if (input > 0L) args[-input] else args
+      },
+      explanation = c(
+        i = paste0(
+          "Which data mask evaluates that argument depends on whether the ",
+          "input of {.fun {verb}} is grouped."
+        ),
+        i = paste0(
+          "To select from the input's columns, compute the selection with a ",
+          "dplyr verb such as {.fun dplyr::mutate} in the input argument."
+        ),
+        i = paste0(
+          "To select from the summary's data, bind the selection to a local ",
+          "variable outside the call to {.fun {verb}}."
+        )
+      )
+    )
+  )
+}
+
+# Refuses the first call in `dots` that writes a selection helper where
+# `selection_refusal_rules()` refuses it, and returns nothing.
+check_refused_mask_selections <- function(dots) {
+  rules <- selection_refusal_rules()
+  for (dot in dots) {
+    for (found in find_refusing_calls(rlang::quo_get_expr(dot), rules)) {
+      rule <- rules[[found$family]]
+      helpers <- unique(unlist(lapply(
+        found$args, find_selection_helpers, helpers = rule$helpers
+      )))
+      if (length(helpers) > 0L) {
+        # `verb` is read from the cli templates and nowhere else, which
+        # `codetools` cannot follow into.
+        verb <- found$verb # nolint: object_usage_linter.
+        abort_marginplyr(c(
+          "{.fun summarize_with_margins} does not support:",
+          i = "{.fun {helpers}}.",
+          i = "Written in an argument of {.fun {verb}} other than its input.",
+          rule$explanation
+        ))
+      }
+    }
+  }
+  invisible(NULL)
+}
+
+# Every call in `expr` that a rule in `rules` applies to, each as its family,
+# verb name, and the arguments to search. A call a data pipe supplies is read
+# once, as piped.
+find_refusing_calls <- function(expr, rules) {
+  search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    piped <- !is.null(static_spelling_name(expr, "data_pipe")) &&
+      length(static_call_args(expr)) == 2L
+    call <- if (piped) static_call_args(expr)[[2L]] else expr
+    for (family in names(rules)) {
+      verb <- static_spelling_name(call, family)
+      if (!is.null(verb)) {
+        args <- rules[[family]]$searched(call, family, piped)
+        parts <- searched_call_parts(call)
+        if (piped) {
+          parts <- c(static_call_args(expr)[1L], parts)
+        }
+        return(list(
+          value = list(family = family, verb = verb, args = args),
+          parts = parts
+        ))
+      }
+    }
+    list(parts = searched_call_parts(expr))
+  })
+}
+
+# The selection helpers among `helpers` that `expr` writes in its own mask.
+# `expr` may be the empty argument.
+find_selection_helpers <- function(expr, helpers) {
+  if (rlang::is_missing(expr)) {
+    return(NULL)
+  }
+  search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    name <- static_spelling_name(expr, "selection")
+    list(
+      value = if (isTRUE(name %in% helpers)) name,
+      parts = searched_call_parts(expr)
+    )
+  })
+}
+
 check_summary_group_overwrite <- function(output_names, group_vars) {
   overwritten_groups <- intersect(output_names, unique(group_vars))
   if (length(overwritten_groups) == 0L) {
