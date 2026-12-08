@@ -218,6 +218,11 @@ validate_margin_label <- function(.data,
     return(invisible(NULL))
   }
 
+  geometries <- column_info$geometries
+  labelled_geometries <- geometries[!vapply(
+    margin_labels[geometries], is_missing_margin_label, logical(1)
+  )]
+
   if (backend$kind %in% c("local", "dtplyr")) {
     missing_dimensions <- omitted[vapply(
       margin_labels[omitted], is_missing_margin_label, logical(1)
@@ -228,11 +233,106 @@ validate_margin_label <- function(.data,
       logical(1)
     )]
     if (length(unsupported) > 0L) {
-      abort_marginplyr(c(
-        "A typed-missing {.arg .margin_label} cannot be represented for:",
-        i = "{.var {unsupported}}.",
-        i = "Choose a supported non-missing label or change the grouping."
-      ))
+      unsupported_geometries <- intersect(unsupported, geometries)
+      if (length(labelled_geometries) > 0L) {
+        others <- setdiff(unsupported, unsupported_geometries)
+        omitted_geometries <- intersect(geometries, omitted)
+        held_geometries <- setdiff(labelled_geometries, omitted)
+        if (length(others) > 0L && length(omitted_geometries) > 0L &&
+              length(held_geometries) > 0L) {
+          abort_marginplyr(c(
+            "{.arg .margin_label} cannot be represented for:",
+            i = paste0(
+              "{.var {union(others, ",
+              "union(labelled_geometries, omitted_geometries))}}."
+            ),
+            i = paste0(
+              "A grouping set omits {.var {omitted_geometries}}: for each, ",
+              "group by its text in a new column, for example from ",
+              "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+            ),
+            i = paste0(
+              "Every grouping set holds {.var {held_geometries}}: move such ",
+              "a column to {.arg .by}, or to the groups of a grouped ",
+              "{.arg .data}."
+            ),
+            i = paste0(
+              "Give {.var {others}} a supported non-missing label, or ",
+              "change the grouping."
+            )
+          ))
+        }
+        if (length(others) > 0L && length(omitted_geometries) > 0L) {
+          abort_marginplyr(c(
+            "{.arg .margin_label} cannot be represented for:",
+            i = paste0(
+              "{.var {union(others, ",
+              "union(labelled_geometries, omitted_geometries))}}."
+            ),
+            i = paste0(
+              "A grouping set omits {.var {omitted_geometries}}: for each, ",
+              "group by its text in a new column, for example from ",
+              "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+            ),
+            i = paste0(
+              "Give {.var {others}} a supported non-missing label, or ",
+              "change the grouping."
+            )
+          ))
+        }
+        if (length(others) > 0L) {
+          abort_marginplyr(c(
+            "{.arg .margin_label} cannot be represented for:",
+            i = "{.var {union(others, held_geometries)}}.",
+            i = paste0(
+              "Every grouping set holds {.var {held_geometries}}: move such ",
+              "a column to {.arg .by}, or to the groups of a grouped ",
+              "{.arg .data}."
+            ),
+            i = paste0(
+              "Give {.var {others}} a supported non-missing label, or ",
+              "change the grouping."
+            )
+          ))
+        }
+        unsupported <- others
+      } else if (length(unsupported_geometries) > 0L) {
+        # A geometry takes no non-missing label either, so only the other
+        # columns' remedy offers one. A new column, because sf refuses text
+        # in place of its active geometry.
+        others <- setdiff(unsupported, unsupported_geometries)
+        if (length(others) > 0L) {
+          abort_marginplyr(c(
+            "A typed-missing {.arg .margin_label} cannot be represented for:",
+            i = "{.var {unsupported}}.",
+            i = paste0(
+              "A grouping set omits {.var {unsupported_geometries}}: for ",
+              "each, group by its text in a new column, for example from ",
+              "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+            ),
+            i = paste0(
+              "Give {.var {others}} a supported non-missing label, or ",
+              "change the grouping."
+            )
+          ))
+        }
+        abort_marginplyr(c(
+          "A typed-missing {.arg .margin_label} cannot be represented for:",
+          i = "{.var {unsupported_geometries}}.",
+          i = paste0(
+            "A grouping set omits {.var {unsupported_geometries}}: for ",
+            "each, group by its text in a new column, for example from ",
+            "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+          )
+        ))
+      }
+      if (length(unsupported) > 0L) {
+        abort_marginplyr(c(
+          "A typed-missing {.arg .margin_label} cannot be represented for:",
+          i = "{.var {unsupported}}.",
+          i = "Choose a supported non-missing label or change the grouping."
+        ))
+      }
     }
   }
 
@@ -288,6 +388,54 @@ validate_margin_label <- function(.data,
         "A non-missing scalar label cannot represent a list key. ",
         "Use {.code NULL} or {.code NA_character_} for a typed-missing ",
         "label, or split the key into separate columns."
+      )
+    ))
+  }
+
+  if (length(labelled_geometries) > 0L) {
+    omitted_geometries <- intersect(geometries, omitted)
+    held_geometries <- setdiff(labelled_geometries, omitted)
+    if (length(omitted_geometries) > 0L && length(held_geometries) > 0L) {
+      abort_marginplyr(c(
+        paste0(
+          "{.arg .margin_label} cannot label geometry ",
+          "Margin dimensions:"
+        ),
+        i = "{.var {union(labelled_geometries, omitted_geometries)}}.",
+        i = paste0(
+          "A grouping set omits {.var {omitted_geometries}}: for each, group ",
+          "by its text in a new column, for example from ",
+          "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+        ),
+        i = paste0(
+          "Every grouping set holds {.var {held_geometries}}: move such a ",
+          "column to {.arg .by}, or to the groups of a grouped {.arg .data}."
+        )
+      ))
+    }
+    if (length(omitted_geometries) > 0L) {
+      abort_marginplyr(c(
+        paste0(
+          "{.arg .margin_label} cannot label geometry ",
+          "Margin dimensions:"
+        ),
+        i = "{.var {omitted_geometries}}.",
+        i = paste0(
+          "A grouping set omits {.var {omitted_geometries}}: for each, group ",
+          "by its text in a new column, for example from ",
+          "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
+        )
+      ))
+    }
+    abort_marginplyr(c(
+      paste0(
+        "A non-missing {.arg .margin_label} cannot label geometry ",
+        "Margin dimensions:"
+      ),
+      i = "{.var {labelled_geometries}}.",
+      i = paste0(
+        "Every grouping set holds {.var {labelled_geometries}}: move such a ",
+        "column to {.arg .by}, or to the groups of a grouped {.arg .data}."
       )
     ))
   }
