@@ -40,17 +40,25 @@ with_margin_column_aliases <- function(data, read, transform,
     length(special), c(names(data), read, reserved),
     prefix = "..marginplyr_column_"
   ), special)
-  renamed <- names(data)
-  renamed[match(special, renamed)] <- unname(aliases)
-  data <- rlang::set_names(data, renamed)
+  rename <- function(data, from, to) {
+    names <- names(data)
+    hit <- match(names, from)
+    names[!is.na(hit)] <- to[hit[!is.na(hit)]]
+    if (!inherits(data, "sf")) {
+      return(rlang::set_names(data, names))
+    }
+    # A renamed sf frame is rebuilt, so its active geometry and relations
+    # follow the new names (#1939).
+    margin_sf_column_step(
+      data, function(frame) rlang::set_names(frame, names),
+      rlang::set_names(to, from)[intersect(from, names(data))]
+    )
+  }
+  data <- rename(data, names(aliases), unname(aliases))
   result <- transform(data, function(name) {
     if (name %in% special) unname(aliases[[name]]) else name
   })
-  restored <- match(names(result), unname(aliases))
-  renamed <- names(result)
-  retained <- !is.na(restored)
-  renamed[retained] <- names(aliases)[restored[retained]]
-  rlang::set_names(result, renamed)
+  rename(result, unname(aliases), names(aliases))
 }
 
 # Prepare local subclasses for operations on columns through dplyr's tibble
@@ -74,11 +82,9 @@ margin_has_several_geometries <- function(data) {
 # package's own bookkeeping. `step` receives the result's columns as a plain
 # frame of the same backing and returns that frame with the new names;
 # `renamed` names each column it renamed by its old name. The sf result is
-# rebuilt once through sf's `dplyr_reconstruct()`, whose crs and precision it
-# keeps, and each retained column keeps its attribute-geometry relation. The
-# caller passes a `step` that keeps the active geometry column and returns no
-# name of the form `...` or `..j`, which sf's rebuild refuses on a tibble
-# backing.
+# rebuilt once by `margin_sf_reconstruct()`, whose crs and precision it keeps,
+# and each retained column keeps its attribute-geometry relation. The caller
+# passes a `step` that keeps the active geometry column.
 margin_sf_column_step <- function(data, step, renamed = character()) {
   new_name <- function(name) {
     hit <- match(name, names(renamed))
@@ -93,7 +99,7 @@ margin_sf_column_step <- function(data, step, renamed = character()) {
   template <- frame
   attr(template, "sf_column") <- new_name(attr(data, "sf_column"))
   class(template) <- class(data)
-  result <- dplyr::dplyr_reconstruct(frame, template)
+  result <- margin_sf_reconstruct(frame, template)
   # Each result column's relation is read from the column it came from, so a
   # column renamed onto a name the step dropped does not take the dropped one's.
   source <- names(result)
@@ -106,11 +112,35 @@ margin_sf_column_step <- function(data, step, renamed = character()) {
   result
 }
 
+# Rebuild the sf frame `template` describes from `data`, as
+# `dplyr::dplyr_reconstruct()` does through sf's method. `data` holds the
+# active geometry column `template` names. That method's tibble conversion
+# refuses a name of the form `...` or `..j` (ADR 0044, #1939), so a frame
+# holding one takes the same steps without that check. On a data-frame backing
+# it keeps the `sfc` columns where they stand, where that method puts them
+# last.
+margin_sf_reconstruct <- function(data, template) {
+  if (!any(margin_dot_dot_names(names(data)))) {
+    return(dplyr::dplyr_reconstruct(data, template))
+  }
+  data <- vctrs::new_data_frame(
+    data, row.names = .row_names_info(data, type = 0L)
+  )
+  if (inherits(template, "tbl_df")) {
+    data <- dplyr::as_tibble(data, .name_repair = "minimal")
+  }
+  sf::st_as_sf(
+    data, sf_column_name = attr(template, "sf_column"),
+    crs = sf::st_crs(template), precision = sf::st_precision(template),
+    sfc_last = FALSE
+  )
+}
+
 # Move known Margin columns to the front of an ungrouped result. Relocation
 # keeps selected local subclass columns in place. Selection validates dot-dot
-# output names, so local inputs with those use output aliases
-# and Arrow uses relocation when such names occur. dtplyr projects safe aliases
-# before restoring its public names.
+# output names, so an sf input with those reorders its column frame, other
+# local inputs use output aliases, and Arrow uses relocation when such names
+# occur. dtplyr projects safe aliases before restoring its public names.
 reorder_margin_columns <- function(data, leading) {
   if (inherits(data, "dtplyr_step") &&
         any(margin_dot_dot_names(margin_col_names(data)))) {
@@ -131,6 +161,11 @@ reorder_margin_columns <- function(data, leading) {
   }
   if (!any(margin_dot_dot_names(margin_col_names(data)))) {
     return(dplyr::relocate(data, dplyr::all_of(leading)))
+  }
+  if (inherits(data, "sf")) {
+    return(margin_sf_column_step(data, function(frame) {
+      frame[unique(c(leading, names(frame)))]
+    }))
   }
   # An alias round-trip must not leave retained subclass metadata naming the
   # aliases after the ordinary column names have been restored.

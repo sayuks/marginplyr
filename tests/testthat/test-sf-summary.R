@@ -329,3 +329,128 @@ test_that("a grouped data-frame-backed sf with two geometries keeps each CRS", {
     lapply(names(expected), function(name) expected[[name]])
   )
 })
+
+test_that("two geometry summaries take native combination's column order", {
+  skip_if_suggest_absent("sf")
+  union <- quote(sf::st_union(geometry))
+  centroid <- quote(sf::st_centroid(sf::st_union(geometry)))
+  cases <- list(
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("g", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, n = sum(v), c = !!centroid),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("g", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(cube(g, v)),
+         sets = list(c("g", "v"), "g", "v", character()),
+         names = c("g", "v", "n", "a", "c")),
+    list(dots = rlang::exprs(a = !!union, c = !!centroid, n = sum(v)),
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         id = "sid", names = c("g", "sid", "n", "a", "c")),
+    list(dots = rlang::exprs(c = !!centroid, n = sum(v)), by = "pt",
+         grouping = quote(rollup(g)), sets = list("g", character()),
+         names = c("pt", "g", "n", "c"))
+  )
+  for (tibble_backed in c(TRUE, FALSE)) {
+    input <- two_geometry_source(tibble_backed)
+    for (case in cases) {
+      native <- dplyr::bind_rows(lapply(case$sets, function(set) {
+        dplyr::summarise(
+          input, !!!case$dots, .by = dplyr::all_of(c(case$by, set))
+        )
+      }))
+      by <- if (length(case$by)) rlang::sym(case$by)
+      result <- rlang::inject(summarize_with_margins(
+        input, !!!case$dots, .by = !!by, .grouping = !!case$grouping,
+        .id = !!case$id, .margin_label = NULL
+      ))
+      leading <- c(case$by, unique(unlist(case$sets)), case$id)
+      expect_identical(names(result), case$names)
+      expect_identical(
+        setdiff(names(result), leading), setdiff(names(native), leading)
+      )
+      expect_identical(class(result), class(input))
+      expect_identical(attr(result, "sf_column"), attr(native, "sf_column"))
+      expect_identical(
+        lapply(names(native), function(name) result[[name]]),
+        lapply(names(native), function(name) native[[name]])
+      )
+    }
+  }
+})
+
+# #1939: a dot-dot name gives the result the same call gives with an ordinary
+# name in its place.
+test_that("a dot-dot summary name on sf gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      list(.by = quote(g)), list(.grouping = quote(rollup(g))),
+      list(.grouping = quote(grouping_sets(c(), g))),
+      list(.grouping = quote(grouping_sets(g, c())))
+    )) {
+      call <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, !!name := sum(v), !!!grouping
+        ))
+      }
+      result <- call("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(call("n"), "n", "..1"))
+    }
+  }
+})
+
+test_that("a dot-dot geometry summary on sf gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      list(.by = quote(g)), list(.grouping = quote(rollup(g)))
+    )) {
+      call <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, n = sum(v), !!name := sf::st_union(geometry),
+          p = share_of_total(n), !!!grouping
+        ))
+      }
+      result <- call("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(call("u"), "u", "..1"))
+      first <- function(name) {
+        rlang::inject(summarize_with_margins(
+          input, !!name := sf::st_union(geometry), n = sum(v), !!!grouping
+        ))
+      }
+      expect_identical(
+        first("..1"), rename_sf_dot_dot_twin(first("u"), "u", "..1")
+      )
+    }
+  }
+})
+
+test_that("a dot-dot share measure or .id on sf gives the ordinary result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    share <- function(name) {
+      summarize_with_margins(
+        input, !!name := sum(v), p = share_of_total(!!rlang::sym(name)),
+        .grouping = rollup(g)
+      )
+    }
+    result <- share("..1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(share("n"), "n", "..1"))
+    id <- function(name) {
+      summarize_with_margins(
+        input, n = sum(v), .grouping = rollup(g), .id = name
+      )
+    }
+    result <- id("..1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(id("sid"), "sid", "..1"))
+  }
+})

@@ -3937,10 +3937,11 @@ apply_joined_shares <- function(result,
     mapping <- denominator$mapping
     join_names <- denominator$join_names
     # sf keeps unselected active geometry in its private mapping and refuses
-    # an sf join input. Project after conversion so only geometry keys remain.
+    # an sf join input. Project after conversion so only geometry keys remain;
+    # the conversion keeps a dot-dot summary name the projection drops.
     if (inherits(mapping, "sf")) {
       mapping <- dplyr::select(
-        dplyr::as_tibble(mapping),
+        dplyr::as_tibble(mapping, .name_repair = "minimal"),
         dplyr::all_of(c(join_names, unname(denominator_names)))
       )
     }

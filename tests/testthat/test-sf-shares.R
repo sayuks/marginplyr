@@ -415,8 +415,8 @@ test_that("a share beside two geometry summaries is aliased on the frame", {
   }
 })
 
-# A dot-dot name, on an output or on a key the result still holds privately,
-# keeps the alias step off the column frame.
+# A dot-dot name on a key the result still holds privately keeps the alias
+# step off the column frame.
 test_that("a share beside two geometry summaries and a dot-dot name returns", {
   skip_if_suggest_absent("sf")
   source <- sf::st_sf(
@@ -470,6 +470,16 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
   expect_identical(attr(aliased, "sf_column"), "a")
   expect_identical(sf::st_crs(aliased$a), sf::st_crs(4326))
   expect_identical(sf::st_crs(aliased$c), sf::st_crs(3857))
+
+  dot_dot <- dplyr::tibble(
+    a = points, c = sf::st_transform(points, 3857), n = c(3, 4), p = c(3, 4)
+  )
+  names(dot_dot)[3] <- "..1"
+  dot_dot <- sf::st_as_sf(dot_dot, sf_column_name = "a")
+  aliased <- check_local_share_bindings(
+    dot_dot, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
+  )
+  expect_identical(names(sf::st_agr(aliased)), c("..1", "..share_p"))
 })
 
 # A column renamed onto a name the step drops takes its own relation, not the

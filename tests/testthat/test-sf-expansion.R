@@ -91,3 +91,58 @@ test_that("combined sf expansions carry the native combination's sf state", {
     )
   }
 })
+
+# ADR 0044's #1925 amendment: a combined two-geometry expansion has the column
+# order of `dplyr::bind_rows()` over the native per-set `mutate()`.
+test_that("two geometry expansions take native combination's column order", {
+  skip_if_suggest_absent("sf")
+  points <- function(...) sf::st_sfc(lapply(list(...), sf::st_point))
+  frame <- dplyr::tibble(
+    g = c("a", "b"), geometry = points(c(0, 0), c(2, 3)),
+    c = sf::st_set_crs(points(c(9, 9), c(8, 8)), 3857), v = 1:2, w = 3:4
+  )
+  for (tibble_backed in c(TRUE, FALSE)) {
+    input <- if (tibble_backed) {
+      sf::st_as_sf(frame, sf_column_name = "geometry")
+    } else {
+      sf::st_sf(as.data.frame(frame), sf_column_name = "geometry",
+                sfc_last = FALSE)
+    }
+    native <- dplyr::bind_rows(
+      dplyr::mutate(input, .by = g), dplyr::mutate(input, g = NA_character_)
+    )
+    result <- expand_with_margins(
+      input, .grouping = rollup(g), .margin_label = NULL
+    )
+    expect_identical(names(result), c("g", "v", "w", "geometry", "c"))
+    expect_identical(names(result), names(native))
+    expect_identical(class(result), class(input))
+    expect_identical(attr(result, "sf_column"), "geometry")
+    expect_identical(sf::st_crs(result$c), sf::st_crs(3857))
+    expect_identical(
+      lapply(names(native), function(name) result[[name]]),
+      lapply(names(native), function(name) native[[name]])
+    )
+  }
+})
+
+# #1939: a dot-dot `.id` gives the result an ordinary one gives.
+test_that("a dot-dot .id on an sf expansion gives the ordinary-name result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_dot_dot_source(tibble_backed)
+    for (grouping in list(
+      quote(rollup(g)), quote(grouping_sets(c(), g)),
+      quote(grouping_sets(g, c()))
+    )) {
+      expand <- function(name) {
+        expand_with_margins(input, .grouping = !!grouping, .id = name)
+      }
+      result <- expand("..1")
+      expect_s3_class(result, "sf")
+      expect_identical(
+        result, rename_sf_dot_dot_twin(expand("sid"), "sid", "..1")
+      )
+    }
+  }
+})
