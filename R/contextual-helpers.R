@@ -120,8 +120,8 @@ static_spelling_rules <- function() {
       )
     },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
-    # selects, each with its input formal. `test-nested-data-masks.R` holds
-    # this list against a written set.
+    # selects, each with its input formal, as `tidyr_mask` holds tidyr's.
+    # `test-nested-data-masks.R` holds both lists against written sets.
     dplyr_mask = function() {
       scoped <- c(
         "mutate", "transmute", "summarise", "summarize", "filter", "arrange",
@@ -133,7 +133,8 @@ static_spelling_rules <- function() {
           "filter", "filter_out", "arrange", "group_by", "distinct",
           "select", "rename", "rename_with", "relocate", "pull", "slice",
           "slice_head", "slice_tail", "slice_min", "slice_max",
-          "slice_sample", "nest_by", "do"
+          "slice_sample", "nest_by", "do", "group_by_prepare",
+          "distinct_prepare"
         )),
         mask_inputs(".tbl", c(
           "group_nest", "group_split",
@@ -154,7 +155,7 @@ static_spelling_rules <- function() {
       )
     },
     tidyr_mask = function() {
-      inputs <- mask_inputs("data", "uncount")
+      inputs <- mask_inputs("data", c("uncount", "unnest", "unnest_legacy"))
       list(
         namespaces = "tidyr",
         contextual = FALSE,

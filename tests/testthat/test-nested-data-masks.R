@@ -569,6 +569,100 @@ test_that("cur_group_id() inside a verb's own mask is dplyr's (#1819)", {
   ))), 2L)
 })
 
+test_that("cur_group_id() inside prepare helpers and unnest is dplyr's", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  nl <- tibble::tibble(g = c("x", "y"), l = list(1:2, 3L))
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::group_by_prepare(
+    nested_g, k = dplyr::cur_group_id()
+  )$data$k)), 3L)
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::distinct_prepare(
+    nested_g, vars = rlang::quos(k = dplyr::cur_group_id()),
+    caller_env = globalenv()
+  )$data$k)), 3L)
+  expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest_legacy(
+    nested_g, k = dplyr::cur_group_id()
+  )$k)), 3L)
+  # `unnest()` warns that its dots belong to the old interface.
+  suppressWarnings(expect_nested_verb_value(input, rlang::quo(sum(
+    tidyr::unnest(nl, l, k = dplyr::cur_group_id())$k
+  )), 3L))
+})
+
+# Each of these passes its caller's arguments to a dplyr verb of its own
+# input, so a selection there reads the nested frame.
+test_that("prepare helpers and unnest verbs own their selections (#1965)", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  nl <- tibble::tibble(g = c("x", "y"), l = list(1:2, 3L))
+  group_by_prepare <- dplyr::group_by_prepare
+  expect_nested_verb_value(input, rlang::quo(sum(group_by_prepare(
+    nested_g, k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% dplyr::group_by_prepare(
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::distinct_prepare(
+    nested_g,
+    vars = rlang::quos(k = dplyr::if_any(dplyr::everything(), ~ .x == "x")),
+    caller_env = globalenv()
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% dplyr::distinct_prepare(
+      vars = rlang::quos(
+        k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+      ),
+      caller_env = globalenv()
+    )
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest_legacy(
+    nested_g,
+    k = as.integer(dplyr::if_any(dplyr::everything(), ~ .x == "x"))
+  )$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% tidyr::unnest_legacy(
+      k = as.integer(dplyr::if_any(dplyr::everything(), ~ .x == "x"))
+    )
+  )$k)), 1L)
+  # `unnest()` warns that its dots belong to the old interface.
+  suppressWarnings({
+    expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest(
+      nl, l,
+      k = as.integer(dplyr::if_any(tidyselect::where(is.character), ~ .x == "x"))
+    )$k)), 2L)
+    expect_nested_verb_value(input, rlang::quo(sum((nl %>% tidyr::unnest(
+      l,
+      k = as.integer(dplyr::if_any(tidyselect::where(is.character), ~ .x == "x"))
+    ))$k)), 2L)
+  })
+})
+
+# dplyr expands this `pick()` against the outer group, so there is no native
+# value to agree with; the registered verbs read their own frame.
+test_that("a nested unnest_legacy() owns pick() and grouping_id()", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  actual <- summarize_with_margins(
+    input,
+    n = sum(tidyr::unnest_legacy(
+      nested_g, k = nrow(dplyr::pick(dplyr::everything()))
+    )$k),
+    .grouping = rollup(g)
+  )
+  expect_identical(actual$n, c(9L, 9L, 9L))
+  expect_error(
+    summarize_with_margins(
+      input,
+      n = sum(tidyr::unnest_legacy(nested_g, k = grouping_id())$k),
+      .grouping = rollup(g)
+    ),
+    "can only be used inside `summarize_with_margins()`",
+    fixed = TRUE
+  )
+})
+
 test_that("a share source may read a nested frame's own column (#1819)", {
   input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   nested_t <- tibble::tibble(total = c(1, 5, 3))
@@ -583,6 +677,41 @@ test_that("a share source may read a nested frame's own column (#1819)", {
     expect_identical(actual$x, c(8, 8, 8))
     expect_identical(actual$p, c(1, 1, 1))
   }
+})
+
+test_that("a share source may unnest a nested column named as an alias", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nt <- tibble::tibble(k = c("x", "y"), total = list(1:2, 3L))
+  actual <- summarize_with_margins(
+    input, total = sum(v), x = nrow(tidyr::unnest(nt, cols = total)),
+    p = share_of_total(x), .grouping = rollup(g)
+  )
+  expect_identical(actual$x, c(3L, 3L, 3L))
+  expect_identical(actual$p, c(1, 1, 1))
+})
+
+# A registered bare name with an argument beyond its input is read as that verb,
+# so the argument is R code; writing the whole call in `sql()` keeps it SQL.
+test_that("a bare DuckDB unnest() with an option is read as tidyr's", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(
+    con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)), "facts"
+  )
+  expect_error(summarize_with_margins(
+    source,
+    n = sum(v) + unnest(
+      list_value(list_value(10, 20)), dbplyr::sql("recursive := true")
+    ),
+    .grouping = rollup(g)
+  ))
+  actual <- dplyr::collect(summarize_with_margins(
+    source,
+    n = sum(v) + dbplyr::sql("unnest([[10, 20]], recursive := true)"),
+    .grouping = rollup(g)
+  ))
+  expect_equal(sort(actual$n), c(13, 14, 17, 23, 24, 27))
 })
 
 # `with_groups()` takes the verb as a value, so which mask owns its arguments
@@ -610,22 +739,23 @@ test_that("the nested-verb registry names every data-mask verb (#1819)", {
     "add_count", "add_tally", "arrange", "count", "distinct", "do", "filter",
     "filter_out", "group_by", "group_nest", "group_split", "mutate",
     "nest_by", "pull", "reframe", "relocate", "rename", "rename_with",
-    "rowwise", "sample_frac", "sample_n", "select", "slice", "slice_head",
+    "distinct_prepare", "group_by_prepare", "rowwise", "sample_frac", "sample_n", "select", "slice", "slice_head",
     "slice_max", "slice_min", "slice_sample", "slice_tail", "summarise",
     "summarize", "tally", "top_frac", "top_n", "transmute", "ungroup",
     paste0(rep(scoped, each = 3L), c("_all", "_at", "_if"))
   )
   expect_setequal(static_spelling_names("dplyr_mask"), dplyr_verbs)
-  expect_setequal(static_spelling_names("tidyr_mask"), "uncount")
+  tidyr_verbs <- c("uncount", "unnest", "unnest_legacy")
+  expect_setequal(static_spelling_names("tidyr_mask"), tidyr_verbs)
   expect_true(all(dplyr_verbs %in% getNamespaceExports("dplyr")))
-  expect_true("uncount" %in% getNamespaceExports("tidyr"))
+  expect_true(all(tidyr_verbs %in% getNamespaceExports("tidyr")))
   inputs <- c(
     static_spelling_rule("dplyr_mask")$inputs,
     static_spelling_rule("tidyr_mask")$inputs
   )
   owners <- c(
     rlang::set_names(rep("dplyr", length(dplyr_verbs)), dplyr_verbs),
-    uncount = "tidyr"
+    rlang::set_names(rep("tidyr", length(tidyr_verbs)), tidyr_verbs)
   )
   for (verb in names(inputs)) {
     formals <- names(formals(getExportedValue(owners[[verb]], verb)))
@@ -663,6 +793,50 @@ test_that("each export dplyr documents as masking is registered (#1819)", {
     setdiff(documented, helpers),
     intersect(static_spelling_names("dplyr_mask"), documented)
   )
+})
+
+# `tidyr_mask` holds the tidyr verbs that hand a dplyr data-mask verb a
+# data-masking argument their caller wrote (ADR 0019). A tidyr function calling
+# one is such a verb's or is listed here with why not.
+test_that("each tidyr function calling a dplyr mask is classified (#1965)", {
+  ns <- asNamespace("tidyr")
+  masks <- static_spelling_names("dplyr_mask")
+  calls_a_mask <- function(binding) {
+    found <- FALSE
+    visit_calls(body(get(binding, envir = ns)), function(expr) {
+      head <- expr[[1L]]
+      if (is.call(head) && identical(head[[1L]], quote(`::`)) &&
+            identical(head[[2L]], quote(dplyr)) &&
+            as.character(head[[3L]]) %in% masks) {
+        found <<- TRUE
+      }
+    })
+    found
+  }
+  callers <- Filter(calls_a_mask, namespace_functions(ns))
+  verb_of <- function(binding) {
+    for (verb in static_spelling_names("tidyr_mask")) {
+      if (binding == verb || startsWith(binding, paste0(verb, "."))) {
+        return(verb)
+      }
+    }
+    NA_character_
+  }
+  verbs <- vapply(callers, verb_of, character(1))
+  excluded <- c(
+    nest_legacy.tbl_df = "passes only expressions tidyr builds",
+    fill.data.frame = "its one caller argument, `.by`, is tidy-select",
+    expand.grouped_df = "a mask for a grouped input only (#1967)",
+    complete.grouped_df = "a mask for a grouped input only (#1967)"
+  )
+  expect_setequal(callers[is.na(verbs)], names(excluded))
+  # A walk that stopped seeing calls would pass with nothing to classify, and
+  # a `dplyr::` head is all it reads.
+  expect_setequal(verbs[!is.na(verbs)], static_spelling_names("tidyr_mask"))
+  imported <- getNamespaceImports(ns)
+  imported <- unlist(imported[names(imported) == "dplyr"], use.names = FALSE)
+  expect_gt(length(imported), 0L)
+  expect_length(intersect(imported, masks), 0L)
 })
 
 # The eager pipe's infix spelling is what the registry is asked to recognise.

@@ -671,12 +671,26 @@ The registry records these ordinary operation spellings, their namespaces,
 and their input formal. It covers every exported dplyr verb that evaluates
 caller-written arguments against its own input, as a data mask or a tidyselect
 selection, at the dplyr version `DESCRIPTION` requires, superseded verbs
-included, and tidyr's `uncount()` (#1819). tidyr's other verbs are not
+included (#1819).
+
+It covers a tidyr verb that hands a caller-written data-masking argument to a
+dplyr data-mask verb whatever its input: `uncount()`, `unnest()` and
+`unnest_legacy()` (#1819, #1965). A selection helper there reads the nested
+frame, so leaving such a verb unregistered returns a wrong value, and
+registration, which makes a verb own its arguments for every input, matches
+what it does. A same-named export of another package that is a data-frame verb
+owning the same arguments is read correctly too. tidyr's other verbs are not
 registered (#1844): a spelling is recognized with its namespace absent, so
 `extract`, `fill`, `expand` or `nest` written bare would claim another
-package's call and take its arguments out of the dependency walk. A nested
+package's call and take its arguments out of the dependency walk. This ground
+governs only the verbs that fail the test above. A nested
 tidyr verb whose column shares an earlier summary's name is refused as a
-dependency instead, which renaming answers. A verb taking a function, such as
+dependency instead, which renaming answers.
+
+A registered bare name, written with an argument beyond its input, also claims
+a same-named SQL function on a lazy input (`filter`, `unnest`; #1965).
+
+A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not one: which mask owns that
 function's body depends on its value (#1652). Recognition follows the same namespace and redundant
 parenthesis rules as other registered spellings; it does not resolve a caller
