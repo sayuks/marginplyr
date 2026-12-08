@@ -323,9 +323,9 @@ enforce them.
 
 GitHub Issues tracks issues and tickets; see `design/agents/issue-tracker.md`.
 
-### Triage labels
+### Triage
 
-Triage uses standard roles; see `design/agents/triage-labels.md`.
+Follow `design/agents/triage.md`.
 
 ### Domain docs
 
