@@ -694,9 +694,10 @@ binding or qualify the operation's head. An unrecognized or computed operation
 head retains ordinary recursive traversal. Function literals, their defaults,
 and visibly evaluated language retain the traversal established above.
 
-For a `%>%` pipe, magrittr's eager `%!>%` or its tee `%T>%` with a recognized
-operation on its right, the left expression is the input and the right
-expression belongs to that operation (#1827, #1826). `%$%` exposes its left side as an environment rather
+For a `%>%` pipe, magrittr's eager `%!>%`, its tee `%T>%` or its assignment
+pipe `%<>%` with a recognized operation on its right, the left expression is
+the input and the right expression belongs to that operation (#1827, #1826,
+#1966). `%$%` exposes its left side as an environment rather
 than supplying an input, so it is not one. Native pipes already carry the
 input argument in R's parsed call.
 
