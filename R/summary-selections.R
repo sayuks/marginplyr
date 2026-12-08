@@ -478,11 +478,7 @@ find_refusing_calls <- function(expr, rules) {
 }
 
 # The selection helpers among `helpers` that `expr` writes in its own mask.
-# `expr` may be the empty argument.
 find_selection_helpers <- function(expr, helpers) {
-  if (rlang::is_missing(expr)) {
-    return(NULL)
-  }
   search_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(NULL)
