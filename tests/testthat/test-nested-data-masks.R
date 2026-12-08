@@ -1338,13 +1338,6 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
     )))),
     rep(3L, 3L)
   )
-  # A selection written directly in the input reads the summary's data.
-  expect_identical(
-    sort(value(quote(nrow(tidyr::expand(
-      nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], g
-    ))))),
-    c(1L, 1L, 2L)
-  )
   expect_identical(
     value(quote(nrow(tidyr::expand(
       dplyr::group_by(nested_g, aa),
@@ -1353,6 +1346,13 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
       ))
     )))),
     rep(2L, 3L)
+  )
+  # A selection written directly in the input reads the summary's data.
+  expect_identical(
+    sort(value(quote(nrow(tidyr::expand(
+      nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], g
+    ))))),
+    c(1L, 1L, 2L)
   )
   # The refusal's rewrite for selecting from the summary's own data.
   expect_identical(
