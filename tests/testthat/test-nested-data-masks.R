@@ -1306,8 +1306,8 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
   value <- function(expr) {
     summarize_with_margins(input, n = !!expr, .grouping = rollup(g))$n
   }
-  # dplyr expands `pick()` against the Margin summary's data, as `c_across()`
-  # reads it, whether or not the nested frame is grouped.
+  # dplyr expands `pick()` against the Margin summary's data, whether or not
+  # the nested frame is grouped.
   expect_identical(
     value(quote(sum(tidyr::expand(
       dplyr::group_by(nested_g, aa), k = ncol(pick(everything()))
@@ -1316,9 +1316,15 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
   )
   expect_identical(
     value(quote(sum(tidyr::expand(
-      dplyr::group_by(nested_g, aa), k = length(c_across(everything()))
+      dplyr::group_by(nested_g, aa), k = sum(c_across(where(is.numeric)))
     )$k))),
     rep(0L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      nested_g, k = sum(c_across(where(is.numeric)))
+    )$k))),
+    c(3, 4, 7)
   )
   # The input belongs to the enclosing scope, and a registered verb owns its
   # own arguments wherever it is written.
