@@ -123,8 +123,9 @@ has no reading for it, and it keeps refusing a call that names none.
 ## Amendment: a Grouping helper inside an aggregate takes the portable adapter
 
 `?grouping_bit` promises that a backend substituting a literal and a backend
-emitting SQL `GROUPING()` return the same flag, and it places no restriction on
-where a helper may appear. SQL does: `GROUPING()` is not allowed as an
+emitting SQL `GROUPING()` return the same flag, and when this amendment was
+made it placed no restriction on where a helper may appear (#1978 later named
+one). SQL does: `GROUPING()` is not allowed as an
 aggregate's argument. A summary such as `sum(v * (1 - grouping_bit(b)))` was
 therefore correct on every literal path and failed at `collect()` on DuckDB
 with the engine's binder error (#1587).
