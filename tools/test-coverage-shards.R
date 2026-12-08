@@ -120,10 +120,11 @@ main <- function() {
   shown <- verdict(annotated$output)
   expect(repeated$status == 0L && identical(repeated$output,
     paste(shown[!startsWith(shown, "::")], collapse = "\n")), repeated$output)
-  writeLines(c("Error: no shard results", "Execution halted"), log)
+  untallied <- c(paste("line", 1:45), "Error: no shard results")
+  writeLines(untallied, log)
   repeated <- run(c("--repeat-verdict", log))
   expect(identical(repeated$output,
-    "Error: no shard results\nExecution halted"), repeated$output)
+    paste(utils::tail(untallied, 40L), collapse = "\n")), repeated$output)
 
   shards <- file.path(workspace, "shards")
   dir.create(shards)

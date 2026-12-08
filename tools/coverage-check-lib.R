@@ -106,10 +106,10 @@ coverage_measure <- function(root = ".", path = root) {
     clean = FALSE, install_path = install_path)
 }
 
-# Applies the complete-coverage verdict to a measured or merged result.
 # The tally line coverage_verdict() prints before the uncovered lines.
 coverage_tally_pattern <- "^covr [^:]+: [0-9]+/[0-9]+ lines"
 
+# Applies the complete-coverage verdict to a measured or merged result.
 coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
   lines <- covr::tally_coverage(cov, by = "line")
   if (nrow(lines) == 0L || anyNA(lines$value)) {
@@ -138,7 +138,6 @@ coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
     cat("Uncovered source lines:\n")
     write.table(missed, row.names = FALSE, col.names = FALSE, quote = FALSE,
       sep = ":")
-    # Each uncovered line also as a GitHub Actions error annotation.
     if (identical(Sys.getenv("GITHUB_ACTIONS"), "true")) {
       cat(sprintf("::error file=%s,line=%d::Not covered by the test suite.\n",
         missed$filename, as.integer(missed$line)), sep = "")

@@ -3,7 +3,7 @@
 # usually the merge-base with `main` and the head a branch under review.
 # `design/agents/implement-spec.md` says when to run it.
 #
-#   Rscript tools/hunt/regression-sweep.R run BUILD PROBES OUT [--shard I/N]
+#   Rscript tools/hunt/regression-sweep.R run BUILD PROBES OUT [--shard=I/N]
 #   Rscript tools/hunt/regression-sweep.R merge OUT SHARD...
 #   Rscript tools/hunt/regression-sweep.R compare BASE HEAD
 #
@@ -16,13 +16,14 @@
 # fields differ between two runs of one build.
 #
 # For a revision, `run` also keeps its result in that cache, keyed by the full
-# SHA, the probe file's content, the shard, R's version and the `MARGINPLYR_*`
-# environment, and reuses it while every package on the library path is
-# installed at the version it was when the result was kept. A probe that
+# SHA, the probe file's content, this script's content, the shard, R's version
+# and the `MARGINPLYR_*` environment, and reuses it while every package on the
+# library path is installed at the version and build it was when the result
+# was kept. A probe that
 # depends on anything else, such as the clock, defeats the cache; give BUILD
 # as a library to run it afresh.
 #
-# `--shard I/N` runs every N-th probe from the I-th, so N processes started
+# `--shard=I/N` runs every N-th probe from the I-th, so N processes started
 # together split one sweep. `merge` writes their N outputs to OUT as one
 # sweep, and refuses unless they are the N shards of one build's run of one
 # probe file.
@@ -37,18 +38,19 @@ cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
                         "regression-sweep")
 
 # The shard a `run` takes, as list(index, count); 1 of 1 without `--shard`.
+# The `=` form is the one the other sweeps under tools/hunt/ take.
 parse_shard <- function(rest) {
   if (length(rest) == 0L) {
     return(list(index = 1L, count = 1L))
   }
-  if (length(rest) != 2L || !identical(rest[[1L]], "--shard") ||
-        !grepl("^[0-9]+/[0-9]+$", rest[[2L]])) {
-    stop("`run` takes `--shard I/N` after OUT, and nothing else.",
+  if (length(rest) != 1L || !grepl("^--shard=[0-9]+/[0-9]+$", rest)) {
+    stop("`run` takes `--shard=I/N` after OUT, and nothing else.",
          call. = FALSE)
   }
-  shard <- as.integer(strsplit(rest[[2L]], "/", fixed = TRUE)[[1L]])
+  shard <- as.integer(strsplit(sub("^--shard=", "", rest), "/",
+                               fixed = TRUE)[[1L]])
   if (shard[[2L]] < 1L || shard[[1L]] < 1L || shard[[1L]] > shard[[2L]]) {
-    stop("`--shard I/N` needs 1 <= I <= N.", call. = FALSE)
+    stop("`--shard=I/N` needs 1 <= I <= N.", call. = FALSE)
   }
   list(index = shard[[1L]], count = shard[[2L]])
 }
@@ -104,7 +106,10 @@ result_path <- function(sha, probes, shard) {
   env <- Sys.getenv()
   env <- env[startsWith(names(env), "MARGINPLYR_")]
   key_file <- tempfile()
-  writeLines(c(sha, unname(tools::md5sum(probes)), R.version.string,
+  script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+  script <- sub("^--file=", "", script)
+  writeLines(c(sha, unname(tools::md5sum(c(probes, script))),
+               R.version.string,
                paste0(shard$index, "/", shard$count),
                paste0(names(env), "=", env)),
              key_file)
@@ -112,16 +117,17 @@ result_path <- function(sha, probes, shard) {
             paste0(unname(tools::md5sum(key_file)), ".rds"))
 }
 
-# The version of every package on the library path, the first copy of each
-# as library() finds it. A probe that failed because a package was missing
-# reads differently once it is installed, so the whole table is compared.
+# The version and build of every package on the library path, the first copy
+# of each as library() finds it. A probe that failed because a package was
+# missing reads differently once it is installed, so the whole table is
+# compared; the build stamp tells a reinstall at an unchanged version apart.
 installed_versions <- function() {
   table <- utils::installed.packages(lib.loc = .libPaths(),
-                                     fields = "Version")
+                                     fields = c("Version", "Built"))
   table <- table[!duplicated(table[, "Package"]), , drop = FALSE]
-  versions <- table[, "Version"]
+  versions <- paste(table[, "Version"], table[, "Built"])
   names(versions) <- table[, "Package"]
-  versions[order(names(versions))]
+  versions[order(names(versions), method = "radix")]
 }
 
 # Runs shard `shard` of the probe file `probes` against the attached
@@ -175,7 +181,6 @@ if (identical(args[[1L]], "run")) {
   .libPaths(c(build$library, .libPaths()))
   versions <- installed_versions()
   cached <- if (!is.null(build$sha)) result_path(build$sha, probes, shard)
-  # An entry a killed run left unreadable is run again.
   entry <- if (!is.null(cached) && file.exists(cached)) {
     tryCatch(readRDS(cached), error = function(cnd) NULL)
   }
@@ -184,8 +189,12 @@ if (identical(args[[1L]], "run")) {
     report(entry$outcomes, " (cached)")
     quit(save = "no")
   }
-  outcomes <- run_probes(probes, shard,
-                         build$sha %||% normalizePath(build$library))
+  # A library is named by its path and the build stamp of the marginplyr
+  # library() will attach, so a reinstall between two shards keeps them apart.
+  outcomes <- run_probes(probes, shard, build$sha %||% paste(
+    normalizePath(build$library),
+    utils::packageDescription("marginplyr")$Built
+  ))
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
     # Written whole and then moved, so a reader never sees half an entry.

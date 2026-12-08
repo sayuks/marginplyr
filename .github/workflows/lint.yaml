@@ -125,6 +125,9 @@ jobs:
       - name: Verify the outbound-text hook
         run: Rscript tools/test-check-outbound-text.R
 
+      - name: Verify the regression sweep's commands
+        run: Rscript tools/test-regression-sweep.R
+
       # Jarl complements rather than replaces lintr. Package-specific rules
       # need R and installed packages, so this reuses the dependency environment
       # instead of duplicating it in a separate job. The action and binary are
