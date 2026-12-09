@@ -117,9 +117,9 @@ margin_sf_column_step <- function(data, step, renamed = character()) {
 # `dplyr::dplyr_reconstruct()` does through sf's method. `data` holds the
 # active geometry column `template` names. That method's tibble conversion
 # refuses a name of the form `...` or `..j` (ADR 0044, #1939), so a frame
-# holding one, or a rebuild that must keep `keep_order`'s column order, takes
-# the same steps without that check. Those keep the `sfc` columns where they
-# stand, where that method puts them last on a data-frame backing.
+# holding one, or a rebuild with `keep_order = TRUE`, takes the same steps
+# without that check. Those keep the `sfc` columns where they stand, where
+# that method puts them last on a data-frame backing.
 margin_sf_reconstruct <- function(data, template, keep_order = FALSE) {
   if (!keep_order && !any(margin_dot_dot_names(names(data)))) {
     return(dplyr::dplyr_reconstruct(data, template))

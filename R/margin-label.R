@@ -252,9 +252,10 @@ validate_margin_label <- function(.data,
               "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
             ),
             i = paste0(
-              "Every grouping set holds {.var {held_geometries}}: move such ",
-              "a column to {.arg .by}, or to the groups of a grouped ",
-              "{.arg .data}."
+              "Every grouping set holds {.var {held_geometries}}: give such ",
+              "a column a typed-missing label, {.code NULL} or ",
+              "{.code NA_character_}, or move it to {.arg .by}, or to the ",
+              "groups of a grouped {.arg .data}."
             ),
             i = paste0(
               "Give {.var {others}} a supported non-missing label, or ",
@@ -409,8 +410,10 @@ validate_margin_label <- function(.data,
           "{.code sf::st_as_text()}, or remove it from {.arg .grouping}."
         ),
         i = paste0(
-          "Every grouping set holds {.var {held_geometries}}: move such a ",
-          "column to {.arg .by}, or to the groups of a grouped {.arg .data}."
+          "Every grouping set holds {.var {held_geometries}}: give such a ",
+          "column a typed-missing label, {.code NULL} or ",
+          "{.code NA_character_}, or move it to {.arg .by}, or to the groups ",
+          "of a grouped {.arg .data}."
         )
       ))
     }
