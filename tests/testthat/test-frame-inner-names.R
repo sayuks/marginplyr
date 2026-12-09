@@ -450,3 +450,11 @@ test_that("a call with another argument count than the caller's is kept", {
     name_rewritten_frame_arguments(original, resolved, 1L), resolved
   )
 })
+
+test_that("a named data.frame() argument is reserved against internal names", {
+  names <- frame_inner_names(
+    frame_inner_data(),
+    data.frame(..marginplyr_key_1 = sum(v), sum(dplyr::c_across(w)))
+  )
+  expect_identical(names$margins, names$native)
+})

@@ -1637,8 +1637,9 @@ plan_summary_expressions <- function(dots,
     forbidden_names = if (defer_local) selection_state else character(),
     selection_proxy = selection_proxy
   )
-  # After share planning, which recognizes a frame constructor by its call's
-  # head, and a respelled `data.frame()` call has another.
+  # Share planning above and the candidates here recognize a frame constructor
+  # by its call's head, and a respelled `data.frame()` call has another.
+  frame_candidates <- summary_frame_candidates(summary_plan$dots)
   for (i in if (defer_local) seq_along(summary_plan$dots)) {
     summary_plan$dots[[i]] <- name_rewritten_frame_arguments(
       original_dots[[summary_plan$origin_positions[[i]]]],
@@ -1676,7 +1677,8 @@ plan_summary_expressions <- function(dots,
       }
     ),
     requests = summary_plan$requests,
-    predictable_names = predictable_names
+    predictable_names = predictable_names,
+    frame_candidates = frame_candidates
   )
 }
 
