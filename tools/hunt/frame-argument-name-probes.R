@@ -8,12 +8,12 @@
 # `fix.empty.names`, and `tibble::tibble()` with `.name_repair`.
 #
 # Each case is two probes: a `margins` probe, `summarize_with_margins()` with
-# `.by = g` and `grouping_set(h)`, and a `native` probe, plain dplyr's
-# `summarise(.by = c(g, h))` of the same expression, the reference the
-# `margins` probe is read against; it is the same on both builds. A probe
-# returns the result's names, with a named output's inner names after them,
-# and its columns ordered by `g` and `h`, so a case agrees with native when its
-# two probes are `identical()`.
+# `grouping_set(h)` within `g`, the grouped input's own group and `.by = g`
+# otherwise, and a `native` probe, plain dplyr's `summarise(.by = c(g, h))` of
+# the same expression, the reference the `margins` probe is read against; it
+# is the same on both builds. A probe returns the result's names, with a named
+# output's inner names after them, and its columns with the rows ordered by `g`
+# and `h`, so a case agrees with native when its two probes are `identical()`.
 suppressMessages(library(dplyr))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0")
 options(
@@ -115,8 +115,8 @@ shapes <- c(shapes, list(
 ))
 
 # A result's names, with the named output's inner names after them, and its
-# columns ordered by `g` and `h`, a frame column as its unnamed columns
-# without row names.
+# columns with the rows ordered by `g` and `h`, a frame column as its columns
+# unnamed and without row names.
 result_shape <- function(result, output) {
   inner_names <- if (nzchar(output)) paste0("$", names(result[[output]]))
   rows <- as.data.frame(dplyr::ungroup(dplyr::collect(result)))

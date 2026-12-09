@@ -190,7 +190,7 @@ test_that("a data.frame() argument is read with data.frame()'s own options", {
       quote(data.frame(I(list(sum(dplyr::c_across(v))))))
     )) {
       for (name in c("", "out")) {
-        # Unnamed, it fails natively; the test below holds that.
+        # Unnamed, it fails natively.
         if (!nzchar(name) && !is.null(summary$fix.empty.names)) next
         names <- rlang::inject(frame_inner_names(data, !!summary, name))
         expect_identical(names$margins, names$native)
