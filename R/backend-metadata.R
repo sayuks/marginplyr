@@ -977,7 +977,7 @@ margin_column_info <- function(data_proxy,
     margin_list_dimensions(schema[dimensions], backend, arrow_schema),
     arrays
   )
-  geometries <- if (identical(backend$kind, "local")) {
+  geometries <- if (backend$kind %in% c("local", "dtplyr")) {
     dimensions[vapply(schema[dimensions], inherits, logical(1), "sfc")]
   } else {
     character()

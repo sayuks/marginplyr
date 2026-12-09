@@ -276,8 +276,9 @@ order afterwards, so the two paths differ and the help page says so.
 
 ## Amendment: a geometry Margin dimension takes no string label (#1933)
 
-An `sfc` Margin dimension of a local input is refused under a non-missing
-Margin label, on every Margin verb and whether or not a grouping set omits it.
+An `sfc` Margin dimension of a local or dtplyr input is refused under a
+non-missing Margin label, on every Margin verb and whether or not a grouping
+set omits it.
 The display conversion in the table above comes before the native reference,
 and a string label cannot represent a geometry key: converting one leaves an
 sf result whose `sf_column` names a character column, or text that spells a
@@ -288,3 +289,8 @@ already says that every set holds it.
 Accepted cost: calls that returned the converted text are now refused. This
 refuses a label rather than geometry columns, so it is not the refusal the
 #1924 amendment above rejected.
+
+A dtplyr input holds the `sfc` column and reaches the same display conversion,
+so it takes the same refusal (#1943). Its summary cannot group by an `sfc` key
+under any label, as native `summarise()` over a dtplyr input cannot, so there
+the refusal replaces data.table's error.

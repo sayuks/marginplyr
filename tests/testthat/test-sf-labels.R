@@ -355,9 +355,27 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
 })
 
 # The public call needs dtplyr and sf together, which no test may require
-# (AGENTS.md, *Release matrix*), so the step that collects a dtplyr operation
-# is called directly.
-test_that("a collected dtplyr operation is outside the geometry refusal", {
+# (AGENTS.md, *Release matrix*), so the dtplyr backend is built from its kind
+# and given the plain frame a dtplyr selection proxy holds; the public calls
+# are probes in `tools/hunt/sf-margin-label-probes.R`.
+test_that("a dtplyr geometry dimension reaches the geometry refusal", {
+  skip_if_suggest_absent("sf")
+  data <- as.data.frame(sf_label_source())
+  backend <- structure(
+    c(
+      list(kind = "dtplyr", dialect = NULL, is_sql = FALSE),
+      backend_capabilities("dtplyr")
+    ),
+    class = "marginplyr_backend"
+  )
+  info <- margin_column_info(
+    data[0L, ], c("g", "pt", "geometry"),
+    backend = backend, carried = names(data)
+  )
+  expect_identical(info$geometries, c("pt", "geometry"))
+})
+
+test_that("a collected dtplyr operation keeps its geometry dimensions", {
   skip_if_suggest_absent("sf")
   data <- as.data.frame(sf_label_source())
   operation <- list(
@@ -365,5 +383,5 @@ test_that("a collected dtplyr operation is outside the geometry refusal", {
     data_vars = names(data)
   )
   collected <- collect_dtplyr_operation(operation)
-  expect_identical(collected$column_info$geometries, character())
+  expect_identical(collected$column_info$geometries, "pt")
 })
