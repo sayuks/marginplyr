@@ -15,7 +15,7 @@ test_that("inventory: the registry matches the ledger", {
   # a clean result, which reads exactly like a current ledger.
   expect_true("filter" %in% inventory$registered)
   expect_identical(upstream_verb_unlisted_message(inventory), character())
-  expect_identical(inventory$stale, character())
+  expect_identical(upstream_verb_stale_message(inventory), character())
 })
 
 test_that("inventory: a missing name is reported with remedies", {
@@ -29,6 +29,18 @@ test_that("inventory: a missing name is reported with remedies", {
   expect_match(message, "{dplyr}", fixed = TRUE)
   expect_match(message, "a `table` row", fixed = TRUE)
   expect_match(message, "an `other` row", fixed = TRUE)
+  expect_match(message, "installed: {duckplyr}", fixed = TRUE)
+})
+
+test_that("inventory: a stale name is reported with the version", {
+  skip_if_suggest_absent("duckplyr")
+  grown <- c(upstream_verb_generics()$duckplyr, "made_up_verb")
+  inventory <- upstream_verb_inventory("duckplyr", generics = grown)
+
+  message <- upstream_verb_stale_message(inventory)
+  expect_length(message, 1L)
+  expect_match(message, "`made_up_verb`", fixed = TRUE)
+  expect_match(message, "installed: {duckplyr}", fixed = TRUE)
 })
 
 test_that("behaviour: plain data frame results are the written set", {

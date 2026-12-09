@@ -22,7 +22,7 @@
 #
 # Sourcing this file evaluates nothing. It needs only
 # `helper-optional-backends.R` before it, which is what
-# `.github/scripts/ci-helpers.R` sources today, so a bare `Rscript` can call
+# `.github/scripts/ci-helpers.R` sources, so a bare `Rscript` can call
 # `upstream_verb_families()` and `upstream_verb_inventory()`. The probes call
 # dplyr, tidyr and the backends by `pkg::name` and never attach them, and the
 # helpers named `local_duckplyr()` and `duckdb_test_connection()` are reached
@@ -37,8 +37,8 @@
 # registered for a data frame.
 #
 # Why the enumeration is the one below. A `NAMESPACE` file undercounts: dbplyr
-# registers `filter.tbl_lazy` at load, and dtplyr registers `filter`, its three
-# set operations and ten tidyr methods from `.onLoad()`.
+# registers `filter.tbl_lazy` at load, and dtplyr registers `filter`, its set
+# operations and its tidyr methods from `.onLoad()`.
 # `utils::methods(class = )` depends on the session, because it reports a method
 # only where its generic is visible from the caller. Scanning every loaded
 # namespace depends on the session too: duckplyr registers
@@ -76,9 +76,8 @@
 # `names` there. The same holds for a verb that breaks ties arbitrarily or
 # samples: `slice_sample`, `sample_*`, `slice_min` and `slice_max` with
 # `with_ties = FALSE`. Which of the two a cell is follows from this rule and
-# never from a run that happened to agree: over four runs of a prototype,
-# DuckDB's `fill` and `head` and arrow's `slice_head` and `slice_min` each
-# agreed in some and differed in others, all in direction B.
+# never from a run that happened to agree, since a cell on such a verb can
+# agree in one run and differ in the next.
 #
 # The Margin call a probe is paired with. In direction A the Margin dimensions
 # are `g1` and `g2` where the probe's result has them, less its grouping
@@ -226,9 +225,12 @@ upstream_verb_inventory <- function(family, generics = NULL, tables = NULL) {
   if (is.null(tables)) {
     tables <- upstream_verb_methods_tables()
   }
-  upstream_verb_inventory_of(
+  inventory <- upstream_verb_inventory_of(
     upstream_verb_registry(spec$classes, tables), generics
   )
+  inventory$package <- spec$package
+  inventory$version <- as.character(utils::packageVersion(spec$package))
+  inventory
 }
 
 # The comparison `upstream_verb_inventory()` makes, over a registry already
@@ -242,7 +244,9 @@ upstream_verb_inventory_of <- function(registry, generics) {
 }
 
 # The failure text for a generic the registry holds and the vector lacks: the
-# generic, the namespace that owns it, its formals and the two remedies.
+# generic, the namespace that owns it, its formals, the two remedies, and the
+# version of the family's package that is installed, which is the one the
+# vectors may not describe.
 upstream_verb_unlisted_message <- function(inventory) {
   unlisted <- inventory$unlisted
   if (nrow(unlisted) == 0L) {
@@ -258,16 +262,41 @@ upstream_verb_unlisted_message <- function(inventory) {
     sprintf(
       paste0(
         "`%s(%s)` from {%s} is registered for %s and the ledger has no row ",
-        "for it. Add a `table` row to `upstream_verb_spec()` with a probe, or ",
-        "an `other` row, and name it in `upstream_verb_generics()`."
+        "for it%s. Add a `table` row to `upstream_verb_spec()` with a probe, ",
+        "or an `other` row, and name it in `upstream_verb_generics()`."
       ),
-      generic, formals_text, owner, unlisted$classes[[i]]
+      generic, formals_text, owner, unlisted$classes[[i]],
+      upstream_verb_installed(inventory)
     )
   }, character(1))
 }
 
-# What each family registers on current CRAN, written out so that a verb added
-# upstream is a failure here and not a silence.
+# The installed package and version a failure should name, as a clause.
+upstream_verb_installed <- function(inventory) {
+  if (is.null(inventory$package)) {
+    return("")
+  }
+  sprintf(
+    " (installed: {%s} %s, which the written vectors may not describe)",
+    inventory$package, inventory$version
+  )
+}
+
+# The failure text for a name the vector holds and the registry lacks.
+upstream_verb_stale_message <- function(inventory) {
+  vapply(inventory$stale, function(generic) {
+    sprintf(
+      paste0(
+        "`%s` is named in `upstream_verb_generics()` and nothing is ",
+        "registered for it%s. Remove it, with its row if no family names it."
+      ),
+      generic, upstream_verb_installed(inventory)
+    )
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# What each family registers, written out so that a verb added upstream is a
+# failure here and not a silence.
 upstream_verb_generics <- function() {
   list(
     sqlite = c(
@@ -394,7 +423,12 @@ local_upstream_verb_family <- function(family, env = parent.frame()) {
         dplyr::copy_to(connection, data, name, overwrite = TRUE)
       }
     },
+    # dtplyr reads the `desc()` it generates for `slice_max()` from the frame
+    # `lazy_dt()` was called in, so the call fails where dplyr is not attached
+    # and succeeds where it is. Binding it here gives one answer in both.
     dtplyr = function(data, name) {
+      # nolint next: object_usage_linter. Read by name from this frame.
+      desc <- dplyr::desc
       dtplyr::lazy_dt(data.table::as.data.table(data))
     },
     arrow = function(data, name) arrow::arrow_table(data),
@@ -995,7 +1029,8 @@ upstream_verb_spec <- function() {
 upstream_verb_names_cells <- function() {
   ordered <- c(
     "head", "tail", "slice", "slice_head", "slice_tail", "slice_min",
-    "slice_max", "slice_sample", "sample_n", "sample_frac", "fill"
+    "slice_max", "slice_sample", "sample_n", "sample_frac", "fill",
+    "group_modify"
   )
   registered <- upstream_verb_generics()
   rows <- do.call(rbind, lapply(names(registered), function(family) {
@@ -1026,8 +1061,8 @@ upstream_verb_names_cells <- function() {
       ),
       rep(paste0(
         "sf's `pivot_wider()` keeps the geometry column among its ",
-        "identifying columns, so its rows are not those of the ",
-        "`st_drop_geometry()` reference."
+        "identifying columns, so it returns one row per distinct point where ",
+        "the `st_drop_geometry()` reference returns one per `g1`."
       ), 2L)
     )
   ))
@@ -1036,20 +1071,13 @@ upstream_verb_names_cells <- function() {
 # The cells a family cannot run, each with the reason.
 upstream_verb_omissions <- function() {
   data.frame(
-    generic = c("cbind", "rbind", "slice_max", "slice_max"),
-    family = c("arrow", "arrow", "dtplyr", "dtplyr"),
-    direction = c("B", "B", "A", "B"),
-    reason = c(
-      rep(paste0(
-        "arrow registers `cbind()` and `rbind()` for a `Table` and not for ",
-        "the `arrow_dplyr_query` a Margin verb returns, so in direction B ",
-        "they dispatch to base and return a matrix."
-      ), 2L),
-      rep(paste0(
-        "dtplyr evaluates the `desc()` it generates in the caller's session, ",
-        "so `slice_max()` fails where dplyr is not attached and succeeds ",
-        "where it is, and no probe gives one answer in both."
-      ), 2L)
+    generic = c("cbind", "rbind"),
+    family = "arrow",
+    direction = "B",
+    reason = paste0(
+      "arrow registers `cbind()` and `rbind()` for a `Table` and not for the ",
+      "`arrow_dplyr_query` a Margin verb returns, so in direction B they ",
+      "dispatch to base and return a matrix."
     ),
     stringsAsFactors = FALSE
   )

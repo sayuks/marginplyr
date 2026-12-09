@@ -163,13 +163,14 @@ test_that("ledger: a made-up method is missing and a stale name is stale", {
 
 test_that("ledger: the unlisted message names the generic and both remedies", {
   inventory <- list(unlisted = data.frame(
-    generic = "filter", owner = "dplyr", classes = "made_class"
-  ))
+    generic = "print", owner = "base", classes = "made_class"
+  ), package = "made_package", version = "9.9")
 
   message <- upstream_verb_unlisted_message(inventory)
 
-  expect_match(message, "`filter(.data, ..., .by, .preserve)`", fixed = TRUE)
-  expect_match(message, "{dplyr}", fixed = TRUE)
+  expect_match(message, "`print(x, ...)`", fixed = TRUE)
+  expect_match(message, "{base}", fixed = TRUE)
+  expect_match(message, "{made_package} 9.9", fixed = TRUE)
   expect_match(message, "a `table` row to `upstream_verb_spec()`", fixed = TRUE)
   expect_match(message, "an `other` row", fixed = TRUE)
   expect_identical(
