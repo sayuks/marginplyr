@@ -673,6 +673,14 @@
             "env": {
               "LINTR_ERROR_ON_LINT": "true"
             }
+          },
+          {
+            "name": "Verify the nolint marker check",
+            "run": "Rscript tools/test-check-nolint.R"
+          },
+          {
+            "name": "Check that each nolint marker suppresses a lint",
+            "run": "Rscript tools/check-nolint.R"
           }
         ]
       }

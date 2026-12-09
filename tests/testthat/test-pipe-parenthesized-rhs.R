@@ -64,8 +64,8 @@ test_that("a parenthesized function on a pipe's right keeps its pair", {
   }
 })
 
-# The infix pipe is under test, and `v` is a column of the summary's data mask.
-# nolint start: object_usage_linter, pipe_consistency_linter.
+# The infix pipe is under test.
+# nolint start: pipe_consistency_linter.
 test_that("the pair survives inside an across() lambda body", {
   `%>%` <- magrittr::`%>%`
   input <- tibble::as_tibble(pipe_rhs_input())

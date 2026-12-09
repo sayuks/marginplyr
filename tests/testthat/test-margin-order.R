@@ -1335,8 +1335,6 @@ test_that("`.sort = \"none\"` keeps window ordering through a DuckDB share", {
     a = c("x", "y", "x", "y", "z", "z", "x"),
     v = c(1, 2, 3, 4, 5, 6, 7)
   ), "share_window_order")
-  # The symbols are columns and summary names in the public data mask.
-  # nolint start: object_usage_linter.
   summary <- function(input, share, ...) {
     switch(share,
       none = summarize_with_margins(input, n = sum(v, na.rm = TRUE), ...),
@@ -1348,7 +1346,6 @@ test_that("`.sort = \"none\"` keeps window ordering through a DuckDB share", {
       )
     )
   }
-  # nolint end
   # `share_of_parent()` takes only a pure `rollup()`. `v` is not a result
   # column, so its term is dropped from both sides.
   shapes <- list(
@@ -1432,7 +1429,7 @@ test_that("`.sort = \"none\"` keeps window ordering through a DuckDB share", {
 # The dimensions are selected by name rather than as bare symbols, which the
 # tests above can write because `test_that()` passes a block rather than defines
 # a closure. `codetools` reads the closures below and cannot follow an NSE
-# pronoun, so bare symbols here would need one `# nolint` each; `all_of()` is
+# pronoun, so bare symbols here would need a `nolint` marker each; `all_of()` is
 # the same selection written in a form the linter can see through.
 expect_margin_order_agrees <- function(as_input) {
   scenarios <- list(

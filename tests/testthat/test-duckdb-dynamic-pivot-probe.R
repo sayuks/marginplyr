@@ -26,9 +26,7 @@ dynamic_pivot <- function(con) {
   dplyr::tbl(con, dbplyr::sql("PIVOT t ON h USING sum(v) GROUP BY g"))
 }
 
-# Each typed read a caller can make of the input. The symbols are columns of
-# the PIVOT's result in the public data mask.
-# nolint start: object_usage_linter.
+# Each typed read a caller can make of the input.
 typed_pivot_reads <- list(
   summarize = function(input) {
     summarize_with_margins(
@@ -48,7 +46,6 @@ typed_pivot_reads <- list(
     )
   }
 )
-# nolint end
 
 expect_dynamic_pivot_refusal <- function(object) {
   expect_error(

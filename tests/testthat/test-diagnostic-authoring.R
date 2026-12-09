@@ -48,9 +48,9 @@
 # 119 characters before markup. Those two facts leave a re-authored element with
 # no spelling that fits `line_length_linter()`, and the alternatives were a
 # `.lintr`, which is repository-wide and would stop measuring every line of
-# `R/` and `tests/` for a property only diagnostics have, a `# nolint` at about
-# half the message elements in the package, or rewording the sentences #223
-# says to preserve.
+# `R/` and `tests/` for a property only diagnostics have, a `nolint` marker at
+# about half the message elements in the package, or rewording the sentences
+# #223 says to preserve.
 #
 # Nothing about either gated rule is weaker for it, because the recursion is
 # what enforces them and not the name of the call. Caller-derived text is a

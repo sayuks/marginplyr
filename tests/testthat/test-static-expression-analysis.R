@@ -104,14 +104,10 @@ test_that("every call head that is not a bare symbol is walked", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # `fns` is read from the summary expressions below, which codetools cannot
-  # follow through the data mask.
   fns <- list(
     total = function(x, na_rm) sum(x, na_rm),
     double = function(x) x * 2
   )
-  # nolint end
 
   from_index <- expect_error(
     summarize_with_margins(
@@ -198,11 +194,7 @@ test_that("every call head that is not a bare symbol is walked", {
   # skips the non-function binding: the call reaches the function even though
   # the mask holds a share of that name, so reporting the head as a read would
   # reject a call that runs correctly.
-  # nolint start: object_usage_linter.
-  # `doubled` is called from the summary expression below, through the data
-  # mask, which codetools cannot follow.
   doubled <- function(x) sum(x) * 2
-  # nolint end
   expect_no_error(
     summarize_with_margins(
       data,
@@ -1743,11 +1735,7 @@ test_that("an ordinary `$` field name is not a data-mask read", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # `cfg` is read from the summary expressions below, which codetools cannot
-  # follow through the data mask.
   cfg <- list(share = "annual", total = 99)
-  # nolint end
 
   from_dollar <- summarize_with_margins(
     data,
@@ -1881,10 +1869,7 @@ test_that("`.data$x` still reads a column and `.env$x` still reads none", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # Read through `.env` from the summary expression below.
   share <- "from the environment"
-  # nolint end
 
   pronoun <- expect_error(
     summarize_with_margins(
@@ -3459,12 +3444,8 @@ test_that("a lookup this walk cannot resolve reads every alias", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # Read from the summary expressions below, which the linter cannot follow
-  # into a data mask.
   name <- "share"
   existing <- "units"
-  # nolint end
 
   # The argument is walked as well as recovered, because a reflective call
   # evaluates its arguments in the mask like any other call does.
@@ -3498,11 +3479,7 @@ test_that("a lookup constrained to an external environment reads no column", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # Read from the summary expressions below, which the linter cannot follow
-  # into a data mask.
   outside <- rlang::env(share = 2)
-  # nolint end
 
   from_environment <- summarize_with_margins(
     data,
@@ -3660,11 +3637,7 @@ test_that("a reflective alias of an earlier summary is not a share source", {
     region = c("East", "East", "West"),
     value = c(1, 3, 6)
   )
-  # nolint start: object_usage_linter.
-  # Read from the summary expression below, which the linter cannot follow
-  # into a data mask.
   name <- "units"
-  # nolint end
   aliased <- function(expr) {
     rlang::inject(summarize_with_margins(
       data,
