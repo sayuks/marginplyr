@@ -532,3 +532,13 @@ test_that("a named data.frame() argument is reserved against internal names", {
   )
   expect_identical(names$margins, names$native)
 })
+
+test_that("a share reads a data.frame() column as an expanded summary", {
+  expect_error(
+    summarize_with_margins(
+      frame_inner_data(), data.frame(a = sum(v), sum(dplyr::c_across(w))),
+      p = share_of_total(a), .grouping = rollup(h)
+    ),
+    "expanded from a data-frame-valued summary"
+  )
+})
