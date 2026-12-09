@@ -13,7 +13,7 @@ frame_inner_inputs <- function() {
   inputs <- list(
     data.frame = data,
     tibble = tibble::as_tibble(data),
-    grouped = dplyr::group_by(data, g)
+    grouped = dplyr::group_by(data, .data$g)
   )
   if (suggest_available("data.table")) {
     inputs$data.table <- data.table::as.data.table(data)
@@ -25,12 +25,16 @@ frame_inner_inputs <- function() {
 # holds `.by` and the one grouping set.
 frame_inner_names <- function(data, summary, name = "") {
   summary <- rlang::set_names(list(rlang::enexpr(summary)), name)
-  by <- if (dplyr::is_grouped_df(data)) NULL else rlang::expr(g)
+  by <- if (dplyr::is_grouped_df(data)) {
+    list()
+  } else {
+    list(.by = "g")
+  }
   margins <- rlang::inject(summarize_with_margins(
-    data, !!!summary, .by = !!by, .grouping = grouping_set(h)
+    data, !!!summary, !!!by, .grouping = grouping_set("h")
   ))
   native <- rlang::inject(dplyr::summarise(
-    dplyr::ungroup(data), !!!summary, .by = c(g, h)
+    dplyr::ungroup(data), !!!summary, .by = c("g", "h")
   ))
   list(margins = names(margins), native = names(native), result = margins)
 }
@@ -53,7 +57,7 @@ test_that("a rewritten unnamed tibble() argument is named as dplyr names it", {
   }
 })
 
-test_that("a rewritten unnamed data.frame() argument is named as dplyr names it", {
+test_that("a rewritten unnamed data.frame() argument is named as dplyr does", {
   for (data in frame_inner_inputs()) {
     names <- frame_inner_names(
       data, data.frame(sum(dplyr::c_across(c(v, w))))
