@@ -696,14 +696,14 @@ package's call and take its arguments out of the dependency walk. This ground
 governs only a verb that does not do so whatever its input. A nested
 tidyr verb whose column shares an earlier summary's name is refused as a
 dependency instead, which renaming answers; for `expand()` and `complete()`
-the refusal also covers a selection in their arguments. Those two are left
-unregistered on a ground of their own too: `dplyr::reframe()` evaluates their
-dots on a grouped input, and rlang's `eval_tidy()` under the enclosing mask
-otherwise, so the owner depends on the input's class, which a spelling cannot
-see. `across()`, `if_any()` and `if_all()` in an argument of theirs other than
-the input, underscored forms included, are refused instead (#1967). That
-refusal is not a registration: it owns no argument, so the dependency walk
-the clash ground protects is unchanged. A verb taking a function, such as
+the refusal also covers `across()`, `if_any()` and `if_all()` in an argument
+of theirs other than the input. Those two are left unregistered on a ground of
+their own too: `dplyr::reframe()` evaluates their dots on a grouped input, and
+rlang's `eval_tidy()` under the enclosing mask otherwise, so the owner depends
+on the input's class, which a spelling cannot see. Those helpers, underscored
+forms included, are refused there instead (#1967). That refusal is not a
+registration: it owns no argument, so the dependency walk the clash ground
+protects is unchanged. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not registered: which mask owns that
 function's body depends on its value (#1652). The arguments `with_groups()`
 and `group_modify()` pass on to that function are forced wherever the function
