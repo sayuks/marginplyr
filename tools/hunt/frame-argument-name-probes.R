@@ -28,6 +28,11 @@ df <- data.frame(
 range_frame <- function(x) data.frame(lo = min(x[[1L]]), hi = max(x[[1L]]))
 fe_true <- TRUE
 fe_false <- FALSE
+# A class whose `as.data.frame()` method is registered outside base and gives
+# two named columns.
+registerS3method("as.data.frame", "marginplyr_probe_pair", function(x, ...) {
+  data.frame(lo = unclass(x), hi = unclass(x) + 1)
+})
 
 inputs <- list(
   data.frame = function() df,
@@ -146,6 +151,19 @@ shapes <- c(shapes, list(
   "tibble_tibble:duplicate" = quote(tibble::tibble(
     sum(dplyr::c_across(v)), `sum(dplyr::c_across(v))` = 1,
     .name_repair = "unique"
+  )),
+  "data.frame:ftable" = quote(data.frame(
+    ftable(table(sum(dplyr::c_across(v))))
+  )),
+  "data.frame:registered_pair" = quote(data.frame(
+    structure(sum(dplyr::c_across(v)), class = "marginplyr_probe_pair")
+  )),
+  "data.frame:three_alike" = quote(data.frame(
+    sum(dplyr::c_across(v)), sum(dplyr::c_across(v)), sum(dplyr::c_across(v))
+  )),
+  "data.frame:frame_beside_T" = bquote(data.frame(
+    data.frame(a = 1), sum(dplyr::c_across(v)),
+    fix.empty.names = .(as.name("T"))
   ))
 ))
 
@@ -205,6 +223,64 @@ for (input in names(inputs)) {
         probe_of(inputs[[input]], dots, native = FALSE)
       probes[[paste("native", case, sep = ":")]] <-
         probe_of(inputs[[input]], dots, native = TRUE)
+    }
+  }
+}
+
+# What a `data.frame()` call does besides naming, read against native the same
+# way: the order the first group evaluates its arguments and
+# `fix.empty.names` in, and the message of an error or warning one of them
+# raises, the warning's from its `Caused by` line, since dplyr's first line
+# names the verb.
+events <- new.env()
+note <- function(label, value) {
+  events$seen <- c(events$seen, label)
+  value
+}
+behaviours <- list(
+  order = quote(data.frame(
+    note("argument", sum(dplyr::c_across(v))), note("later", 1),
+    fix.empty.names = note("option", TRUE)
+  )),
+  error_argument = quote(data.frame(sum(dplyr::c_across(v)) + stop("boom"))),
+  error_option = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = stop("option")
+  )),
+  error_both = quote(data.frame(
+    sum(dplyr::c_across(v)), stop("later"), fix.empty.names = stop("option")
+  )),
+  error_option_type = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = "a"
+  )),
+  warning_argument = quote(data.frame(sum(dplyr::c_across(v)) + {
+    warning("boom")
+    0
+  }))
+)
+behaviour_of <- function(input, dots, native) {
+  run <- probe_of(input, dots, native)
+  function() {
+    events$seen <- character()
+    cnd <- tryCatch(
+      withCallingHandlers(run(), warning = function(cnd) stop(cnd)),
+      error = identity
+    )
+    message <- if (inherits(cnd, "condition")) {
+      sub("^.*?\nCaused by", "Caused by", rlang::cnd_message(cnd))
+    }
+    list(events = utils::head(events$seen, 3L), message = message)
+  }
+}
+for (input in names(inputs)) {
+  for (shape in names(behaviours)) {
+    for (output in c("", "out")) {
+      dots <- rlang::set_names(list(behaviours[[shape]]), output)
+      case <- paste(input, "behaviour", shape,
+                    if (nzchar(output)) "named" else "unnamed", sep = ":")
+      probes[[paste("margins", case, sep = ":")]] <-
+        behaviour_of(inputs[[input]], dots, native = FALSE)
+      probes[[paste("native", case, sep = ":")]] <-
+        behaviour_of(inputs[[input]], dots, native = TRUE)
     }
   }
 }
