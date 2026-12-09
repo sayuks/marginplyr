@@ -915,11 +915,12 @@ check_local_share_bindings <- function(result, bindings, markers, kinds,
     }
   }
   columns <- names(result)
-  if (margin_has_several_geometries(result) && !dot_dot_keys) {
-    # `[.sf` can misread the attribute-geometry relation of a frame with a
-    # second geometry column (ADR 0044, #1924): subset the column frame and
-    # rebuild once. A grouping set with a dot-dot key keeps the method call,
-    # as its key rename keeps the column frame (#1939 leaves it undecided).
+  if (inherits(result, "sf") && !dot_dot_keys) {
+    # `[.sf` misreads the attribute-geometry relation when a geometry column
+    # stands before a non-geometry one (ADR 0044, #1924, #1950): subset the
+    # column frame and rebuild once. A grouping set with a dot-dot key keeps
+    # the method call, as its key rename keeps the column frame (#1939 leaves
+    # it undecided).
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]
@@ -928,10 +929,9 @@ check_local_share_bindings <- function(result, bindings, markers, kinds,
       frame[columns]
     })
   } else {
-    # Copied and subset rather than renamed: on a result with at most one
-    # geometry column `[.sf` keeps the attribute-geometry relation, which
-    # `names<-` leaves stale and `rename.sf()` misaligns when the geometry
-    # column comes first.
+    # Copied and subset rather than renamed: `names<-` leaves an sf
+    # relation stale and `rename.sf()` misaligns it when a geometry column
+    # comes first.
     for (name in names(bindings)) {
       result[[bindings[[name]]]] <- result[[name]]
     }

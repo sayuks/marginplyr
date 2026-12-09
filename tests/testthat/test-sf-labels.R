@@ -367,3 +367,104 @@ test_that("a collected dtplyr operation is outside the geometry refusal", {
   collected <- collect_dtplyr_operation(operation)
   expect_identical(collected$column_info$geometries, character())
 })
+
+
+# `x`'s columns sorted by name, as a plain data frame.
+sf_label_columns <- function(x) {
+  x <- as.data.frame(dplyr::ungroup(x))
+  x <- x[sort(names(x))]
+  attr(x, "sf_column") <- NULL
+  attr(x, "agr") <- NULL
+  rownames(x) <- NULL
+  x
+}
+
+test_that("a typed-missing label beside a held geometry returns on sf", {
+  skip_if_suggest_absent("sf")
+  source <- sf_label_source()
+  source$h <- "x"
+  source$pt_text <- sf::st_as_text(source$pt)
+  inputs <- list(
+    tbl = sf::st_as_sf(dplyr::as_tibble(source)),
+    grouped_df = dplyr::group_by(source, h),
+    grouped_tbl = dplyr::group_by(sf::st_as_sf(dplyr::as_tibble(source)), h)
+  )
+  run <- function(data, case, label) {
+    args <- list(data, n = quote(sum(v)), .grouping = case$grouping)
+    args$.by <- case$by
+    args <- c(args, if (!identical(label, "default")) {
+      list(.margin_label = label)
+    })
+    rlang::inject(summarize_with_margins(!!!args))
+  }
+  cases <- list(
+    list(by = quote(pt), grouping = quote(rollup(g)), keys = "g"),
+    list(grouping = quote(grouping_sets(c(pt, g), c(pt))),
+         keys = c("pt", "g")),
+    list(grouping = quote(grouping_sets(c(geometry, g), c(geometry))),
+         keys = c("geometry", "g")),
+    list(grouping = quote(grouping_sets(c(geometry, pt_text), c(geometry))),
+         keys = c("geometry", "pt_text"))
+  )
+  for (case in cases) {
+    labels <- list(NULL, NA_character_, stats::setNames(
+      rep(list(NULL), length(case$keys)), case$keys
+    ))
+    for (input in names(inputs)) {
+      grouped <- dplyr::is_grouped_df(inputs[[input]])
+      if (grouped && !is.null(case$by)) next
+      # The ungrouped data-frame-backed call, with a grouped input's group as
+      # its `.by`.
+      reference <- if (grouped) utils::modifyList(case, list(by = quote(h)))
+      # Where the default label returns, it fixes the result's class and
+      # column order; a held geometry refuses it.
+      sibling <- tryCatch(
+        run(inputs[[input]], case, "default"),
+        marginplyr_error = function(cnd) NULL
+      )
+      for (label in labels) {
+        info <- paste(input, deparse(case$grouping), deparse(label))
+        result <- run(inputs[[input]], case, label)
+        expect_s3_class(result, c("sf", "tbl_df"))
+        if (!is.null(sibling)) {
+          expect_identical(class(result), class(sibling), info = info)
+          expect_identical(names(result), names(sibling), info = info)
+        }
+        expected <- run(source, reference %||% case, label)
+        expect_identical(attr(result, "sf_column"), attr(expected, "sf_column"),
+                         info = info)
+        expect_identical(
+          sf_label_columns(result), sf_label_columns(expected), info = info
+        )
+        expect_identical(
+          names(attr(result, "agr")),
+          names(result)[!vapply(result, inherits, logical(1), "sfc")],
+          info = info
+        )
+      }
+    }
+  }
+  # Only `g` typed-missing beside `.by = pt`, and `.by` and the groups.
+  tbl <- inputs$tbl
+  expect_identical(
+    sf_label_columns(summarize_with_margins(
+      tbl, n = sum(v), .by = pt, .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    )),
+    sf_label_columns(summarize_with_margins(
+      source, n = sum(v), .by = pt, .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    ))
+  )
+  for (data in list(source, tbl)) {
+    result <- summarize_with_margins(
+      dplyr::group_by(data, h, pt), n = sum(v), .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    )
+    expect_s3_class(result, "sf")
+    expect_identical(
+      names(attr(result, "agr")),
+      names(result)[!vapply(result, inherits, logical(1), "sfc")]
+    )
+  }
+})
