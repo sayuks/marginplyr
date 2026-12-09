@@ -36,7 +36,14 @@ frame_inner_names <- function(data, summary, name = "") {
   native <- rlang::inject(dplyr::summarise(
     dplyr::ungroup(data), !!!summary, .by = c("g", "h")
   ))
-  list(margins = names(margins), native = names(native), result = margins)
+  # A named summary is packed into one column, so the names that differ are
+  # the packed frame's own.
+  inner <- function(result) if (nzchar(name)) names(result[[name]])
+  list(
+    margins = c(names(margins), inner(margins)),
+    native = c(names(native), inner(native)),
+    result = margins
+  )
 }
 
 test_that("a rewritten unnamed tibble() argument is named as dplyr names it", {

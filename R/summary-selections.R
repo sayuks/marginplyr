@@ -1181,16 +1181,18 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
   arg_names <- rlang::names2(args)
   changed <- FALSE
   for (j in which(!nzchar(arg_names))) {
-    arg <- original_args[[j]]
-    if (rlang::is_missing(arg) || rlang::is_quosure(arg) ||
-          rlang::is_call(arg, c(":=", "!!!", "!!")) ||
-          !is_rewritten_frame_argument(arg, args[[j]], defer_local)) {
+    if (rlang::is_missing(original_args[[j]]) ||
+          rlang::is_quosure(original_args[[j]]) ||
+          rlang::is_call(original_args[[j]], c(":=", "!!!", "!!")) ||
+          !is_rewritten_frame_argument(
+            original_args[[j]], args[[j]], defer_local
+          )) {
       next
     }
     label <- if (base_frame) {
-      deparse(arg, nlines = 1L)
+      deparse(original_args[[j]], nlines = 1L)
     } else {
-      expression_label(arg)
+      expression_label(original_args[[j]])
     }
     bound <- bind_local_position(
       expr, env, paste0("..marginplyr_frame_argument_", j, "_"), position,
