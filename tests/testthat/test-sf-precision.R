@@ -88,14 +88,17 @@ test_that("a combined sf result's geometry is the native per-set results'", {
   }
 })
 
-test_that("a lone key-less set and caller-written geometry keep precision 0", {
+test_that("a lone key-less set and written geometry keep sf's precision", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(FALSE, TRUE)) {
     input <- sf_precision_source(tibble_backed)
     alone <- summarize_with_margins(
       input, n = sum(v), .grouping = grouping_sets(c())
     )
-    expect_identical(sf::st_precision(alone), 0)
+    expect_identical(
+      sf::st_precision(alone),
+      sf::st_precision(dplyr::summarise(input, n = sum(v)))
+    )
     written <- list(
       named = function() {
         summarize_with_margins(
@@ -128,9 +131,36 @@ test_that("a lone key-less set and caller-written geometry keep precision 0", {
         )
       }
     )
+    # The same summary's native ungrouped precision, which is sf's own.
+    native <- list(
+      named = function() {
+        dplyr::summarise(input, n = sum(v), geometry = sf::st_union(geometry))
+      },
+      combined = function() {
+        dplyr::summarise(
+          input, n = sum(v), geometry = sf::st_combine(geometry)
+        )
+      },
+      other_name = function() {
+        dplyr::summarise(input, n = sum(v), a = sf::st_union(geometry))
+      },
+      across = function() {
+        dplyr::summarise(
+          input, dplyr::across(geometry, sf::st_union), n = sum(v)
+        )
+      },
+      frame = function() {
+        dplyr::summarise(
+          input, dplyr::tibble(geometry = sf::st_union(geometry))
+        )
+      }
+    )
     for (name in names(written)) {
       result <- written[[name]]()
-      expect_identical(sf::st_precision(result), 0, label = name)
+      expect_identical(
+        sf::st_precision(result), sf::st_precision(native[[name]]()),
+        label = name
+      )
     }
   }
 })
