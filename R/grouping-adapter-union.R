@@ -328,7 +328,23 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
     }
     NA
   }), branch_columns)
-  dplyr::transmute(dplyr::filter(.data, FALSE), !!!projections)
+  anchor <- dplyr::filter(.data, FALSE)
+  # dbplyr takes time quadratic in the number of expressions `mutate()` and
+  # `transmute()` are handed and linear in the number `select()` is, so only
+  # the columns that are not a plain source reference are computed (#1997).
+  plain <- vapply(projections, is.symbol, logical(1))
+  sources <- branch_columns
+  sources[plain] <- vapply(projections[plain], as.character, character(1))
+  # A computed column named like a source a plain column reads -- a caller's
+  # output spelled as a SQLite boolean alias -- would replace that source
+  # before `select()` read it, so such an anchor keeps the one `transmute()`.
+  if (any(branch_columns[!plain] %in% sources[plain])) {
+    return(dplyr::transmute(anchor, !!!projections))
+  }
+  if (!all(plain)) {
+    anchor <- dplyr::mutate(anchor, !!!projections[!plain])
+  }
+  dplyr::select(anchor, dplyr::all_of(stats::setNames(sources, branch_columns)))
 }
 
 # Combine eager branches with the same columns in one pass, preserving their
