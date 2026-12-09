@@ -337,8 +337,7 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
   sources[plain] <- vapply(projections[plain], as.character, character(1))
   # A computed column named like a source a plain column reads -- a caller's
   # output spelled as a SQLite boolean alias -- would replace that source
-  # before `select()` read it, so such an anchor keeps the one `transmute()`,
-  # which reads each source where its column stands.
+  # before `select()` read it, so such an anchor keeps the one `transmute()`.
   if (any(branch_columns[!plain] %in% sources[plain])) {
     return(dplyr::transmute(anchor, !!!projections))
   }

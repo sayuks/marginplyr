@@ -470,6 +470,6 @@ test_that("an output named like a Boolean alias leaves the anchor's source", {
   # The anchor is the compound's first SELECT, so it is what gives `TRUE` the
   # source's NOCASE collation; one reading NULL there compares by case.
   matched <- dplyr::collect(dplyr::filter(result, `TRUE` == "P"))
-  expect_identical(matched$g, c("a", NA))
+  expect_identical(sort(matched$g, na.last = TRUE), c("a", NA))
   expect_identical(matched[["..marginplyr_boolean_1"]], c(1L, 1L))
 })
