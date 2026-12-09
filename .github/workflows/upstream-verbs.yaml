@@ -30,7 +30,7 @@
 # jsonlite and nothing else. Its install is `cache: false`, because a cache
 # entry is keyed by name and any process in `verify` could have saved one under
 # a key `report` restores. It files only on `schedule` or when the manual run's
-# `file` input says so; otherwise it prints what it would file. Which issues
+# `file` input says so. Which issues
 # those are, and when one is not filed again, is `report-upstream-verbs.R`'s
 # header.
 #

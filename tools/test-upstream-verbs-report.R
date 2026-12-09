@@ -18,7 +18,7 @@ stub_dir <- file.path(workspace, "bin")
 dir.create(stub_dir)
 
 # The `gh` the script calls. It records every call with the body file's text,
-# answers the three commands the script uses from `state.json`, and honours
+# answers the commands the script uses from `state.json`, and honours
 # `--limit`, because a full page is itself a case under test.
 stub <- c(
   paste0("#!", rscript),
@@ -291,7 +291,7 @@ writeLines("{not json", garbled)
 bad <- report(garbled)
 expect(bad$status != 0L && length(calls()) == 0L, "A garbled artifact fails without a call")
 
-# A family outside the six and an over-long generic are rejected.
+# An unknown family and an over-long generic are rejected.
 reset()
 outside <- report(artifact(list(family_finding(family = "made_up_family"))))
 expect(outside$status != 0L && length(calls()) == 0L, "An unknown family is rejected")

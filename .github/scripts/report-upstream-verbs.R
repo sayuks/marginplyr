@@ -7,8 +7,7 @@
 #
 #   UPSTREAM_VERBS_RESULT   the artifact's path. Absent or unparseable, the
 #                           script fails without calling `gh`.
-#   UPSTREAM_VERBS_FILE     `true` to file; anything else prints what would be
-#                           filed and calls nothing.
+#   UPSTREAM_VERBS_FILE     `true` to file; anything else calls nothing.
 #   GITHUB_REPOSITORY       `owner/name`, passed to every `gh` call.
 #   GITHUB_STEP_SUMMARY     where what was suppressed or left over is named.
 #
