@@ -13,8 +13,9 @@ something else over inputs the ticket does not list — the native adapter,
 mechanism several backends share. Every other ticket is local.
 
 - Reference tickets get their own integration branch and pull request, so the
-  local tickets do not wait on their review rounds. On #1932, 38 of the 40
-  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925.
+  local tickets that follow none of them do not wait on their review rounds.
+  On #1932, 38 of the 40 Important findings from rounds 10 to 27 were on
+  #1930, #1924 and #1925.
 - A reference ticket is built against a sweep whose oracle is its reference,
   `tools/hunt/adapter-parity-sweep.R` for the native adapter, and against
   `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
@@ -41,22 +42,26 @@ request names. Each has review rounds and a Review-ready result of its own.
 The split *Reference tickets* ends on is not held to the limit.
 
 The sort reads every ticket of the run. When it gives more reference pull
-requests than the limit, the run dispatches one wave and leaves every other
-ticket labelled `ready-for-agent`, so the same request starts the next wave
-once this one's pull requests have merged. What decides a wave is in each
-ticket's triage brief ([*Briefs*](triage.md#briefs)); a ticket whose brief
-lacks a line is sorted from its Acceptance, and the pull request body says so.
+requests than the limit, the run dispatches one wave and leaves the other
+tickets undispatched, so the same request starts the next wave once this
+one's pull requests have merged and closed their issues.
 
-- Tickets a brief joins as one change are one lane.
-- Reference tickets a brief has follow one another share an integration
-  branch and pull request and are implemented on it in order, as #1938 and
-  #1939 were on #1945. Every other reference lane has its own.
-- A wave takes the pull request holding the oldest reference ticket first,
-  then the next oldest, up to the limit.
-- Local tickets go in the first wave, except one a brief has follow a
-  reference ticket of a later wave, which waits for that wave.
+A ticket's kind and sequencing are read from its triage brief where one
+states them ([*Briefs*](triage.md#briefs)), and otherwise from its body. A
+ticket that states no kind is sorted from its Acceptance, and one that states
+no sequencing has none.
 
-Each pull request's body lists the tickets the run left for a later wave.
+- Tickets joined as one change are one lane, a reference lane when any of
+  them is a reference ticket.
+- Reference tickets where one follows another share an integration branch
+  and pull request. Every other reference lane has its own.
+- A wave takes the reference pull request holding the lowest issue number
+  first, then the next lowest, up to the limit, and every local ticket.
+- A ticket that follows one on its own pull request is dispatched after that
+  one reaches the integration branch. A ticket that follows anything else
+  not yet on `main`, or a ticket this rule leaves, is left undispatched.
+
+Each pull request's body lists the tickets the run left undispatched.
 
 ## The implementer brief
 
