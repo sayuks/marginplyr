@@ -463,7 +463,14 @@ Config/testthat/start-first:
     method-formal-summary-names,
     sf-labels,
     frame-inner-names,
-    sf-precision
+    sf-precision,
+    upstream-verbs-arrow,
+    upstream-verbs-dtplyr,
+    upstream-verbs-duckdb,
+    upstream-verbs-duckplyr,
+    upstream-verbs-ledger,
+    upstream-verbs-sf,
+    upstream-verbs-sqlite
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
