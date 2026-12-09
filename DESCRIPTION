@@ -462,16 +462,7 @@ Config/testthat/start-first:
     dtplyr-evaluated-labels,
     method-formal-summary-names,
     sf-labels,
-    arrow-extension-labels,
-    frame-inner-names,
-    sf-precision,
-    upstream-verbs-arrow,
-    upstream-verbs-dtplyr,
-    upstream-verbs-duckdb,
-    upstream-verbs-duckplyr,
-    upstream-verbs-ledger,
-    upstream-verbs-sf,
-    upstream-verbs-sqlite
+    arrow-extension-labels
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

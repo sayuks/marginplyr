@@ -145,10 +145,7 @@ only for families that have no sweep. Steps 4 to 7 apply unchanged, each
 ### 9. Record
 
 Write the dated note and its script directory under `investigation/`, following
-`investigation/README.md`. Move each script with
-`Rscript tools/hunt/port-scripts.R port SOURCE.R DESTINATION.R SHA "WHAT IT SHOWS" [PACKAGE,...]`,
-and the directory is ready when
-`Rscript tools/hunt/port-scripts.R check <directory>` passes. Read
+`investigation/README.md`; every script exits 0 from the repository root. Read
 each count, model name and lookup result the note states from
 `Rscript tools/hunt/hunt-records.R <scratch>` as you write it.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
