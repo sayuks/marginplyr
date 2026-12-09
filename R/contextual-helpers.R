@@ -26,6 +26,9 @@
 # for "read statically": the families carrying it `FALSE` are read statically
 # and are still ordinary names. That ADR's *What the criterion decides* is
 # authoritative for which and why.
+#
+# A name a family also lists in `argless_only` is recognized only in a call with
+# no written argument.
 static_spelling_rules <- function() {
   list(
     grouping = function() {
@@ -85,8 +88,10 @@ static_spelling_rules <- function() {
           "cur_group_id",
           "cur_group_rows",
           "cur_data",
-          "cur_data_all"
-        )
+          "cur_data_all",
+          "group_indices"
+        ),
+        argless_only = "group_indices"
       )
     },
     grouping_constructor = function() {
@@ -116,7 +121,7 @@ static_spelling_rules <- function() {
       list(
         namespaces = c("magrittr", "dplyr"),
         contextual = FALSE,
-        names = c("%>%", "%!>%", "%T>%")
+        names = c("%>%", "%!>%", "%T>%", "%<>%")
       )
     },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
@@ -276,7 +281,8 @@ contextual_helper_families <- function() {
 # The spelling this call is recognized as within one family, or `NULL` where it
 # is not one. Recognition is the name matching and the namespace being absent
 # or an owner of that name; any other qualifier is another package's function
-# and passes through to ordinary evaluation, where R answers it.
+# and passes through to ordinary evaluation, where R answers it. A name in the
+# family's `argless_only` also needs an empty argument list.
 #
 # Asked of any expression, not only of a call: a node that is no call has no
 # name, and no name matches.
@@ -288,6 +294,10 @@ static_spelling_name <- function(expr, family) {
   namespace <- static_call_ns(expr)
   owners <- static_spelling_namespaces(family)
   if (!is.null(namespace) && !namespace %in% owners) {
+    return(NULL)
+  }
+  if (name %in% static_spelling_rule(family)$argless_only &&
+        length(static_call_args(expr)) > 0L) {
     return(NULL)
   }
   name

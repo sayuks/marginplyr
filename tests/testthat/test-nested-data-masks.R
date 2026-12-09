@@ -736,3 +736,87 @@ test_that("a verb on the right of %T>% owns its arguments (#1826)", {
   )
 })
 # nolint end
+
+# The assignment pipe's infix spelling, which assigns back to its left side, is
+# what the registry is asked to recognise.
+# nolint start: pipe_consistency_linter.
+test_that("a verb on the right of %<>% owns its arguments (#1966)", {
+  `%<>%` <- magrittr::`%<>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  filtered <- rlang::quo({
+    ng <- nested_g
+    ng %<>% dplyr::filter(
+      !dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )
+    nrow(ng)
+  })
+  expect_nested_verb_value(input, filtered, 2L)
+  expect_nested_verb_value(as.data.frame(input), filtered, 2L)
+  prefix <- rlang::quo({
+    ng <- nested_g
+    magrittr::`%<>%`(ng, dplyr::filter(
+      !dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    ))
+    nrow(ng)
+  })
+  expect_nested_verb_value(input, prefix, 2L)
+  expect_nested_verb_value(as.data.frame(input), prefix, 2L)
+  replaced <- rlang::quo({
+    ng <- nested_g
+    ng %<>% dplyr::mutate(dplyr::across(dplyr::everything(), ~ 1))
+    sum(ng == 1)
+  })
+  expect_nested_verb_value(input, replaced, 6L)
+  expect_nested_verb_value(as.data.frame(input), replaced, 6L)
+  expect_nested_verb_value(input, rlang::quo({
+    ng <- nested_g
+    ng %<>% summarize_with_margins(k = dplyr::n(), .grouping = NULL)
+    sum(ng$k)
+  }), 3L)
+  expect_identical(
+    summarize_with_margins(
+      input,
+      n = {
+        p <- dplyr::pick(v)
+        p %<>% dplyr::mutate(w = v * 2)
+        sum(p$w)
+      },
+      .grouping = rollup(g),
+      .sort = "last"
+    )$n,
+    c(6, 8, 14)
+  )
+  shared <- summarize_with_margins(
+    input,
+    s = sum(v),
+    k = {
+      ng <- nested_g
+      ng %<>% dplyr::mutate(s = aa)
+      sum(ng$s)
+    },
+    p = share_of_parent(s),
+    .grouping = rollup(g),
+    .sort = "last"
+  )
+  expect_identical(shared$k, c(6L, 6L, 6L))
+  expect_identical(shared$p, c(3 / 7, 4 / 7, 1))
+  expect_error(
+    summarize_with_margins(
+      input,
+      n = {
+        ng <- nested_g
+        ng %<>% dplyr::filter(grouping_bit(g) == 0L)
+        nrow(ng)
+      },
+      .grouping = rollup(g)
+    ),
+    "can only be used inside `summarize_with_margins()`",
+    fixed = TRUE
+  )
+  expect_identical(
+    independent_mask_call_parts(quote(ng %<>% dplyr::filter(x))),
+    c(FALSE, TRUE)
+  )
+})
+# nolint end
