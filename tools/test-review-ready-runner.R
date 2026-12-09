@@ -224,7 +224,6 @@ local({
     workflow_contract_cases()
   } else c(stats::setNames(workflow_contract_cases(), paste0("workflow-", names(workflow_contract_cases()))),
     stats::setNames(review_dependency_contract_cases(), paste0("dependency-", names(review_dependency_contract_cases()))))
-  if ("--record-only" %in% commandArgs(trailingOnly = TRUE)) cases <- list()
   for (name in names(cases)) {
     contracts <- make_repo(paste0("contract-", name))
     cases[[name]]$edit(contracts)
@@ -437,10 +436,6 @@ local({
     "a cancelled source run")
   expect(identical(record_value(cancelled_lines, "Terminal outcome"), "cancelled (130)"),
     "a cancelled run's record says cancelled (130)")
-  if ("--record-only" %in% commandArgs(trailingOnly = TRUE)) {
-    cat("Verification record public-command fixtures passed.\n")
-    return(invisible(NULL))
-  }
   json_repo <- make_repo("json-prerequisite")
   description <- readLines(file.path(json_repo, "DESCRIPTION"))
   writeLines(sub("Suggests: testthat, stats, processx",

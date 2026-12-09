@@ -1115,11 +1115,10 @@ dplyr_auto_name <- function(expr) {
 # selection helpers and `tibble()` beside one carries the rewrite up, and each
 # is named by its own constructor. Which of its unnamed arguments are named from
 # the caller's spelling is `name_rewritten_frame_arguments()`'s header. What is
-# left is a
-# data-frame-valued expression the static reading does not recognize, and no
-# reading separates it from a scalar one: `nrow(pick(v, w))` needs the assigned
-# name, while `range_frame(pick(v))` needs its inner columns to expand. ADR 0028
-# answers that question from the value in the local branch.
+# left is a data-frame-valued expression the static reading does not recognize,
+# and no reading separates it from a scalar one: `nrow(pick(v, w))` needs the
+# assigned name, while `range_frame(pick(v))` needs its inner columns to expand.
+# ADR 0028 answers that question from the value in the local branch.
 #
 # The label is `dplyr_auto_name()` and not `rlang::as_label()`, because what is
 # written here is a column name rather than a condition label: ADR 0022's
