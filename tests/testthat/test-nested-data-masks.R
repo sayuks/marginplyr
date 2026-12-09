@@ -505,9 +505,13 @@ test_that("filter_out() and nest_by() own them on a dtplyr input (#1819)", {
 test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
   skip_if_suggest_absent("dtplyr")
   input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  # magrittr's pipe is the syntax under test.
+  piped <- rlang::quo(
+    nrow(pick(v) %>% dplyr::filter(v > 1)) # nolint: pipe_consistency_linter.
+  )
   exprs <- list(
     filter = rlang::quo(nrow(dplyr::filter(pick(v), v > 1))),
-    pipe = rlang::quo(nrow(pick(v) %>% dplyr::filter(v > 1))),
+    pipe = piped,
     mutate = rlang::quo(nrow(dplyr::mutate(pick(v), w = v + 1))),
     arrange = rlang::quo(nrow(dplyr::arrange(pick(v), v)))
   )
@@ -541,7 +545,7 @@ test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
 
 # The shield stays where the input is not the enclosing `pick()`, so these
 # return what the eager input returns, as they did before #1974.
-test_that("a nested verb not over the enclosing pick() keeps the shield (#1974)", {
+test_that("a nested verb over another input stays shielded (#1974)", {
   skip_if_suggest_absent("dtplyr")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
   nested_g <- nested_verb_frame()
