@@ -688,8 +688,7 @@ dplyr data-mask verb whatever its input: `uncount()`, `unnest()` and
 `unnest_legacy()` (#1819, #1965). A selection helper there reads the nested
 frame, so leaving such a verb unregistered returns a wrong value, and
 registration, which makes a verb own its arguments for every input, matches
-what it does. A same-named export of another package that is a data-frame verb
-owning the same arguments is read correctly too. tidyr's other verbs are not
+what it does. tidyr's other verbs are not
 registered (#1844): a spelling is recognized with its namespace absent, so
 `extract`, `fill`, `expand` or `nest` written bare would claim another
 package's call and take its arguments out of the dependency walk. This ground
@@ -700,8 +699,8 @@ the refusal also covers `across()`, `if_any()` and `if_all()` in an argument
 of theirs other than the input. Those two are left unregistered on a ground of
 their own too: `dplyr::reframe()` evaluates their dots on a grouped input, and
 rlang's `eval_tidy()` under the enclosing mask otherwise, so the owner depends
-on the input's class, which a spelling cannot see. Those helpers, underscored
-forms included, are refused there instead (#1967). That refusal is not a
+on the input's class, which a spelling cannot see. Those helpers are refused
+there instead (#1967). That refusal is not a
 registration: it owns no argument, so the dependency walk the clash ground
 protects is unchanged. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not registered: which mask owns that
