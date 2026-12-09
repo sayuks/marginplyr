@@ -245,13 +245,13 @@ with the sf state stripped was rejected, a class loss that comes only from the
 package's processing, and so was refusing the name on sf, which would refuse
 calls native runs.
 
-A grouping key named like one, such as `..+1` or `.. 1`, which native
-`summarise(.by = )` keeps on sf, is decided the same way (#1952): the result is
-the same call with an ordinary key in its place, with the name put back,
-whatever the order of the grouping sets, and each set's key takes the column
-step above. The plain tibble and the refusal were rejected on #1939's
-grounds. A `...` or `..j` key stays refused, as native `summarise(.by = )`
-refuses it on every input.
+A grouping key named `..` followed by a signed or spaced number, such as
+`..+1` or `.. 1`, which native `summarise(.by = )` keeps on sf, is decided the
+same way (#1952): the result is the same call with an ordinary key in its
+place, with the name put back, whatever the order of the grouping sets, and
+each set's key takes the column step above. The plain tibble and the refusal
+were rejected on #1939's grounds. A `...` or `..j` key stays refused, as
+native `summarise(.by = )` refuses it on every input.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
@@ -273,9 +273,9 @@ for a geometry summary.
 The position is native's whatever the number of geometry columns: a result
 with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put where sf's method would put them
-(#1938). A result with a dot-dot name among its outputs, as its `.id` or as a
-grouping key puts its columns where the same call with an ordinary name in
-that place does (#1939, #1952).
+(#1938). A result with a dot-dot name among its outputs or as its `.id`, or
+with a grouping key such as `..+1`, puts its columns where the same call with
+an ordinary name in that place does (#1939, #1952).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf
