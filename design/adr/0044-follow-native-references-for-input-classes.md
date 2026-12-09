@@ -215,6 +215,32 @@ the guarantee above covers: generated nesting cells, whose metadata follows
 those classes, take no sf state, and the nesting verbs, whose native
 references drop sf, are unchanged.
 
+## Amendment: a combined sf result carries the input's precision (#1953)
+
+sf's own summary method gives a set with keys the input's precision, because
+its grouped path rebuilds the unioned geometry with it, and a set with no key
+precision 0, because its ungrouped path returns `st_union()`'s. The reference
+this verb names, each set's native summary combined natively, therefore refuses
+whenever a key-less set meets a keyed one: `dplyr::bind_rows()`, `rbind()` and
+`vctrs::vec_rbind()` of the two raise "Precision mismatch", and no native
+combination answers. Injecting `across(geometry, st_union)` into every set was
+rejected for the reason #1891 gave, an output the caller did not write.
+
+When two or more sets are combined, a key-less set whose geometry is the one
+sf's method injects, because no summary output was an `sfc`, takes the input's
+precision before they are combined, so the result carries it as every keyed
+plan's does. A lone key-less set keeps native's 0, and a caller-written
+geometry summary keeps the precision its own expression gives, including the
+mismatch native refuses when sets disagree. Where an unnamed `across()`,
+`pick()` or frame has outputs neither recorded nor statically known, the
+geometry is treated as caller-written and the call is refused as before.
+
+Precision 0 for the combined result was rejected: it would change the results
+keyed plans return today and make multi-set results disagree with them.
+Evaluating the key-less set with the input's precision everywhere was rejected
+too, since it would move a lone key-less set away from its native reference.
+Coordinates, CRS, class, backing, row order and values are unchanged.
+
 ## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
 
 A step that only renames or subsets the columns of an sf result for the
