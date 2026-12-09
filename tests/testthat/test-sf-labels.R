@@ -390,14 +390,9 @@ test_that("a collected dtplyr operation is outside the geometry refusal", {
 })
 
 
-# `x`'s columns sorted by name, as a plain data frame.
+# `x`'s columns in their order, as a plain data frame.
 sf_label_columns <- function(x) {
-  x <- as.data.frame(dplyr::ungroup(x))
-  x <- x[sort(names(x))]
-  attr(x, "sf_column") <- NULL
-  attr(x, "agr") <- NULL
-  rownames(x) <- NULL
-  x
+  vctrs::new_data_frame(as.list(x))
 }
 
 test_that("a typed-missing label beside a held geometry returns on sf", {
