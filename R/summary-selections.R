@@ -1183,10 +1183,12 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
   for (j in which(!nzchar(arg_names))) {
     if (rlang::is_missing(original_args[[j]]) ||
           rlang::is_quosure(original_args[[j]]) ||
-          rlang::is_call(original_args[[j]], c(":=", "!!!", "!!")) ||
-          !is_rewritten_frame_argument(
-            original_args[[j]], args[[j]], defer_local
-          )) {
+          rlang::is_call(original_args[[j]], c(":=", "!!!", "!!"))) {
+      next
+    }
+    if (!is_rewritten_frame_argument(
+      original_args[[j]], args[[j]], defer_local
+    )) {
       next
     }
     label <- if (base_frame) {
