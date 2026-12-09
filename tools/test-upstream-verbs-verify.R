@@ -86,6 +86,17 @@ expect(!any(vapply(Filter(function(finding) identical(finding$family, "duckdb"),
   of_kind(found$json, "family")), function(finding) TRUE, logical(1))),
   "The duckdb family has no family finding beyond its generic")
 
+# A family whose package cannot load is a *run* finding that replaces the
+# family's other findings, and not an error: the guard stops for a required
+# package it cannot use.
+# Hiding a package the script requires makes the guard stop, as an uninstalled
+# one would.
+unloadable <- run(fixture("unloadable", family_file = TRUE), c(MARGINPLYR_HIDE_SUGGESTS = "RSQLite"))
+expect(identical(unloadable$json$status, "findings"), unloadable$output)
+expect("package-not-loaded RSQLite" %in% reasons(unloadable$json), unloadable$output)
+expect(length(Filter(function(finding) identical(finding$family, "sqlite"),
+  of_kind(unloadable$json, "family"))) == 0L, "The family's own findings are replaced")
+
 # A head status naming a package that is not in the head library, and one
 # naming an install that failed: *run* findings, and nothing else.
 head_library <- file.path(workspace, "heads")

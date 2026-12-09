@@ -28,10 +28,10 @@
 # can classify; nothing is filed then. A finding is one of three kinds:
 #
 # - *generic*: a generic the registry holds that a family vector lacks. Nothing
-#   calls the unseen generic: measured over the generics registered today,
-#   calling each with a table alone returns its input for `filter`, `mutate` or
-#   `print`, writes a table for `compute`, and opens a graphics device for sf's
-#   `plot`, so a run of it says nothing about support and is not safe.
+#   calls the unseen generic: called with a table alone, a registered generic
+#   can return its input (`filter`, `mutate`, `print`), write a table
+#   (`compute`) or open a graphics device (sf's `plot`), so a run of it says
+#   nothing about support and is not safe.
 # - *family*: a result of a family file that failed or errored and that no
 #   *generic* finding of the family accounts for, an `upstream_verb_inventory()`
 #   call that threw for a reason other than its package not loading, and a name
@@ -138,7 +138,7 @@ read_results <- function(results) {
     failed <- Filter(function(expectation) {
       inherits(expectation, c("expectation_failure", "expectation_error"))
     }, expectations)
-    file <- sub("^test-", "test-", item$file)
+    file <- item$file
     description <- if (grepl("^\\(code run outside", item$test)) file else item$test
     list(
       file = file, description = description,
@@ -259,9 +259,12 @@ main <- function() {
     for (family in upstream_verb_families()) {
       spec <- upstream_verb_family_spec(family)
       # Only the family's own package is a Suggest the guard knows; the others
-      # it loads are Imports of marginplyr or of dplyr.
+      # it loads are Imports of marginplyr or of dplyr. The guard stops, rather
+      # than returns `FALSE`, for a package `MARGINPLYR_REQUIRED_SUGGESTS` names
+      # and cannot use, and that stop is the package not loading.
       absent <- Filter(function(package) {
-        usable <- !identical(package, spec$package) || isTRUE(suggest_available(package))
+        usable <- !identical(package, spec$package) ||
+          isTRUE(safely(suggest_available(package))$value)
         !isTRUE(safely({
           loadNamespace(package)
           usable

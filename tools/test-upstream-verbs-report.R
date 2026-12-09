@@ -185,7 +185,8 @@ ok(report(artifact(list(family_finding(tokens = c(
   "sqlite `filter` in direction A", "sqlite `mutate` in direction B under summarize_with_margins"))))))
 expect(length(comments()) == 1L && length(creates()) == 0L, "A second failing cell is a comment")
 
-# A same-title issue closed as a duplicate produces no call.
+# A same-title issue closed as a duplicate produces no call for a generic,
+# whose title alone is its identity.
 reset()
 ok(report(first))
 number <- state()$issues[[1L]]$number
@@ -193,7 +194,7 @@ set_issue(number, state = "CLOSED", stateReason = "DUPLICATE", closedAt = "2026-
 unlink(calls_path)
 changed_after_duplicate <- artifact(list(generic_finding(formals = "z")))
 ok(report(changed_after_duplicate))
-expect(length(writes()) == 0L, "A duplicate stays closed, whatever the identity")
+expect(length(writes()) == 0L, "A generic closed as a duplicate is never refiled")
 
 # Closed as not planned: the same identity is suppressed and named in the
 # summary; a different one files anew for a family and never for a generic.
