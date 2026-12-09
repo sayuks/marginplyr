@@ -1,6 +1,6 @@
 # Run `.github/scripts/verify-upstream-verbs.R` in a trimmed copy of the working
 # tree whose ledger helper has been edited the way each finding kind needs, and
-# hold the JSON it writes to the kind the workflow header says that edit makes.
+# hold the JSON it writes to the kind that script's header says that edit makes.
 # The copy holds the ledger file and the SQLite family file only, so the
 # other families' files are absent from the results; that is itself a *run*
 # finding, and each case asserts what it is about rather than the whole file.

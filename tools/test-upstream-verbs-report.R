@@ -1,5 +1,5 @@
 # Run `.github/scripts/report-upstream-verbs.R` against a `gh` stub placed first
-# on PATH, and hold what it calls to what the workflow's header promises: one
+# on PATH, and hold what it calls to what that script's header promises: one
 # issue per finding, no second issue for a finding already filed, a comment
 # when the finding changed, and no call at all where there is nothing to say.
 #

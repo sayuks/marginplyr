@@ -14,8 +14,18 @@
 #
 # De-duplication is by exact title over the issues carrying the
 # `upstream-verbs` label, each body and comment this script writes ending in a
-# marker that holds a hash of the finding's identity. The rules are the
-# workflow header's; this file only implements them.
+# marker that holds a hash of the finding's identity. `decide()` applies the
+# rule, to the issue that decides, the lowest-numbered open one with the title
+# and otherwise the most recently closed:
+#
+# - open, and the latest marker is the finding's identity: nothing is done;
+# - open, and the marker differs: the issue gets a comment;
+# - closed as not planned or as a duplicate, and the marker is the finding's
+#   identity or the finding is a *generic* one: the finding is suppressed and
+#   named in the step summary;
+# - otherwise, including no such issue and an issue closed as completed: a new
+#   issue is filed, its body opening "Follows #n, closed as ..." when a closed
+#   issue decided.
 #
 # Run it locally against a `gh` stub with `tools/test-upstream-verbs-report.R`.
 
@@ -154,8 +164,8 @@ read_artifact <- function(path) {
   list(status = status, installed = installed, findings = findings)
 }
 
-# The text a finding's identity is made of, by the workflow header's
-# definition: versions and SHAs are not part of it.
+# The text a finding's identity is made of: versions and SHAs are not part of
+# it.
 identity_text <- function(finding) {
   parts <- switch(finding$kind,
     generic = c(
@@ -325,8 +335,8 @@ read_issues <- function(repository) {
   ))
 }
 
-# What to do about one finding: the issue that decides, if any, and what the
-# workflow header says follows from its state.
+# What to do about one finding: the issue that decides, if any, and what this
+# file's header says follows from its state.
 decide <- function(finding, issues) {
   same <- Filter(function(issue) identical(issue$title, title_of(finding)), issues)
   if (length(same) == 0L) {
