@@ -476,11 +476,9 @@ assert_reusable_margin_input <- function(x) {
 #
 # A head that is a symbol other than `~` is answered here, with what
 # `rlang::call_name()` and `rlang::call_ns()` answer for it: the symbol's
-# string unless it is `::` or `:::`, and no namespace. Every walk asks this of
-# every node, and rlang's two readers validate their argument at R level before
-# reading it. `~` is left to them because `nameable_call()` hands back a call
-# to it for `(`~`)(x)`. The head is read in place because it can be R's empty
-# argument, which the rule `static_call_args()` states keeps out of a local.
+# string unless it is `::` or `:::`, and no namespace. rlang's two readers
+# validate their argument at R level before reading it. `~` is left to them
+# because `nameable_call()` hands back a call to it for `(`~`)(x)`.
 static_call_name <- function(expr) {
   named <- nameable_call(expr)
   if (is.null(named)) {
@@ -504,8 +502,11 @@ static_call_ns <- function(expr) {
   rlang::call_ns(named)
 }
 
+# `named` is what `nameable_call()` answered, and not `NULL`. R's empty
+# argument is a symbol too, and a call headed by one is left to rlang.
 has_plain_symbol_head <- function(named) {
-  is.symbol(named[[1L]]) && !identical(named[[1L]], quote(`~`))
+  is.symbol(named[[1L]]) && !identical(named[[1L]], quote(`~`)) &&
+    !rlang::is_missing(named[[1L]])
 }
 
 # Whether `rlang::call_name()` and `rlang::call_ns()` may be asked about this
@@ -527,7 +528,7 @@ is_nameable_call <- function(expr) {
 # The shape test comes before anything is bound to a local, which is the rule
 # `static_call_args()` states, applied to the two readers every walk asks first.
 # `expr` here is a call part like any other, so it can be R's empty argument,
-# and `rlang::is_call()` answers that as the `FALSE` it always did while
+# and `is.call()` answers that as `FALSE` while
 # `expr <- ...` would bind the missing marker and raise `missingArgError` on the
 # next read of it (#168, #174).
 #
