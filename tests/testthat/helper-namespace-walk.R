@@ -15,6 +15,8 @@
 # - `test-data-pronoun.R`, that no function unquotes inside `.data`;
 # - `test-exit-actions.R`, which functions register an exit action or change
 #   interrupt suspension;
+# - `test-nested-data-masks.R`, which tidyr functions call a dplyr data-mask
+#   verb, and which dplyr exports call a selection or context function;
 # - `test-grouping-plan.R`, that only `compile_grouping_spec()` reaches the
 #   plan compiler -- the one that decides by deparsing, so it takes the
 #   enumeration and not the visitor;
