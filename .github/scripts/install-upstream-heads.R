@@ -8,11 +8,10 @@
 #                                `verify-upstream-verbs.R` reads.
 #
 # One head at a time, each inside `tryCatch()`, in dependency order: dplyr and
-# tidyr first, then the packages built on them. None of the five declares a
-# `Remotes` field, so each is requested by its own repository. The file holds,
-# per package, the SHA installed or the install error; a head that did not
-# install is a *run* finding there, and this script exits zero so that the step
-# that runs the tests still runs and records it.
+# tidyr first, then the packages built on them. Each is requested by its own
+# repository. The file holds, per package, the SHA installed or the install
+# error; a head that did not install is a *run* finding there, and this script
+# exits zero so that the step that runs the tests still runs and records it.
 
 heads <- c(
   dplyr = "tidyverse/dplyr", tidyr = "tidyverse/tidyr",

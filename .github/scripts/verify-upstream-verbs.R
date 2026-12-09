@@ -19,7 +19,7 @@
 #
 # This script sets `NOT_CRAN`, `LANGUAGE`, `DUCKPLYR_FALLBACK_COLLECT` and
 # `MARGINPLYR_REQUIRED_SUGGESTS` itself, as `verify-duckdb-floor.R` sets its own
-# environment, so a local run matches CI. The last is the six packages the
+# environment, so a local run matches CI. The last is the packages the
 # family files guard on, which makes a package that did not install a failure
 # and not a skip.
 #

@@ -121,7 +121,7 @@
 #                       no tarball; `verify-duckdb-floor.R` asserts the DuckDB
 #                       version before its tests run.
 #   upstream-verbs-1    every Suggest and the package itself, with the
-#                       development heads of five upstream packages installed
+#                       development heads of the upstream packages installed
 #                       on top into a library of their own
 #                       (`upstream-verbs.yaml`'s `verify`). It checks no
 #                       tarball; the heads are never in the library the cache

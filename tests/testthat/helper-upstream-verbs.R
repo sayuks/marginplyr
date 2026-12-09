@@ -94,7 +94,7 @@
 # and every source, so a class a different argument shape would produce is not
 # in it.
 
-# The six families, which the test files are named by.
+# The families, which the test files are named by.
 upstream_verb_families <- function() {
   c("sqlite", "duckdb", "dtplyr", "arrow", "duckplyr", "sf")
 }
@@ -134,7 +134,7 @@ upstream_verb_family_spec <- function(family) {
   specs[[family]]
 }
 
-# The five namespaces whose generics are verbs.
+# The namespaces whose generics are verbs.
 upstream_verb_owners <- function() {
   c("base", "utils", "generics", "dplyr", "tidyr")
 }
@@ -743,8 +743,8 @@ upstream_verb_attempt <- function(code) {
   )
 }
 
-# The first line of what a failed attempt said, which is what a ledger
-# fragment is matched against.
+# What a failed attempt said, which is what a ledger fragment is matched
+# against.
 upstream_verb_message <- function(attempt) {
   conditionMessage(attempt$condition)
 }
@@ -792,9 +792,10 @@ upstream_verb_margin_results <- function() {
 # and direction B for the two Margin results, each compared with its
 # reference. One element per cell, with `status` one of `agree`, `differs`,
 # `refused` (a Package condition), `native-fails` (the probe's own error),
-# `margin-fails` (any other error) or `reference-fails`, and `names_agree` for
-# a cell held to column names alone. `omitted` lists cells to leave out, as
-# `c("<generic>:<direction>")`.
+# `margin-fails` (any other error), `reference-fails` or `unreadable` (a result
+# that could not be normalised for comparison), and `names_agree` for a cell
+# held to column names alone. A `spec` row's `omit` names the directions to
+# leave out for a family.
 upstream_verb_outcomes <- function(family, generics, spec,
                                    env = parent.frame()) {
   make <- local_upstream_verb_family(family, env)$make
@@ -1085,9 +1086,9 @@ upstream_verb_omissions <- function() {
 
 # What a Margin verb refuses, as `family`, `generic` (`*` for every generic of
 # the family), `direction`, the Margin verbs it applies to (`*` for all), the
-# smallest stable fragment of the Package condition, and the reason. A row
-# starts as category 1 or 2 of the measurement: dtplyr's metadata gate and the
-# nesting verbs' refusal of a lazy SQL or Arrow input.
+# smallest stable fragment of the Package condition, and the reason, such as
+# dtplyr's metadata gate or the nesting verbs' refusal of a lazy SQL or Arrow
+# input.
 upstream_verb_refusals <- function() {
   gate <- paste0(
     "`dtplyr_metadata_safe_step()` admits the step classes it can prove and ",
