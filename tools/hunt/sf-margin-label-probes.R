@@ -111,9 +111,9 @@ for (input in names(inputs)) {
 }
 
 # dtplyr inputs (#1943). A probe collects what it returns, which
-# `regression-sweep.R` requires; `nest_with_margins()` refuses a dtplyr input
-# and is left out. data.table cannot join on a raw column whether or not it
-# is a dimension, so the dtplyr inputs hold none.
+# `regression-sweep.R` requires. A raw column fails `expand_with_margins()` in
+# data.table's set-operation check even when it is not a dimension, so the
+# dtplyr inputs hold none.
 d1 <- d0
 d1$r <- NULL
 dtplyr_inputs <- list(
@@ -128,10 +128,9 @@ dtplyr_groupings <- c(groupings[without_raw], list(
   cube = list(quote(cube(g, pt)), c("g", "pt")),
   g_only = list(quote(rollup(g)), "g")
 ))
-dtplyr_verbs <- verbs[c("summary", "expand", "nest_by")]
-# A summary over a dtplyr geometry key fails with data.table's error under
-# every label, and `compare` lists no probe both sides fail, so this probe
-# returns the class of the failure instead.
+dtplyr_verbs <- verbs
+# `compare` lists no probe both sides fail, so a `class` probe returns the
+# class of the failure instead.
 condition_class <- function(expr) {
   tryCatch({
     expr
@@ -207,6 +206,11 @@ remedies <- list(
       group_by(dtplyr::lazy_dt(d_text), pt), .grouping = rollup(g)
     ))
   },
+  grouped_nest_by = function() {
+    collect(nest_by_with_margins(
+      group_by(dtplyr::lazy_dt(d_text), pt), .grouping = rollup(g)
+    ))
+  },
   by_summary_class = function() {
     condition_class(collect(summarize_with_margins(
       dtplyr::lazy_dt(d_text), n = sum(v), .by = pt, .grouping = rollup(g)
@@ -215,3 +219,38 @@ remedies <- list(
 )
 names(remedies) <- paste("remedy", names(remedies), sep = "|")
 probes <- c(probes, remedies)
+
+# How many times `nest_by_with_margins()` ran the dtplyr step, counted by the
+# filter predicate. A geometry label refusal is raised before the step is
+# collected (#1943); a held geometry under `NULL` is collected and returns.
+step_runs <- function(grouping, label) {
+  force(grouping)
+  force(label)
+  function() {
+    count <- new.env()
+    count$runs <- 0L
+    keep <- function(x) {
+      count$runs <- count$runs + 1L
+      rep(TRUE, length(x))
+    }
+    step <- filter(dtplyr::lazy_dt(as.data.frame(d1)), keep(.data$v))
+    try(
+      collect(rlang::inject(nest_by_with_margins(
+        step, .grouping = !!grouping, !!!label
+      ))),
+      silent = TRUE
+    )
+    count$runs
+  }
+}
+step_run_probes <- list(
+  omitted_default = step_runs(quote(rollup(g, pt)), list()),
+  held_string = step_runs(
+    quote(grouping_sets(c(pt, g), c(pt))), list(.margin_label = "All")
+  ),
+  held_null = step_runs(
+    quote(grouping_sets(c(pt, g), c(pt))), list(.margin_label = NULL)
+  )
+)
+names(step_run_probes) <- paste("step_runs", names(step_run_probes), sep = "|")
+probes <- c(probes, step_run_probes)
