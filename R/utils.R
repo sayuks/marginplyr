@@ -70,9 +70,8 @@ margin_column_source <- function(data) {
   dplyr::as_tibble(data, .name_repair = "minimal")
 }
 
-# Whether `data` is an sf frame with more than one geometry (`sfc`) column, the
-# shape whose attribute-geometry relation sf's own `rename()` and `[` methods
-# can misread (ADR 0044, *an sf result's bookkeeping runs on the column frame*).
+# Whether `data` is an sf frame with more than one geometry (`sfc`) column,
+# whose sets `bind_margin_branches()` binds as column frames (ADR 0044, #1924).
 margin_has_several_geometries <- function(data) {
   inherits(data, "sf") &&
     sum(vapply(data, inherits, logical(1), "sfc")) > 1L

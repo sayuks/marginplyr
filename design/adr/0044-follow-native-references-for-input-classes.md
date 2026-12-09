@@ -217,16 +217,21 @@ references drop sf, are unchanged.
 
 ## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
 
-A step that only renames or subsets the columns of an sf result for the
-package's own bookkeeping — the private key names `summarize_with_margins()`
-restores to the caller's, and the aliases it gives a share's local binding —
-runs on the result's column frame when the result carries more than one
-geometry (`sfc`) column and its grouping set no dot-dot key, and the sf result
-is rebuilt once through sf's `dplyr_reconstruct()`. The caller wrote neither
-step, and sf's `rename()` and `[` methods can misread the
-attribute-geometry relation of such a frame, so the reference this verb names,
-each set's native `summarise()` combined natively, succeeds where the package's
-own step would not.
+A step that only renames, subsets or reorders the columns of an sf result for
+the package's own bookkeeping — the private key names `summarize_with_margins()`
+restores to the caller's, the private names around binding the sets, the
+aliases it gives a share's local binding, and the leading-column reorder of
+`reorder_margin_columns()` — runs on the result's column frame whenever its
+grouping set holds no dot-dot key, whatever the number of geometry (`sfc`)
+columns and the backing, and the sf result is rebuilt once, keeping the column
+order the step produced. The caller wrote none of these steps, and sf's
+`rename()` and `[` methods misread the attribute-geometry relation whenever a
+geometry column stands before a non-geometry one, leaving an `NA` name that
+sf's own `rename()` then refuses (#1950, #1954), so the reference this verb
+names, each set's native `summarise()` combined natively, succeeds where the
+package's own step would not. What the rule keeps is the relation's names,
+one for each non-geometry column in column order; its values are not carried
+(#1926).
 
 An sf result with a dot-dot name (`...` or `..j`) among its outputs or as its
 `.id` stays sf, as the same call with an ordinary name in that place does
@@ -242,11 +247,7 @@ calls native runs. A dot-dot grouping key is not decided here.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
-complete equivalence to its methods. It stops where native sf does. The
-attribute-geometry relation of a two-geometry sf result after
-`reorder_margin_columns()` stays what `dplyr::relocate()` gives on it, through
-sf's `[` method, and that function is routed through the frame only for a
-result holding a dot-dot name. Where a
+complete equivalence to its methods. It stops where native sf does. Where a
 geometry summary stands and what the relation holds are decided elsewhere
 (#1925, #1926). Refusing two geometry columns was rejected: it would refuse
 calls that work.

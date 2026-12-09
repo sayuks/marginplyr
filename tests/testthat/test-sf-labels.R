@@ -81,26 +81,38 @@ test_that("a non-missing geometry label is refused on every local input", {
   }
 })
 
-test_that("a geometry every set holds is accepted by the named remedy", {
+test_that("a geometry every set holds is accepted by the named remedies", {
   skip_if_suggest_absent("sf")
   source <- sf_label_source()
-  inputs <- list(sf = source, tbl = sf::st_as_sf(dplyr::as_tibble(source)))
+  source$h <- "x"
+  inputs <- list(
+    sf = source, tbl = sf::st_as_sf(dplyr::as_tibble(source)),
+    grouped = dplyr::group_by(source, h)
+  )
   for (input in names(inputs)) {
     verbs <- sf_label_verbs(inputs[[input]])
     for (verb in names(verbs)) {
       info <- paste(input, verb)
       error <- expect_error(
-        verbs[[verb]](.grouping = grouping_sets(c(pt, g))),
+        verbs[[verb]](.grouping = grouping_sets(c(pt, g), c(pt))),
         class = "marginplyr_error", info = info
       )
       message <- conditionMessage(error)
-      expect_match(message, "`.by`", fixed = TRUE, info = info)
-      expect_no_match(message, "typed-missing", info = info)
+      for (fragment in c("`.by`", "`NULL`", "`NA_character_`")) {
+        expect_match(message, fragment, fixed = TRUE, info = info)
+      }
       expect_no_match(message, "st_as_text", info = info)
 
-      expect_no_error(
-        verbs[[verb]](.by = pt, .grouping = grouping_sets(g))
-      )
+      for (label in list(NULL, NA_character_)) {
+        expect_no_error(verbs[[verb]](
+          .grouping = grouping_sets(c(pt, g), c(pt)), .margin_label = label
+        ))
+      }
+      if (input != "grouped") {
+        expect_no_error(
+          verbs[[verb]](.by = pt, .grouping = grouping_sets(g, c()))
+        )
+      }
     }
   }
 })
@@ -334,7 +346,7 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
       held = list(
         grouping = quote(grouping_sets(c(pt, g, r), c(pt))),
         label = list(pt = "T", g = "T", r = NULL),
-        fragments = c("`r`", "`pt`", "`.by`")
+        fragments = c("`r`", "`pt`", "`.by`", "`NULL`")
       )
     )
     for (call in names(calls)) {
@@ -351,6 +363,11 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
         expect_match(message, fragment, fixed = TRUE, info = info)
       }
     }
+    # The held `pt`'s typed-missing remedy, with a non-missing label for `r`.
+    expect_no_error(verbs[[verb]](
+      .grouping = grouping_sets(c(pt, g, r), c(pt)),
+      .margin_label = list(pt = NULL, g = "T", r = "x")
+    ))
   }
 })
 
