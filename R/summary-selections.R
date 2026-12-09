@@ -1179,6 +1179,12 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
     return(resolved)
   }
   base_frame <- is_static_spelling_call(expr, "base_frame", "data.frame")
+  # data.frame() names an unnamed argument from its spelling only when
+  # `fix.empty.names` is TRUE; otherwise the rewrite cannot change the name.
+  if (base_frame && "fix.empty.names" %in% names(args) &&
+        !isTRUE(args[["fix.empty.names"]])) {
+    return(resolved)
+  }
   arg_names <- rlang::names2(args)
   changed <- FALSE
   for (j in which(!nzchar(arg_names))) {
@@ -1193,7 +1199,7 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
       next
     }
     label <- if (base_frame) {
-      deparse(original_args[[j]], nlines = 1L)
+      data_frame_label(deparse(original_args[[j]], nlines = 1L)[[1L]])
     } else {
       expression_label(original_args[[j]])
     }
@@ -1237,26 +1243,41 @@ named_frame_argument_head <- function(label, base_frame) {
   function(value) (named_frame_argument)(value, label, base_frame)
 }
 
-# A frame constructor's argument value as the constructor receives it: a frame
-# unchanged, which the constructor unpacks, and a plain vector as a one-column
-# frame named `label`, which it unpacks into that column. Under `base_frame`, a
-# one-column matrix without column names takes `label` as its name and any
-# other matrix passes unchanged. Any other value is the constructor's to refuse
-# or name.
+# A frame constructor's argument value as the constructor receives it. A frame
+# passes unchanged, for the constructor to unpack. Under `base_frame`, a value
+# `as.data.frame()` makes one unnamed column is held under `label` in a list,
+# and any other value passes unchanged; otherwise a plain vector is a
+# one-column frame named `label`, which the constructor unpacks into that
+# column. Any other value is the constructor's to refuse or name.
 named_frame_argument <- function(value, label, base_frame) {
-  if (base_frame && length(dim(value)) == 2L && ncol(value) == 1L &&
-        is.null(colnames(value))) {
-    colnames(value) <- label
-    return(value)
+  if (base_frame) {
+    if (is.null(value) || is.data.frame(value)) {
+      return(value)
+    }
+    frame <- tryCatch(
+      as.data.frame(value, optional = TRUE), error = function(cnd) NULL
+    )
+    if (is.null(frame) || ncol(frame) != 1L || any(nzchar(names(frame)))) {
+      return(value)
+    }
+    # A list, so data.frame() applies its own stringsAsFactors to it.
+    return(rlang::set_names(list(value), label))
   }
   if (is.null(value) || is.data.frame(value) ||
-        (base_frame && !is.null(dim(value))) ||
-        !vctrs::obj_is_vector(value) || (base_frame && !is.atomic(value))) {
+        !vctrs::obj_is_vector(value)) {
     return(value)
   }
   vctrs::new_data_frame(
     rlang::set_names(list(value), label), n = vctrs::vec_size(value)
   )
+}
+
+# The name `data.frame()` gives an unnamed argument it deparses as `label`.
+data_frame_label <- function(label) {
+  if (startsWith(label, "I(") && endsWith(label, ")")) {
+    label <- substr(label, 3L, nchar(label, "c") - 1L)
+  }
+  label
 }
 
 # Whether an evaluated part of a summary contains an ordinary selection helper.

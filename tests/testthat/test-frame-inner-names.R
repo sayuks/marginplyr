@@ -42,7 +42,8 @@ frame_inner_names <- function(data, summary, name = "") {
   list(
     margins = c(names(margins), inner(margins)),
     native = c(names(native), inner(native)),
-    result = margins
+    result = margins,
+    native_result = native
   )
 }
 
@@ -170,6 +171,51 @@ test_that("a matrix-valued argument is named as dplyr names it", {
       expect_false(any(grepl("..marginplyr_", names$margins, fixed = TRUE)))
     }
   }
+})
+
+test_that("a data.frame() argument is read with data.frame()'s own options", {
+  classes <- function(result, name) {
+    lapply(if (nzchar(name)) result[[name]] else result, class)
+  }
+  for (data in frame_inner_inputs()) {
+    for (summary in list(
+      quote(data.frame(
+        paste(sum(dplyr::c_across(v))), stringsAsFactors = TRUE
+      )),
+      quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = FALSE)),
+      quote(data.frame(array(sum(dplyr::c_across(v)), c(1, 1, 1)))),
+      quote(data.frame(as.POSIXlt(
+        sum(dplyr::c_across(v)), origin = "1970-01-01", tz = "UTC"
+      ))),
+      quote(data.frame(I(list(sum(dplyr::c_across(v))))))
+    )) {
+      for (name in c("", "out")) {
+        # Unnamed, it fails natively; the test below holds that.
+        if (!nzchar(name) && !is.null(summary$fix.empty.names)) next
+        names <- rlang::inject(frame_inner_names(data, !!summary, name))
+        expect_identical(names$margins, names$native)
+        expect_identical(
+          classes(names$result, name), classes(names$native_result, name)
+        )
+      }
+    }
+  }
+})
+
+test_that("an unnamed data.frame() summary without empty names fails", {
+  summary <- quote(
+    data.frame(sum(dplyr::c_across(v)), fix.empty.names = FALSE)
+  )
+  caught <- function(code) tryCatch(code, error = function(cnd) cnd)
+  native <- caught(rlang::inject(dplyr::summarise(
+    frame_inner_data(), !!summary, .by = c(g, h)
+  )))
+  margins <- caught(rlang::inject(summarize_with_margins(
+    frame_inner_data(), !!summary, .by = g, .grouping = grouping_set(h)
+  )))
+  expect_s3_class(native, "error")
+  expect_s3_class(margins, "error")
+  expect_identical(conditionMessage(margins), conditionMessage(native))
 })
 
 test_that("a condition raised outside the wrapped argument's call is dplyr's", {
