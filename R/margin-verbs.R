@@ -90,8 +90,8 @@
 #' text column, for example from `sf::st_as_text()`, or leave it out of
 #' `.grouping`.
 #' Under dtplyr, build that text column before `dtplyr::lazy_dt()`. A dtplyr
-#' summary cannot group by a geometry at all, as a `.by` key or otherwise,
-#' because data.table cannot group by one.
+#' summary or `nest_with_margins()` call cannot group by a geometry at all, as
+#' a `.by` key or otherwise, because data.table cannot group by one.
 #'
 #' A factor observation that uses an NA level can print as `<NA>` while
 #' `is.na()` is false. A missing factor code has `is.na()` equal to true.

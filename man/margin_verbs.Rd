@@ -97,8 +97,8 @@ One that a grouping set omits takes no Margin label at all: group by a new
 text column, for example from \code{sf::st_as_text()}, or leave it out of
 \code{.grouping}.
 Under dtplyr, build that text column before \code{dtplyr::lazy_dt()}. A dtplyr
-summary cannot group by a geometry at all, as a \code{.by} key or otherwise,
-because data.table cannot group by one.
+summary or \code{nest_with_margins()} call cannot group by a geometry at all, as
+a \code{.by} key or otherwise, because data.table cannot group by one.
 
 A factor observation that uses an NA level can print as \verb{<NA>} while
 \code{is.na()} is false. A missing factor code has \code{is.na()} equal to true.

@@ -130,7 +130,6 @@ dtplyr_groupings <- c(groupings[without_raw], list(
   cube_h = list(quote(cube(h, pt)), c("h", "pt")),
   g_only = list(quote(rollup(g)), "g")
 ))
-dtplyr_verbs <- verbs
 # `compare` lists no probe both sides fail, so a `class` probe returns the
 # class of the failure instead.
 condition_class <- function(expr) {
@@ -155,17 +154,17 @@ dtplyr_probe <- function(input, verb, args, classify = FALSE) {
 for (input in names(dtplyr_inputs)) {
   for (grouping in names(dtplyr_groupings)) {
     for (label in names(labels)) {
-      for (verb in names(dtplyr_verbs)) {
+      for (verb in names(verbs)) {
         args <- c(
           list(.grouping = dtplyr_groupings[[grouping]][[1L]]),
           labels[[label]](dtplyr_groupings[[grouping]][[2L]])
         )
         name <- paste(input, grouping, label, verb, sep = "|")
         probes[[name]] <- dtplyr_probe(
-          dtplyr_inputs[[input]], dtplyr_verbs[[verb]], args
+          dtplyr_inputs[[input]], verbs[[verb]], args
         )
         probes[[paste(name, "class", sep = "|")]] <- dtplyr_probe(
-          dtplyr_inputs[[input]], dtplyr_verbs[[verb]], args, classify = TRUE
+          dtplyr_inputs[[input]], verbs[[verb]], args, classify = TRUE
         )
       }
     }
