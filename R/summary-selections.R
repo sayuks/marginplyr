@@ -342,7 +342,9 @@ selection_refusal_rules <- function() {
 # other than the input.
 non_input_args <- function(call, family, piped) {
   args <- static_call_args(call)
-  if (piped) {
+  # A data pipe supplies the input, unless the call writes `.` as an argument
+  # of its own.
+  if (piped && !any(vapply(args, identical, logical(1), quote(.)))) {
     return(args)
   }
   name <- static_spelling_name(call, family)

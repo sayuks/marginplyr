@@ -1252,6 +1252,7 @@ test_that("expand() and complete() refuse a selection argument (#1967)", {
     # The pipe supplies the input, so the first written argument is searched.
     quote(nested_g %>% expand(if_any(where(is.character), ~ .x == "x"))),
     quote(nested_g %!>% expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %>% expand(., k = if_any(where(is.character), ~ .x == "x"))),
     quote(nested_g %T>% expand(k = if_any(where(is.character), ~ .x == "x"))),
     quote(tidyr::complete(
       dplyr::group_by(nested_g, aa),
@@ -1355,6 +1356,17 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
       nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], g
     ))))),
     c(1L, 1L, 2L)
+  )
+  # magrittr passes no input where the call writes `.` itself, so the first
+  # written argument is the input; `|>` has no such form.
+  expect_identical(
+    value(quote(nrow(
+      nested_g %>% # nolint: pipe_consistency_linter.
+        tidyr::expand(
+          nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], .
+        )
+    ))),
+    rep(3L, 3L)
   )
   # The refusal's rewrite for selecting from the summary's own data.
   expect_identical(
