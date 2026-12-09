@@ -408,7 +408,7 @@ test_that("SQLite Boolean word made between joins over a union keeps rows", {
 # select list names, leaves the input unbound, alone or beside a word from the
 # left, directly below the summary or beneath a further join; the left-word
 # control shows the marker names a bound input, which a right or full join over
-# that input does not bind.
+# that input does not bind, alone or beneath a further join.
 test_that("SQLite Boolean word from a join's right input stays unbound", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -461,10 +461,11 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
                fixed = TRUE)
   # The same input under a right or full join stays unbound (#1948).
   for (join in list(dplyr::right_join, dplyr::full_join)) {
-    expect_no_match(
-      rendered(join(dplyr::union_all(boolean, boolean), o, by = "g")),
-      "marginplyr_boolean_source_2", fixed = TRUE
-    )
+    outer <- join(dplyr::union_all(boolean, boolean), o, by = "g")
+    for (input in list(outer, dplyr::left_join(outer, o2, by = "h"))) {
+      expect_no_match(rendered(input), "marginplyr_boolean_source_2",
+                      fixed = TRUE)
+    }
   }
 })
 
