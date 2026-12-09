@@ -463,7 +463,8 @@ Config/testthat/start-first:
     method-formal-summary-names,
     sf-labels,
     arrow-extension-labels,
-    sf-precision
+    sf-precision,
+    frame-inner-names
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
