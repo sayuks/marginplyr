@@ -149,7 +149,7 @@ test_that("a dot-dot .id on an sf expansion gives the ordinary-name result", {
 
 # #1952: a dot-dot grouping key gives the result an ordinary key gives,
 # whatever the order of the grouping sets.
-test_that("a dot-dot grouping key on an sf expansion gives the ordinary result", {
+test_that("a dot-dot grouping key on an sf expansion gives the twin result", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(FALSE, TRUE)) {
     for (grouping in list(
