@@ -45,8 +45,8 @@
 # `as_duckdb_tibble.tbl_duckdb_connection`, so a DuckDB `tbl` has one more
 # generic once duckplyr is loaded in the same process, and a name ending in
 # `.<class>` is not always a method of that class (`as_arrow_table.pyarrow.lib`
-# ends in `.lib`). Scanning the five generic owners is stable given one load
-# order: all five are loaded before any table is read, because arrow puts
+# ends in `.lib`). Scanning the generic owners is stable given one load
+# order: all are loaded before any table is read, because arrow puts
 # `union.arrow_dplyr_query` into generics' table from a hook that runs when
 # dplyr loads. The enumerator below finds a generic with `exists(mode =
 # "function")` rather than testing every binding, which `test-namespace-walk.R`
@@ -382,10 +382,10 @@ upstream_verb_generics <- function() {
   )
 }
 
-# The source table, a second table to join, and a table of the source's own
-# shape. `x` is unique in the source, which is what makes an `arrange(x)` total
-# there; `g1` has a missing value, which is what makes a Margin result's rows
-# repeat and sort differently on SQLite and in R.
+# The source table and a second table to join. `x` is unique in the source,
+# which is what makes an `arrange(x)` total there; `g1` has a missing value,
+# which is what makes a Margin result's rows repeat and sort differently on
+# SQLite and in R.
 upstream_verb_data <- function() {
   list(
     src = data.frame(
@@ -789,8 +789,8 @@ upstream_verb_margin_results <- function() {
 
 # Every cell of `family`'s behaviour matrix: for each `table` generic it
 # registers, the probe run natively, then direction A for the four Margin verbs
-# and direction B for the two Margin results, each compared with its
-# reference. One element per cell, with `status` one of `agree`, `differs`,
+# and direction B for the Margin results, each compared with its reference. One
+# element per cell, with `status` one of `agree`, `differs`,
 # `refused` (a Package condition), `native-fails` (the probe's own error),
 # `margin-fails` (any other error), `reference-fails` or `unreadable` (a result
 # that could not be normalised for comparison), and `names_agree` for a cell
@@ -925,7 +925,12 @@ upstream_verb_outcomes <- function(family, generics, spec,
         if (!result$ok) {
           add(
             generic = generic, direction = "B", margin = margin,
-            status = "margin-fails", message = upstream_verb_message(result)
+            status = if (inherits(result$condition, "marginplyr_error")) {
+              "refused"
+            } else {
+              "margin-fails"
+            },
+            message = upstream_verb_message(result)
           )
           next
         }

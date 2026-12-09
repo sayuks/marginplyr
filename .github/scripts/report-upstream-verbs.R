@@ -24,8 +24,7 @@
 #   identity or the finding is a *generic* one: the finding is suppressed and
 #   named in the step summary;
 # - otherwise, including no such issue and an issue closed as completed: a new
-#   issue is filed, its body opening "Follows #n, closed as ..." when a closed
-#   issue decided.
+#   issue is filed.
 #
 # Run it locally against a `gh` stub with `tools/test-upstream-verbs-report.R`.
 

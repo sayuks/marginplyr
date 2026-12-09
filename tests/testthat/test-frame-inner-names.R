@@ -155,3 +155,39 @@ test_that("a condition the wrapped argument raises is dplyr's own", {
     conditionMessage(margins$parent), conditionMessage(native$parent)
   )
 })
+
+test_that("a matrix-valued argument is named as dplyr names it", {
+  for (data in frame_inner_inputs()) {
+    for (summary in list(
+      quote(tibble::tibble(cbind(sum(dplyr::c_across(v)), 1))),
+      quote(tibble::tibble(cbind(sum(dplyr::c_across(v))))),
+      quote(tibble::tibble(array(sum(dplyr::c_across(v)), c(1, 1, 1)))),
+      quote(data.frame(cbind(sum(dplyr::c_across(v))))),
+      quote(data.frame(cbind(sum(dplyr::c_across(v)), 1)))
+    )) {
+      names <- rlang::inject(frame_inner_names(data, !!summary))
+      expect_identical(names$margins, names$native)
+      expect_false(any(grepl("..marginplyr_", names$margins, fixed = TRUE)))
+    }
+  }
+})
+
+test_that("a condition raised outside the wrapped argument's call is dplyr's", {
+  summary <- quote(tibble::tibble(sum(dplyr::c_across(v)) + stop("boom")))
+  margins <- rlang::catch_cnd(rlang::inject(summarize_with_margins(
+    frame_inner_data(), !!summary, .by = g, .grouping = grouping_set(h)
+  )), "error")
+  native <- rlang::catch_cnd(rlang::inject(dplyr::summarise(
+    frame_inner_data(), !!summary, .by = c(g, h)
+  )), "error")
+  expect_identical(rlang::cnd_message(margins), rlang::cnd_message(native))
+})
+
+test_that("an arrow input is left to arrow's own frame handling", {
+  skip_if_suggest_absent("arrow")
+  result <- summarize_with_margins(
+    arrow::arrow_table(frame_inner_data()), tibble::tibble(grouping_bit(h)),
+    .grouping = grouping_set(h)
+  )
+  expect_identical(names(result), c("h", "tibble::tibble(0L)"))
+})

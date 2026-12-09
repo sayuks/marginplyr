@@ -25,7 +25,7 @@
 #
 # The JSON's `status` is `ok`, `findings` or `error`, and the script exits
 # non-zero unless it is `ok`. `error` is only for the script failing before it
-# can classify; nothing is filed then. A finding is one of three kinds:
+# can classify; nothing is filed then. A finding is one of these kinds:
 #
 # - *generic*: a generic the registry holds that a family vector lacks. Nothing
 #   calls the unseen generic: called with a table alone, a registered generic

@@ -4,7 +4,7 @@
 # probes and every rule below are `helper-upstream-verbs.R`'s; this file
 # only runs the family through them. Every description begins `inventory:`,
 # `node classes:` or `behaviour:`, which is how #1963 tells them apart.
-# The SQLite family reads `tbl_SQLiteConnection` and the three dbplyr classes
+# The SQLite family reads `tbl_SQLiteConnection` and the dbplyr classes
 # above it.
 
 test_that("inventory: the registry matches the ledger", {

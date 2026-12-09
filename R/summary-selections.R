@@ -1140,7 +1140,8 @@ name_rewritten_summary_dots <- function(original, resolved,
     arg_names[[i]] <- dplyr_auto_name(expr)
     assigned_names[[i]] <- arg_names[[i]]
   }
-  for (i in seq_along(resolved)) {
+  # Only the local branch is wrapped (#1972).
+  for (i in if (defer_local) seq_along(resolved)) {
     resolved[[i]] <- name_rewritten_frame_arguments(
       original[[i]], resolved[[i]], i, defer_local
     )
@@ -1238,10 +1239,18 @@ named_frame_argument_head <- function(label, base_frame) {
 
 # A frame constructor's argument value as the constructor receives it: a frame
 # unchanged, which the constructor unpacks, and a plain vector as a one-column
-# frame named `label`, which it unpacks into that column. Any other value is
-# the constructor's to refuse or name.
+# frame named `label`, which it unpacks into that column. Under `base_frame`, a
+# one-column matrix without column names takes `label` as its name and any
+# other matrix passes unchanged. Any other value is the constructor's to refuse
+# or name.
 named_frame_argument <- function(value, label, base_frame) {
-  if (is.null(value) || is.data.frame(value) || !is.null(dim(value)) ||
+  if (base_frame && length(dim(value)) == 2L && ncol(value) == 1L &&
+        is.null(colnames(value))) {
+    colnames(value) <- label
+    return(value)
+  }
+  if (is.null(value) || is.data.frame(value) ||
+        (base_frame && !is.null(dim(value))) ||
         !vctrs::obj_is_vector(value) || (base_frame && !is.atomic(value))) {
     return(value)
   }
