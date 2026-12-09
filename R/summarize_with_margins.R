@@ -914,9 +914,7 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
   }
   columns <- names(result)
   if (inherits(result, "sf")) {
-    # `[.sf` misreads the attribute-geometry relation when a geometry column
-    # stands before a non-geometry one (ADR 0044, #1924, #1950): subset the
-    # column frame and rebuild once.
+    # Subset the column frame and rebuild once (ADR 0044, #1924, #1950).
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]
@@ -925,9 +923,6 @@ check_local_share_bindings <- function(result, bindings, markers, kinds) {
       frame[columns]
     })
   } else {
-    # Copied and subset rather than renamed: `names<-` leaves an sf
-    # relation stale and `rename.sf()` misaligns it when a geometry column
-    # comes first.
     for (name in names(bindings)) {
       result[[bindings[[name]]]] <- result[[name]]
     }

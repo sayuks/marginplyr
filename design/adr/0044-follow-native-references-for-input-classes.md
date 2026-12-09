@@ -223,15 +223,9 @@ restores to the caller's, the private names around binding the sets, the
 aliases it gives a share's local binding, and the leading-column reorder of
 `reorder_margin_columns()` — runs on the result's column frame, whatever the
 number of geometry (`sfc`) columns and the backing, and the sf result is
-rebuilt once, keeping the column order the step produced. The caller wrote
-none of these steps, and sf's `rename()` and `[` methods misread the
-attribute-geometry relation whenever a geometry column stands before a
-non-geometry one, leaving an `NA` name that sf's own `rename()` then refuses
-(#1950, #1954), so the reference this verb
-names, each set's native `summarise()` combined natively, succeeds where the
-package's own step would not. What the rule keeps is the relation's names,
-one for each non-geometry column in column order; its values are not carried
-(#1926).
+rebuilt once, keeping the column order the step produced (#1950, #1954). What
+the rule keeps is the relation's names, one for each non-geometry column in
+column order; its values are not carried (#1926).
 
 An sf result with a dot-dot name (`...` or `..j`) among its outputs or as its
 `.id` stays sf, as the same call with an ordinary name in that place does

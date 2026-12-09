@@ -412,8 +412,7 @@ restore_margin_combine_args <- function(cnd, private_names, public_names) {
 # Rename a branch's known columns through dplyr so subclass metadata follows.
 # Dot-dot names and sf branches with multiple geometries use a column frame,
 # which `bind_margin_branches()` binds; any other sf branch is rebuilt from
-# it, since `rename.sf()` misnames the relation when a geometry column stands
-# before a renamed one (ADR 0044, #1950).
+# it (ADR 0044, #1950).
 rename_margin_branch_columns <- function(data, from, to) {
   if (margin_has_several_geometries(data)) {
     return(rlang::set_names(
@@ -1781,9 +1780,8 @@ summarize_margin_union <- function(.data,
               any(margin_dot_dot_names(names(result)))
           )
           if (inherits(result, "sf")) {
-            # sf's `rename()` refuses a dot-dot name and misnames the
-            # relation when a geometry column stands before a renamed key
-            # (ADR 0044, #1924, #1939, #1950, #1952).
+            # sf's `rename()` refuses a dot-dot name (ADR 0044, #1924, #1939,
+            # #1950, #1952).
             old <- unname(key_names[grouping_set])
             result <- margin_sf_column_step(
               result,
