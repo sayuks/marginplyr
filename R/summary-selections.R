@@ -1140,10 +1140,9 @@ name_rewritten_summary_dots <- function(original, resolved,
     arg_names[[i]] <- dplyr_auto_name(expr)
     assigned_names[[i]] <- arg_names[[i]]
   }
-  # Only the local branch is wrapped (#1972).
   for (i in if (defer_local) seq_along(resolved)) {
     resolved[[i]] <- name_rewritten_frame_arguments(
-      original[[i]], resolved[[i]], i, defer_local
+      original[[i]], resolved[[i]], i
     )
   }
   list(
@@ -1161,10 +1160,9 @@ name_rewritten_summary_dots <- function(original, resolved,
 # dplyr expands itself and names after the expansion, and one no rewrite
 # reached. Whether the value is a frame is known only when it is evaluated, so
 # the wrapper passes a frame through for the constructor to unpack (ADR 0028).
-# The caller holds the position of `resolved` among the dots, `original`'s
-# own dot at that position.
-name_rewritten_frame_arguments <- function(original, resolved, position,
-                                           defer_local) {
+# The caller is the local branch (#1972), and holds the position of `resolved`
+# among the dots, `original`'s own dot at that position.
+name_rewritten_frame_arguments <- function(original, resolved, position) {
   expr <- rlang::quo_get_expr(resolved)
   env <- rlang::quo_get_env(resolved)
   original_expr <- rlang::quo_get_expr(original)
@@ -1193,9 +1191,7 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
           rlang::is_call(original_args[[j]], c(":=", "!!!", "!!"))) {
       next
     }
-    if (!is_rewritten_frame_argument(
-      original_args[[j]], args[[j]], defer_local
-    )) {
+    if (!is_rewritten_frame_argument(original_args[[j]], args[[j]])) {
       next
     }
     label <- if (base_frame) {
@@ -1219,10 +1215,10 @@ name_rewritten_frame_arguments <- function(original, resolved, position,
 
 # Whether a frame constructor's argument was changed by a rewrite, or is one
 # the local branch rewrites later, and holds no `pick()`.
-is_rewritten_frame_argument <- function(original, resolved, defer_local) {
+is_rewritten_frame_argument <- function(original, resolved) {
   rewritten <- !identical(original, resolved) ||
     contains_grouping_helper(original) ||
-    (defer_local && contains_summary_selection(original))
+    contains_summary_selection(original)
   rewritten && !isTRUE(search_language(original, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(NULL)
