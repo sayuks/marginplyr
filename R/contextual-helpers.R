@@ -172,9 +172,8 @@ static_spelling_rules <- function() {
       )
     },
     # tidyr's verbs whose arguments are masked by a value rather than by
-    # their spelling, so `selection_refusal_rules()` refuses a selection there
-    # (ADR 0019, *Amendment: independent data-mask ownership*). Absent from
-    # `independent_mask_input()`: none owns an argument.
+    # their spelling (ADR 0019, *Amendment: independent data-mask ownership*).
+    # Absent from `independent_mask_input()`: none owns an argument.
     tidyr_class_mask = function() {
       inputs <- mask_inputs(
         "data", c("expand", "complete", "expand_", "complete_")
@@ -187,10 +186,10 @@ static_spelling_rules <- function() {
       )
     },
     # dplyr's verbs that pass their dots on to a function, so which mask
-    # evaluates them depends on its value and `selection_refusal_rules()`
-    # refuses a selection there (ADR 0019, *Amendment: independent data-mask
-    # ownership*). `formals` holds each verb's formals before and after `...`.
-    # Absent from `independent_mask_input()`: neither owns an argument.
+    # evaluates them depends on its value (ADR 0019, *Amendment: independent
+    # data-mask ownership*). `formals` holds each verb's formals before and
+    # after `...`. Absent from `independent_mask_input()`: neither owns an
+    # argument.
     dplyr_function_dots = function() {
       formals <- list(
         with_groups = list(
