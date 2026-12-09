@@ -795,11 +795,11 @@ for (word in c("TRUE", "fAlSe", "word2")) {
   compute(
     expand_with_margins(tbl(con, paste0("facts_", word)),
                         .grouping = rollup(g, h)),
-    name = paste0("expanded_", word), temporary = TRUE
+    name = paste0("plain_expanded_", word), temporary = TRUE
   )
 }
 plain_shapes$expanded_left <- function(t) {
-  expanded <- tbl(con, paste0("expanded_", dbplyr::op_vars(t)[[4L]]))
+  expanded <- tbl(con, paste0("plain_expanded_", dbplyr::op_vars(t)[[4L]]))
   left_join(filter(expanded, !is.na(v)), o(), by = "g")
 }
 # Select layers dbplyr writes by name over a bare table, under a limit or an
