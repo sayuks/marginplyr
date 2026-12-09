@@ -462,7 +462,8 @@ Config/testthat/start-first:
     dtplyr-evaluated-labels,
     method-formal-summary-names,
     sf-labels,
-    arrow-extension-labels
+    arrow-extension-labels,
+    sf-precision
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
