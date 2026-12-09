@@ -689,8 +689,8 @@ test_that("SQLite plain table with a Boolean word under a join keeps rows", {
   }
 })
 
-# A Boolean-free input whose word comes from a bare table beside a join: the
-# right table's own column, or the left table's column a `rename()` folded
+# The word comes from a bare table beside a join over a Boolean-free source:
+# the right table's own column, or the left table's column a `rename()` folded
 # into the join's select list renames. Neither is a stop, so the join binds the
 # input (#1948).
 test_that("SQLite Boolean word beside a join's bare table is bound", {
