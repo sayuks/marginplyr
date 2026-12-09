@@ -320,9 +320,9 @@ check_summary_context_helpers <- function(dots) {
 # What a call of each spelling family refuses, where which data mask evaluates
 # some of its arguments depends on a value (ADR 0019, *Amendment: independent
 # data-mask ownership*). `helpers` are the selection helpers refused,
-# `searched(call, family, piped)` the arguments they are refused in, `piped`
-# saying a data pipe supplies the input, and `refuse(helpers, verb)` raises
-# the refusal.
+# `searched(call, family, inserted)` the arguments they are refused in,
+# `inserted` saying a data pipe passes its input as one more positional
+# argument, and `refuse(helpers, verb)` raises the refusal.
 selection_refusal_rules <- function() {
   list(
     tidyr_class_mask = list(
@@ -340,17 +340,13 @@ selection_refusal_rules <- function() {
 
 # The arguments of a call of `family`, whose entry records its input formal,
 # other than the input.
-non_input_args <- function(call, family, piped) {
+non_input_args <- function(call, family, inserted) {
   args <- static_call_args(call)
-  # A data pipe supplies the input, unless the call writes `.` as an argument
-  # of its own.
-  if (piped && !any(vapply(args, identical, logical(1), quote(.)))) {
-    return(args)
-  }
   name <- static_spelling_name(call, family)
   input <- input_argument_index(
-    args, static_spelling_rule(family)$inputs[[name]]
-  )
+    c(if (inserted) list(quote(.)), args),
+    static_spelling_rule(family)$inputs[[name]]
+  ) - inserted
   if (input > 0L) args[-input] else args
 }
 
@@ -376,7 +372,7 @@ refuse_class_masked_selection <- function(helpers, verb) {
 
 # The arguments of a call of `family`, whose entry records its formals before
 # and after `...`, that R matches to `...`.
-args_matched_to_dots <- function(call, family, piped) {
+args_matched_to_dots <- function(call, family, inserted) {
   verb <- static_spelling_name(call, family)
   formals <- static_spelling_rule(family)$formals[[verb]]
   args <- static_call_args(call)
@@ -391,9 +387,6 @@ args_matched_to_dots <- function(call, family, piped) {
       free <- setdiff(free, formal)
     }
   }
-  # A data pipe passes its input as one more positional argument, unless the
-  # call writes `.` as an argument of its own.
-  inserted <- piped && !any(vapply(args, identical, logical(1), quote(.)))
   positional <- which(!nzchar(arg_names))
   slots <- max(length(free) - inserted, 0L)
   matched[utils::head(positional, slots)] <- TRUE
@@ -461,10 +454,14 @@ find_refusing_calls <- function(expr, rules) {
     if (!piped) {
       call <- expr
     }
+    # A data pipe passes its input as one more positional argument, unless the
+    # call writes `.` as an argument of its own.
+    inserted <- piped &&
+      !any(vapply(static_call_args(call), identical, logical(1), quote(.)))
     for (family in names(rules)) {
       verb <- static_spelling_name(call, family)
       if (!is.null(verb)) {
-        args <- rules[[family]]$searched(call, family, piped)
+        args <- rules[[family]]$searched(call, family, inserted)
         parts <- searched_call_parts(call)
         if (piped) {
           parts <- c(static_call_args(expr)[1L], parts)

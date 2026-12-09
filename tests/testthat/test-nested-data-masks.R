@@ -1368,6 +1368,20 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
     ))),
     rep(3L, 3L)
   )
+  # magrittr inserts its left side as a positional argument and R matches the
+  # written `data` to the input, so the left side goes to `...`.
+  expect_identical(
+    sort(value(quote(nrow(
+      tibble::tibble(z = 1) %>% # nolint: pipe_consistency_linter.
+        tidyr::expand(
+          data = nested_g[
+            seq_len(sum(if_any(where(is.numeric), ~ .x > 1))),
+          ],
+          g
+        )
+    )))),
+    c(1L, 1L, 2L)
+  )
   # The refusal's rewrite for selecting from the summary's own data.
   expect_identical(
     value(quote({
