@@ -34,6 +34,30 @@ mechanism several backends share. Every other ticket is local.
   the tickets the finding falls on to a pull request of their own as
   reference tickets and marking the rest ready.
 
+## Waves
+
+A run's sort opens at most three reference pull requests, or the number its
+request names. Each has review rounds and a Review-ready result of its own.
+The split *Reference tickets* ends on is not held to the limit.
+
+The sort reads every ticket of the run. When it gives more reference pull
+requests than the limit, the run dispatches one wave and leaves every other
+ticket labelled `ready-for-agent`, so the same request starts the next wave
+once this one's pull requests have merged. What decides a wave is in each
+ticket's triage brief ([*Briefs*](triage.md#briefs)); a ticket whose brief
+lacks a line is sorted from its Acceptance, and the pull request body says so.
+
+- Tickets a brief joins as one change are one lane.
+- Reference tickets a brief has follow one another share an integration
+  branch and pull request and are implemented on it in order, as #1938 and
+  #1939 were on #1945. Every other reference lane has its own.
+- A wave takes the pull request holding the oldest reference ticket first,
+  then the next oldest, up to the limit.
+- Local tickets go in the first wave, except one a brief has follow a
+  reference ticket of a later wave, which waits for that wave.
+
+Each pull request's body lists the tickets the run left for a later wave.
+
 ## The implementer brief
 
 Point each implementer at its ticket and at this section, and a reference

@@ -55,3 +55,11 @@ reads the briefs against each other and against the open pull requests, posts
 each with `gh issue comment <n> --body-file`, and swaps `needs-triage` for one
 state label. Its report lists every decision that turns a call that returns
 into a refusal or changes a value one returns.
+
+A brief for `ready-for-agent` carries two lines the run that implements it
+sorts by ([*Waves*](implement-spec.md#waves)):
+
+- **Kind:** reference or local, as
+  [*Reference tickets*](implement-spec.md#reference-tickets) defines them.
+- **Sequencing:** the tickets it shares one change with, and the tickets or
+  pull requests it follows, or that it has neither.
