@@ -103,7 +103,7 @@
 #
 #   full-1              hard dependencies plus every Suggest, and the package
 #                       itself (`build`, `structure`, and `R-CMD-check.yaml`'s
-#                       `R-CMD-check`).
+#                       `R-CMD-check` and `R-CMD-check-full`).
 #   hard-1              hard dependencies plus rcmdcheck, testthat, and quarto
 #                       (`depends-only` and `tarball`).
 #   checktor-1          hard dependencies plus checktor (`checktor`). Separate

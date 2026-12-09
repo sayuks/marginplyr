@@ -17,8 +17,10 @@ Workflows without manual dispatch retain their former automatic groups.
 ## Tiers and path filter
 
 `R-CMD-check.yaml` and `release-matrix.yaml` divide their jobs into two tiers.
-The pull-request tier runs for every event. The full tier runs on a push to
-main, on a scheduled or manual run, and on a pull request labelled `full-ci`.
+The pull-request tier runs whenever its workflow does. The full tier runs for
+every event of its workflow except a pull request without the `full-ci` label.
+`release-matrix.yaml`'s `checktor` is in neither: it runs on a manual run
+alone.
 
 | Workflow | Pull-request tier | Full tier |
 |---|---|---|
@@ -39,9 +41,9 @@ added afterwards takes effect at the next push, and re-running a run repeats
 its original event. `labeled` is not a trigger: every label would then start a
 run that cancels the one in progress.
 
-The same three workflows skip a pull request whose changed files all match
-their shared `paths-ignore` list. A path is on that list only when none of the
-three reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
+Those two workflows and `test-coverage.yaml` skip a pull request whose changed
+files all match their shared `paths-ignore` list. A path is on that list only
+when none of them reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
 step, script under `.github/scripts/`, or test reads it from the working
 tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and
 `tools/duckdb-json.R` are read there; `tools/hunt/` is, and `lint.yaml` runs

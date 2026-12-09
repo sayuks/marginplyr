@@ -35,15 +35,15 @@ Decided:
 
 - A pull request runs one complete suite on Ubuntu release, the CRAN-tier
   checks, the DuckDB floor and coverage. The other platforms and R versions,
-  the single-backend jobs and the structural legs run on main, on the schedule
-  and on a labelled pull request.
+  the single-backend jobs and the structural legs run for every other event
+  of their workflow and on a labelled pull request.
 - A pull request that changes no path the heavy workflows read runs none of
   them.
 - The accepted cost is that a platform-, version- or isolation-specific
   failure is first seen on main.
 - Replacing simulated suite coverage with aggregated backend results is no
   longer deferred as a queue measure: with both job families in the full tier
-  it saves main's minutes only, and it is tracked as an issue of its own.
+  it saves main's minutes only, and #1993 tracks it.
 
 `tools/ci-queue.md`'s *Tiers and path filter* is the maintained statement of
 the result.

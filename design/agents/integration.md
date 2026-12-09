@@ -21,7 +21,8 @@ commit of the branch, and its clean merge assesses nothing.
 `FETCH_HEAD` is not read: every agent in the worktree writes it, so another
 agent's fetch can leave it naming a pull request instead of `main`.
 
-Read main's full tier with the fetch, because no pull request ran it
+Read main's full tier with the fetch, because a pull request runs it only
+when labelled
 ([Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter)):
 
 ```sh

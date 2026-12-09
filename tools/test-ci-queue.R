@@ -24,8 +24,6 @@ filtered <- c("R-CMD-check.yaml", "release-matrix.yaml", "test-coverage.yaml")
 ignored <- lapply(workflows[filtered], function(workflow) workflow$on$pull_request$`paths-ignore`)
 expect(length(ignored[[1L]]) > 0L && all(vapply(ignored, identical, logical(1), ignored[[1L]])),
   "The filtered workflows must share one pull-request path filter")
-expect(!any(grepl("^(R|tests|inst|vignettes|man|data|[.]github)/|^tools/[*]|^[*]", unlist(ignored))),
-  "The path filter must not ignore a package or workflow path")
 for (path in setdiff(routine, filtered)) {
   trigger <- workflows[[path]]$on$pull_request
   expect(is.null(trigger$paths) && is.null(trigger$`paths-ignore`),

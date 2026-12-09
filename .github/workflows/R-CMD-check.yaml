@@ -44,7 +44,7 @@ jobs:
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.cran_tier && ', CRAN tier' || '' }})
 
-    # The pull-request tier: these rows run for every event, and
+    # The pull-request tier: these rows run whenever this workflow does, and
     # `R-CMD-check-full` adds the remaining platforms outside a pull request.
     # The two jobs share their steps, and actionlint checks each job's rows for
     # every key those steps read, so a key only the other job's rows set is
@@ -348,7 +348,7 @@ jobs:
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
 
-    # The first row spells out two keys for actionlint, as the job above says.
+    # The first row spells out keys for actionlint, as the job above says.
     # `id` goes into the name `check-r-package` uploads its results under,
     # which otherwise ends in the row's index within its own job: this job's
     # Windows row and the job above's would both be row 1 of Windows release,
