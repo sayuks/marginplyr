@@ -1,0 +1,156 @@
+# Runs the upstream-verb ledger (#1962) against the development heads of the
+# packages whose verbs it holds, weekly, and files what it finds as issues
+# (#1963).
+#
+# What it installs. `verify` installs the released dependencies under a
+# `cache-version` of its own, and then, in a separate R step, the heads of
+# dplyr, tidyr, dbplyr, dtplyr and duckplyr from their GitHub repositories. It
+# runs `tests/testthat/test-upstream-verbs-*.R` and nothing else of the suite.
+# arrow, duckdb and sf stay at their released versions: arrow and duckdb build a
+# large native library from source, sf needs the system's GDAL, GEOS and PROJ
+# at head's requirements, and the ledger's files already run against the
+# releases of all three in `R-CMD-check.yaml`'s weekly run.
+#
+# Why the heads have a library of their own. The post-job cache save takes
+# `R_LIBS_USER` alone, so a head installed into a sibling directory, which the
+# later steps put first on `.libPaths()` through `R_LIBS`, is never saved under
+# a key another job restores.
+#
+# Why it is not a pull-request gate. A moving upstream is not a gate on a
+# change here, so it has no `push` or `pull_request` trigger and stays out of
+# the pull-request queue as `rhub.yaml` does. A failed scheduled run is an email
+# and not a ticket, which is what `report` is for.
+#
+# Why it is two jobs. `verify` runs unreleased code, so it holds no write
+# token: its workflow-level `permissions` is `contents: read`, its checkout
+# keeps no credentials, and `GITHUB_PAT` is set on its install steps only, not
+# on the step that runs the tests. `report` holds `issues: write`, checks out
+# this repository, installs released processx and jsonlite and no upstream
+# head, and executes nothing `verify` produced: the artifact is parsed with
+# jsonlite and nothing else. Its install is `cache: false`, because a cache
+# entry is keyed by name and any process in `verify` could have saved one under
+# a key `report` restores. It files only on `schedule` or when the manual run's
+# `file` input says so; otherwise it prints what it would file. Which issues
+# those are, and when one is not filed again, is `report-upstream-verbs.R`'s
+# header.
+#
+# What it is not. It is neither the periodic reconciler nor the persistent
+# monitoring that `design/specs/ci-queue-efficiency.md` rules out for run
+# retirement: it reads no workflow run, cancels none, and retires nothing.
+#
+# `workflow_dispatch` reaches a workflow only once its file is on the default
+# branch. The `upstream-verbs` label must exist before then, since the report
+# stops when it does not.
+on:
+  # Weekly. The minute is off the hour because GitHub may delay or drop
+  # scheduled runs under high load, which includes the start of every hour.
+  # GitHub disables a scheduled workflow after 60 days without repository
+  # activity; the answer is to re-enable it by hand (`gh workflow enable
+  # upstream-verbs.yaml`), not a keep-alive.
+  schedule:
+    - cron: '37 5 * * 3'
+  workflow_dispatch:
+    inputs:
+      file:
+        description: 'File issues for what the run finds (otherwise they are printed only)'
+        type: boolean
+        default: false
+
+name: upstream-verbs.yaml
+
+permissions:
+  contents: read
+
+# One group for scheduled and manual runs alike, never cancelling, so two runs
+# cannot file the same title at once.
+concurrency:
+  group: upstream-verbs
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # Includes setup, source builds of the heads and the family files.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+
+      - name: Install released dependencies
+        id: dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          install-pandoc: false
+          extra-packages: any::testthat, any::pkgload, any::pak, any::jsonlite, local::.
+          # Its own library: this job installs every Suggest and then adds
+          # heads on top, so it shares a cache with no other job.
+          cache-version: upstream-verbs-1
+
+      - name: Install the development heads
+        id: heads
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_VERBS_HEAD_LIBRARY: ${{ runner.temp }}/upstream-heads
+          UPSTREAM_VERBS_HEAD_STATUS: ${{ runner.temp }}/upstream-heads-status.json
+        run: Rscript .github/scripts/install-upstream-heads.R
+
+      # No `GITHUB_PAT` here: this step runs unreleased code. `R_LIBS` puts the
+      # head library ahead of `R_LIBS_USER` on `.libPaths()`.
+      - name: Run the ledger against the heads
+        id: verify
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          R_LIBS: ${{ runner.temp }}/upstream-heads
+          UPSTREAM_VERBS_HEAD_STATUS: ${{ runner.temp }}/upstream-heads-status.json
+          UPSTREAM_VERBS_RESULT: ${{ runner.temp }}/upstream-verbs.json
+        run: Rscript .github/scripts/verify-upstream-verbs.R
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upstream-verbs
+          path: ${{ runner.temp }}/upstream-verbs.json
+          if-no-files-found: ignore
+
+  report:
+    needs: verify
+    if: ${{ !cancelled() && github.repository == 'sayuks/marginplyr' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          install-pandoc: false
+          packages: any::processx, any::jsonlite
+          cache: false
+
+      # A missing artifact is the script's to report, with no call to `gh`.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: upstream-verbs
+          path: ${{ runner.temp }}/artifact
+
+      - name: File what the run found
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_VERBS_RESULT: ${{ runner.temp }}/artifact/upstream-verbs.json
+          UPSTREAM_VERBS_FILE: ${{ github.event_name == 'schedule' || inputs.file }}
+        run: Rscript .github/scripts/report-upstream-verbs.R
