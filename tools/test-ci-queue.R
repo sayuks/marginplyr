@@ -19,6 +19,51 @@ for (path in routine) {
     "${{ github.event_name != 'workflow_dispatch' }}"), path)
 }
 cat("Routine concurrency and manual isolation contracts passed.\n")
+# `tools/ci-queue.md`'s *Tiers and path filter* owns what these assert.
+filtered <- c("R-CMD-check.yaml", "release-matrix.yaml", "test-coverage.yaml")
+ignored <- lapply(workflows[filtered], function(workflow) workflow$on$pull_request$`paths-ignore`)
+expect(length(ignored[[1L]]) > 0L && all(vapply(ignored, identical, logical(1), ignored[[1L]])),
+  "The filtered workflows must share one pull-request path filter")
+for (path in setdiff(routine, filtered)) {
+  trigger <- workflows[[path]]$on$pull_request
+  expect(is.null(trigger$paths) && is.null(trigger$`paths-ignore`),
+    paste(path, "runs for every pull request"))
+}
+full_tier <- paste0("${{ github.event_name != 'pull_request' ",
+  "|| contains(github.event.pull_request.labels.*.name, 'full-ci') }}")
+tiered <- list(`R-CMD-check.yaml` = "R-CMD-check-full",
+  `release-matrix.yaml` = c("structure", "backend-matrix", "backend"))
+for (path in names(tiered)) for (job in tiered[[path]]) {
+  expect(identical(workflows[[path]]$jobs[[job]]$`if`, full_tier), paste(job, "belongs to the full tier"))
+}
+expect(identical(workflows[["release-matrix.yaml"]]$jobs$`structure-verdict`$`if`,
+  sub("${{ ", "${{ !cancelled() && (", sub(" }}", ") }}", full_tier, fixed = TRUE), fixed = TRUE)),
+  "The verdict concludes over full-tier legs only")
+for (path in filtered) for (job in setdiff(names(workflows[[path]]$jobs), c(tiered[[path]],
+    "structure-verdict", "checktor"))) {
+  expect(is.null(workflows[[path]]$jobs[[job]]$`if`) || job == "test-coverage",
+    paste(job, "runs for every pull request the path filter admits"))
+}
+check <- workflows[["R-CMD-check.yaml"]]$jobs
+rows <- function(job) vapply(check[[job]]$strategy$matrix$config, function(row)
+  paste(row$os, row$r, if (identical(row$cran_tier, "true")) "CRAN tier" else "complete"), character(1))
+expect(identical(rows("R-CMD-check"), c("ubuntu-latest release complete",
+  "windows-latest release CRAN tier")), "Pull-request tier rows")
+expect(identical(rows("R-CMD-check-full"), c("macos-latest release complete",
+  "windows-latest release complete", "ubuntu-latest devel complete",
+  "ubuntu-latest oldrel-1 complete")), "Full tier rows")
+expect(identical(check$`R-CMD-check-full`$steps, check$`R-CMD-check`$steps) &&
+  identical(check$`R-CMD-check-full`$env, check$`R-CMD-check`$env),
+  "Both tiers run the same check")
+# `check-r-package` names its upload from the platform, R version and `id`, or
+# the row's index when the row has no `id`.
+uploads <- unlist(lapply(c("R-CMD-check", "R-CMD-check-full"), function(job) {
+  config <- check[[job]]$strategy$matrix$config
+  vapply(seq_along(config), function(index) paste(config[[index]]$os, config[[index]]$r,
+    if (is.null(config[[index]]$id)) index - 1L else config[[index]]$id), character(1))
+}))
+expect(!anyDuplicated(uploads), "Each check row uploads its results under its own name")
+cat("Tier and path-filter contracts passed.\n")
 hygiene <- workflows[["lint.yaml"]]$jobs$`repository-hygiene`
 expect(!is.null(hygiene), "Base-R hygiene checks must share one job")
 expect(identical(hygiene$`runs-on`, "ubuntu-latest"), "Hygiene uses a bare Ubuntu R")

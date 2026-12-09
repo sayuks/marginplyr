@@ -6,6 +6,18 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # A pull request changing only these paths runs nothing here;
+    # `tools/ci-queue.md`'s *Tiers and path filter* owns the list.
+    paths-ignore:
+      - 'investigation/**'
+      - 'design/**'
+      - 'tools/hunt/**'
+      - '.claude/**'
+      - '.codex/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'CONTEXT.md'
+      - 'CODE_OF_CONDUCT.md'
 
 name: test-coverage.yaml
 

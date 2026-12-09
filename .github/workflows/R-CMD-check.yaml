@@ -4,6 +4,18 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # A pull request changing only these paths runs neither tier here;
+    # `tools/ci-queue.md`'s *Tiers and path filter* owns the list.
+    paths-ignore:
+      - 'investigation/**'
+      - 'design/**'
+      - 'tools/hunt/**'
+      - '.claude/**'
+      - '.codex/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'CONTEXT.md'
+      - 'CODE_OF_CONDUCT.md'
   # Weekly, for what changes without a commit here: a dependency's release or
   # R-devel can break marginplyr while nothing is pushed, and CRAN's own
   # re-checks of a published package run the CRAN tier alone (ADR 0045). The
@@ -32,24 +44,25 @@ jobs:
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.cran_tier && ', CRAN tier' || '' }})
 
+    # The pull-request tier: these rows run whenever this workflow does, and
+    # `R-CMD-check-full` adds the remaining platforms outside a pull request.
+    # The two jobs share their steps, and actionlint checks each job's rows for
+    # every key those steps read, so a key only the other job's rows set is
+    # spelled out here with the value its absence already had.
     strategy:
       fail-fast: false
       matrix:
         config:
-          - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,   r: 'release', no_build_vignettes: true}
-          - {os: ubuntu-latest,   r: 'oldrel-1'}
+          - {os: ubuntu-latest,   r: 'release', no_build_vignettes: true, http-user-agent: ''}
           # The check CRAN itself runs: every Suggested package installed, one
           # test process, and nothing asking for the complete suite, so
-          # `tests/testthat.R` runs the CRAN tier (ADR 0045). The rows above
-          # ask for the complete suite instead. Windows, because it is the
+          # `tests/testthat.R` runs the CRAN tier (ADR 0045). Every other row
+          # of either job asks for the complete suite instead. Windows, because it is the
           # slowest platform CRAN checks on and the time budget below is what
           # this row is for.
           - {os: windows-latest, r: 'release', cran_tier: true}
 
-    env:
+    env: &check-env
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
       # `setup-r` exports `NOT_CRAN=true` into a job that does not set the
@@ -57,14 +70,14 @@ jobs:
       # complete suite. Set, it is left alone.
       NOT_CRAN: false
       # Under CRAN semantics `tests/testthat.R` runs only the CRAN tier unless
-      # this asks for more. The other rows are the only place every backend's
-      # tests run together on macOS, Windows, R-devel and oldrel, so they keep
-      # the complete suite and its four workers.
+      # this asks for more. The other rows of both jobs are the only place
+      # every backend's tests run together on each platform and R version, so
+      # they keep the complete suite and its four workers.
       MARGINPLYR_COMPLETE_SUITE: ${{ matrix.config.cran_tier && 'false' || 'true' }}
       TESTTHAT_PARALLEL: ${{ matrix.config.cran_tier && 'false' || 'true' }}
       TESTTHAT_CPUS: 4
 
-    steps:
+    steps: &check-steps
       - uses: actions/checkout@v7
 
       - uses: quarto-dev/quarto-actions/setup@v2
@@ -319,8 +332,42 @@ jobs:
           MARGINPLYR_CHECK_LABEL: >-
             ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.cran_tier && ', CRAN tier' || '' }})
 
+  # The full tier: the same check on the platforms and R versions the
+  # pull-request tier leaves out. It runs on a push to main, on the weekly
+  # schedule, and on a pull request labelled `full-ci`, which is read from the
+  # event that started the run and so takes effect at the next push.
+  # `tools/ci-queue.md`'s *Tiers and path filter* says what moved here and who
+  # reads a failure on main.
+  R-CMD-check-full:
+    if: >-
+      ${{ github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+    runs-on: ${{ matrix.config.os }}
+    # Includes setup, vignette rebuilding and the complete test suite.
+    timeout-minutes: 180
+
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+
+    # The first row spells out keys for actionlint, as the job above says.
+    # `id` goes into the name `check-r-package` uploads its results under,
+    # which otherwise ends in the row's index within its own job: this job's
+    # Windows row and the job above's would both be row 1 of Windows release,
+    # and the second upload of one name fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest,   r: 'release', id: full, no_build_vignettes: false, cran_tier: false}
+          - {os: windows-latest, r: 'release', id: full}
+          - {os: ubuntu-latest,   r: 'devel', id: full, http-user-agent: 'release'}
+          - {os: ubuntu-latest,   r: 'oldrel-1', id: full}
+
+    env: *check-env
+
+    steps: *check-steps
+
   # The DuckDB test files against the lowest DuckDB DESCRIPTION declares (#1846).
-  # Several repairs branch on the DuckDB version, and the matrix above installs
+  # Several repairs branch on the DuckDB version, and the matrices above install
   # only the current release, so without this job their 1.5 side runs only where
   # someone happens to hold an old build. A job of its own rather than a
   # `backend` leg in `release-matrix.yaml`: those check the built tarball with

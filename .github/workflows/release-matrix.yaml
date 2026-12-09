@@ -29,6 +29,10 @@
 #   backend        one generated job per optional backend, each executing that
 #                  backend's live behavior with the others genuinely absent.
 #
+# `backend-matrix`, `structure`, `structure-verdict` and `backend` are the full
+# tier, which a pull request runs only when labelled; `tools/ci-queue.md`'s
+# *Tiers and path filter* says when each tier runs.
+#
 # Optional backends skip in `depends-only` and `tarball`, which is what a
 # minimal CRAN flavor does. That is only acceptable because the `backend` jobs
 # prove the same contracts, and those jobs set `MARGINPLYR_REQUIRED_SUGGESTS`
@@ -99,7 +103,7 @@
 #
 #   full-1              hard dependencies plus every Suggest, and the package
 #                       itself (`build`, `structure`, and `R-CMD-check.yaml`'s
-#                       `R-CMD-check`).
+#                       `R-CMD-check` and `R-CMD-check-full`).
 #   hard-1              hard dependencies plus rcmdcheck, testthat, and quarto
 #                       (`depends-only` and `tarball`).
 #   checktor-1          hard dependencies plus checktor (`checktor`). Separate
@@ -126,6 +130,18 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # A pull request changing only these paths runs nothing here;
+    # `tools/ci-queue.md`'s *Tiers and path filter* owns the list.
+    paths-ignore:
+      - 'investigation/**'
+      - 'design/**'
+      - 'tools/hunt/**'
+      - '.claude/**'
+      - '.codex/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'CONTEXT.md'
+      - 'CODE_OF_CONDUCT.md'
   workflow_dispatch:
 
 name: release-matrix.yaml
@@ -179,9 +195,18 @@ jobs:
   # job claims the opposite -- it needs all of them installed, and
   # `verify-suite-coverage.R` stops if any is missing rather than reporting a
   # vacuous pass.
+  #
+  # Full tier, with `structure-verdict`, `backend-matrix` and `backend`: these
+  # run on a push to main, on a manual run, and on a pull request labelled
+  # `full-ci`. The label is read from the event that started the run, so it
+  # takes effect at the next push. `tools/ci-queue.md`'s *Tiers and path filter*
+  # says why and who reads a failure on main.
   structure:
     name: Suite coverage with ${{ matrix.backend.name }}
     needs: backend-matrix
+    if: &full-tier >-
+      ${{ github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     runs-on: ubuntu-latest
     # Includes setup and one complete suite.
     timeout-minutes: 120
@@ -235,7 +260,11 @@ jobs:
   structure-verdict:
     name: Suite coverage by construction
     needs: structure
-    if: ${{ !cancelled() }}
+    # `!cancelled()` alone would run this on a pull request whose legs the tier
+    # skipped, and fail it for the results they never uploaded.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
     runs-on: ubuntu-latest
     # This includes R's system dependency downloads; the verdict reads files.
     timeout-minutes: 30
@@ -270,6 +299,7 @@ jobs:
   # outside the isolation scheme above.
   backend-matrix:
     name: Generate the backend matrix
+    if: *full-tier
     runs-on: ubuntu-latest
     # This includes R's system dependency downloads; generation has its own limit.
     timeout-minutes: 30
@@ -560,6 +590,7 @@ jobs:
   backend:
     name: Live ${{ matrix.backend.name }}
     needs: [build, backend-matrix]
+    if: *full-tier
     runs-on: ubuntu-latest
     # Includes setup and the complete suite with one backend installed.
     timeout-minutes: 180

@@ -74,13 +74,14 @@ the threshold.
 | CRAN, win-builder, local CRAN preflight | CRAN tier |
 | `R-CMD-check.yaml`, *CRAN tier* row | CRAN tier |
 | `release-matrix.yaml` `depends-only` and `tarball`, `rhub.yaml` | CRAN tier |
-| `R-CMD-check.yaml`, other rows | complete suite under CRAN semantics, by `MARGINPLYR_COMPLETE_SUITE` |
+| `R-CMD-check.yaml`, every other row of `R-CMD-check` and `R-CMD-check-full` | complete suite under CRAN semantics, by `MARGINPLYR_COMPLETE_SUITE` |
 | `release-matrix.yaml` `backend`, coverage, Review-ready `full` | complete suite, by `NOT_CRAN` |
 | `release-matrix.yaml` `structure` | complete suite, through `test_local()` |
 
 The other `R-CMD-check.yaml` rows keep the complete suite because they are the
-only place every backend's tests run together on macOS, Windows, R-devel and
-oldrel. This amends [ADR 0030](0030-require-complete-test-line-coverage.md),
+only place every backend's tests run together on each platform and R version.
+Which of them a pull request runs is `tools/ci-queue.md`'s *Tiers and path
+filter*. This amends [ADR 0030](0030-require-complete-test-line-coverage.md),
 which left every CRAN-emulating job its environment. No workflow job set
 `NOT_CRAN` except `backend`, so `setup-r` set it to true in the jobs documented
 as emulating CRAN; `R-CMD-check.yaml`, `depends-only` and `tarball` now set it

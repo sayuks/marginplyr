@@ -4,8 +4,9 @@ This is the operational authority before publishing a marginplyr commit for
 review. The [runner guide](../../tools/review-ready-runner.md) owns setup,
 artifacts and cancellation; the [specification](../specs/review-ready-repository-runner.md)
 and [ADR 0039](../adr/0039-run-review-ready-from-the-target-worktree.md) own the
-accepted design. Pull-request CI remains the cross-platform and release-matrix
-authority.
+accepted design. CI remains the cross-platform and release-matrix authority;
+[Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter) says
+which of it a pull request runs.
 
 ## Rollout state
 

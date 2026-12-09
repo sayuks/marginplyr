@@ -70,7 +70,9 @@ The integration branch's Review-ready follows
 [*Boundary and scope*](local-checks.md#boundary-and-scope) before step 8 marks
 the pull request ready.
 
-Before each push, read the last pushed SHA's finished checks, leaving any
+Push a round's fixes together, once: each push starts the pull-request tier
+and cancels the run before it. Before each push, read the last pushed SHA's
+finished checks, leaving any
 still running; step 8 marks the pull request ready only once every check on
 its head has finished and passed.
 
