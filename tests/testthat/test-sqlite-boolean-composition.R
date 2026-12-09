@@ -601,8 +601,8 @@ test_that("SQLite Boolean word renamed from another right word keeps rows", {
 
 # Expect `summarize_with_margins()` over `input(word)` to return the rows, and
 # send the statements, of the same call over `input(twin)`, for each word,
-# plan and sort, through `collect()` and `compute()`. `input` takes the
-# column's name and returns the input carrying it.
+# plan and sort. `input` takes the column's name and returns the input
+# carrying it.
 expect_boolean_twin_summary <- function(input, info, twin = "word2",
                                         words = c("TRUE", "fAlSe")) {
   sorted <- function(rows) {

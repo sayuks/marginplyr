@@ -202,10 +202,6 @@ sqlite_boolean_query_state <- function(query, aliases) {
   list(query = query, aliases = aliases)
 }
 
-# Whether a select layer in `query`'s chain of select layers reads a
-# Boolean-word column by name from a subquery (#1958). A layer reading a bare
-# named table reads the column SQLite keeps there, so it never counts; with
-# `over_select`, only a layer whose input is itself a select layer counts.
 sqlite_select_chain_names_word <- function(query, over_select = FALSE) {
   while (inherits(query, "lazy_select_query")) {
     counts <- if (over_select) {
