@@ -1153,7 +1153,8 @@ name_rewritten_summary_dots <- function(original, resolved,
 # than `original`, and for an argument it leaves alone:
 # a named one, an injected one, a spliced one, one reading `pick()`, which
 # dplyr expands itself and names after the expansion, and one no rewrite
-# reached. A `data.frame()` call is handed to `labelled_frame_call()`. Any
+# reached. A `data.frame()` call is handed to `labelled_frame_call()`, which
+# names none where a spelling is longer than a symbol can be. Any
 # other constructor's argument is wrapped in `named_frame_argument()`, since
 # whether its value is a frame is known only when it is evaluated (ADR 0028).
 # The caller is the local branch (#1972), and holds the position of `resolved`
@@ -1187,12 +1188,6 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
     } else {
       expression_label(original_args[[j]])
     }
-  }
-  if (base_frame) {
-    # A symbol's name is at most 10000 bytes, and a symbol the call reads would
-    # read the argument instead.
-    labels[nchar(labels, "bytes") > 10000L | labels %in% all.names(expr)] <-
-      NA_character_
   }
   if (all(is.na(labels))) {
     return(resolved)
@@ -1233,32 +1228,52 @@ is_rewritten_frame_argument <- function(original, resolved) {
 
 # The head evaluating the `data.frame()` call it is given in place of that
 # call, with each argument `labels` holds a label for respelled as that label's
-# symbol. The call holds one argument per element of `labels`, `NA` where the
-# argument keeps its spelling. Each symbol is bound, in a child of the
+# symbol, every other unnamed one but `...` as the symbol of the first line of
+# its spelling, and every named one as a fresh symbol. The call holds one
+# argument per element of `labels`. Each symbol is bound, in a child of the
 # environment the call is evaluated from, to a promise of the argument there,
-# and a label two arguments share is bound again to the next one's promise when
-# the previous one is forced, which data.frame() does in argument order.
+# and a symbol two arguments share is bound again to the next one's promise
+# when the previous one is forced, which data.frame() does in argument order.
 # data.frame() itself then evaluates, converts and names every argument, and it
 # names an unnamed one-column argument by deparsing what it receives, which for
-# a symbol is the label.
+# a symbol is its name. A symbol's name is at most 10000 bytes, and where an
+# unnamed argument's would be longer, the call is evaluated as it came.
 labelled_frame_call <- function(labels) {
   force(labels)
   function(frame) {
     frame <- substitute(frame)
     caller <- parent.frame()
-    scope <- new.env(parent = caller)
     args <- static_call_args(frame)
-    at <- which(!is.na(labels))
-    bind <- function(label, parts) {
+    arg_names <- rlang::names2(args)
+    # A promise bound to `...` would not be the caller's dots.
+    supplied <- !vapply(args, function(arg) {
+      rlang::is_missing(arg) || identical(arg, quote(...))
+    }, logical(1))
+    symbols <- labels
+    spelled <- which(supplied & is.na(labels) & !nzchar(arg_names))
+    symbols[spelled] <- vapply(args[spelled], function(arg) {
+      deparse(arg, nlines = 1L)[[1L]]
+    }, character(1))
+    if (any(nchar(symbols, "bytes") > 10000L, na.rm = TRUE)) {
+      return(eval(frame, caller))
+    }
+    for (j in which(supplied & nzchar(arg_names))) {
+      symbol <- paste0("..marginplyr_frame_argument_", j)
+      while (symbol %in% symbols) symbol <- paste0(symbol, "_")
+      symbols[[j]] <- symbol
+    }
+    scope <- new.env(parent = caller)
+    at <- which(!is.na(symbols))
+    bind <- function(symbol, parts) {
       if (length(parts) > 0L) {
-        code <- call("{", as.call(list(bind, label, parts[-1L])), parts[[1L]])
-        do.call(delayedAssign, list(label, code, caller, scope))
+        code <- call("{", as.call(list(bind, symbol, parts[-1L])), parts[[1L]])
+        do.call(delayedAssign, list(symbol, code, caller, scope))
       }
     }
-    for (label in unique(labels[at])) {
-      bind(label, args[at[labels[at] == label]])
+    for (symbol in unique(symbols[at])) {
+      bind(symbol, args[at[symbols[at] == symbol]])
     }
-    args[at] <- lapply(labels[at], as.name)
+    args[at] <- lapply(symbols[at], as.name)
     eval(rebuild_static_call(frame, args), scope)
   }
 }

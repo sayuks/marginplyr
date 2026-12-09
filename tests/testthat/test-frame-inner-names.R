@@ -407,10 +407,15 @@ test_that("an argument whose spelling cannot be a symbol keeps its value", {
       quote(nchar),
       rlang::call2(quote(paste0), long, quote(sum(dplyr::c_across(v))))
     )),
-    quote(data.frame(
-      sum(dplyr::c_across(v)), sum(`sum(dplyr::c_across(v))`)
-    ))
+    rlang::call2(
+      quote(data.frame), quote(sum(dplyr::c_across(v))),
+      rlang::call2(quote(nchar), long)
+    )
   )) {
+    spellings <- vapply(as.list(summary)[-1L], function(arg) {
+      nchar(deparse(arg, nlines = 1L)[[1L]], "bytes")
+    }, integer(1))
+    expect_gt(max(spellings), 10000L)
     data <- frame_inner_data()
     data[["sum(dplyr::c_across(v))"]] <- -data$v
     margins <- dplyr::arrange(rlang::inject(summarize_with_margins(
@@ -449,6 +454,75 @@ test_that("a call with another argument count than the caller's is kept", {
   expect_identical(
     name_rewritten_frame_arguments(original, resolved, 1L), resolved
   )
+})
+
+# The margin result and dplyr's of `dots` over a data frame holding a column
+# whose name is a rewritten argument's spelling, each ordered by `g` and `h`.
+frame_label_results <- function(dots) {
+  data <- frame_inner_data()
+  data[["sum(dplyr::c_across(v))"]] <- -data$v * 10
+  list(
+    margins = dplyr::arrange(rlang::inject(summarize_with_margins(
+      data, !!!dots, .by = "g", .grouping = grouping_set("h")
+    )), .data$g, .data$h),
+    native = dplyr::arrange(rlang::inject(dplyr::summarise(
+      data, !!!dots, .by = c("g", "h")
+    )), .data$g, .data$h)
+  )
+}
+
+test_that("an argument reading a name at evaluation reads the caller's", {
+  label <- "sum(dplyr::c_across(v))"
+  for (dots in list(
+    rlang::quos(data.frame(
+      sum(dplyr::c_across(v)), n = sum(dplyr::pick(dplyr::all_of(label))[[1L]])
+    )),
+    rlang::quos(data.frame(
+      sum(dplyr::c_across(v)),
+      n = sum(dplyr::pick(dplyr::everything())[[label]])
+    )),
+    rlang::quos(
+      `sum(dplyr::c_across(v))` = 100,
+      data.frame(sum(dplyr::c_across(v)), n = get(label))
+    )
+  )) {
+    results <- frame_label_results(dots)
+    expect_identical(results$margins$n, results$native$n)
+  }
+})
+
+test_that("an argument reading a label's symbol is named as dplyr names it", {
+  for (summary in list(
+    quote(data.frame(sum(dplyr::c_across(v)), sum(`sum(dplyr::c_across(v))`))),
+    quote(data.frame(
+      sum(dplyr::c_across(v)),
+      sum(dplyr::c_across(`sum(dplyr::c_across(v))`))
+    ))
+  )) {
+    results <- frame_label_results(list(summary))
+    expect_identical(as.list(results$margins), as.list(results$native))
+  }
+})
+
+test_that("a named argument is bound apart from a sibling spelled alike", {
+  # The symbol the head would otherwise give the named third argument.
+  assign(paste0("..marginplyr_frame_argument_", 3L), 5)
+  results <- frame_label_results(rlang::quos(data.frame(
+    sum(dplyr::c_across(v)), ..marginplyr_frame_argument_3, row.names = NULL
+  )))
+  expect_identical(as.list(results$margins), as.list(results$native))
+})
+
+test_that("a dots argument of data.frame() is the caller's dots", {
+  summarize <- function(verb, ...) {
+    verb(
+      frame_inner_data(), data.frame(sum(dplyr::c_across(v)), ...),
+      .by = g, .grouping = grouping_set(h)
+    )
+  }
+  result <- summarize(summarize_with_margins, s = 7)
+  expect_identical(names(result), c("g", "h", "sum.dplyr..c_across.v..", "s"))
+  expect_identical(result$s, rep(7, 4L))
 })
 
 test_that("a named data.frame() argument is reserved against internal names", {
