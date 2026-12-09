@@ -111,11 +111,12 @@ for (input in names(inputs)) {
 }
 
 # dtplyr inputs (#1943). A probe collects what it returns, which
-# `regression-sweep.R` requires. A raw column fails `expand_with_margins()` in
-# data.table's set-operation check even when it is not a dimension, so the
-# dtplyr inputs hold none.
+# `regression-sweep.R` requires. `expand_with_margins()` with
+# `.grouping = rollup(g)` over a dtplyr input holding a raw column fails in
+# data.table's set-operation check, so the dtplyr inputs hold none.
 d1 <- d0
 d1$r <- NULL
+d1$h <- c("x", "y", "y")
 dtplyr_inputs <- list(
   dt_sf = function() dtplyr::lazy_dt(d1),
   dt_df = function() dtplyr::lazy_dt(as.data.frame(d1)),
@@ -126,6 +127,7 @@ dtplyr_inputs <- list(
 without_raw <- vapply(groupings, function(x) !"r" %in% x[[2L]], logical(1))
 dtplyr_groupings <- c(groupings[without_raw], list(
   cube = list(quote(cube(g, pt)), c("g", "pt")),
+  cube_h = list(quote(cube(h, pt)), c("h", "pt")),
   g_only = list(quote(rollup(g)), "g")
 ))
 dtplyr_verbs <- verbs
