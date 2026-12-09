@@ -26,7 +26,7 @@ expect_pipe_value <- function(input, expr) {
 pipe_rhs_cases <- function() {
   `%>%` <- magrittr::`%>%`
   `%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
-  `%<>%` <- magrittr::`%<>%` # nolint: object_name_linter.
+  `%<>%` <- magrittr::`%<>%`
   list(
     literal = rlang::quo(v %>% (function(x) sum(x))),
     lambda = rlang::quo(v %>% (\(x) sum(x))),

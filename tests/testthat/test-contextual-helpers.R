@@ -995,7 +995,7 @@ test_that("an argument-less `group_indices()` is refused (#1968)", {
   )
   message <- "does not support:\ni `group_indices()`."
   for (input in inputs) {
-    rolled <- expect_error(
+    expect_error(
       summarize_with_margins(
         input, k = group_indices(), .grouping = rollup(g)
       ),
