@@ -36,7 +36,9 @@ extension_label_sources <- function(df, directory) {
 
 expect_extension_refused <- function(code, dimension, fragment) {
   condition <- expect_error(code, class = "marginplyr_error")
-  expect_match(conditionMessage(condition), dimension, fixed = TRUE)
+  expect_match(
+    conditionMessage(condition), paste0("`", dimension, "`"), fixed = TRUE
+  )
   expect_match(conditionMessage(condition), fragment, fixed = TRUE)
   expect_false(grepl("Unsupported cast", conditionMessage(condition)))
 }
@@ -96,7 +98,7 @@ test_that("the refusal follows the extension dimension in a mixed label", {
     ),
     class = "marginplyr_error"
   )
-  expect_match(conditionMessage(condition), "k", fixed = TRUE)
+  expect_match(conditionMessage(condition), "`k`", fixed = TRUE)
   expect_false(grepl("[`'\"]o[`'\"]", conditionMessage(condition)))
   for (label in list(
     list(k = NULL, o = "Total"), NULL, NA_character_
