@@ -1178,11 +1178,16 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
   }
   base_frame <- is_static_spelling_call(expr, "base_frame", "data.frame")
   # data.frame() names an unnamed argument from its spelling only when
-  # `fix.empty.names` is TRUE; otherwise the rewrite cannot change the name.
-  if (base_frame && "fix.empty.names" %in% names(args) &&
-        !isTRUE(args[["fix.empty.names"]])) {
+  # `fix.empty.names` is true, so a literal FALSE leaves nothing to rename. Any
+  # other spelling but a literal TRUE is read once per call, by the first
+  # wrapped argument, into `option`, which the later ones and the call read.
+  fix <- if (base_frame && "fix.empty.names" %in% names(args)) {
+    args[["fix.empty.names"]]
+  }
+  if (isFALSE(fix)) {
     return(resolved)
   }
+  option <- if (!is.null(fix) && !isTRUE(fix)) new.env(parent = emptyenv())
   arg_names <- rlang::names2(args)
   changed <- FALSE
   for (j in which(!nzchar(arg_names))) {
@@ -1199,16 +1204,25 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
     } else {
       expression_label(original_args[[j]])
     }
+    reads <- !is.null(option) && !changed
     bound <- bind_local_position(
       expr, env, paste0("..marginplyr_frame_argument_", j, "_"), position,
-      named_frame_argument_head(label, base_frame)
+      named_frame_argument_head(label, base_frame, option, reads)
     )
     env <- bound$env
-    args[[j]] <- rlang::call2(bound$head, args[[j]])
+    args[[j]] <- rlang::call2(bound$head, args[[j]], !!!if (reads) list(fix))
     changed <- TRUE
   }
   if (!changed) {
     return(resolved)
+  }
+  if (!is.null(option)) {
+    bound <- bind_local_position(
+      expr, env, "..marginplyr_frame_option_", position,
+      function() option$value
+    )
+    env <- bound$env
+    args[["fix.empty.names"]] <- rlang::call2(bound$head)
   }
   rlang::new_quosure(rebuild_static_call(expr, args), env = env)
 }
@@ -1231,29 +1245,42 @@ is_rewritten_frame_argument <- function(original, resolved) {
 }
 
 # The head `name_rewritten_frame_arguments()` binds for one argument. `label`
-# is forced here because the caller reads it in a loop. The parenthesised call
-# keeps R from blaming this function for a condition the argument raises.
-named_frame_argument_head <- function(label, base_frame) {
+# is forced here because the caller reads it in a loop. `option` is NULL when
+# `fix.empty.names` is absent or a literal TRUE, and otherwise the environment
+# its value is kept in. Under `reads` the head is the call's first wrapped
+# argument and stores the option there after forcing the value, as
+# data.frame() forces its arguments before the option; otherwise it reads it.
+# The parenthesised call keeps R from blaming this function for a condition
+# the argument raises.
+named_frame_argument_head <- function(label, base_frame, option, reads) {
   force(label)
   force(base_frame)
-  function(value) (named_frame_argument)(value, label, base_frame)
+  if (is.null(option)) {
+    return(function(value) {
+      (named_frame_argument)(value, label, base_frame, TRUE)
+    })
+  }
+  if (reads) {
+    return(function(value, fix) {
+      force(value)
+      option$value <- fix
+      (named_frame_argument)(value, label, base_frame, option$value)
+    })
+  }
+  function(value) (named_frame_argument)(value, label, base_frame, option$value)
 }
 
 # A frame constructor's argument value as the constructor receives it. A frame
 # passes unchanged, for the constructor to unpack. Under `base_frame`, a value
-# `as.data.frame()` makes one unnamed column is held under `label` in a list,
-# and any other value passes unchanged; otherwise a plain vector is a
-# one-column frame named `label`, which the constructor unpacks into that
-# column. Any other value is the constructor's to refuse or name.
-named_frame_argument <- function(value, label, base_frame) {
+# `data_frame_names_from_spelling()` accepts is held under `label` in a list
+# when `fix` is true as data.frame() tests it, and any other value passes
+# unchanged; otherwise a plain vector is a one-column frame named `label`,
+# which the constructor unpacks into that column. Any other value is the
+# constructor's to refuse or name.
+named_frame_argument <- function(value, label, base_frame, fix) {
   if (base_frame) {
-    if (is.null(value) || is.data.frame(value)) {
-      return(value)
-    }
-    frame <- tryCatch(
-      as.data.frame(value, optional = TRUE), error = function(cnd) NULL
-    )
-    if (is.null(frame) || ncol(frame) != 1L || any(nzchar(names(frame)))) {
+    fixed <- tryCatch(fix && TRUE, error = function(cnd) FALSE)
+    if (!isTRUE(fixed) || !data_frame_names_from_spelling(value)) {
       return(value)
     }
     # A list, so data.frame() applies its own stringsAsFactors to it.
@@ -1268,12 +1295,44 @@ named_frame_argument <- function(value, label, base_frame) {
   )
 }
 
-# The name `data.frame()` gives an unnamed argument it deparses as `label`.
 data_frame_label <- function(label) {
   if (startsWith(label, "I(") && endsWith(label, ")")) {
     label <- substr(label, 3L, nchar(label, "c") - 1L)
   }
   label
+}
+
+# Whether data.frame() makes `value` one column it names from the argument's
+# spelling, which is when `as.data.frame(value, optional = TRUE)` is one column
+# without names. That is decided here from the classes whose base methods
+# give it, without calling `as.data.frame()`, an execution entry point in
+# ADR 0020's catalogue; a value of any other class is FALSE.
+data_frame_names_from_spelling <- function(value) {
+  classes <- oldClass(value)
+  if (identical(classes[1L], "AsIs")) {
+    return(TRUE)
+  }
+  vector_classes <- c(
+    "Date", "POSIXct", "POSIXlt", "POSIXt", "difftime", "factor", "ordered",
+    "numeric_version", "noquote"
+  )
+  if (length(classes) && all(classes %in% vector_classes)) {
+    return(TRUE)
+  }
+  if (length(classes) && !all(classes %in% c("mts", "ts", "matrix", "array"))) {
+    return(FALSE)
+  }
+  if (!is.atomic(value) || is.null(value)) {
+    return(FALSE)
+  }
+  dims <- dim(value)
+  if (length(dims) <= 1L) {
+    return(TRUE)
+  }
+  if (length(dims) == 2L) {
+    return(dims[[2L]] == 1L && is.null(colnames(value)))
+  }
+  prod(dims[-1L]) == 1L && is.null(dimnames(value))
 }
 
 # Whether an evaluated part of a summary contains an ordinary selection helper.

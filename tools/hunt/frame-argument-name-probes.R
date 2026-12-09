@@ -1,11 +1,11 @@
 # Probes for `regression-sweep.R`: an unnamed argument of a frame
-# constructor whose value a summary rewrite reaches, nested in a summary of a
-# local input (#1972). The constructors are `tibble::tibble()`,
-# `dplyr::tibble()`, `tibble()`, `dplyr::data_frame()` and `data.frame()`,
-# crossed with inner forms of a vector, a matrix, an array, a list, a date-time
-# and a frame, unnamed and named in the summary, and the input's class.
-# `data.frame()` is also called with `check.names`, `stringsAsFactors` and
-# `fix.empty.names`, and `tibble::tibble()` with `.name_repair`.
+# constructor, nested in a summary of a local input (#1972). The constructors
+# are `tibble::tibble()`, `dplyr::tibble()`, `tibble()`, `dplyr::data_frame()`
+# and `data.frame()`, crossed with inner forms of a vector, a matrix, an array,
+# a list, a date-time and a frame, unnamed and named in the summary, and the
+# input's class. `data.frame()` is also called with `check.names`,
+# `stringsAsFactors` and `fix.empty.names`, the last also spelled other than as
+# a literal, and `tibble::tibble()` with `.name_repair`.
 #
 # Each case is two probes: a `margins` probe, `summarize_with_margins()` with
 # `grouping_set(h)` within `g`, the grouped input's own group and `.by = g`
@@ -26,6 +26,8 @@ df <- data.frame(
   v = 1:6, w = c(2, 1, 4, 3, 6, 7)
 )
 range_frame <- function(x) data.frame(lo = min(x[[1L]]), hi = max(x[[1L]]))
+fe_true <- TRUE
+fe_false <- FALSE
 
 inputs <- list(
   data.frame = function() df,
@@ -101,6 +103,35 @@ shapes <- c(shapes, list(
   )),
   "data.frame:fix_empty_check_names" = quote(data.frame(
     sum(dplyr::c_across(v)), fix.empty.names = FALSE, check.names = FALSE
+  )),
+  "data.frame:fix_empty_T" = bquote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = .(as.name("T"))
+  )),
+  "data.frame:fix_empty_variable_true" = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = fe_true
+  )),
+  "data.frame:fix_empty_variable_false" = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = fe_false
+  )),
+  "data.frame:fix_empty_negated" = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = !fe_false
+  )),
+  "data.frame:fix_empty_one" = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = 1
+  )),
+  "data.frame:fix_empty_na" = quote(data.frame(
+    sum(dplyr::c_across(v)), fix.empty.names = NA
+  )),
+  "data.frame:fix_empty_two_T" = bquote(data.frame(
+    sum(dplyr::c_across(v)), sum(dplyr::c_across(w)),
+    fix.empty.names = .(as.name("T"))
+  )),
+  "data.frame:fix_empty_two_variable_false" = quote(data.frame(
+    sum(dplyr::c_across(v)), sum(dplyr::c_across(w)),
+    fix.empty.names = fe_false
+  )),
+  "data.frame:fix_empty_matrix_T" = bquote(data.frame(
+    cbind(sum(dplyr::c_across(v)), 1), fix.empty.names = .(as.name("T"))
   )),
   "tibble_tibble:universal" = quote(tibble::tibble(
     sum(dplyr::c_across(v)), .name_repair = "universal"

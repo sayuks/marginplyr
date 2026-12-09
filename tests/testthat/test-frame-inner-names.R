@@ -202,7 +202,7 @@ test_that("a data.frame() argument is read with data.frame()'s own options", {
   }
 })
 
-test_that("an unnamed data.frame() summary without empty names fails", {
+test_that("an unnamed summary whose column keeps an empty name fails", {
   summary <- quote(
     data.frame(sum(dplyr::c_across(v)), fix.empty.names = FALSE)
   )
@@ -216,6 +216,64 @@ test_that("an unnamed data.frame() summary without empty names fails", {
   expect_s3_class(native, "error")
   expect_s3_class(margins, "error")
   expect_identical(conditionMessage(margins), conditionMessage(native))
+})
+
+test_that("a non-literal fix.empty.names is read as data.frame() reads it", {
+  for (data in frame_inner_inputs()) {
+    for (summary in list(
+      rlang::call2(
+        quote(data.frame), quote(sum(dplyr::c_across(v))),
+        fix.empty.names = as.name("T")
+      ),
+      quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = !FALSE)),
+      quote(data.frame(
+        sum(dplyr::c_across(v)), sum(dplyr::c_across(w)), fix.empty.names = 1
+      )),
+      quote(data.frame(
+        sum(dplyr::c_across(v)), fix.empty.names = identity(FALSE)
+      ))
+    )) {
+      kept_empty <- identical(summary$fix.empty.names, quote(identity(FALSE)))
+      for (name in c("", "out")) {
+        # Unnamed, an empty name fails natively.
+        if (!nzchar(name) && kept_empty) {
+          next
+        }
+        names <- rlang::inject(frame_inner_names(data, !!summary, name))
+        expect_identical(names$margins, names$native)
+      }
+    }
+  }
+})
+
+test_that("a non-literal fix.empty.names is evaluated as often as dplyr does", {
+  evaluations <- 0L
+  fix <- function(value) {
+    evaluations <<- evaluations + 1L
+    value
+  }
+  count <- function(run) {
+    evaluations <<- 0L
+    run
+    evaluations
+  }
+  for (summary in list(
+    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(TRUE))),
+    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(FALSE))),
+    quote(data.frame(
+      sum(dplyr::c_across(v)), sum(dplyr::c_across(w)),
+      fix.empty.names = fix(TRUE)
+    ))
+  )) {
+    margins <- count(rlang::inject(summarize_with_margins(
+      frame_inner_data(), out = !!summary, .by = g,
+      .grouping = grouping_set(h)
+    )))
+    native <- count(rlang::inject(dplyr::summarise(
+      frame_inner_data(), out = !!summary, .by = c(g, h)
+    )))
+    expect_identical(margins, native)
+  }
 })
 
 test_that("a condition raised outside the wrapped argument's call is dplyr's", {
