@@ -356,7 +356,7 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
 
 # The public call needs dtplyr and sf together, which no test may require
 # (AGENTS.md, *Release matrix*), so the dtplyr backend is built from its kind
-# and given the plain frame a dtplyr selection proxy holds; the public calls
+# and given a zero-row frame, as a dtplyr selection proxy is; the public calls
 # are probes in `tools/hunt/sf-margin-label-probes.R`.
 test_that("a dtplyr geometry dimension reaches the geometry refusal", {
   skip_if_suggest_absent("sf")
