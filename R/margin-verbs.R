@@ -80,8 +80,8 @@
 #' for an Arrow list, large list, or fixed-size list dimension. An Arrow
 #' `struct` or DuckDB `STRUCT` dimension takes no non-missing label. An Arrow
 #' extension type, such as the one Arrow stores a `POSIXlt` column as, is
-#' classified by its storage: one stored as a `struct` takes no non-missing label
-#' and one stored as a list is refused as an Arrow list is. A DuckDB
+#' classified by its storage: one stored as a `struct` takes no non-missing
+#' label and one stored as a list is refused as an Arrow list is. A DuckDB
 #' `LIST` dimension takes a label: DuckDB converts it to text itself, in a
 #' spelling that keeps distinct lists apart.
 #'

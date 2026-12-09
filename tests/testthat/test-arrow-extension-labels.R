@@ -53,7 +53,9 @@ test_that("an extension type with struct storage refuses a non-missing label", {
     )
     for (label in c("Total", "All")) {
       expect_extension_refused(
-        expand_with_margins(source, .grouping = rollup(k), .margin_label = label),
+        expand_with_margins(
+          source, .grouping = rollup(k), .margin_label = label
+        ),
         "k", "packed"
       )
     }

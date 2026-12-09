@@ -912,7 +912,7 @@ margin_column_info <- function(data_proxy,
   # An extension type's R proxy is not a data frame, so its struct storage is
   # read from the schema (#1944).
   packed <- dimensions[dimensions %in% c(
-    packed, margin_extension_struct_dimensions(dimensions, arrow_schema)
+    packed, margin_extension_structs(dimensions, arrow_schema)
   )]
   if (!is.null(arrow_schema)) {
     # The R prototype loses Arrow widths, precision, and temporal units.
@@ -1027,7 +1027,7 @@ arrow_storage_type <- function(type) {
 # The `dimensions` whose Arrow type is an extension type with struct storage.
 # `arrow_schema` is NULL off Arrow. A plain struct is not named: its R proxy is
 # already a data frame.
-margin_extension_struct_dimensions <- function(dimensions, arrow_schema) {
+margin_extension_structs <- function(dimensions, arrow_schema) {
   if (is.null(arrow_schema)) {
     return(character())
   }
