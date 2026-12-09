@@ -45,8 +45,7 @@ known_return_transfers <- function() {
       copied()
     })(11),
     (function(prior) {
-      # eval() reads this binding through the quoted expression.
-      read <- function() sum(prior) # nolint: object_usage_linter.
+      read <- function() sum(prior)
       copied <- base::eval(base::quote(read))
       rm(prior)
       copied()
@@ -650,8 +649,7 @@ test_that("closure converter planning never invokes captured closures", {
   for (transfer in alist(base::as.function(read), base::Vectorize(read),
                          rlang::as_function(read), compiler::cmpfun(read))) {
     read <- rlang::quo((function(prior) {
-      # The injected converter reads this local binding.
-      read <- function() { # nolint: object_usage_linter.
+      read <- function() {
         probe$calls <- probe$calls + 1L
         sum(prior)
       }
@@ -714,8 +712,7 @@ test_that("base closure converters follow ordinary function lookup", {
       function() 7
     }
     read <- rlang::expr((function(prior) {
-      # The injected converter reads this local binding.
-      read <- function() sum(prior) # nolint: object_usage_linter.
+      read <- function() sum(prior)
       copied <- !!rlang::call2(converter, quote(read))
       rm(prior)
       copied()
@@ -779,8 +776,7 @@ test_that("closure class writes retain direct and default-converted reads", {
     }
     for (transfer in transfers) {
       read <- rlang::expr((function(prior) {
-        # The injected write and transfer use this local binding.
-        read <- function() sum(prior) # nolint: object_usage_linter.
+        read <- function() sum(prior)
         !!writes[[index]]
         copied <- !!transfer
         rm(prior)
@@ -864,8 +860,7 @@ expect_attribute_controls <- function(data) {
       # S3 dispatch resolves this method by its name.
       as.function.margin_share_default <- # nolint: object_usage_linter.
         function(x, ...) function() 7
-      # The injected attribute write and converter read this binding.
-      read <- function() sum(prior) # nolint: object_usage_linter.
+      read <- function() sum(prior)
       !!write
       copied <- base::as.function(read)
       rm(prior)
@@ -1301,8 +1296,7 @@ test_that("additional base returns never execute closures during planning", {
   probe <- rlang::env(calls = 0L)
   for (transfer in additional_base_return_calls()) {
     read <- rlang::quo((function(prior) {
-      # The injected transfer reads this local binding.
-      read <- function() { # nolint: object_usage_linter.
+      read <- function() {
         probe$calls <- probe$calls + 1L
         sum(prior)
       }
@@ -1338,8 +1332,7 @@ test_that("additional base return calls respect caller replacements", {
     }
     caller[[callee]] <- replacement
     read <- rlang::expr((function(prior) {
-      # The injected transfer reads this local binding.
-      read <- function() sum(prior) # nolint: object_usage_linter.
+      read <- function() sum(prior)
       copied <- !!transfer
       rm(prior)
       copied()
@@ -1375,8 +1368,7 @@ test_that("additional qualified returns respect caller namespace operators", {
     }
     transfer <- transfers[[callee]]
     read <- rlang::expr((function(prior) {
-      # The injected transfer reads this local binding.
-      read <- function() sum(prior) # nolint: object_usage_linter.
+      read <- function() sum(prior)
       copied <- !!transfer
       rm(prior)
       copied()
@@ -1595,29 +1587,25 @@ test_that("a removed capture refuses whatever a caller function returns", {
   forms <- alist(
     (function(prior) {
       f <- function() sum(prior)
-      # `via_get` is bound in the quosure environment.
-      f <- via_get(f) # nolint: object_usage_linter.
+      f <- via_get(f)
       rm(prior)
       f()
     })(11),
     (function(prior) {
       l <- list(f = function() sum(prior))
-      # `via_get` is bound in the quosure environment.
-      l <- via_get(l) # nolint: object_usage_linter.
+      l <- via_get(l)
       rm(prior)
       l$f()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `via_env` is bound in the quosure environment.
-      f <- via_env(f) # nolint: object_usage_linter.
+      f <- via_env(f)
       rm(prior)
       f()
     })(11),
     (function(prior) {
       l <- list(f = function() sum(prior))
-      # `fresh_list` is bound in the quosure environment.
-      l <- fresh_list(l) # nolint: object_usage_linter.
+      l <- fresh_list(l)
       rm(prior)
       l$f()
     })(11)
@@ -1628,8 +1616,7 @@ test_that("a removed capture refuses whatever a caller function returns", {
   fresh <- alist(
     (function(prior) {
       f <- function() sum(prior)
-      # `fresh` is bound in the quosure environment.
-      f <- fresh(f) # nolint: object_usage_linter.
+      f <- fresh(f)
       rm(prior)
       f()
     })(11)
@@ -1648,14 +1635,12 @@ test_that("caller calls R refuses or defaults stay with their caller", {
   # closure passes through the call.
   omitted <- alist(
     (function(prior) {
-      # `ident` is bound in the quosure environment.
-      g <- ident() # nolint: object_usage_linter.
+      g <- ident()
       rm(prior)
       g()
     })(11),
     (function(prior) {
-      # `ident` is bound in the quosure environment.
-      g <- ident(x = ) # nolint: object_usage_linter.
+      g <- ident(x = )
       rm(prior)
       g()
     })(11)
@@ -1668,8 +1653,7 @@ test_that("caller calls R refuses or defaults stay with their caller", {
   # condition the share keeps.
   applied <- rlang::new_quosure(quote((function(prior) {
     f <- function() sum(prior)
-    # `held` is bound in the quosure environment.
-    g <- (held)(f) # nolint: object_usage_linter.
+    g <- (held)(f)
     rm(prior)
     g()
   })(11)), caller)
@@ -1783,8 +1767,7 @@ test_that("a removed capture refuses whatever a caller decorator returns", {
   })
   forms <- c(forms, list(quote((function(prior) {
     f <- function() sum(prior)
-    # `fresh_list` is bound in the quosure environment.
-    h <- fresh_list(f) # nolint: object_usage_linter.
+    h <- fresh_list(f)
     rm(prior)
     h$f()
   })(11))))
@@ -1818,8 +1801,7 @@ test_that("a removed capture refuses whatever a returned closure reaches", {
     alist(
       (function(prior) {
         f <- function() sum(prior)
-        # `via_list` is bound in the quosure environment.
-        h <- via_list(f) # nolint: object_usage_linter.
+        h <- via_list(f)
         rm(prior)
         h$f()
       })(11),
@@ -1981,8 +1963,7 @@ test_that("one-literal and other caller bodies refuse a removed capture", {
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `formal_list` is bound in the quosure environment.
-      h <- formal_list( # nolint: object_usage_linter.
+      h <- formal_list(
         f, function(...) get("x", envir = parent.frame())
       )
       rm(prior)
@@ -2003,15 +1984,13 @@ test_that("one-literal and other caller bodies refuse a removed capture", {
   kept <- alist(
     (function(prior) {
       f <- function() sum(prior)
-      # `braced` is bound in the quosure environment.
-      h <- braced(f) # nolint: object_usage_linter.
+      h <- braced(f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `listed` is bound in the quosure environment.
-      h <- listed(f) # nolint: object_usage_linter.
+      h <- listed(f)
       rm(prior)
       h$f()
     })(11)
@@ -2021,8 +2000,7 @@ test_that("one-literal and other caller bodies refuse a removed capture", {
   )
   literal <- quote((function(prior) {
     f <- function() sum(prior)
-    # `literal` is bound in the quosure environment.
-    h <- literal(f) # nolint: object_usage_linter.
+    h <- literal(f)
     rm(prior)
     h()
   })(11))
@@ -2081,30 +2059,26 @@ test_that("rebound `function` and reference bodies refuse a removed capture", {
   forms <- alist(
     (function(prior) {
       f <- function() sum(prior)
-      # `rebinds` is bound in the quosure environment.
-      h <- rebinds(f, function(...) f) # nolint: object_usage_linter.
+      h <- rebinds(f, function(...) f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `defaulted` is bound in the quosure environment.
-      h <- defaulted(f, function(...) f) # nolint: object_usage_linter.
+      h <- defaulted(f, function(...) f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `referenced` is bound in the quosure environment.
-      s <- referenced(f) # nolint: object_usage_linter.
+      s <- referenced(f)
       s$f <- f
       rm(prior)
       s$f()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `callback` is bound in the quosure environment.
-      h <- lapply( # nolint: object_usage_linter.
+      h <- lapply(
         list(f), callback, function(...) f
       )
       rm(prior)
@@ -2112,8 +2086,7 @@ test_that("rebound `function` and reference bodies refuse a removed capture", {
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `listed` is bound in the quosure environment.
-      h <- lapply(list(f), listed) # nolint: object_usage_linter.
+      h <- lapply(list(f), listed)
       rm(prior)
       h[[1L]][[1L]]()
     })(11)
@@ -2172,36 +2145,31 @@ test_that("rebound `function` and reference bodies refuse a removed capture", {
   enclosed_forms <- alist(
     (function(prior) {
       f <- function() sum(prior)
-      # `fresh` is bound in the quosure environment.
-      h <- fresh(f) # nolint: object_usage_linter.
+      h <- fresh(f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `deep` is bound in the quosure environment.
-      h <- deep(f) # nolint: object_usage_linter.
+      h <- deep(f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `on_active` is bound in the quosure environment.
-      h <- on_active(f) # nolint: object_usage_linter.
+      h <- on_active(f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `on_lazy` is bound in the quosure environment.
-      h <- on_lazy(f) # nolint: object_usage_linter.
+      h <- on_lazy(f)
       rm(prior)
       h()
     })(11),
     (function(prior) {
       f <- function() sum(prior)
-      # `callback` is bound in the quosure environment.
-      h <- lapply(list(f), callback) # nolint: object_usage_linter.
+      h <- lapply(list(f), callback)
       rm(prior)
       h[[1L]]()
     })(11)
@@ -2226,8 +2194,7 @@ test_that("rebound `function` and reference bodies refuse a removed capture", {
   expect_transfer_dependencies(data, list(rlang::new_quosure(quote(
     (function(prior) {
       f <- function() sum(prior)
-      # `on_classed` is bound in the quosure environment.
-      h <- on_classed(f) # nolint: object_usage_linter.
+      h <- on_classed(f)
       rm(prior)
       h()
     })(11)
@@ -2249,8 +2216,7 @@ test_that("rebound `function` and reference bodies refuse a removed capture", {
   expect_converter_values(data, list(rlang::new_quosure(quote(
     (function(prior) {
       f <- function() 7
-      # `twice` is bound in the quosure environment.
-      h <- twice(f) # nolint: object_usage_linter.
+      h <- twice(f)
       h[[1L]]()
     })(11)
   ), twice)), 7)

@@ -2329,8 +2329,6 @@ test_that("a time limit during the dialect question ends the call", {
     ),
     "share_question_time_limit", temporary = TRUE
   )
-  # The symbols are columns and summary names in the public data mask.
-  # nolint start: object_usage_linter.
   numeric_share <- function() {
     summarize_with_margins(
       remote, s = sum(v, na.rm = TRUE), p = share_of_total(s),
@@ -2343,7 +2341,6 @@ test_that("a time limit during the dialect question ends the call", {
       .grouping = rollup(g)
     )
   }
-  # nolint end
 
   empty_share_dialect_verdicts()
   expect_s3_class(
@@ -2382,15 +2379,12 @@ test_that("a time limit during a refused dialect question ends the call", {
     "share_question_time_limit"
   )
 
-  # The symbols are columns and summary names in the public data mask.
-  # nolint start: object_usage_linter.
   share <- function() {
     summarize_with_margins(
       remote, s = sum(v, na.rm = TRUE), p = share_of_total(s),
       .grouping = rollup(g)
     )
   }
-  # nolint end
 
   empty_share_dialect_verdicts()
   expect_s3_class(
@@ -2452,11 +2446,10 @@ test_that("a limit raised inside the dialect question reaches the caller", {
   on.exit(untrace_question(), add = TRUE)
 
   empty_share_dialect_verdicts()
-  # `s` is a summary name in the public data mask.
   error <- tryCatch(
     summarize_with_margins(
       remote, s = sum(.data$v, na.rm = TRUE),
-      p = share_of_total(s), # nolint: object_usage_linter.
+      p = share_of_total(s),
       .grouping = rollup(dplyr::all_of("g"))
     ),
     error = identity
@@ -2894,7 +2887,7 @@ empty_share_data <- function() {
 # The identities an empty input still owes, whichever backend produced it. Given
 # collected results rather than a source, so the summarize calls stay inside
 # their own `test_that()` block where `codetools` does not follow them and the
-# bare dimension names need no `all_of()` or `# nolint`.
+# bare dimension names need no `all_of()` or `nolint` marker.
 expect_empty_share_identities <- function(root, partitioned) {
   expect_identical(root$share, 1)
   expect_identical(root$whole, 1)

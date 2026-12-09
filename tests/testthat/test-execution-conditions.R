@@ -727,12 +727,9 @@ test_that("warning replay preserves a later ordinary External error", {
     sum(v)
   }
   run_summary <- function() {
-    # `v` and `g` are columns available only inside the summary data mask.
-    # nolint start: object_usage_linter.
     summarize_with_margins(
       data, z = summary_fun(v), .grouping = rollup(g)
     )
-    # nolint end
   }
 
   old_options <- options(warn = 2L)
@@ -787,12 +784,9 @@ test_that("warning replay still errors at warn = 2 without an ordinary error", {
     total
   }
   run_summary <- function() {
-    # `v` and `g` are columns available only inside the summary data mask.
-    # nolint start: object_usage_linter.
     summarize_with_margins(
       data, z = summary_fun(v), .grouping = rollup(g)
     )
-    # nolint end
   }
 
   error <- tryCatch(run_summary(), error = identity)
