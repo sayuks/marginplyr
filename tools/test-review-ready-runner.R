@@ -221,6 +221,7 @@ local({
     workflow_contract_cases()
   } else c(stats::setNames(workflow_contract_cases(), paste0("workflow-", names(workflow_contract_cases()))),
     stats::setNames(review_dependency_contract_cases(), paste0("dependency-", names(review_dependency_contract_cases()))))
+  if ("--record-only" %in% commandArgs(trailingOnly = TRUE)) cases <- list()
   for (name in names(cases)) {
     contracts <- make_repo(paste0("contract-", name))
     cases[[name]]$edit(contracts)
@@ -267,6 +268,11 @@ local({
     expect(grepl("missing registrations: new", rejected, fixed = TRUE) &&
       !grepl("==> Test dependency syntax|Waiting for heavy|Source-tarball R CMD check", rejected),
       "both scopes reject missing registration before baseline or admission")
+    # The record helpers are defined with the first source run below.
+    missing_record <- readLines(file.path(artifact_directory(rejected), "record.md"))
+    expect(sum(grepl(": not run$", missing_record)) == 7L &&
+      any(missing_record == "Terminal outcome: failed (exit 1)"),
+      "a run rejected before any check records the contract and six checks as not run")
     expect(identical(git(missing_repo, "status", "--porcelain"), ""),
       "registration validation never repairs submitted source")
   }
@@ -330,6 +336,108 @@ local({
     !file.exists(file.path(artifacts, "source.tar")) &&
     !file.exists(file.path(artifacts, "documentation-before")),
     "a successful run keeps one extracted tree without investigation/, its archive or a preserved copy")
+
+  # The record's lines: design/agents/pr.md's template is the one authority for
+  # their labels, and the runner keeps its own copy of them.
+  record_template <- local({
+    lines <- readLines("design/agents/pr.md")
+    start_line <- grep("^### Illustrative verification comment$", lines)
+    expect(length(start_line) == 1L, "pr.md has one verification template")
+    fences <- grep("^```", lines)
+    opening <- fences[fences > start_line][[1L]]
+    closing <- fences[fences > opening][[1L]]
+    lines[(opening + 1L):(closing - 1L)]
+  })
+  record_label <- function(line) sub(": .*$", "", line)
+  agent_labels <- c("Comparison baseline/target SHAs and basis",
+    "Consumers/effects and change-specific checks", "Execution handle", "NOTE dispositions")
+  record_lines <- function(output) {
+    path <- file.path(artifact_directory(output), "record.md")
+    expect(file.exists(path), "a run with a run directory writes record.md")
+    lines <- readLines(path)
+    expect(identical(vapply(lines, record_label, character(1), USE.NAMES = FALSE),
+      vapply(record_template, record_label, character(1), USE.NAMES = FALSE)),
+      "record.md carries pr.md's template labels, in its order")
+    agent_lines <- record_template[vapply(record_template, record_label, character(1)) %in% agent_labels]
+    expect(length(agent_lines) == length(agent_labels) && all(agent_lines %in% lines),
+      "the four agent-owned lines are the template's own placeholders")
+    lines
+  }
+  record_value <- function(lines, label) {
+    prefix <- paste0(label, ": ")
+    line <- lines[startsWith(lines, prefix)]
+    expect(length(line) == 1L, paste("record.md has one", label, "line"))
+    substring(line, nchar(prefix) + 1L)
+  }
+  check_labels <- c("Test dependency-declaration scan", "Required optional test Suggests presence/version",
+    "Roxygen regeneration and committed-source consistency", "Package spelling", "jarl check .",
+    "Package-aware lintr after pkgload::load_all()")
+  contract_label <- "Repository contract consistency (workflow and review dependencies)"
+  source_omission <- "package build/check, complete suite and snapshots omitted"
+  expect_outcomes <- function(lines, contract, checks, label) {
+    expect(identical(record_value(lines, contract_label), contract) &&
+      identical(unname(vapply(check_labels, function(name) record_value(lines, name), character(1))), checks),
+      paste(label, "records the contract and six check outcomes"))
+  }
+  passed_lines <- record_lines(output)
+  expect(identical(record_value(passed_lines, "Submitted SHA"), git(repo, "rev-parse", "HEAD")) &&
+    identical(record_value(passed_lines, "Scope"), "source") &&
+    identical(record_value(passed_lines, "Reason"), "fixture explicit judgment") &&
+    identical(record_value(passed_lines, "Heavy verification"), source_omission) &&
+    identical(record_value(passed_lines, "Terminal outcome"), "passed") &&
+    identical(record_value(passed_lines, "Artifact directory"),
+      paste0(".review-ready/runs/", basename(artifacts), "/")),
+    "a passing source run fills the lines the runner owns")
+  expect_outcomes(passed_lines, "passed", rep("passed", 6L), "a passing source run")
+  console_lines <- strsplit(output, "\n", fixed = TRUE)[[1L]]
+  console_lines <- console_lines[nzchar(console_lines)]
+  expect(grepl("record.md", tail(console_lines, 1L), fixed = TRUE),
+    "the console's last line names the record")
+  expect(identical(names(readRDS(file.path(artifacts, "result.rds"))),
+    c("version", "sha", "started_utc", "scope", "reason", "repository_contracts", "status", "heavy_check")),
+    "the record leaves result.rds's fields as they were")
+  for (stage in c("jarl", "scan")) {
+    stopped_repo <- make_repo(paste0("record-", stage))
+    if (stage == "jarl") {
+      file.create(file.path(stopped_repo, "jarl-failure"))
+    } else {
+      writeLines('test_that("undeclared", neverdeclaredfixture::missing())',
+        file.path(stopped_repo, "tests", "testthat", "test-undeclared.R"))
+      writeLines(review_ready_priority_description(readLines(file.path(stopped_repo, "DESCRIPTION")),
+        c(paste0("additional-", 1:6), "owned-child", "revision", "undeclared")),
+        file.path(stopped_repo, "DESCRIPTION"))
+    }
+    git(stopped_repo, "add", ".")
+    git(stopped_repo, "commit", "--quiet", "-m", "baseline stops here")
+    stopped <- record_lines(finish(start(stopped_repo), 1L))
+    expect_outcomes(stopped, "passed",
+      if (stage == "jarl") c(rep("passed", 4L), "failed", "not run") else c("failed", rep("not run", 5L)),
+      paste("a source run stopping at", stage))
+    expect(identical(record_value(stopped, "Terminal outcome"), "failed (exit 1)") &&
+      identical(record_value(stopped, "Heavy verification"), source_omission),
+      "a failed source run's record states its failure and the omission")
+  }
+  cancelled_ready <- file.path(workspace, "record-cancel-ready")
+  cancelled_repo <- make_repo("record-cancel")
+  cancelled_run <- start(cancelled_repo, "source", c(FIXTURE_BASELINE_READY = cancelled_ready,
+    FIXTURE_BASELINE_RELEASE = file.path(workspace, "record-cancel-never")))
+  cancel_deadline <- Sys.time() + 60
+  while (!file.exists(cancelled_ready)) {
+    drain_output(cancelled_run, 50L)
+    if (!cancelled_run$is_alive() || Sys.time() > cancel_deadline) {
+      fail_command(cancelled_run, "A source run did not reach its spelling check.")
+    }
+  }
+  cancelled_run$signal(2L)
+  cancelled_lines <- record_lines(finish(cancelled_run, 130L, 30000L))
+  expect_outcomes(cancelled_lines, "passed", c(rep("passed", 3L), "failed", "not run", "not run"),
+    "a cancelled source run")
+  expect(identical(record_value(cancelled_lines, "Terminal outcome"), "cancelled (130)"),
+    "a cancelled run's record says cancelled (130)")
+  if ("--record-only" %in% commandArgs(trailingOnly = TRUE)) {
+    cat("Verification record public-command fixtures passed.\n")
+    return(invisible(NULL))
+  }
   json_repo <- make_repo("json-prerequisite")
   description <- readLines(file.path(json_repo, "DESCRIPTION"))
   writeLines(sub("Suggests: testthat, stats, processx",
@@ -453,6 +561,12 @@ local({
   failed <- finish(start(repo, "full"), 1L)
   expect(grepl("jarl failed", failed, fixed = TRUE) &&
     !grepl("Waiting for heavy", failed, fixed = TRUE), "preflight fails before admission")
+  failed_lines <- record_lines(failed)
+  expect(identical(record_value(failed_lines, "Scope"), "full") &&
+    identical(record_value(failed_lines, "Heavy verification"), "no check result") &&
+    identical(record_value(failed_lines, "Terminal outcome"), "failed (exit 1)"),
+    "a full run that fails its baseline records no check result")
+  expect_outcomes(failed_lines, "passed", c(rep("passed", 4L), "failed", "not run"), "a full baseline failure")
   expect(identical(readRDS(queue_state), before_baselines), "source and failed baselines never register")
   git(repo, "rm", "--quiet", "jarl-failure")
   git(repo, "commit", "--quiet", "-m", "repair preflight")
@@ -492,6 +606,15 @@ local({
     length(gregexpr("Source-tarball R CMD check --as-cran", checked, fixed = TRUE)[[1L]]) == 1L &&
     grepl("Full package check passed", checked, fixed=TRUE),
     "automatic admission checks submitted source once with eight workers")
+  checked_lines <- record_lines(checked)
+  checked_counts <- regmatches(checked, regexec("R CMD check: ([0-9]+) ERROR[(]s[)], ([0-9]+) WARNING[(]s[)], ([0-9]+) NOTE[(]s[)]", checked))[[1L]]
+  expect(length(checked_counts) == 4L &&
+    identical(record_value(checked_lines, "Heavy verification"),
+      paste0("source-tarball check: ", checked_counts[[2L]], " ERROR, ", checked_counts[[3L]],
+        " WARNING, ", checked_counts[[4L]], " NOTE")) &&
+    identical(record_value(checked_lines, "Terminal outcome"), "passed"),
+    "a passing full run counts its check result into Heavy verification")
+  expect_outcomes(checked_lines, "passed", rep("passed", 6L), "a passing full run")
   timing_files <- list.files(file.path(repo, ".review-ready", "runs"),
     "^evidence[.]rds$", recursive = TRUE, full.names = TRUE)
   expect(length(timing_files) == 1L, "only full scope produces timing evidence")
@@ -538,6 +661,11 @@ local({
   final_output <- finish(finalizing, 130L, 30000L)
   expect(identical(result_record(final_output)$status, "cancelled"),
     "cancellation during timing output replaces the provisional success result")
+  final_lines <- record_lines(final_output)
+  expect(identical(record_value(final_lines, "Terminal outcome"), "cancelled (130)") &&
+    grepl("^source-tarball check: [0-9]+ ERROR, [0-9]+ WARNING, [0-9]+ NOTE$",
+      record_value(final_lines, "Heavy verification")),
+    "a cancellation after a provisional pass records cancelled (130)")
   evidence <- list.files(file.path(finalizing_repo, ".review-ready", "runs"),
     "^evidence[.]rds$", recursive = TRUE, full.names = TRUE)
   expect(length(evidence) == 1L && identical(readRDS(evidence[[1L]])$eligible, FALSE),
@@ -857,6 +985,10 @@ local({
   expect(grepl("1 WARNING(s)",warned,fixed=TRUE) &&
     grepl("review required",warned,fixed=TRUE) && grepl("unexpected.txt",warned,fixed=TRUE),
     "check warning fails and unclassified NOTE remains visible")
+  warned_lines <- record_lines(warned)
+  expect(startsWith(record_value(warned_lines, "Heavy verification"), "source-tarball check: 0 ERROR, 1 WARNING, ") &&
+    identical(record_value(warned_lines, "Terminal outcome"), "failed (exit 1)"),
+    "a failed check counts its warning into the record")
   git(repo,"reset","--hard",submitted)
 
   # A native worker exit fails once; no retry can turn it into passing evidence.
