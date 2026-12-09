@@ -789,15 +789,23 @@ for (w in names(windowed)) {
     }
   }
 }
-# A filtered, computed expansion on a join's left (#1948).
-plain_shapes$expanded_left <- function(t) {
-  name <- paste0("expanded_", dbplyr::op_vars(t)[[4L]])
-  expanded <- compute(
-    expand_with_margins(t, .grouping = rollup(g, h)),
-    name = name, overwrite = TRUE, temporary = TRUE
+# A filtered, computed expansion on a join's left (#1948). Each word's
+# expansion is computed once, here, so a probe counts only its own call.
+for (word in c("TRUE", "fAlSe", "word2")) {
+  compute(
+    expand_with_margins(tbl(con, paste0("facts_", word)),
+                        .grouping = rollup(g, h)),
+    name = paste0("expanded_", word), temporary = TRUE
   )
+}
+plain_shapes$expanded_left <- function(t) {
+  expanded <- tbl(con, paste0("expanded_", dbplyr::op_vars(t)[[4L]]))
   left_join(filter(expanded, !is.na(v)), o(), by = "g")
 }
+# Select layers dbplyr writes by name over a bare table, under a limit or an
+# ordering that binds the input whatever it carries; these keep their SQL.
+plain_shapes$head_relocate <- function(t) head(relocate(t, v), 2L)
+plain_shapes$arrange_relocate <- function(t) arrange(relocate(t, v), v)
 plain_probe <- function(shape, word, verb, output) {
   force(shape)
   force(verb)
@@ -813,6 +821,56 @@ for (shape in names(plain_shapes)) {
                        "twin")) {
         name <- paste("plain", shape, word, verb, output, sep = "|")
         probes[[name]] <- plain_probe(shape, word, verb, output)
+      }
+    }
+  }
+}
+
+# A source carrying two Boolean words under a select layer dbplyr writes by
+# name, which drops or renames the second word (#1958). The twin carries
+# `word2` and `word3`.
+for (word in names(renamed_from)) {
+  data <- facts
+  names(data)[4L] <- word
+  data[[renamed_from[[word]]]] <- 7:9
+  DBI::dbWriteTable(con, paste0("facts2_", word), data)
+}
+two_word_shapes <- list(
+  distinct_drop = function(x, second) {
+    select(distinct(x, g, .keep_all = TRUE), -all_of(second))
+  },
+  distinct_rename = function(x, second) {
+    rename(distinct(x, g, .keep_all = TRUE), other = all_of(second))
+  },
+  slice_drop = function(x, second) {
+    select(slice_max(x, v, n = 2), -all_of(second))
+  }
+)
+two_word_sources <- list(
+  union_all = function(t) union_all(t, t),
+  collapse = function(t) collapse(t),
+  left = function(t) left_join(t, o(), by = "g")
+)
+two_word_probe <- function(shape, source, word, verb, output) {
+  force(shape)
+  force(source)
+  force(verb)
+  build <- function(w) {
+    x <- two_word_sources[[source]](tbl(con, paste0("facts2_", w)))
+    verbs[[verb]](two_word_shapes[[shape]](x, renamed_from[[w]]))
+  }
+  word2_probe(build, word, verb, output)
+}
+for (shape in names(two_word_shapes)) {
+  for (source in names(two_word_sources)) {
+    for (word in c("TRUE", "fAlSe")) {
+      for (verb in names(verbs)) {
+        for (output in c("sql", "render", "rows", "compute", "build",
+                         "collect", "twin")) {
+          name <- paste("two_word", shape, source, word, verb, output,
+                        sep = "|")
+          probes[[name]] <- two_word_probe(shape, source, word, verb, output)
+        }
       }
     }
   }
