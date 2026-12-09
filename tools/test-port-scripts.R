@@ -1,7 +1,7 @@
 # Exercise tools/hunt/port-scripts.R on scratch files: `port` writes the
 # header, the load of the checkout and the guard, and refuses a source without
 # exactly one `# hunt-load` line; `check` passes a clean directory and names
-# the file each of its four conditions fails.
+# the file each of its conditions fails.
 port_scripts <- normalizePath("tools/hunt/port-scripts.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
