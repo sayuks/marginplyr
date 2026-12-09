@@ -1784,8 +1784,8 @@ summarize_margin_union <- function(.data,
         if (length(plan$sets) > 1L && length(grouping_set) == 0L &&
               inherits(source_data, "sf") &&
               injected_sf_geometry(result, source_data, dots, type_states)) {
-          # sf's ungrouped summary gives its injected geometry precision 0
-          # where a keyed set's has the input's, and combining refuses the
+          # On geographic coordinates s2 gives sf's ungrouped summary precision
+          # 0 where a keyed set's has the input's, and combining refuses the
           # pair (ADR 0044, #1953).
           result <- sf::st_set_precision(result, sf::st_precision(source_data))
         }

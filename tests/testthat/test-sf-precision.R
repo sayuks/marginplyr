@@ -1,7 +1,8 @@
 # A combined sf summary carries the input's precision (ADR 0044, #1953). The
-# fixture is polygons: sf's ungrouped `summarise()` returns `st_union()`'s
-# precision, which is 0 for polygons but keeps the input's for points, so a
-# point fixture never reaches the refusal.
+# fixture is polygons on geographic coordinates (EPSG:4326), where s2 gives the
+# ungrouped `summarise()` precision 0. With no CRS, a projected CRS or
+# `sf_use_s2(FALSE)` the ungrouped summary keeps the input's precision and the
+# refusal is never reached.
 sf_precision_source <- function(tibble_backed) {
   polygons <- lapply(0:2, function(i) {
     sf::st_polygon(list(rbind(
