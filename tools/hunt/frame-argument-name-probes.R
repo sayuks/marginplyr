@@ -11,9 +11,7 @@
 # `grouping_set(h)` within `g`, the grouped input's own group and `.by = g`
 # otherwise, and a `native` probe, plain dplyr's `summarise(.by = c(g, h))` of
 # the same expression, the reference the `margins` probe is read against; it
-# is the same on both builds. A probe returns the result's names, with a named
-# output's inner names after them, and its columns with the rows ordered by `g`
-# and `h`, so a case agrees with native when its two probes are `identical()`.
+# is the same on both builds.
 suppressMessages(library(dplyr))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0")
 options(
@@ -28,6 +26,7 @@ df <- data.frame(
 range_frame <- function(x) data.frame(lo = min(x[[1L]]), hi = max(x[[1L]]))
 fe_true <- TRUE
 fe_false <- FALSE
+..marginplyr_frame_argument_3 <- 5
 # A class whose `as.data.frame()` method is registered outside base and gives
 # two named columns.
 registerS3method("as.data.frame", "marginplyr_probe_pair", function(x, ...) {
@@ -164,6 +163,22 @@ shapes <- c(shapes, list(
   "data.frame:frame_beside_T" = bquote(data.frame(
     data.frame(a = 1), sum(dplyr::c_across(v)),
     fix.empty.names = .(as.name("T"))
+  )),
+  "data.frame:internal_name" = quote(data.frame(
+    ..marginplyr_key_1 = sum(v), sum(dplyr::c_across(w))
+  )),
+  "data.frame:fresh_beside_row_names" = quote(data.frame(
+    sum(dplyr::c_across(v)), ..marginplyr_frame_argument_3, row.names = NULL
+  )),
+  "data.frame:long_sibling" = rlang::call2(
+    quote(data.frame), quote(sum(dplyr::c_across(v))),
+    rlang::call2(quote(nchar), strrep("x", 10001L))
+  ),
+  "data.frame:brace" = quote(data.frame({
+    sum(dplyr::c_across(v))
+  })),
+  "data.frame:I_sibling" = quote(data.frame(
+    sum(dplyr::c_across(v)), I(sum(w))
   ))
 ))
 
@@ -208,7 +223,7 @@ probe_of <- function(input, dots, native) {
         .grouping = !!quote(grouping_set(h))
       ))
     }
-    result_shape(result, names(dots))
+    result_shape(result, utils::tail(names(dots), 1L))
   }
 }
 
@@ -281,6 +296,51 @@ for (input in names(inputs)) {
         behaviour_of(inputs[[input]], dots, native = FALSE)
       probes[[paste("native", case, sep = ":")]] <-
         behaviour_of(inputs[[input]], dots, native = TRUE)
+    }
+  }
+}
+
+# Arguments reading, at evaluation or as a symbol, a name a rewritten
+# argument's spelling gives: an input column of that name, and an earlier
+# summary's output.
+label <- "sum(dplyr::c_across(v))"
+label_df <- df
+label_df[[label]] <- -df$v * 10
+label_inputs <- list(
+  data.frame = function() label_df,
+  tibble = function() tibble::as_tibble(label_df),
+  grouped = function() dplyr::group_by(label_df, g),
+  data.table = function() data.table::as.data.table(label_df)
+)
+reads <- list(
+  pick = rlang::exprs(data.frame(
+    sum(dplyr::c_across(v)), n = sum(dplyr::pick(dplyr::all_of(label))[[1L]])
+  )),
+  pick_everything = rlang::exprs(data.frame(
+    sum(dplyr::c_across(v)), n = sum(dplyr::pick(dplyr::everything())[[label]])
+  )),
+  get_earlier = rlang::exprs(
+    `sum(dplyr::c_across(v))` = 100,
+    data.frame(sum(dplyr::c_across(v)), n = get(label))
+  ),
+  sibling_symbol = rlang::exprs(data.frame(
+    sum(dplyr::c_across(v)), sum(`sum(dplyr::c_across(v))`)
+  )),
+  nested_symbol = rlang::exprs(data.frame(
+    sum(dplyr::c_across(v)), sum(dplyr::c_across(`sum(dplyr::c_across(v))`))
+  ))
+)
+for (input in names(label_inputs)) {
+  for (shape in names(reads)) {
+    for (output in c("", "out")) {
+      dots <- reads[[shape]]
+      names(dots)[[length(dots)]] <- output
+      case <- paste(input, "reads", shape,
+                    if (nzchar(output)) "named" else "unnamed", sep = ":")
+      probes[[paste("margins", case, sep = ":")]] <-
+        probe_of(label_inputs[[input]], dots, native = FALSE)
+      probes[[paste("native", case, sep = ":")]] <-
+        probe_of(label_inputs[[input]], dots, native = TRUE)
     }
   }
 }
