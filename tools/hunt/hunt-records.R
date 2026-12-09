@@ -6,9 +6,9 @@
 #   Rscript tools/hunt/hunt-records.R SCRATCH
 #
 # Reads only files under SCRATCH and writes only to standard output. Each
-# SCRATCH/args/*.json is one `Workflow` call's `args`, read in name order: a
-# file with a `lanes` key is a finder call, one with a `groups` key a refuter
-# call, and a later entry replaces an earlier one with the same id. A group's
+# JSON file under SCRATCH/args is one `Workflow` call's `args`, read in name
+# order: a file with a `lanes` key is a finder call, one with a `groups` key a
+# refuter call, and a later entry replaces an earlier one with the same id. A group's
 # `members` are the ids of its candidates, the group's own id among them.
 scratch <- commandArgs(trailingOnly = TRUE)[[1L]]
 
