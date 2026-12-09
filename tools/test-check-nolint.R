@@ -1,5 +1,5 @@
 # Runs tools/check-nolint.R over fixture files in a disposable directory with
-# lintr's default linters, one case per way a marker can be live or inert.
+# lintr's default linters, live and inert markers of each form.
 # The markers are assembled with `marker()` so that this file holds none.
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
 source("tools/check-nolint.R")
@@ -16,6 +16,8 @@ local({
 
   long <- paste0("x <- \"", strrep("a", 70), "\"")
   short <- paste0("y <- \"", strrep("b", 30), "\"")
+  # Past the limit with only its other name left in the marker.
+  kept_long <- paste0("x <- c(T, \"", strrep("c", 50), "\")")
   cases <- list(
     live = paste("x <- T", t_and_f("")),
     inert = paste("x <- TRUE", t_and_f("")),
@@ -34,6 +36,12 @@ local({
                       marker(": line_length_linter.")),
     long_lengthened = paste(
       short, marker(": line_length_linter, T_and_F_symbol_linter.")
+    ),
+    long_kept = paste(
+      kept_long, marker(": T_and_F_symbol_linter, line_length_linter.")
+    ),
+    bare_redundant = c(
+      t_and_f(" start"), paste("x <- T", marker("")), marker(" end")
     )
   )
   for (name in names(cases)) {
@@ -52,7 +60,9 @@ local({
     "block_inert.R 1 T_and_F_symbol_linter",
     "redundant.R 2 T_and_F_symbol_linter",
     "long_lengthened.R 1 line_length_linter",
-    "long_lengthened.R 1 T_and_F_symbol_linter"
+    "long_lengthened.R 1 T_and_F_symbol_linter",
+    "bare_redundant.R 1 T_and_F_symbol_linter",
+    "bare_redundant.R 2 <all>"
   )
   expect(setequal(key, expected), paste0(
     "check_nolint() reported:\n  ", paste(key, collapse = "\n  "),

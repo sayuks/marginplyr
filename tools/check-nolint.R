@@ -16,11 +16,12 @@
 # A file is linted once with every marker form disabled. Each marker is then
 # taken alone: lintr's own parser reads the file with every other marker
 # disabled, which gives the lines that marker excludes for each linter it
-# names. A name is reported when no lint of that linter falls on a line it
-# excludes that no other marker also excludes for it, which is what removing
-# the name and linting again would show. A marker naming no linter is measured
-# against every linter. `line_length_linter()` is measured again with the
-# marker text removed, because the marker lengthens the line it sits on.
+# names. A name is reported when every lint of that linter on those lines is
+# also excluded by another marker, one naming that lint's linter or naming
+# none, which is what removing the name and linting again would show. A marker
+# naming no linter is measured against every linter. A `line_length_linter()`
+# lint is measured again with the name dropped from the marker text, because
+# the marker lengthens the line it sits on.
 #
 # The parser is lintr's internal `parse_exclusions()`, so that a marker is read
 # as lintr reads it, abbreviated linter names included. `lintr_internal()`
@@ -65,7 +66,8 @@ nolint_candidate_files <- function(root = ".") {
 
 # The marker patterns, from the defaults `.lintr.R` does not override.
 marker_patterns <- function() {
-  forms <- c("exclude", "exclude_start", "exclude_end", "exclude_next")
+  forms <- c("exclude", "exclude_start", "exclude_end", "exclude_next",
+             "exclude_linter", "exclude_linter_sep")
   lintr::default_settings[forms]
 }
 
@@ -111,13 +113,56 @@ unexcluded_lints <- function(file) {
   as.data.frame(lints)
 }
 
-# Whether `linter` still reports on any of `at` once the marker text on the
-# marker's own lines is removed.
-reports_without_marker_text <- function(lines, unit, linter, at,
-                                        patterns = marker_patterns()) {
-  marker_text <- paste0("[[:space:]]*", patterns$exclude, ".*$")
-  lines[unit] <- sub(marker_text, "", lines[unit], perl = TRUE)
-  lints <- lintr::lint(text = lines, linters = linter, parse_settings = FALSE)
+# `lines` with `name` dropped from the marker occupying `unit`, and the marker
+# removed once it names no linter; `name` "" removes it outright.
+without_name <- function(lines, unit, name, linter_names,
+                         patterns = marker_patterns()) {
+  first <- lines[[unit[[1L]]]]
+  form <- patterns$exclude
+  if (length(unit) == 2L) form <- patterns$exclude_start
+  if (grepl(patterns$exclude_next, first, perl = TRUE)) {
+    form <- patterns$exclude_next
+  }
+  found <- regexpr(form, first, perl = TRUE)
+  end <- found + attr(found, "match.length")
+  before <- substr(first, 1L, found - 1L)
+  rest <- substring(first, end)
+  listed <- regexpr(patterns$exclude_linter, rest, perl = TRUE)
+  kept <- character()
+  if (listed > 0L) {
+    start <- attr(listed, "capture.start")[, "linters"]
+    width <- attr(listed, "capture.length")[, "linters"]
+    written <- strsplit(substr(rest, start, start + width - 1L),
+                        patterns$exclude_linter_sep, perl = TRUE)[[1L]]
+    matched <- pmatch(written, linter_names, duplicates.ok = TRUE)
+    resolved <- linter_names[matched]
+    if (nzchar(name)) kept <- written[is.na(resolved) | resolved != name]
+    rest <- substring(rest, listed + attr(listed, "match.length"))
+  }
+  if (length(kept)) {
+    lines[[unit[[1L]]]] <- paste0(before, substr(first, found, end - 1L), ": ",
+                                  paste(kept, collapse = ", "), ".", rest)
+    return(lines)
+  }
+  lines[[unit[[1L]]]] <- sub("[[:space:]]+$", "", paste0(before, rest))
+  if (length(unit) == 2L) {
+    end_marker <- paste0("[[:space:]]*", patterns$exclude_end, ".*$")
+    lines[[unit[[2L]]]] <- sub(end_marker, "", lines[[unit[[2L]]]], perl = TRUE)
+  }
+  lines
+}
+
+# Whether the configured `line_length_linter()` still reports on any of `at`
+# once `name` is dropped from the marker occupying `unit`.
+long_without_name <- function(lines, unit, name, linters, at,
+                              patterns = marker_patterns()) {
+  shortened <- without_name(lines, unit, name, names(linters), patterns)
+  # The markers left in `shortened` name linters this run does not have, which
+  # lintr warns about; they exclude no line-length lint either way.
+  lints <- suppressWarnings(lintr::lint(
+    text = shortened, linters = linters["line_length_linter"],
+    parse_settings = FALSE
+  ))
   any(as.data.frame(lints)$line_number %in% at)
 }
 
@@ -148,18 +193,24 @@ inert_markers <- function(file, linters = configured_linters(file)) {
   rows <- list(inert_markers_empty())
   for (index in seq_along(markers)) {
     own <- exclusions[[index]]
+    # The lines the other markers exclude for `linter`.
+    excluded_elsewhere <- function(linter) {
+      unlist(lapply(exclusions[-index], function(other) {
+        other[exclusion_names(other) %in% c("", linter)]
+      }))
+    }
     for (entry in seq_along(own)) {
       name <- exclusion_names(own)[[entry]]
-      others <- unlist(lapply(exclusions[-index], function(other) {
-        other[exclusion_names(other) %in% c("", name)]
-      }))
-      matching <- !nzchar(name) | lints$linter == name
-      at <- intersect(setdiff(lints$line_number[matching], others),
-                      own[[entry]])
-      live <- length(at) > 0L
-      if (live && name == "line_length_linter") {
-        live <- reports_without_marker_text(lines, markers[[index]],
-                                            linters[name], at, patterns)
+      covered <- which((!nzchar(name) | lints$linter == name) &
+                         lints$line_number %in% own[[entry]])
+      only_here <- covered[!vapply(covered, function(row) {
+        lints$line_number[[row]] %in% excluded_elsewhere(lints$linter[[row]])
+      }, logical(1L))]
+      long <- only_here[lints$linter[only_here] == "line_length_linter"]
+      live <- length(setdiff(only_here, long)) > 0L
+      if (!live && length(long)) {
+        live <- long_without_name(lines, markers[[index]], name, linters,
+                                  lints$line_number[long], patterns)
       }
       if (!live) {
         rows[[length(rows) + 1L]] <- data.frame(
