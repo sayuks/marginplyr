@@ -518,12 +518,11 @@ is_nameable_call <- function(expr) {
   is.call(expr) && !rlang::is_call(expr, "~")
 }
 
-# The node those two read a name from: this call with its redundant parentheses
+# The node a name is read from: this call with its redundant parentheses
 # removed, and `NULL` where there is no name to read. Where the parentheses were
-# around the head, the node is rebuilt without them, because that is the only
-# way to ask rlang about a head it would otherwise refuse to read -- and the
-# rebuilt node is used for naming alone, never handed back to a rewrite, so the
-# head a walk puts back is still the head the caller wrote.
+# around the head, the node is rebuilt without them. The rebuilt node is used
+# for naming alone, never handed back to a rewrite, so the head a walk puts
+# back is still the head the caller wrote.
 #
 # The shape test comes before anything is bound to a local, which is the rule
 # `static_call_args()` states, applied to the two readers every walk asks first.
@@ -532,11 +531,11 @@ is_nameable_call <- function(expr) {
 # `expr <- ...` would bind the missing marker and raise `missingArgError` on the
 # next read of it (#168, #174).
 #
-# A call whose head is a symbol other than `(` has no parentheses for the
-# readers below to remove, around itself or around its head, and is its own
-# answer. That is nearly every node a walk asks about. A call carrying a class
-# and a constructed call whose head is R's empty argument are left to the
-# readers below.
+# A call `is_nameable_call()` accepts whose head is a symbol other than `(`
+# has no parentheses for the readers below to remove, around itself or around
+# its head, and is its own answer. That is nearly every node a walk asks about.
+# A call carrying a class and a constructed call whose head is R's empty
+# argument are left to the readers below.
 nameable_call <- function(expr) {
   if (!is_nameable_call(expr)) {
     return(NULL)
