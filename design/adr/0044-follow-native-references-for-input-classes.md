@@ -236,7 +236,7 @@ mismatch native refuses when sets disagree. Where an unnamed `across()`,
 geometry is treated as caller-written and the call is refused as before.
 
 Precision 0 for the combined result was rejected: it would change the results
-keyed plans return today and make multi-set results disagree with them.
+keyed plans return and make multi-set results disagree with them.
 Evaluating the key-less set with the input's precision everywhere was rejected
 too, since it would move a lone key-less set away from its native reference.
 Coordinates, CRS, class, backing, row order and values are unchanged.
