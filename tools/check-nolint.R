@@ -32,7 +32,6 @@ scan_roots <- c(
   "tools", ".github"
 )
 
-# The internal lintr function `name`, refused when it lacks `arguments`.
 lintr_internal <- function(name, arguments = character()) {
   namespace <- asNamespace("lintr")
   version <- utils::packageVersion("lintr")

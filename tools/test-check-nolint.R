@@ -1,5 +1,5 @@
 # Runs tools/check-nolint.R over fixture files in a disposable directory with
-# lintr's default linters, live and inert markers of each form.
+# lintr's default linters.
 # The markers are assembled with `marker()` so that this file holds none.
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
 source("tools/check-nolint.R")
