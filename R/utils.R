@@ -474,11 +474,10 @@ assert_reusable_margin_input <- function(x) {
 # that expression as a part and analyses it there, where the operands are its
 # own.
 #
-# A head that is a symbol other than `~` is answered here, with what
-# `rlang::call_name()` and `rlang::call_ns()` answer for it: the symbol's
-# string unless it is `::` or `:::`, and no namespace. rlang's two readers
-# validate their argument at R level before reading it. `~` is left to them
-# because `nameable_call()` hands back a call to it for `(`~`)(x)`.
+# A call `has_plain_symbol_head()` accepts is answered here, with what
+# `rlang::call_name()` and `rlang::call_ns()` answer for it: the head's string
+# unless it is `::` or `:::`, and no namespace. rlang's two readers validate
+# their argument at R level before reading it.
 static_call_name <- function(expr) {
   named <- nameable_call(expr)
   if (is.null(named)) {
@@ -502,11 +501,13 @@ static_call_ns <- function(expr) {
   rlang::call_ns(named)
 }
 
-# `named` is what `nameable_call()` answered, and not `NULL`. R's empty
-# argument is a symbol too, and a call headed by one is left to rlang.
+# `named` is what `nameable_call()` answered, and not `NULL`. Three shapes are
+# left to rlang: a call headed by `~`, which `nameable_call()` hands back for
+# `(`~`)(x)`; one headed by R's empty argument, which is a symbol too; and one
+# carrying a class, whose `[[` may be a method.
 has_plain_symbol_head <- function(named) {
-  is.symbol(named[[1L]]) && !identical(named[[1L]], quote(`~`)) &&
-    !rlang::is_missing(named[[1L]])
+  !is.object(named) && is.symbol(named[[1L]]) &&
+    !identical(named[[1L]], quote(`~`)) && !rlang::is_missing(named[[1L]])
 }
 
 # Whether `rlang::call_name()` and `rlang::call_ns()` may be asked about this
@@ -534,14 +535,15 @@ is_nameable_call <- function(expr) {
 #
 # A call whose head is a symbol other than `(` has no parentheses for the
 # readers below to remove, around itself or around its head, and is its own
-# answer. That is nearly every node a walk asks about. A constructed call whose
-# head is R's empty argument is left to the readers below.
+# answer. That is nearly every node a walk asks about. A call carrying a class
+# and a constructed call whose head is R's empty argument are left to the
+# readers below.
 nameable_call <- function(expr) {
   if (!is_nameable_call(expr)) {
     return(NULL)
   }
-  if (is.symbol(expr[[1L]]) && !identical(expr[[1L]], quote(`(`)) &&
-        !rlang::is_missing(expr[[1L]])) {
+  if (!is.object(expr) && is.symbol(expr[[1L]]) &&
+        !identical(expr[[1L]], quote(`(`)) && !rlang::is_missing(expr[[1L]])) {
     return(expr)
   }
   unwrapped <- unparenthesized_call(expr)
