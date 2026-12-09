@@ -94,8 +94,10 @@ Closes #<issue>.
 
 ### Illustrative verification comment
 
-Fill this from the retained invocation's terminal result under
-[Recording the outcome](local-checks.md#recording-the-outcome).
+Start this from the invocation's `record.md`, which the runner writes into the
+artifact directory with the lines it owns filled in, and fill the rest under
+[Recording the outcome](local-checks.md#recording-the-outcome). The runner
+holds a copy of these line labels, and a test compares the two.
 
 ```text
 Review-ready

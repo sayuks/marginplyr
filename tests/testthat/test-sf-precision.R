@@ -1,0 +1,155 @@
+# A combined sf summary carries the input's precision (ADR 0044, #1953). The
+# fixture is polygons: sf's ungrouped `summarise()` returns `st_union()`'s
+# precision, which is 0 for polygons but keeps the input's for points, so a
+# point fixture never reaches the refusal.
+sf_precision_source <- function(tibble_backed) {
+  polygons <- lapply(0:2, function(i) {
+    sf::st_polygon(list(rbind(
+      c(i, 0), c(i + 1, 0), c(i + 1, 1), c(i, 1), c(i, 0)
+    )))
+  })
+  source <- sf::st_sf(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = 1:3,
+    geometry = sf::st_sfc(polygons, crs = 4326)
+  )
+  source <- sf::st_set_precision(source, 1000)
+  if (tibble_backed) sf::st_as_sf(dplyr::as_tibble(source)) else source
+}
+
+sf_precision_wkt <- function(x) sf::st_as_text(sf::st_geometry(x))
+
+test_that("combined sf sets with a key-less set carry the input's precision", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    calls <- list(
+      rollup = function() {
+        summarize_with_margins(input, n = sum(v), .grouping = rollup(g))
+      },
+      id = function() {
+        summarize_with_margins(
+          input, n = sum(v), .grouping = rollup(g), .id = "set"
+        )
+      },
+      cube = function() {
+        summarize_with_margins(input, n = sum(v), .grouping = cube(g, h))
+      },
+      empty_first = function() {
+        summarize_with_margins(
+          input, n = sum(v), .grouping = grouping_sets(c(), g)
+        )
+      },
+      share = function() {
+        summarize_with_margins(
+          input, n = sum(v), s = share_of_total(n), .grouping = rollup(g)
+        )
+      },
+      # Unnamed outputs that cannot be the geometry.
+      across = function() {
+        summarize_with_margins(
+          input, dplyr::across(v, sum), .grouping = rollup(g)
+        )
+      },
+      frame = function() {
+        summarize_with_margins(
+          input, dplyr::tibble(a = sum(v)), .grouping = rollup(g)
+        )
+      },
+      none = function() {
+        summarize_with_margins(input, .grouping = rollup(g))
+      }
+    )
+    for (name in names(calls)) {
+      result <- calls[[name]]()
+      expect_s3_class(result, "sf")
+      expect_identical(sf::st_precision(result), 1000, label = name)
+      expect_identical(class(result), class(input), label = name)
+    }
+  }
+})
+
+test_that("a combined sf result's geometry is the native per-set results'", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    keyed <- sf_precision_wkt(dplyr::summarise(
+      dplyr::group_by(input, g), n = sum(v), .groups = "drop"
+    ))
+    keyless <- sf_precision_wkt(dplyr::summarise(input, n = sum(v)))
+    rolled <- summarize_with_margins(
+      input, n = sum(v), .grouping = rollup(g), .sort = "none"
+    )
+    expect_identical(sf_precision_wkt(rolled), c(keyed, keyless))
+    swapped <- summarize_with_margins(
+      input, n = sum(v), .grouping = grouping_sets(c(), g), .sort = "none"
+    )
+    expect_identical(sf_precision_wkt(swapped), c(keyless, keyed))
+  }
+})
+
+test_that("a lone key-less set and caller-written geometry keep precision 0", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    alone <- summarize_with_margins(
+      input, n = sum(v), .grouping = grouping_sets(c())
+    )
+    expect_identical(sf::st_precision(alone), 0)
+    written <- list(
+      named = function() {
+        summarize_with_margins(
+          input, n = sum(v), geometry = sf::st_union(geometry),
+          .grouping = rollup(g)
+        )
+      },
+      combined = function() {
+        summarize_with_margins(
+          input, n = sum(v), geometry = sf::st_combine(geometry),
+          .grouping = rollup(g)
+        )
+      },
+      other_name = function() {
+        summarize_with_margins(
+          input, n = sum(v), a = sf::st_union(geometry), .grouping = rollup(g)
+        )
+      },
+      # Unnamed outputs that still produce the input's geometry name.
+      across = function() {
+        summarize_with_margins(
+          input, dplyr::across(geometry, sf::st_union), n = sum(v),
+          .grouping = rollup(g)
+        )
+      },
+      frame = function() {
+        summarize_with_margins(
+          input, dplyr::tibble(geometry = sf::st_union(geometry)),
+          .grouping = rollup(g)
+        )
+      }
+    )
+    for (name in names(written)) {
+      result <- written[[name]]()
+      expect_identical(sf::st_precision(result), 0, label = name)
+    }
+  }
+})
+
+test_that("keyed-only sf plans keep the input's precision", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    results <- list(
+      summarize_with_margins(input, n = sum(v), .by = g),
+      summarize_with_margins(input, n = sum(v), .grouping = grouping_sets(g)),
+      summarize_with_margins(
+        input, n = sum(v), .grouping = grouping_sets(g, h)
+      ),
+      summarize_with_margins(
+        input, n = sum(v), .by = h, .grouping = rollup(g)
+      )
+    )
+    for (result in results) {
+      expect_identical(sf::st_precision(result), 1000)
+    }
+  }
+})

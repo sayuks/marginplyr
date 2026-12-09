@@ -734,6 +734,13 @@ evaluated in the caller's scope. A return or assignment in the input then
 affects the caller's frame. Arrow evaluates its own expressions and receives
 the nested call directly, so its translation and refusal follow ADR 0025.
 
+dtplyr translates a `pick()` it can see, and the shield hides one in a head it
+cannot, so a nested operation whose input reads the enclosing summary's
+`pick()` is not shielded on a dtplyr input (#1974). The input is searched as
+dplyr expands `pick()`: not into function bodies, formulas or computed heads.
+Every other nested operation on dtplyr keeps the shield, including one whose
+own arguments read the outer `pick()`.
+
 ## Amendment: preserve parenthesized across evaluation
 
 #869 separates static recognition from dplyr's syntactic expansion. The F2

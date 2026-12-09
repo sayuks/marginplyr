@@ -331,6 +331,53 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
   dplyr::transmute(dplyr::filter(.data, FALSE), !!!projections)
 }
 
+# Whether `result`'s one geometry column is the one sf's summary method
+# injects because no output was an `sfc`: the only geometry column, under the
+# input's active geometry name, which no caller output carries. `dots` are the
+# caller's summaries and `type_states` what evaluating each unnamed one
+# recorded. An unnamed summary whose outputs are neither recorded nor
+# statically known counts as possibly carrying the name. `source_data` is an
+# sf input.
+injected_sf_geometry <- function(result, source_data, dots, type_states) {
+  if (!inherits(result, "sf")) {
+    return(FALSE)
+  }
+  geometry <- attr(source_data, "sf_column")
+  geometries <- names(result)[vapply(result, inherits, logical(1), "sfc")]
+  if (!identical(geometries, geometry)) {
+    return(FALSE)
+  }
+  proxy <- vctrs::vec_slice(margin_column_source(source_data), 0L)
+  dot_names <- rlang::names2(dots)
+  for (i in seq_along(dots)) {
+    if (nzchar(dot_names[[i]])) {
+      outputs <- dot_names[[i]]
+    } else {
+      expr <- rlang::quo_get_expr(dots[[i]])
+      kind <- data_frame_valued_summary_kind(expr)
+      ptype <- type_states[[i]]$ptype
+      outputs <- if (!is.null(kind) && kind %in% c("across", "pick")) {
+        known_data_frame_output_names(
+          expr, rlang::quo_get_env(dots[[i]]), proxy
+        )
+      } else if (is.data.frame(ptype)) {
+        names(ptype)
+      } else if (!is.null(ptype)) {
+        rlang::as_label(expr)
+      } else {
+        character()
+      }
+      if (length(outputs) == 0L) {
+        return(FALSE)
+      }
+    }
+    if (geometry %in% outputs) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
 # Combine eager branches with the same columns in one pass, preserving their
 # names. The column check retains `union_all()`'s strictness: filling a
 # missing column would hide a defect in the branch builders.
@@ -1732,6 +1779,15 @@ summarize_margin_union <- function(.data,
             share_state$share_kinds,
             dot_dot_keys = any(margin_dot_dot_names(grouping_set))
           )
+        }
+
+        if (length(plan$sets) > 1L && length(grouping_set) == 0L &&
+              inherits(source_data, "sf") &&
+              injected_sf_geometry(result, source_data, dots, type_states)) {
+          # sf's ungrouped summary gives its injected geometry precision 0
+          # where a keyed set's has the input's, and combining refuses the
+          # pair (ADR 0044, #1953).
+          result <- sf::st_set_precision(result, sf::st_precision(source_data))
         }
 
         # Without the placeholder: what this asks about is the names the summary
