@@ -652,6 +652,10 @@
             "run": "Rscript tools/test-regression-sweep.R"
           },
           {
+            "name": "Verify the hunt records table",
+            "run": "Rscript tools/test-hunt-records.R"
+          },
+          {
             "uses": "etiennebacher/setup-jarl@v0.1.1",
             "with": {
               "version": "0.6.0"
