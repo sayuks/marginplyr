@@ -678,11 +678,10 @@ for (shape in names(renamed_shapes)) {
   }
 }
 
-# A plain table carrying the word, or a set operation or collapse of it, under
-# shapes #1940's walk never reached (#1948, #1951, #1958). `t` is the table,
-# and every shape is a function of it; the twin is the same shape over
-# `facts_word2`. `render` is recorded for every shape, since some return today
-# and keep their rendered SQL, and some fail as native does.
+# A plain table carrying the word, or a set operation or collapse of it
+# (#1948, #1951, #1958). `t` is the table, and every shape is a function of
+# it; the twin is the same shape over `facts_word2`. `render` is recorded for
+# every shape.
 DBI::dbWriteTable(con, "pk", data.frame(k = 1:2))
 DBI::dbWriteTable(con, "facts_word2",
                   stats::setNames(facts, c("g", "h", "v", "word2")))

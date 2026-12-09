@@ -190,6 +190,20 @@ test_that("SQLite Boolean-word aliases survive repeated query layers", {
   expect_identical(dplyr::collect(query)[["FALSE"]], c(7L, 19L, 7L, 19L))
 })
 
+# The collected value and the number of statements sent while collecting it.
+count_statements <- function(code) {
+  count <- 0L
+  send <- DBI::dbSendQuery
+  value <- testthat::with_mocked_bindings(
+    code, .package = "DBI",
+    dbSendQuery = function(...) {
+      count <<- count + 1L
+      send(...)
+    }
+  )
+  list(value = value, count = count)
+}
+
 test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
   skip_if_suggest_absent("RSQLite", "DBI")
   # The caller never names the column; SQLite renames it to `columnN` below a
@@ -220,19 +234,6 @@ test_that("SQLite set-operation inputs keep an unreferenced Boolean word", {
     filtered = function(x, con) dplyr::filter(joins$left(x, con), v > 0L),
     mutated = function(x, con) dplyr::mutate(joins$left(x, con), u = v * 2L)
   )
-  # The collected value and the number of statements sent while collecting it.
-  count_statements <- function(code) {
-    count <- 0L
-    send <- DBI::dbSendQuery
-    value <- testthat::with_mocked_bindings(
-      code, .package = "DBI",
-      dbSendQuery = function(...) {
-        count <<- count + 1L
-        send(...)
-      }
-    )
-    list(value = value, count = count)
-  }
   for (word in c("TRUE", "fAlSe")) {
     con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     data <- facts
@@ -405,8 +406,8 @@ test_that("SQLite Boolean word made between joins over a union keeps rows", {
 
 # A word a set operation on a join's right input supplies, and the join's
 # select list names, leaves the input unbound, alone or beside a word from the
-# left, directly below the summary or beneath a further join; the bound
-# controls show the marker names a bound input.
+# left, directly below the summary or beneath a further join; the left-word
+# control shows the marker names a bound input.
 test_that("SQLite Boolean word from a join's right input stays unbound", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -427,8 +428,6 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
   }
   right_word <- dplyr::left_join(dplyr::union_all(plain, plain),
                                  dplyr::union_all(right, right), by = "g")
-  bare_right <- dplyr::left_join(dplyr::union_all(plain, plain), right,
-                                 by = "g")
   nested <- dplyr::left_join(dplyr::mutate(right_word, u = v * 2L), o2,
                              by = "h")
   right_false <- dplyr::copy_to(con, data.frame(g = "a", fAlSe = 10L),
@@ -455,12 +454,10 @@ test_that("SQLite Boolean word from a join's right input stays unbound", {
     expect_no_match(rendered(input), "marginplyr_boolean_source_2",
                     fixed = TRUE)
   }
-  # A bare right table is no stop, so the join binds the input (#1948).
   left_word <- dplyr::left_join(dplyr::union_all(boolean, boolean), o,
                                 by = "g")
-  for (input in list(left_word, bare_right)) {
-    expect_match(rendered(input), "marginplyr_boolean_source_2", fixed = TRUE)
-  }
+  expect_match(rendered(left_word), "marginplyr_boolean_source_2",
+               fixed = TRUE)
 })
 
 # A word from a right input dbplyr writes as its star, beside a left word,
@@ -599,18 +596,6 @@ test_that("SQLite Boolean word renamed from another right word keeps rows", {
 # column's name and returns the input carrying it.
 expect_boolean_twin_summary <- function(input, info, twin = "word2",
                                         words = c("TRUE", "fAlSe")) {
-  count_statements <- function(code) {
-    count <- 0L
-    send <- DBI::dbSendQuery
-    value <- testthat::with_mocked_bindings(
-      code, .package = "DBI",
-      dbSendQuery = function(...) {
-        count <<- count + 1L
-        send(...)
-      }
-    )
-    list(value = value, count = count)
-  }
   sorted <- function(rows) {
     rows <- as.data.frame(rows)
     rows <- rows[order(rows[[1L]], rows[[2L]]), , drop = FALSE]
@@ -701,6 +686,48 @@ test_that("SQLite plain table with a Boolean word under a join keeps rows", {
       function(word) inputs[[input]](dplyr::tbl(con, paste0("facts_", word))),
       info = input
     )
+  }
+})
+
+# A Boolean-free input whose word comes from a bare table beside a join: the
+# right table's own column, or the left table's column a `rename()` folded
+# into the join's select list renames. Neither is a stop, so the join binds the
+# input (#1948).
+test_that("SQLite Boolean word beside a join's bare table is bound", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  boolean_twin_tables(con, words = "word")
+  for (word in c("TRUE", "fAlSe", "word2")) {
+    right <- data.frame(g = "a", x = 10L)
+    names(right)[2L] <- word
+    DBI::dbWriteTable(con, paste0("right_", word), right)
+  }
+  t <- dplyr::tbl(con, "facts_word")
+  o <- dplyr::tbl(con, "o")
+  o2 <- dplyr::tbl(con, "o2")
+  inputs <- list(
+    bare_right = function(w) {
+      dplyr::left_join(dplyr::union_all(t, t),
+                       dplyr::tbl(con, paste0("right_", w)), by = "g")
+    },
+    right_table_word_nested = function(w) {
+      dplyr::left_join(dplyr::mutate(inputs$bare_right(w), u = v * 2L), o2,
+                       by = "h")
+    },
+    above_mutate = function(w) {
+      joined <- dplyr::left_join(t, o, by = "g")
+      dplyr::mutate(dplyr::rename(joined, !!w := word), u = v * 2L)
+    }
+  )
+  for (input in names(inputs)) {
+    rendered <- dbplyr::sql_render(summarize_with_margins(
+      inputs[[input]]("TRUE"), s = sum(v, na.rm = TRUE),
+      .grouping = rollup(g, h)
+    ))
+    expect_match(paste(rendered, collapse = " "),
+                 "marginplyr_boolean_source_2", fixed = TRUE, info = input)
+    expect_boolean_twin_summary(inputs[[input]], info = input)
   }
 })
 
