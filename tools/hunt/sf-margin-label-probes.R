@@ -109,3 +109,109 @@ for (input in names(inputs)) {
     }
   }
 }
+
+# dtplyr inputs (#1943). A probe collects what it returns, which
+# `regression-sweep.R` requires; `nest_with_margins()` refuses a dtplyr input
+# and is left out. data.table cannot join on a raw column whether or not it
+# is a dimension, so the dtplyr inputs hold none.
+d1 <- d0
+d1$r <- NULL
+dtplyr_inputs <- list(
+  dt_sf = function() dtplyr::lazy_dt(d1),
+  dt_df = function() dtplyr::lazy_dt(as.data.frame(d1)),
+  dt_tbl = function() dtplyr::lazy_dt(as_tibble(d1)),
+  dt_dt = function() dtplyr::lazy_dt(data.table::as.data.table(d1)),
+  dt_filter = function() filter(dtplyr::lazy_dt(as.data.frame(d1)), v > 0)
+)
+without_raw <- vapply(groupings, function(x) !"r" %in% x[[2L]], logical(1))
+dtplyr_groupings <- c(groupings[without_raw], list(
+  cube = list(quote(cube(g, pt)), c("g", "pt")),
+  g_only = list(quote(rollup(g)), "g")
+))
+dtplyr_verbs <- verbs[c("summary", "expand", "nest_by")]
+# A summary over a dtplyr geometry key fails with data.table's error under
+# every label, and `compare` lists no probe both sides fail, so this probe
+# returns the class of the failure instead.
+condition_class <- function(expr) {
+  tryCatch({
+    expr
+    "returned"
+  }, error = function(cnd) {
+    if (inherits(cnd, "marginplyr_error")) "marginplyr_error" else
+      class(cnd)[[1L]]
+  })
+}
+dtplyr_probe <- function(input, verb, args, classify = FALSE) {
+  force(input)
+  force(verb)
+  force(args)
+  if (classify) {
+    function() condition_class(collect(rlang::inject(verb(input(), !!!args))))
+  } else {
+    function() collect(rlang::inject(verb(input(), !!!args)))
+  }
+}
+for (input in names(dtplyr_inputs)) {
+  for (grouping in names(dtplyr_groupings)) {
+    for (label in names(labels)) {
+      for (verb in names(dtplyr_verbs)) {
+        args <- c(
+          list(.grouping = dtplyr_groupings[[grouping]][[1L]]),
+          labels[[label]](dtplyr_groupings[[grouping]][[2L]])
+        )
+        name <- paste(input, grouping, label, verb, sep = "|")
+        probes[[name]] <- dtplyr_probe(
+          dtplyr_inputs[[input]], dtplyr_verbs[[verb]], args
+        )
+        probes[[paste(name, "class", sep = "|")]] <- dtplyr_probe(
+          dtplyr_inputs[[input]], dtplyr_verbs[[verb]], args, classify = TRUE
+        )
+      }
+    }
+  }
+}
+
+# The remedies a geometry refusal names, over dtplyr: a text column built
+# before `lazy_dt()` in place of the geometry, and `.by` or a grouped input
+# for a geometry every set holds.
+d_text <- as.data.frame(d1)
+d_text$pt_text <- sf::st_as_text(d_text$pt)
+remedies <- list(
+  text_summary = function() {
+    collect(summarize_with_margins(
+      dtplyr::lazy_dt(d_text), n = sum(v), .grouping = rollup(g, pt_text)
+    ))
+  },
+  text_expand = function() {
+    collect(expand_with_margins(
+      dtplyr::lazy_dt(d_text), .grouping = rollup(g, pt_text)
+    ))
+  },
+  text_nest_by = function() {
+    collect(nest_by_with_margins(
+      dtplyr::lazy_dt(d_text), .grouping = rollup(g, pt_text)
+    ))
+  },
+  by_expand = function() {
+    collect(expand_with_margins(
+      dtplyr::lazy_dt(d_text), .by = pt, .grouping = rollup(g)
+    ))
+  },
+  by_nest_by = function() {
+    collect(nest_by_with_margins(
+      dtplyr::lazy_dt(d_text), .by = pt, .grouping = rollup(g)
+    ))
+  },
+  grouped_expand = function() {
+    collect(expand_with_margins(
+      group_by(dtplyr::lazy_dt(d_text), pt), .grouping = rollup(g)
+    ))
+  },
+  by_summary_class = function() {
+    condition_class(collect(summarize_with_margins(
+      dtplyr::lazy_dt(d_text), n = sum(v), .by = pt, .grouping = rollup(g)
+    )))
+  }
+)
+names(remedies) <- paste("remedy", names(remedies), sep = "|")
+probes <- c(probes, remedies)
