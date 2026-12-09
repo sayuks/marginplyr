@@ -1140,11 +1140,6 @@ name_rewritten_summary_dots <- function(original, resolved,
     arg_names[[i]] <- dplyr_auto_name(expr)
     assigned_names[[i]] <- arg_names[[i]]
   }
-  for (i in if (defer_local) seq_along(resolved)) {
-    resolved[[i]] <- name_rewritten_frame_arguments(
-      original[[i]], resolved[[i]], i
-    )
-  }
   list(
     dots = stats::setNames(resolved, arg_names),
     assigned_names = assigned_names
@@ -1152,16 +1147,17 @@ name_rewritten_summary_dots <- function(original, resolved,
 }
 
 # The dot `resolved` with each unnamed argument of its frame constructor that a
-# rewrite changed wrapped in `named_frame_argument()`, so the column it
-# contributes is named from `original`'s spelling as the constructor names an
+# rewrite changed named from `original`'s spelling, as the constructor names an
 # argument it receives (#1972). `resolved` is returned as it came for a dot
-# that is no recognized frame constructor, and for an argument it leaves alone:
+# that is no recognized frame constructor or has another number of arguments
+# than `original`, and for an argument it leaves alone:
 # a named one, an injected one, a spliced one, one reading `pick()`, which
 # dplyr expands itself and names after the expansion, and one no rewrite
-# reached. Whether the value is a frame is known only when it is evaluated, so
-# the wrapper passes a frame through for the constructor to unpack (ADR 0028).
+# reached. A `data.frame()` call is handed to `labelled_frame_call()`. Any
+# other constructor's argument is wrapped in `named_frame_argument()`, since
+# whether its value is a frame is known only when it is evaluated (ADR 0028).
 # The caller is the local branch (#1972), and holds the position of `resolved`
-# among the dots, `original`'s own dot at that position.
+# among the dots and `original`, the caller's dot it came from.
 name_rewritten_frame_arguments <- function(original, resolved, position) {
   expr <- rlang::quo_get_expr(resolved)
   env <- rlang::quo_get_env(resolved)
@@ -1177,52 +1173,43 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
     return(resolved)
   }
   base_frame <- is_static_spelling_call(expr, "base_frame", "data.frame")
-  # data.frame() names an unnamed argument from its spelling only when
-  # `fix.empty.names` is true, so a literal FALSE leaves nothing to rename. Any
-  # other spelling but a literal TRUE is read once per call, by the first
-  # wrapped argument, into `option`, which the later ones and the call read.
-  fix <- if (base_frame && "fix.empty.names" %in% names(args)) {
-    args[["fix.empty.names"]]
-  }
-  if (isFALSE(fix)) {
-    return(resolved)
-  }
-  option <- if (!is.null(fix) && !isTRUE(fix)) new.env(parent = emptyenv())
+  labels <- rep(NA_character_, length(args))
   arg_names <- rlang::names2(args)
-  changed <- FALSE
   for (j in which(!nzchar(arg_names))) {
     if (rlang::is_missing(original_args[[j]]) ||
           rlang::is_quosure(original_args[[j]]) ||
-          rlang::is_call(original_args[[j]], c(":=", "!!!", "!!"))) {
+          rlang::is_call(original_args[[j]], c(":=", "!!!", "!!")) ||
+          !is_rewritten_frame_argument(original_args[[j]], args[[j]])) {
       next
     }
-    if (!is_rewritten_frame_argument(original_args[[j]], args[[j]])) {
-      next
-    }
-    label <- if (base_frame) {
-      data_frame_label(deparse(original_args[[j]], nlines = 1L)[[1L]])
+    labels[[j]] <- if (base_frame) {
+      deparse(original_args[[j]], nlines = 1L)[[1L]]
     } else {
       expression_label(original_args[[j]])
     }
-    reads <- !is.null(option) && !changed
-    bound <- bind_local_position(
-      expr, env, paste0("..marginplyr_frame_argument_", j, "_"), position,
-      named_frame_argument_head(label, base_frame, option, reads)
-    )
-    env <- bound$env
-    args[[j]] <- rlang::call2(bound$head, args[[j]], !!!if (reads) list(fix))
-    changed <- TRUE
   }
-  if (!changed) {
+  if (base_frame) {
+    # A symbol's name is at most 10000 bytes, and a symbol the call reads would
+    # read the argument instead.
+    labels[nchar(labels, "bytes") > 10000L | labels %in% all.names(expr)] <-
+      NA_character_
+  }
+  if (all(is.na(labels))) {
     return(resolved)
   }
-  if (!is.null(option)) {
+  if (base_frame) {
     bound <- bind_local_position(
-      expr, env, "..marginplyr_frame_option_", position,
-      function() option$value
+      expr, env, "..marginplyr_frame_", position, labelled_frame_call(labels)
+    )
+    return(rlang::new_quosure(rlang::call2(bound$head, expr), env = bound$env))
+  }
+  for (j in which(!is.na(labels))) {
+    bound <- bind_local_position(
+      expr, env, paste0("..marginplyr_frame_argument_", j, "_"), position,
+      named_frame_argument_head(labels[[j]])
     )
     env <- bound$env
-    args[["fix.empty.names"]] <- rlang::call2(bound$head)
+    args[[j]] <- rlang::call2(bound$head, args[[j]])
   }
   rlang::new_quosure(rebuild_static_call(expr, args), env = env)
 }
@@ -1244,112 +1231,56 @@ is_rewritten_frame_argument <- function(original, resolved) {
   }, first = TRUE))
 }
 
-# The head `name_rewritten_frame_arguments()` binds for one argument. `label`
-# is forced here because the caller reads it in a loop. `option` is NULL when
-# `fix.empty.names` is absent or a literal TRUE, and otherwise the environment
-# its value is kept in. Under `reads` the head is the call's first wrapped
-# argument and receives the option to store; otherwise it reads the stored
-# value. The parenthesised call keeps R from blaming this function for a
-# condition the argument or the option raises.
-named_frame_argument_head <- function(label, base_frame, option, reads) {
-  force(label)
-  force(base_frame)
-  if (is.null(option)) {
-    return(function(value) {
-      (named_frame_argument)(value, label, base_frame, TRUE)
-    })
+# The head evaluating the `data.frame()` call it is given in place of that
+# call, with each argument `labels` holds a label for respelled as that label's
+# symbol. The call holds one argument per element of `labels`, `NA` where the
+# argument keeps its spelling. Each symbol is bound, in a child of the
+# environment the call is evaluated from, to a promise of the argument there,
+# and a label two arguments share is bound again to the next one's promise when
+# the previous one is forced, which data.frame() does in argument order.
+# data.frame() itself then evaluates, converts and names every argument, and it
+# names an unnamed one-column argument by deparsing what it receives, which for
+# a symbol is the label.
+labelled_frame_call <- function(labels) {
+  force(labels)
+  function(frame) {
+    frame <- substitute(frame)
+    caller <- parent.frame()
+    scope <- new.env(parent = caller)
+    args <- static_call_args(frame)
+    at <- which(!is.na(labels))
+    bind <- function(label, parts) {
+      if (length(parts) > 0L) {
+        code <- call("{", as.call(list(bind, label, parts[-1L])), parts[[1L]])
+        do.call(delayedAssign, list(label, code, caller, scope))
+      }
+    }
+    for (label in unique(labels[at])) {
+      bind(label, args[at[labels[at] == label]])
+    }
+    args[at] <- lapply(labels[at], as.name)
+    eval(rebuild_static_call(frame, args), scope)
   }
-  if (reads) {
-    return(function(value, fix) {
-      (named_frame_argument)(value, label, base_frame, fix, option)
-    })
-  }
-  function(value) (named_frame_argument)(value, label, base_frame, option$value)
 }
 
-# A frame constructor's argument value as the constructor receives it. The
-# value is forced first and then `fix`, which is stored in `option` when one is
-# given, as data.frame() forces its arguments before `fix.empty.names`. A frame
-# passes unchanged, for the constructor to unpack. Under `base_frame`, a value
-# `data_frame_names_from_spelling()` accepts is held under `label` in a list
-# when `fix` is true as data.frame() tests it, and any other value passes
-# unchanged; otherwise a plain vector is a one-column frame named `label`,
-# which the constructor unpacks into that column. Any other value is the
-# constructor's to refuse or name.
-named_frame_argument <- function(value, label, base_frame, fix, option = NULL) {
-  passed <- is.null(value) || is.data.frame(value)
-  if (!is.null(option)) {
-    option$value <- fix
-  }
-  if (passed) {
-    return(value)
-  }
-  if (base_frame) {
-    fixed <- tryCatch(fix && TRUE, error = function(cnd) FALSE)
-    if (!isTRUE(fixed) || !data_frame_names_from_spelling(value)) {
-      return(value)
-    }
-    # A list, so data.frame() applies its own stringsAsFactors to it.
-    return(rlang::set_names(list(value), label))
-  }
-  if (!vctrs::obj_is_vector(value)) {
+# The head `name_rewritten_frame_arguments()` binds for one argument of a
+# constructor other than `data.frame()`, with `label` the argument's spelling.
+named_frame_argument_head <- function(label) {
+  force(label)
+  function(value) (named_frame_argument)(value, label)
+}
+
+# A frame constructor's argument value as the constructor receives it. A frame
+# passes unchanged, for the constructor to unpack; a plain vector is a
+# one-column frame named `label`, which the constructor unpacks into that
+# column. Any other value is the constructor's to refuse or name.
+named_frame_argument <- function(value, label) {
+  if (is.null(value) || is.data.frame(value) || !vctrs::obj_is_vector(value)) {
     return(value)
   }
   vctrs::new_data_frame(
     rlang::set_names(list(value), label), n = vctrs::vec_size(value)
   )
-}
-
-data_frame_label <- function(label) {
-  if (startsWith(label, "I(") && endsWith(label, ")")) {
-    label <- substr(label, 3L, nchar(label, "c") - 1L)
-  }
-  label
-}
-
-# Whether data.frame() names `value`'s column from the argument's spelling,
-# which it does when `as.data.frame(value, optional = TRUE)` is one column
-# without names. This is decided from the `as.data.frame()` method dispatch
-# selects, without calling it, since it is an execution entry point in ADR
-# 0020's catalogue. A method from outside base is taken to give one unnamed
-# column; one that gives several columns makes data.frame() prefix them with
-# `label`.
-data_frame_names_from_spelling <- function(value) {
-  base <- asNamespace("base")
-  for (class in c(.class2(value), "default")) {
-    method <- utils::getS3method(
-      "as.data.frame", class, optional = TRUE, envir = base
-    )
-    if (!is.null(method)) {
-      break
-    }
-  }
-  own <- get0(paste0("as.data.frame.", class), envir = base, inherits = FALSE)
-  if (!identical(method, own)) {
-    return(TRUE)
-  }
-  one_column <- c(
-    "AsIs", "Date", "POSIXct", "POSIXlt", "character", "complex", "difftime",
-    "factor", "integer", "logical", "model.matrix", "noquote", "numeric",
-    "numeric_version", "ordered", "raw", "vector"
-  )
-  if (class %in% one_column) {
-    return(TRUE)
-  }
-  if (class == "default") {
-    return(is.atomic(value))
-  }
-  if (!class %in% c("array", "matrix", "ts")) {
-    return(FALSE)
-  }
-  dims <- dim(value)
-  if (length(dims) <= 1L) {
-    return(TRUE)
-  }
-  if (length(dims) == 2L) {
-    return(dims[[2L]] == 1L && is.null(colnames(value)))
-  }
-  prod(dims[-1L]) == 1L && is.null(dimnames(value))
 }
 
 # Whether an evaluated part of a summary contains an ordinary selection helper.
@@ -1706,6 +1637,14 @@ plan_summary_expressions <- function(dots,
     forbidden_names = if (defer_local) selection_state else character(),
     selection_proxy = selection_proxy
   )
+  # After share planning, which recognizes a frame constructor by its call's
+  # head, and a respelled `data.frame()` call has another.
+  for (i in if (defer_local) seq_along(summary_plan$dots)) {
+    summary_plan$dots[[i]] <- name_rewritten_frame_arguments(
+      original_dots[[summary_plan$origin_positions[[i]]]],
+      summary_plan$dots[[i]], i
+    )
+  }
   if (length(summary_plan$cardinality) > 0L) {
     summary_plan$dots <- wrap_share_sources(
       summary_plan$dots,

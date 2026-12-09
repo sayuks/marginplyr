@@ -283,28 +283,143 @@ test_that("a value of a class outside base is named as dplyr names it", {
     quote(data.frame(
       structure(sum(dplyr::c_across(v)), class = c("other", "Date"))
     )),
-    quote(data.frame(vctrs::new_vctr(sum(dplyr::c_across(v)))))
+    quote(data.frame(vctrs::new_vctr(sum(dplyr::c_across(v))))),
+    # stats' `as.data.frame()` method gives two named columns.
+    quote(data.frame(ftable(table(sum(dplyr::c_across(v))))))
   )) {
-    names <- rlang::inject(frame_inner_names(frame_inner_data(), !!summary))
+    for (name in c("", "out")) {
+      names <- rlang::inject(
+        frame_inner_names(frame_inner_data(), !!summary, name)
+      )
+      expect_identical(names$margins, names$native)
+    }
+  }
+})
+
+test_that("arguments sharing a spelling are each evaluated and named", {
+  evaluations <- 0L
+  count <- function(value) {
+    evaluations <<- evaluations + 1L
+    evaluations
+  }
+  summary <- quote(data.frame(
+    count(sum(dplyr::c_across(v))), count(sum(dplyr::c_across(v))),
+    count(sum(dplyr::c_across(v)))
+  ))
+  margins <- rlang::inject(summarize_with_margins(
+    frame_inner_data(), out = !!summary, .by = g, .grouping = grouping_set(h)
+  ))
+  native <- rlang::inject(dplyr::summarise(
+    frame_inner_data(), out = !!summary, .by = c(g, h)
+  ))
+  expect_identical(names(margins$out), names(native$out))
+  expect_identical(margins$out[[2L]] - margins$out[[1L]], rep(1L, 4L))
+  expect_identical(margins$out[[3L]] - margins$out[[2L]], rep(1L, 4L))
+})
+
+test_that("a frame-valued argument beside a rewritten one keeps its names", {
+  summary <- rlang::call2(
+    quote(data.frame), quote(data.frame(a = 1)), quote(sum(dplyr::c_across(v))),
+    fix.empty.names = as.name("T")
+  )
+  for (name in c("", "out")) {
+    names <- rlang::inject(
+      frame_inner_names(frame_inner_data(), !!summary, name)
+    )
     expect_identical(names$margins, names$native)
   }
 })
 
-test_that("a condition under a non-literal fix.empty.names names no helper", {
+test_that("an argument and fix.empty.names are evaluated in dplyr's order", {
+  order <- character()
+  note <- function(label, value) {
+    order <<- c(order, label)
+    value
+  }
+  run <- function(verb) {
+    order <<- character()
+    verb
+    order
+  }
+  summary <- quote(data.frame(
+    note("argument", sum(dplyr::c_across(v))), note("later", 1),
+    fix.empty.names = note("option", TRUE)
+  ))
+  expect_identical(
+    run(rlang::inject(summarize_with_margins(
+      frame_inner_data(), out = !!summary, .by = g,
+      .grouping = grouping_set(h)
+    )))[1:3],
+    run(rlang::inject(dplyr::summarise(
+      frame_inner_data(), out = !!summary, .by = c(g, h)
+    )))[1:3]
+  )
+})
+
+test_that("a condition raised in a data.frame() argument is dplyr's", {
+  caught <- function(code, class) rlang::catch_cnd(code, class)
   for (summary in list(
+    quote(data.frame(sum(dplyr::c_across(v)) + stop("boom"))),
     rlang::call2(
       quote(data.frame), quote(sum(dplyr::c_across(v)) + stop("boom")),
       fix.empty.names = as.name("T")
     ),
-    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = stop("boom")))
+    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = stop("boom"))),
+    # Both stop, and dplyr evaluates the later argument first.
+    quote(data.frame(
+      sum(dplyr::c_across(v)), stop("argument"),
+      fix.empty.names = stop("option")
+    ))
   )) {
-    margins <- rlang::catch_cnd(rlang::inject(summarize_with_margins(
+    margins <- caught(rlang::inject(summarize_with_margins(
       frame_inner_data(), out = !!summary, .by = g,
       .grouping = grouping_set(h)
     )), "error")
-    expect_match(
-      rlang::cnd_message(margins), "Caused by error:\n! boom", fixed = TRUE
-    )
+    native <- caught(rlang::inject(dplyr::summarise(
+      frame_inner_data(), out = !!summary, .by = c(g, h)
+    )), "error")
+    expect_identical(conditionMessage(margins), conditionMessage(native))
+    expect_identical(rlang::cnd_message(margins), rlang::cnd_message(native))
+  }
+  # dplyr names its own verb in the warning's first line, so the cause is what
+  # is compared.
+  cause <- function(cnd) {
+    sub("^.*?\nCaused by", "Caused by", rlang::cnd_message(cnd))
+  }
+  summary <- quote(data.frame(sum(dplyr::c_across(v)) + {
+    warning("boom")
+    0
+  }))
+  margins <- caught(rlang::inject(summarize_with_margins(
+    frame_inner_data(), out = !!summary, .by = g, .grouping = grouping_set(h)
+  )), "warning")
+  native <- caught(rlang::inject(dplyr::summarise(
+    frame_inner_data(), out = !!summary, .by = c(g, h)
+  )), "warning")
+  expect_identical(cause(margins), cause(native))
+})
+
+test_that("an argument whose spelling cannot be a symbol keeps its value", {
+  long <- strrep("x", 10001L)
+  for (summary in list(
+    # The label is the first line of the spelling, where the string sits.
+    rlang::call2(quote(data.frame), rlang::call2(
+      quote(nchar),
+      rlang::call2(quote(paste0), long, quote(sum(dplyr::c_across(v))))
+    )),
+    quote(data.frame(
+      sum(dplyr::c_across(v)), sum(`sum(dplyr::c_across(v))`)
+    ))
+  )) {
+    data <- frame_inner_data()
+    data[["sum(dplyr::c_across(v))"]] <- -data$v
+    margins <- dplyr::arrange(rlang::inject(summarize_with_margins(
+      data, out = !!summary, .by = g, .grouping = grouping_set(h)
+    )), g, h)
+    native <- dplyr::arrange(rlang::inject(dplyr::summarise(
+      data, out = !!summary, .by = c(g, h)
+    )), g, h)
+    expect_identical(unname(as.list(margins$out)), unname(as.list(native$out)))
   }
 })
 
@@ -326,4 +441,12 @@ test_that("an arrow input is left to arrow's own frame handling", {
     .grouping = grouping_set(h)
   )
   expect_identical(names(result), c("h", "tibble::tibble(0L)"))
+})
+
+test_that("a call with another argument count than the caller's is kept", {
+  original <- rlang::quo(data.frame(sum(dplyr::c_across(v))))
+  resolved <- rlang::quo(data.frame(sum(v), 1))
+  expect_identical(
+    name_rewritten_frame_arguments(original, resolved, 1L), resolved
+  )
 })
