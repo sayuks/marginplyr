@@ -184,8 +184,6 @@ local({
   }
 })
 
-# Lazy inputs, one grouped and one ungrouped shape, and the `mutate()` and
-# local rewrites.
 lazy <- list(
   dtplyr = function() dtplyr::lazy_dt(d),
   duckdb = function() {
