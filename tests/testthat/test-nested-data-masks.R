@@ -499,6 +499,67 @@ test_that("filter_out() and nest_by() own them on a dtplyr input (#1819)", {
   ))), 3L)
 })
 
+# dtplyr translates a `pick()` it can see, so a nested verb whose input is the
+# enclosing summary's own `pick()` needs no shield there (#1974). The control is
+# dtplyr's own `summarise()` at each grain, not a literal.
+test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
+  skip_if_suggest_absent("dtplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  exprs <- list(
+    filter = rlang::quo(nrow(dplyr::filter(pick(v), v > 1))),
+    pipe = rlang::quo(nrow(pick(v) %>% dplyr::filter(v > 1))),
+    mutate = rlang::quo(nrow(dplyr::mutate(pick(v), w = v + 1))),
+    arrange = rlang::quo(nrow(dplyr::arrange(pick(v), v)))
+  )
+  for (name in names(exprs)) {
+    expr <- exprs[[name]]
+    by_g <- dplyr::collect(dplyr::summarise(input, s = !!expr, .by = g))
+    total <- dplyr::collect(dplyr::summarise(input, s = !!expr))$s
+    for (grouping in list(rollup(g), cube(g))) {
+      actual <- dplyr::collect(summarize_with_margins(
+        input, s = !!expr, .grouping = grouping, .sort = "last"
+      ))
+      grain <- actual[actual$g != "Total", ]
+      expect_identical(
+        grain$s[order(grain$g)], by_g$s[order(by_g$g)],
+        label = paste(name, "per group")
+      )
+      expect_identical(
+        actual$s[actual$g == "Total"], total,
+        label = paste(name, "total")
+      )
+    }
+    one_set <- dplyr::collect(summarize_with_margins(
+      input, s = !!expr, .grouping = grouping_set(g)
+    ))
+    expect_identical(
+      one_set$s[order(one_set$g)], by_g$s[order(by_g$g)],
+      label = paste(name, "one set")
+    )
+  }
+})
+
+# The shield stays where the input is not the enclosing `pick()`, so these
+# return what the eager input returns, as they did before #1974.
+test_that("a nested verb not over the enclosing pick() keeps the shield (#1974)", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  for (expr in list(
+    rlang::quo(nrow(dplyr::filter(nested_g, dplyr::pick(aa)[[1L]] > 1L))),
+    rlang::quo(nrow(dplyr::filter(data.frame(x = v), x > 1)))
+  )) {
+    expect_identical(
+      dplyr::collect(summarize_with_margins(
+        dtplyr::lazy_dt(data), s = !!expr, .grouping = rollup(g)
+      )),
+      tibble::as_tibble(
+        summarize_with_margins(data, s = !!expr, .grouping = rollup(g))
+      )
+    )
+  }
+})
+
 test_that("Grouping helpers inside filter_out() are refused as in filter()", {
   input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   nested_g <- nested_verb_frame()
