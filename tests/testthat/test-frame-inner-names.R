@@ -1,0 +1,146 @@
+# An unnamed argument of a frame constructor in a summary is named from the
+# caller's spelling when marginplyr rewrote it, as dplyr names it (#1972).
+
+frame_inner_data <- function() {
+  data.frame(
+    g = c(1, 1, 1, 2, 2, 2), h = c("a", "a", "b", "b", "b", "a"),
+    v = 1:6, w = c(2, 1, 4, 3, 6, 7)
+  )
+}
+
+frame_inner_inputs <- function() {
+  data <- frame_inner_data()
+  inputs <- list(
+    data.frame = data,
+    tibble = tibble::as_tibble(data),
+    grouped = dplyr::group_by(data, g)
+  )
+  if (suggest_available("data.table")) {
+    inputs$data.table <- data.table::as.data.table(data)
+  }
+  inputs
+}
+
+# Names of the margin result against dplyr's at the grain the margin result
+# holds `.by` and the one grouping set.
+frame_inner_names <- function(data, summary, name = "") {
+  summary <- rlang::set_names(list(rlang::enexpr(summary)), name)
+  by <- if (dplyr::is_grouped_df(data)) NULL else rlang::expr(g)
+  margins <- rlang::inject(summarize_with_margins(
+    data, !!!summary, .by = !!by, .grouping = grouping_set(h)
+  ))
+  native <- rlang::inject(dplyr::summarise(
+    dplyr::ungroup(data), !!!summary, .by = c(g, h)
+  ))
+  list(margins = names(margins), native = names(native), result = margins)
+}
+
+test_that("a rewritten unnamed tibble() argument is named as dplyr names it", {
+  for (data in frame_inner_inputs()) {
+    for (summary in list(
+      quote(tibble::tibble(sum(dplyr::c_across(c(v, w))))),
+      quote(tibble::tibble(any(dplyr::if_any(c(v, w), ~ .x > 3)))),
+      quote(tibble::tibble(any(dplyr::if_all(c(v, w), ~ .x > 3)))),
+      quote(tibble::tibble(ncol(dplyr::across(v, sum)))),
+      quote(tibble::tibble(sum(dplyr::c_across(v)), sum(dplyr::c_across(w)))),
+      quote(dplyr::tibble(sum(dplyr::c_across(c(v, w)))))
+    )) {
+      for (name in c("", "out")) {
+        names <- rlang::inject(frame_inner_names(data, !!summary, name))
+        expect_identical(names$margins, names$native)
+      }
+    }
+  }
+})
+
+test_that("a rewritten unnamed data.frame() argument is named as dplyr names it", {
+  for (data in frame_inner_inputs()) {
+    names <- frame_inner_names(
+      data, data.frame(sum(dplyr::c_across(c(v, w))))
+    )
+    expect_identical(names$margins, names$native)
+    names <- frame_inner_names(
+      data, data.frame(sum(dplyr::c_across(c(v, w))), check.names = FALSE)
+    )
+    expect_identical(names$margins, names$native)
+  }
+})
+
+test_that("two rewritten arguments stay apart and a later summary reads one", {
+  result <- summarize_with_margins(
+    frame_inner_data(),
+    tibble::tibble(sum(dplyr::c_across(v)), sum(dplyr::c_across(w))),
+    twice = `sum(dplyr::c_across(v))` * 2,
+    .by = g, .grouping = grouping_set(h)
+  )
+  expect_identical(
+    names(result),
+    c("g", "h", "sum(dplyr::c_across(v))", "sum(dplyr::c_across(w))", "twice")
+  )
+  expect_identical(result$twice, 2 * result[["sum(dplyr::c_across(v))"]])
+})
+
+test_that("a Grouping helper argument is named after the caller's spelling", {
+  result <- summarize_with_margins(
+    frame_inner_data(), tibble::tibble(grouping_bit(h)),
+    .grouping = rollup(h)
+  )
+  expect_identical(names(result), c("h", "grouping_bit(h)"))
+  expect_identical(result[["grouping_bit(h)"]], c(0L, 0L, 1L))
+  result <- summarize_with_margins(
+    frame_inner_data(), tibble::tibble(s = sum(v), grouping_id(h)),
+    .grouping = rollup(h)
+  )
+  expect_identical(names(result), c("h", "s", "grouping_id(h)"))
+  expect_identical(result[["grouping_id(h)"]], c(0L, 0L, 1L))
+})
+
+test_that("pick() and a frame-valued argument keep their names", {
+  frame <- function(columns) {
+    data.frame(lo = min(columns[[1L]]), hi = max(columns[[1L]]))
+  }
+  run <- function(summary) {
+    rlang::inject(summarize_with_margins(
+      frame_inner_data(), !!summary, .by = g, .grouping = grouping_set(h)
+    ))
+  }
+  native <- dplyr::summarise(
+    frame_inner_data(), tibble::tibble(nrow(dplyr::pick(v, w))), .by = c(g, h)
+  )
+  expect_identical(
+    names(run(quote(tibble::tibble(nrow(dplyr::pick(v, w)))))),
+    names(native)
+  )
+  expect_identical(
+    names(run(quote(tibble::tibble(frame(dplyr::pick(v)))))),
+    c("g", "h", "lo", "hi")
+  )
+  expect_identical(
+    names(run(quote(tibble::tibble(frame(dplyr::c_across(v)))))),
+    c("g", "h", "lo", "hi")
+  )
+})
+
+test_that("a named argument reads the values of an unnamed rewritten one", {
+  result <- summarize_with_margins(
+    frame_inner_data(),
+    tibble::tibble(sum(dplyr::c_across(c(v, w)))),
+    twice = `sum(dplyr::c_across(c(v, w)))` * 2,
+    .by = g, .grouping = grouping_set(h)
+  )
+  expect_identical(result[["sum(dplyr::c_across(c(v, w)))"]], c(6, 7, 18, 13))
+  expect_identical(result$twice, c(12, 14, 36, 26))
+})
+
+test_that("a condition the wrapped argument raises is dplyr's own", {
+  summary <- quote(tibble::tibble(sum(dplyr::c_across(nope))))
+  margins <- rlang::catch_cnd(rlang::inject(summarize_with_margins(
+    frame_inner_data(), !!summary, .by = g, .grouping = grouping_set(h)
+  )), "error")
+  native <- rlang::catch_cnd(rlang::inject(dplyr::summarise(
+    frame_inner_data(), !!summary, .by = c(g, h)
+  )), "error")
+  expect_identical(
+    conditionMessage(margins$parent), conditionMessage(native$parent)
+  )
+})

@@ -103,7 +103,7 @@ static_spelling_rules <- function() {
     },
     tibble_frame = function() {
       list(
-        namespaces = "tibble",
+        namespaces = c("tibble", "dplyr"),
         contextual = FALSE,
         names = c("tibble", "data_frame")
       )
