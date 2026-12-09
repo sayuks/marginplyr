@@ -1265,6 +1265,8 @@ test_that("expand() and complete() refuse a selection argument (#1967)", {
     quote(tidyr::expand(
       nested_g, k = if_any(where(is.character), ~ .x == "x")
     )),
+    # A call that writes no input searches every argument.
+    quote(tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
     quote(complete(nested_g, k = if_any(where(is.character), ~ .x == "x")))
   )) {
     expect_selection_refused(input, call("nrow", expr), "if_any")
