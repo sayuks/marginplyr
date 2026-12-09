@@ -473,20 +473,40 @@ assert_reusable_margin_input <- function(x) {
 # `as.list()` of a quosure yields the expression it carries, so a walk reaches
 # that expression as a part and analyses it there, where the operands are its
 # own.
+#
+# A call `has_plain_symbol_head()` accepts is answered here, with what
+# `rlang::call_name()` and `rlang::call_ns()` answer for it: the head's string
+# unless the head is the symbol `::` or `:::`, and no namespace. rlang's two
+# readers validate their argument at R level before reading it.
 static_call_name <- function(expr) {
   named <- nameable_call(expr)
   if (is.null(named)) {
     return(NULL)
+  }
+  if (has_plain_symbol_head(named)) {
+    if (identical(named[[1L]], quote(`::`)) ||
+          identical(named[[1L]], quote(`:::`))) {
+      return(NULL)
+    }
+    return(rlang::as_string(named[[1L]]))
   }
   rlang::call_name(named)
 }
 
 static_call_ns <- function(expr) {
   named <- nameable_call(expr)
-  if (is.null(named)) {
+  if (is.null(named) || has_plain_symbol_head(named)) {
     return(NULL)
   }
   rlang::call_ns(named)
+}
+
+# `named` is what `nameable_call()` answered, and not `NULL`. A call headed by
+# `~`, which `nameable_call()` hands back for `(`~`)(x)`, and a call carrying a
+# class, whose `[[` may be a method, are left to rlang.
+has_plain_symbol_head <- function(named) {
+  !is.object(named) && is.symbol(named[[1L]]) &&
+    !identical(named[[1L]], quote(`~`))
 }
 
 # Whether `rlang::call_name()` and `rlang::call_ns()` may be asked about this
@@ -495,25 +515,34 @@ static_call_ns <- function(expr) {
 # it, which every site is already written to handle since #100 made the name
 # read NULL-safe.
 is_nameable_call <- function(expr) {
-  rlang::is_call(expr) && !rlang::is_call(expr, "~")
+  is.call(expr) && !rlang::is_call(expr, "~")
 }
 
-# The node those two read a name from: this call with its redundant parentheses
+# The node a name is read from: this call with its redundant parentheses
 # removed, and `NULL` where there is no name to read. Where the parentheses were
-# around the head, the node is rebuilt without them, because that is the only
-# way to ask rlang about a head it would otherwise refuse to read -- and the
-# rebuilt node is used for naming alone, never handed back to a rewrite, so the
-# head a walk puts back is still the head the caller wrote.
+# around the head, the node is rebuilt without them. The rebuilt node is used
+# for naming alone, never handed back to a rewrite, so the head a walk puts
+# back is still the head the caller wrote.
 #
 # The shape test comes before anything is bound to a local, which is the rule
 # `static_call_args()` states, applied to the two readers every walk asks first.
 # `expr` here is a call part like any other, so it can be R's empty argument,
-# and `rlang::is_call()` answers that as the `FALSE` it always did while
+# and `is.call()` answers that as `FALSE` while
 # `expr <- ...` would bind the missing marker and raise `missingArgError` on the
 # next read of it (#168, #174).
+#
+# A call `is_nameable_call()` accepts whose head is a symbol other than `(`
+# has no parentheses for the readers below to remove, around itself or around
+# its head, and is its own answer. That is nearly every node a walk asks about.
+# A call carrying a class and a constructed call whose head is R's empty
+# argument are left to the readers below.
 nameable_call <- function(expr) {
   if (!is_nameable_call(expr)) {
     return(NULL)
+  }
+  if (!is.object(expr) && is.symbol(expr[[1L]]) &&
+        !identical(expr[[1L]], quote(`(`)) && !rlang::is_missing(expr[[1L]])) {
+    return(expr)
   }
   unwrapped <- unparenthesized_call(expr)
   head <- static_call_head(unwrapped)
@@ -594,7 +623,7 @@ unparenthesized_call <- function(expr) {
 # The optional filter uses the namespace matching rules of `rlang::is_call()`.
 # An empty string matches only an unqualified pair.
 is_redundant_parens <- function(expr, ns = NULL) {
-  rlang::is_call(expr, "(", ns = ns) && length(expr) == 2L
+  is.call(expr) && rlang::is_call(expr, "(", ns = ns) && length(expr) == 2L
 }
 
 # Whether unwrapping answers a different node, which is what a reader that
