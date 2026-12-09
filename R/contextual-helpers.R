@@ -125,8 +125,11 @@ static_spelling_rules <- function() {
       )
     },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
-    # selects, each with its input formal. `test-nested-data-masks.R` holds
-    # this list against a written set.
+    # selects, each with its input formal. `test-nested-data-masks.R` holds this
+    # list and `tidyr_mask`: against written sets in "the nested-verb registry
+    # names every data-mask verb", and against both packages' exports in "each
+    # table function dplyr and tidyr export is classified". "each export dplyr
+    # documents as masking is registered" holds this one against its help pages.
     dplyr_mask = function() {
       scoped <- c(
         "mutate", "transmute", "summarise", "summarize", "filter", "arrange",
@@ -138,7 +141,8 @@ static_spelling_rules <- function() {
           "filter", "filter_out", "arrange", "group_by", "distinct",
           "select", "rename", "rename_with", "relocate", "pull", "slice",
           "slice_head", "slice_tail", "slice_min", "slice_max",
-          "slice_sample", "nest_by", "do"
+          "slice_sample", "nest_by", "do", "group_by_prepare",
+          "distinct_prepare"
         )),
         mask_inputs(".tbl", c(
           "group_nest", "group_split",
@@ -159,12 +163,45 @@ static_spelling_rules <- function() {
       )
     },
     tidyr_mask = function() {
-      inputs <- mask_inputs("data", "uncount")
+      inputs <- mask_inputs("data", c("uncount", "unnest", "unnest_legacy"))
       list(
         namespaces = "tidyr",
         contextual = FALSE,
         inputs = inputs,
         names = names(inputs)
+      )
+    },
+    # tidyr's verbs whose arguments are masked by a value rather than by
+    # their spelling (ADR 0019, *Amendment: independent data-mask ownership*).
+    # Absent from `independent_mask_input()`: none owns an argument.
+    tidyr_class_mask = function() {
+      inputs <- mask_inputs(
+        "data", c("expand", "complete", "expand_", "complete_")
+      )
+      list(
+        namespaces = "tidyr",
+        contextual = FALSE,
+        inputs = inputs,
+        names = names(inputs)
+      )
+    },
+    # dplyr's verbs that pass their dots on to a function, so which mask
+    # evaluates them depends on its value (ADR 0019, *Amendment: independent
+    # data-mask ownership*). `formals` holds each verb's formals before and
+    # after `...`. Absent from `independent_mask_input()`: neither owns an
+    # argument.
+    dplyr_function_dots = function() {
+      formals <- list(
+        with_groups = list(
+          before = c(".data", ".groups", ".f"), after = character(0)
+        ),
+        group_modify = list(before = c(".data", ".f"), after = ".keep")
+      )
+      list(
+        namespaces = "dplyr",
+        contextual = FALSE,
+        formals = formals,
+        names = names(formals)
       )
     },
     margin_mask = function() {
@@ -197,13 +234,7 @@ independent_mask_call_parts <- function(expr) {
   formal <- independent_mask_input(expr)
   if (!is.null(formal)) {
     owned[] <- TRUE
-    arg_names <- argument_names(args)
-    input <- match(formal, arg_names, nomatch = 0L)
-    if (input == 0L) {
-      input <- match(TRUE, nzchar(arg_names) & startsWith(formal, arg_names),
-                     nomatch = 0L)
-    }
-    if (input == 0L) input <- match("", arg_names, nomatch = 0L)
+    input <- input_argument_index(args, formal)
     if (input > 0L) owned[[input]] <- FALSE
   } else if (!is.null(static_spelling_name(expr, "data_pipe")) &&
                length(args) == 2L &&
@@ -213,6 +244,19 @@ independent_mask_call_parts <- function(expr) {
     owned[[2L]] <- TRUE
   }
   owned
+}
+
+# The position in `args` of the argument R matches to an operation's input
+# formal, its first, and `0L` where the call writes none.
+input_argument_index <- function(args, formal) {
+  arg_names <- argument_names(args)
+  input <- match(formal, arg_names, nomatch = 0L)
+  if (input == 0L) {
+    input <- match(TRUE, nzchar(arg_names) & startsWith(formal, arg_names),
+                   nomatch = 0L)
+  }
+  if (input == 0L) input <- match("", arg_names, nomatch = 0L)
+  input
 }
 
 # The input formal of a statically named independent data-mask operation, or

@@ -317,6 +317,179 @@ check_summary_context_helpers <- function(dots) {
   ))
 }
 
+# What a call of each spelling family refuses, where which data mask evaluates
+# some of its arguments depends on a value (ADR 0019, *Amendment: independent
+# data-mask ownership*). `helpers` are the selection helpers refused,
+# `searched(call, family, inserted)` the arguments they are refused in,
+# `inserted` saying a data pipe passes its input as one more positional
+# argument, and `refuse(helpers, verb)` raises the refusal.
+selection_refusal_rules <- function() {
+  list(
+    tidyr_class_mask = list(
+      helpers = c("across", "if_any", "if_all"),
+      searched = non_input_args,
+      refuse = refuse_class_masked_selection
+    ),
+    dplyr_function_dots = list(
+      helpers = c("across", "if_any", "if_all", "c_across"),
+      searched = args_matched_to_dots,
+      refuse = refuse_forwarded_selection
+    )
+  )
+}
+
+# The arguments of a call of `family`, whose entry records its input formal,
+# other than the input.
+non_input_args <- function(call, family, inserted) {
+  args <- static_call_args(call)
+  name <- static_spelling_name(call, family)
+  input <- input_argument_index(
+    c(if (inserted) list(quote(.)), args),
+    static_spelling_rule(family)$inputs[[name]]
+  ) - inserted
+  if (input > 0L) args[-input] else args
+}
+
+refuse_class_masked_selection <- function(helpers, verb) {
+  abort_marginplyr(c(
+    "{.fun summarize_with_margins} does not support:",
+    i = "{.fun {helpers}}.",
+    i = "Written in an argument of {.fun {verb}} other than its input.",
+    i = paste0(
+      "Which data mask evaluates that argument depends on whether the ",
+      "input of {.fun {verb}} is grouped."
+    ),
+    i = paste0(
+      "To select from the input's columns, compute the selection with a ",
+      "dplyr verb such as {.fun dplyr::mutate} in the input argument."
+    ),
+    i = paste0(
+      "To select from the summary's data, bind the selection to a local ",
+      "variable outside the call to {.fun {verb}}."
+    )
+  ))
+}
+
+# The arguments of a call of `family`, whose entry records its formals before
+# and after `...`, that R matches to `...`.
+args_matched_to_dots <- function(call, family, inserted) {
+  verb <- static_spelling_name(call, family)
+  formals <- static_spelling_rule(family)$formals[[verb]]
+  args <- static_call_args(call)
+  arg_names <- argument_names(args)
+  matched <- arg_names %in% c(formals$before, formals$after)
+  free <- setdiff(formals$before, arg_names)
+  # R matches a name given in part only to a formal before `...`.
+  for (index in which(!matched & nzchar(arg_names))) {
+    formal <- free[startsWith(free, arg_names[[index]])]
+    if (length(formal) == 1L) {
+      matched[[index]] <- TRUE
+      free <- setdiff(free, formal)
+    }
+  }
+  positional <- which(!nzchar(arg_names))
+  slots <- max(length(free) - inserted, 0L)
+  matched[utils::head(positional, slots)] <- TRUE
+  args[!matched]
+}
+
+refuse_forwarded_selection <- function(helpers, verb) {
+  abort_marginplyr(c(
+    "{.fun summarize_with_margins} does not support:",
+    i = "{.fun {helpers}}.",
+    i = "Written in an argument {.fun {verb}} passes on to {.arg .f}.",
+    i = paste0(
+      "Which data mask evaluates that argument depends on the function ",
+      "given as {.arg .f}."
+    ),
+    i = paste0(
+      "To select from the columns {.arg .f} is given, write the verb call ",
+      "inside the function given as {.arg .f}."
+    ),
+    i = paste0(
+      "To select from the summary's data, bind the selection to a local ",
+      "variable outside the call to {.fun {verb}}."
+    )
+  ))
+}
+
+# Refuses the first call in `dots` that writes a selection helper where
+# `selection_refusal_rules()` refuses it, and returns nothing.
+check_refused_mask_selections <- function(dots) {
+  rules <- selection_refusal_rules()
+  for (dot in dots) {
+    for (found in find_refusing_calls(rlang::quo_get_expr(dot), rules)) {
+      rule <- rules[[found$family]]
+      helpers <- unique(unlist(lapply(
+        found$args, find_selection_helpers, helpers = rule$helpers
+      )))
+      if (length(helpers) > 0L) {
+        rule$refuse(helpers, found$verb)
+      }
+    }
+  }
+  invisible(NULL)
+}
+
+# The right-hand side of `expr` where `expr` is a registered data pipe and that
+# side is a call, and `NULL` otherwise.
+data_piped_call <- function(expr) {
+  if (!is.null(static_spelling_name(expr, "data_pipe")) &&
+        length(static_call_args(expr)) == 2L &&
+        rlang::is_call(static_call_args(expr)[[2L]])) {
+    static_call_args(expr)[[2L]]
+  }
+}
+
+# Every call in `expr` that a rule in `rules` applies to, each as its family,
+# verb name, and the arguments to search. A call a data pipe supplies is read
+# once, as piped.
+find_refusing_calls <- function(expr, rules) {
+  search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    call <- data_piped_call(expr)
+    piped <- !is.null(call)
+    if (!piped) {
+      call <- expr
+    }
+    # A data pipe passes its input as one more positional argument, unless the
+    # call writes `.` as an argument of its own.
+    inserted <- piped &&
+      !any(vapply(static_call_args(call), identical, logical(1), quote(.)))
+    for (family in names(rules)) {
+      verb <- static_spelling_name(call, family)
+      if (!is.null(verb)) {
+        args <- rules[[family]]$searched(call, family, inserted)
+        parts <- searched_call_parts(call)
+        if (piped) {
+          parts <- c(static_call_args(expr)[1L], parts)
+        }
+        return(list(
+          value = list(family = family, verb = verb, args = args),
+          parts = parts
+        ))
+      }
+    }
+    list(parts = searched_call_parts(expr))
+  })
+}
+
+# The selection helpers among `helpers` that `expr` writes in its own mask.
+find_selection_helpers <- function(expr, helpers) {
+  search_language(expr, function(expr, state) {
+    if (!rlang::is_call(expr)) {
+      return(NULL)
+    }
+    name <- static_spelling_name(expr, "selection")
+    list(
+      value = if (isTRUE(name %in% helpers)) name,
+      parts = searched_call_parts(expr)
+    )
+  })
+}
+
 check_summary_group_overwrite <- function(output_names, group_vars) {
   overwritten_groups <- intersect(output_names, unique(group_vars))
   if (length(overwritten_groups) == 0L) {
@@ -1940,6 +2113,15 @@ known_context_constant <- function(expr, lookup) {
   NULL
 }
 
+# The helpers `is_static_name_selection()` reads by their arguments alone: each
+# selects by those and the column names.
+static_name_selection_helpers <- function() {
+  c(
+    "all_of", "any_of", "contains", "ends_with", "everything", "last_col",
+    "matches", "num_range", "starts_with"
+  )
+}
+
 # Recognizes name-only tidyselect syntax on a known schema. Tidyselect owns
 # bare helper bindings; helper arguments must be constant base expressions.
 is_static_name_selection <- function(expr, lookup) {
@@ -1984,9 +2166,7 @@ is_static_name_selection <- function(expr, lookup) {
     }, logical(1))))
   }
   helpers <- intersect(
-    names(tidyselect::vars_select_helpers),
-    c("all_of", "any_of", "contains", "ends_with", "everything", "last_col",
-      "matches", "num_range", "starts_with")
+    names(tidyselect::vars_select_helpers), static_name_selection_helpers()
   )
   if (is.null(name) || !name %in% helpers ||
         (!is.null(namespace) && !namespace %in% c("dplyr", "tidyselect"))) {
@@ -2185,15 +2365,12 @@ find_summary_context_helpers <- function(expr) {
     }
     # A data pipe gives its right-hand call an argument, so an `argless_only`
     # name there is not the argument-less call (ADR 0019).
-    if (!is.null(static_spelling_name(expr, "data_pipe"))) {
-      args <- static_call_args(expr)
-      supplied <- length(args) == 2L && isTRUE(
-        static_spelling_name(args[[2L]], "refused") %in%
-          static_spelling_rule("refused")$argless_only
-      )
-      if (supplied) {
-        return(list(parts = args[1L]))
-      }
+    supplied <- isTRUE(
+      static_spelling_name(data_piped_call(expr), "refused") %in%
+        static_spelling_rule("refused")$argless_only
+    )
+    if (supplied) {
+      return(list(parts = static_call_args(expr)[1L]))
     }
     # The arguments the mask evaluates, and the language the call evaluates. A
     # helper name the caller quoted describes no grouping this call has to

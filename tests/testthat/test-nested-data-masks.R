@@ -569,6 +569,107 @@ test_that("cur_group_id() inside a verb's own mask is dplyr's (#1819)", {
   ))), 2L)
 })
 
+test_that("cur_group_id() inside prepare helpers and unnest is dplyr's", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  nl <- tibble::tibble(g = c("x", "y"), l = list(1:2, 3L))
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::group_by_prepare(
+    nested_g, k = dplyr::cur_group_id()
+  )$data$k)), 3L)
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::distinct_prepare(
+    nested_g, vars = rlang::quos(k = dplyr::cur_group_id()),
+    caller_env = globalenv()
+  )$data$k)), 3L)
+  expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest_legacy(
+    nested_g, k = dplyr::cur_group_id()
+  )$k)), 3L)
+  # `unnest()` warns that its dots belong to the old interface.
+  suppressWarnings(expect_nested_verb_value(input, rlang::quo(sum(
+    tidyr::unnest(nl, l, k = dplyr::cur_group_id())$k
+  )), 3L))
+})
+
+# Each of these passes its caller's arguments to a dplyr verb of its own
+# input, so a selection there reads the nested frame. The magrittr spelling is
+# what the registry is asked to recognise.
+# nolint start: pipe_consistency_linter.
+test_that("prepare helpers and unnest verbs own their selections (#1965)", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  nl <- tibble::tibble(g = c("x", "y"), l = list(1:2, 3L))
+  group_by_prepare <- dplyr::group_by_prepare
+  expect_nested_verb_value(input, rlang::quo(sum(group_by_prepare(
+    nested_g, k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% dplyr::group_by_prepare(
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum(dplyr::distinct_prepare(
+    nested_g,
+    vars = rlang::quos(k = dplyr::if_any(dplyr::everything(), ~ .x == "x")),
+    caller_env = globalenv()
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% dplyr::distinct_prepare(
+      vars = rlang::quos(
+        k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+      ),
+      caller_env = globalenv()
+    )
+  )$data$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest_legacy(
+    nested_g,
+    k = as.integer(dplyr::if_any(dplyr::everything(), ~ .x == "x"))
+  )$k)), 1L)
+  expect_nested_verb_value(input, rlang::quo(sum((
+    nested_g %>% tidyr::unnest_legacy(
+      k = as.integer(dplyr::if_any(dplyr::everything(), ~ .x == "x"))
+    )
+  )$k)), 1L)
+  # `unnest()` warns that its dots belong to the old interface.
+  suppressWarnings({
+    expect_nested_verb_value(input, rlang::quo(sum(tidyr::unnest(
+      nl, l,
+      k = as.integer(dplyr::if_any(
+        tidyselect::where(is.character), ~ .x == "x"
+      ))
+    )$k)), 2L)
+    expect_nested_verb_value(input, rlang::quo(sum((nl %>% tidyr::unnest(
+      l,
+      k = as.integer(dplyr::if_any(
+        tidyselect::where(is.character), ~ .x == "x"
+      ))
+    ))$k)), 2L)
+  })
+})
+# nolint end
+
+# dplyr expands this `pick()` against the outer group, so there is no native
+# value to agree with; the registered verbs read their own frame.
+test_that("a nested unnest_legacy() owns pick() and grouping_id()", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- nested_verb_frame()
+  actual <- summarize_with_margins(
+    input,
+    n = sum(tidyr::unnest_legacy(
+      nested_g, k = nrow(dplyr::pick(dplyr::everything()))
+    )$k),
+    .grouping = rollup(g)
+  )
+  expect_identical(actual$n, c(9L, 9L, 9L))
+  expect_error(
+    summarize_with_margins(
+      input,
+      n = sum(tidyr::unnest_legacy(nested_g, k = grouping_id())$k),
+      .grouping = rollup(g)
+    ),
+    "can only be used inside `summarize_with_margins()`",
+    fixed = TRUE
+  )
+})
+
 test_that("a share source may read a nested frame's own column (#1819)", {
   input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   nested_t <- tibble::tibble(total = c(1, 5, 3))
@@ -585,6 +686,41 @@ test_that("a share source may read a nested frame's own column (#1819)", {
   }
 })
 
+test_that("a share source may unnest a nested column named as an alias", {
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nt <- tibble::tibble(k = c("x", "y"), total = list(1:2, 3L))
+  actual <- summarize_with_margins(
+    input, total = sum(v), x = nrow(tidyr::unnest(nt, cols = total)),
+    p = share_of_total(x), .grouping = rollup(g)
+  )
+  expect_identical(actual$x, c(3L, 3L, 3L))
+  expect_identical(actual$p, c(1, 1, 1))
+})
+
+# A registered bare name with an argument beyond its input is read as that verb,
+# so the argument is R code; writing the whole call in `sql()` keeps it SQL.
+test_that("a bare DuckDB unnest() with an option is read as tidyr's", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(
+    con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)), "facts"
+  )
+  expect_error(summarize_with_margins(
+    source,
+    n = sum(v) + unnest(
+      list_value(list_value(10, 20)), dbplyr::sql("recursive := true")
+    ),
+    .grouping = rollup(g)
+  ))
+  actual <- dplyr::collect(summarize_with_margins(
+    source,
+    n = sum(v) + dbplyr::sql("unnest([[10, 20]], recursive := true)"),
+    .grouping = rollup(g)
+  ))
+  expect_equal(sort(actual$n), c(13, 14, 17, 23, 24, 27))
+})
+
 # `with_groups()` takes the verb as a value, so which mask owns its arguments
 # depends on that value (#1652); its lambda form is the supported spelling.
 test_that("with_groups() keeps ordinary traversal (#1819)", {
@@ -599,8 +735,8 @@ test_that("with_groups() keeps ordinary traversal (#1819)", {
 })
 
 # The written set of verbs that evaluate caller arguments against their own
-# input at the required dplyr version; see `dplyr_mask` in
-# `static_spelling_rules()` for what is left out and why.
+# input at the required dplyr version; see `mask_exclusions()` for what is left
+# out and why.
 test_that("the nested-verb registry names every data-mask verb (#1819)", {
   scoped <- c(
     "mutate", "transmute", "summarise", "summarize", "filter", "arrange",
@@ -610,22 +746,24 @@ test_that("the nested-verb registry names every data-mask verb (#1819)", {
     "add_count", "add_tally", "arrange", "count", "distinct", "do", "filter",
     "filter_out", "group_by", "group_nest", "group_split", "mutate",
     "nest_by", "pull", "reframe", "relocate", "rename", "rename_with",
-    "rowwise", "sample_frac", "sample_n", "select", "slice", "slice_head",
+    "distinct_prepare", "group_by_prepare", "rowwise", "sample_frac",
+    "sample_n", "select", "slice", "slice_head",
     "slice_max", "slice_min", "slice_sample", "slice_tail", "summarise",
     "summarize", "tally", "top_frac", "top_n", "transmute", "ungroup",
     paste0(rep(scoped, each = 3L), c("_all", "_at", "_if"))
   )
   expect_setequal(static_spelling_names("dplyr_mask"), dplyr_verbs)
-  expect_setequal(static_spelling_names("tidyr_mask"), "uncount")
+  tidyr_verbs <- c("uncount", "unnest", "unnest_legacy")
+  expect_setequal(static_spelling_names("tidyr_mask"), tidyr_verbs)
   expect_true(all(dplyr_verbs %in% getNamespaceExports("dplyr")))
-  expect_true("uncount" %in% getNamespaceExports("tidyr"))
+  expect_true(all(tidyr_verbs %in% getNamespaceExports("tidyr")))
   inputs <- c(
     static_spelling_rule("dplyr_mask")$inputs,
     static_spelling_rule("tidyr_mask")$inputs
   )
   owners <- c(
     rlang::set_names(rep("dplyr", length(dplyr_verbs)), dplyr_verbs),
-    uncount = "tidyr"
+    rlang::set_names(rep("tidyr", length(tidyr_verbs)), tidyr_verbs)
   )
   for (verb in names(inputs)) {
     formals <- names(formals(getExportedValue(owners[[verb]], verb)))
@@ -633,23 +771,25 @@ test_that("the nested-verb registry names every data-mask verb (#1819)", {
   }
 })
 
+# The text of each part of a help topic carrying `tag`.
+rd_section <- function(rd, tag) {
+  parts <- Filter(function(part) identical(attr(part, "Rd_tag"), tag), rd)
+  vapply(parts, function(part) paste(unlist(part), collapse = ""),
+         character(1))
+}
+
 # The written set above is this package's reading. dplyr's help pages mark an
 # argument evaluated against the verb's own input as `<data-masking>` or
 # `<tidy-select>`, so a verb the installed dplyr adds shows there first.
 test_that("each export dplyr documents as masking is registered (#1819)", {
-  section <- function(rd, tag) {
-    parts <- Filter(function(part) identical(attr(part, "Rd_tag"), tag), rd)
-    vapply(parts, function(part) paste(unlist(part), collapse = ""),
-           character(1))
-  }
   exports <- getNamespaceExports("dplyr")
   documented <- unlist(lapply(tools::Rd_db("dplyr"), function(rd) {
-    arguments <- paste(section(rd, "\\arguments"), collapse = "")
+    arguments <- paste(rd_section(rd, "\\arguments"), collapse = "")
     if (!grepl("<data-masking>|<tidy-select>", arguments)) return(NULL)
-    usage <- paste(section(rd, "\\usage"), collapse = "")
+    usage <- paste(rd_section(rd, "\\usage"), collapse = "")
     Filter(function(alias) {
       grepl(paste0("(^|[^A-Za-z0-9_.])", alias, "[(]"), usage)
-    }, intersect(section(rd, "\\alias"), exports))
+    }, intersect(rd_section(rd, "\\alias"), exports))
   }), use.names = FALSE)
   # The Contextual selections and the scoped verbs' helpers capture an
   # expression for a verb and own no input; `with_groups()` takes its verb as
@@ -663,6 +803,250 @@ test_that("each export dplyr documents as masking is registered (#1819)", {
     setdiff(documented, helpers),
     intersect(static_spelling_names("dplyr_mask"), documented)
   )
+})
+
+# `tidyr_mask` holds the tidyr verbs that hand a dplyr data-mask verb a
+# data-masking argument their caller wrote (ADR 0019). A tidyr function calling
+# one is such a verb's or is listed here with why not.
+test_that("each tidyr function calling a dplyr mask is classified (#1965)", {
+  ns <- asNamespace("tidyr")
+  masks <- static_spelling_names("dplyr_mask")
+  calls_a_mask <- function(binding) {
+    found <- FALSE
+    visit_calls(body(get(binding, envir = ns)), function(expr) {
+      head <- expr[[1L]]
+      if (is.call(head) && identical(head[[1L]], quote(`::`)) &&
+            identical(head[[2L]], quote(dplyr)) &&
+            as.character(head[[3L]]) %in% masks) {
+        found <<- TRUE
+      }
+    })
+    found
+  }
+  callers <- Filter(calls_a_mask, namespace_functions(ns))
+  verb_of <- function(binding) {
+    for (verb in static_spelling_names("tidyr_mask")) {
+      if (binding == verb || startsWith(binding, paste0(verb, "."))) {
+        return(verb)
+      }
+    }
+    NA_character_
+  }
+  verbs <- vapply(callers, verb_of, character(1))
+  excluded <- c(
+    nest_legacy.tbl_df = "passes only expressions tidyr builds",
+    fill.data.frame = "its one caller argument, `.by`, is tidy-select",
+    expand.grouped_df = "grouped input only; refused (ADR 0019, #1967)",
+    complete.grouped_df = "grouped input only; refused (ADR 0019, #1967)"
+  )
+  expect_setequal(callers[is.na(verbs)], names(excluded))
+  # A walk that stopped seeing calls would pass with nothing to classify, and
+  # a `dplyr::` head is all it reads.
+  expect_setequal(verbs[!is.na(verbs)], static_spelling_names("tidyr_mask"))
+  imported <- getNamespaceImports(ns)
+  imported <- unlist(imported[names(imported) == "dplyr"], use.names = FALSE)
+  # A whole-namespace `import(dplyr)` is recorded as `TRUE`, not as names.
+  expect_type(imported, "character")
+  expect_gt(length(imported), 0L)
+  expect_length(intersect(imported, masks), 0L)
+})
+
+# Fails naming `names`, where there are any.
+expect_no_names <- function(names, problem) {
+  expect(length(names) == 0L, paste0(problem, ": ", toString(names)))
+}
+
+# The functions `package` defines and exports whose first formal is a table
+# argument's name. A re-export's environment is another namespace.
+table_functions <- function(package) {
+  ns <- asNamespace(package)
+  Filter(function(name) {
+    fn <- getExportedValue(package, name)
+    identical(environment(fn), ns) &&
+      any(names(formals(fn))[1L] %in% c(".data", ".tbl", "data", "x", "tbl"))
+  }, getNamespaceExports(package))
+}
+
+# Why each of those is in no mask registry: each class states the reason for
+# the names under it. A name no longer exported may stay.
+mask_exclusions <- function() {
+  list(
+    dplyr = list(
+      "owns no mask: vector function" = c(
+        "between", "cumall", "cumany", "cume_dist", "cummean", "dense_rank",
+        "desc", "first", "lag", "last", "lead", "min_rank", "na_if", "near",
+        "nth", "ntile", "percent_rank", "recode_values", "replace_values",
+        "replace_when", "row_number"
+      ),
+      "owns no mask: two-table verb" = c(
+        "anti_join", "auto_copy", "cross_join", "full_join", "inner_join",
+        "left_join", "nest_join", "right_join", "rows_append", "rows_delete",
+        "rows_insert", "rows_patch", "rows_update", "rows_upsert",
+        "same_src", "semi_join", "symdiff", "union_all"
+      ),
+      # The dots of `group_indices()` and `group_keys()` are defunct.
+      "owns no mask: table verb with no caller-written masked argument" = c(
+        "collapse", "collect", "compute", "explain", "group_indices",
+        "group_keys", "group_trim", "show_query"
+      ),
+      "owns no mask: accessor, constructor, validator or extension generic" = c(
+        "db_desc", "dim_desc", "dplyr_col_modify", "dplyr_reconstruct",
+        "dplyr_row_slice", "group_by_drop_default", "group_data",
+        "group_rows", "group_size", "group_vars", "grouped_df", "groups",
+        "is.grouped_df", "is.src", "is.tbl", "is_grouped_df", "n_groups",
+        "new_grouped_df", "new_rowwise_df", "src_tbls", "tbl_nongroup_vars",
+        "tbl_ptype", "tbl_vars", "validate_grouped_df", "validate_rowwise_df"
+      ),
+      "owns no mask: defunct" = c(
+        "add_count_", "add_tally_", "arrange_", "as.tbl", "count_",
+        "distinct_", "do_", "filter_", "group_by_", "group_indices_",
+        "mutate_", "mutate_each", "mutate_each_", "rename_", "select_",
+        "slice_", "src_local", "summarise_", "summarise_each",
+        "summarise_each_", "summarize_", "summarize_each", "summarize_each_",
+        "tally_", "tbl_df", "transmute_"
+      ),
+      "decided out: takes a function (#1652)" = c("group_map", "group_walk"),
+      "decided out: takes a function (#1652); dots refused (#1984)" = c(
+        "group_modify", "with_groups"
+      )
+    ),
+    tidyr = list(
+      "owns no mask: vector function" = c("extract_numeric", "full_seq"),
+      "owns no mask: table verb with no caller-written masked argument" = c(
+        "pivot_longer_spec", "replace_na"
+      ),
+      "owns no mask: deprecated variant taking strings or formulas" = c(
+        "crossing_", "drop_na_", "extract_", "fill_", "gather_", "nesting_",
+        "separate_", "separate_rows_", "spread_", "unite_"
+      ),
+      "decided out: masks nothing in dplyr (ADR 0019, #1844, #1965)" = c(
+        "build_longer_spec", "build_wider_spec", "chop", "drop_na", "extract",
+        "fill", "gather", "hoist", "nest", "nest_legacy", "pack",
+        "pivot_longer", "pivot_wider", "pivot_wider_spec", "separate",
+        "separate_longer_delim", "separate_longer_position", "separate_rows",
+        "separate_wider_delim", "separate_wider_position",
+        "separate_wider_regex", "spread", "unchop", "unite", "unnest_auto",
+        "unnest_longer", "unnest_wider", "unpack"
+      ),
+      "decided out: class-dependent mask, refused (ADR 0019, #1967)" = c(
+        "complete", "complete_", "expand", "expand_"
+      )
+    )
+  )
+}
+
+test_that("each table function dplyr and tidyr export is classified (#1964)", {
+  exclusions <- mask_exclusions()
+  for (package in names(exclusions)) {
+    registry <- paste0(package, "_mask")
+    registered <- static_spelling_names(registry)
+    excluded <- unlist(exclusions[[package]], use.names = FALSE)
+    found <- table_functions(package)
+    expect_no_names(
+      setdiff(found, c(registered, excluded)),
+      paste0("Neither in `", registry, "` nor excluded from it by class")
+    )
+    expect_no_names(
+      c(intersect(registered, excluded), excluded[duplicated(excluded)]),
+      paste0("Classified twice for `", registry, "`")
+    )
+    expect_no_names(
+      setdiff(registered, found),
+      paste0("In `", registry, "` but not enumerated")
+    )
+  }
+})
+
+# The families `selection` and `refused` are held against two readings of
+# dplyr: the help topics documenting them, and the exports whose body calls
+# one. `group_indices`, which only the second returns, is refused only with no
+# written argument (#1968).
+test_that("each dplyr selection and context function is classified (#1964)", {
+  exports <- getNamespaceExports("dplyr")
+  topics <- c("context", "across", "pick", "c_across", "deprec-context")
+  by_topic <- unlist(lapply(tools::Rd_db("dplyr"), function(rd) {
+    if (any(trimws(rd_section(rd, "\\name")) %in% topics)) {
+      intersect(rd_section(rd, "\\alias"), exports)
+    }
+  }), use.names = FALSE)
+  held <- c(
+    static_spelling_names("selection"), static_spelling_names("refused")
+  )
+  by_body <- Filter(function(name) {
+    fn <- getExportedValue("dplyr", name)
+    found <- FALSE
+    if (is.function(fn)) {
+      visit_calls(body(fn), function(expr) {
+        if (any(static_call_name(expr) %in% held)) found <<- TRUE
+      })
+    }
+    found
+  }, exports)
+  expect_no_names(
+    setdiff(c(
+      "across", "if_any", "if_all", "pick", "c_across", "cur_group",
+      "cur_group_id", "cur_group_rows", "cur_data", "cur_data_all"
+    ), by_topic),
+    "The help topics no longer return"
+  )
+  expect_no_names(
+    setdiff(c("if_any", "if_all"), by_body),
+    "The body walk no longer returns"
+  )
+  # What a summary may call freely, and why.
+  free <- c(
+    n = "counts the rows of the group a Grouping set forms",
+    cur_column = "names the column `across()` is on, whatever the Grouping set"
+  )
+  classified <- c(held, names(free))
+  found <- union(by_topic, by_body)
+  expect_no_names(
+    setdiff(found, classified),
+    "Neither `selection`, `refused` nor free for a summary to call"
+  )
+  expect_no_names(classified[duplicated(classified)], "Classified twice")
+  expect_no_names(setdiff(held, found), "Held but not enumerated")
+  expect_true(
+    "group_indices" %in% static_spelling_rule("refused")$argless_only
+  )
+})
+
+# Both lists prove that a selection depends on column names alone, so a helper
+# listed in either without that property gives a wrong proof.
+test_that("each tidyselect helper is classified for name-only lists (#1964)", {
+  helpers <- names(tidyselect::vars_select_helpers)
+  lists <- list(
+    selection_leaf_helpers = list(
+      listed = selection_leaf_helpers(),
+      own_branch = character(0),
+      not_name_only = "where"
+    ),
+    static_name_selection_helpers = list(
+      listed = static_name_selection_helpers(),
+      # `is_static_name_selection()` reads it by a branch of its own.
+      own_branch = "one_of",
+      not_name_only = "where"
+    )
+  )
+  for (list_name in names(lists)) {
+    classes <- lists[[list_name]]
+    classified <- unlist(classes, use.names = FALSE)
+    expect_no_names(
+      setdiff(helpers, classified),
+      paste0(
+        "Decide whether the result depends on column names alone before ",
+        "classifying it for `", list_name, "()`"
+      )
+    )
+    expect_no_names(
+      classified[duplicated(classified)],
+      paste0("Classified twice for `", list_name, "()`")
+    )
+    expect_no_names(
+      setdiff(classes$listed, helpers),
+      paste0("`", list_name, "()` lists no tidyselect helper called")
+    )
+  }
 })
 
 # The eager pipe's infix spelling is what the registry is asked to recognise.
@@ -820,3 +1204,487 @@ test_that("a verb on the right of %<>% owns its arguments (#1966)", {
   )
 })
 # nolint end
+
+# Two groups under `aa`, so a grouped nested frame answers differently from
+# the Margin summary's own data.
+expand_frame <- function() {
+  tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+}
+
+expect_selection_refused <- function(input, expr, helper) {
+  condition <- expect_error(
+    summarize_with_margins(
+      input, n = !!expr, .grouping = rollup(dplyr::all_of("g"))
+    ),
+    "does not support",
+    class = "marginplyr_error"
+  )
+  expect_match(
+    conditionMessage(condition), paste0("`", helper, "()`"), fixed = TRUE
+  )
+}
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# refusal is asked to read.
+# nolint start: object_name_linter, pipe_consistency_linter.
+test_that("expand() and complete() refuse a selection argument (#1967)", {
+  withr::local_package("dplyr")
+  withr::local_package("tidyr")
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  `%<>%` <- magrittr::`%<>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(expand(
+      dplyr::group_by(nested_g, aa),
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )),
+    quote(dplyr::group_by(nested_g, aa) %>%
+            tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(dplyr::group_by(nested_g, aa) |>
+            tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %>% expand(., k = if_any(where(is.character), ~ .x == "x"))),
+    # The pipe supplies the input, so the first written argument is searched.
+    quote(nested_g %>% expand(if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %!>% expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(nested_g %T>% expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(tidyr::complete(
+      dplyr::group_by(nested_g, aa),
+      g = dplyr::if_else(
+        if_any(where(is.character), ~ .x == "y"), "w", g
+      )
+    )),
+    quote(tidyr::expand(
+      k = if_any(where(is.character), ~ .x == "x"), data = nested_g
+    )),
+    quote(tidyr::expand(
+      nested_g, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    # A call that writes no input searches every argument.
+    quote(tidyr::expand(k = if_any(where(is.character), ~ .x == "x"))),
+    quote(complete(nested_g, k = if_any(where(is.character), ~ .x == "x")))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+  expect_selection_refused(input, quote({
+    ng <- nested_g
+    ng %<>% expand(k = if_any(where(is.character), ~ .x == "x"))
+    nrow(ng)
+  }), "if_any")
+  expect_selection_refused(
+    input,
+    quote(sum(tidyr::expand(nested_g, k = ncol(across(everything())))$k)),
+    "across"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(tidyr::expand(
+      nested_g, k = if_all(where(is.character), ~ .x == "x")
+    ))),
+    "if_all"
+  )
+  for (verb in c("expand_", "complete_")) {
+    underscored <- rlang::call2(
+      verb, quote(nested_g),
+      quote(list(k = ~ if_any(where(is.character), ~ .x == "x"))),
+      .ns = "tidyr"
+    )
+    expect_selection_refused(input, call("nrow", underscored), "if_any")
+  }
+})
+# nolint end
+
+test_that("expand() accepts a selection it does not evaluate (#1967)", {
+  withr::local_package("dplyr")
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  value <- function(expr) {
+    summarize_with_margins(input, n = !!expr, .grouping = rollup(g))$n
+  }
+  # dplyr expands `pick()` against the Margin summary's data, whether or not
+  # the nested frame is grouped.
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = ncol(pick(everything()))
+    )$k))),
+    rep(4L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = sum(c_across(where(is.numeric)))
+    )$k))),
+    rep(0L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      nested_g, k = sum(c_across(where(is.numeric)))
+    )$k))),
+    c(3, 4, 7)
+  )
+  # The input belongs to the enclosing scope, and a registered verb owns its
+  # own arguments wherever it is written.
+  expect_identical(
+    value(quote(nrow(tidyr::expand(
+      dplyr::mutate(
+        dplyr::group_by(nested_g, aa),
+        k = if_any(where(is.character), ~ .x == "x")
+      ),
+      k
+    )))),
+    rep(3L, 3L)
+  )
+  expect_identical(
+    value(quote(nrow(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = nrow(dplyr::filter(
+        nested_g, if_any(where(is.character), ~ .x == "x")
+      ))
+    )))),
+    rep(2L, 3L)
+  )
+  # A selection written directly in the input reads the summary's data.
+  expect_identical(
+    sort(value(quote(nrow(tidyr::expand(
+      nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], g
+    ))))),
+    c(1L, 1L, 2L)
+  )
+  # magrittr passes no input where the call writes `.` itself, so the first
+  # written argument is the input.
+  expect_identical(
+    value(quote(nrow(
+      nested_g %>% # nolint: pipe_consistency_linter.
+        tidyr::expand(
+          nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], .
+        )
+    ))),
+    rep(3L, 3L)
+  )
+  # magrittr inserts its left side as a positional argument and R matches the
+  # written `data` to the input, so the left side goes to `...`.
+  expect_identical(
+    sort(value(quote(nrow(
+      tibble::tibble(z = 1) %>% # nolint: pipe_consistency_linter.
+        tidyr::expand(
+          data = nested_g[
+            seq_len(sum(if_any(where(is.numeric), ~ .x > 1))),
+          ],
+          g
+        )
+    )))),
+    c(1L, 1L, 2L)
+  )
+  # The refusal's rewrite for selecting from the summary's own data.
+  expect_identical(
+    value(quote({
+      s <- if_any(where(is.character), ~ .x == "x")
+      nrow(tidyr::expand(nested_g, k = s))
+    })),
+    rep(1L, 3L)
+  )
+  # An empty argument is one the search has nothing to read.
+  trailing <- rlang::call2(
+    "expand", quote(nested_g), quote(aa), rlang::missing_arg(), .ns = "tidyr"
+  )
+  expect_identical(value(call("nrow", trailing)), rep(2L, 3L))
+})
+
+test_that("expand() refuses a selection on a dtplyr input (#1967)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  nested_g <- expand_frame()
+  expect_selection_refused(
+    input,
+    quote(nrow(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = if_any(where(is.character), ~ .x == "x")
+    ))),
+    "if_any"
+  )
+})
+
+# The refusal owns no argument, so these stay out of the masking families and
+# the share dependency walk reads them as it reads any call.
+test_that("expand() and complete() are not registered verbs (#1967)", {
+  verbs <- c("expand", "complete", "expand_", "complete_")
+  expect_setequal(static_spelling_names("tidyr_class_mask"), verbs)
+  for (verb in verbs) {
+    expect_null(independent_mask_input(rlang::call2(verb, quote(x))))
+    formals <- names(formals(getExportedValue("tidyr", verb)))
+    expect_identical(
+      formals[[1L]], static_spelling_rule("tidyr_class_mask")$inputs[[verb]],
+      label = verb
+    )
+  }
+})
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# refusal is asked to read.
+# nolint start: object_name_linter, pipe_consistency_linter.
+test_that("with_groups() refuses a selection passed on to .f (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  `%<>%` <- magrittr::`%<>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(dplyr::with_groups(
+      nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, mutate,
+      k = dplyr::if_any(dplyr::everything(), ~ .x == "x")
+    )),
+    quote(with_groups(
+      .f = mutate, nested_g, aa,
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %!>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g %T>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(nested_g |> with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    # The pipe supplies `.data`, so the third position written is in `...`.
+    quote(nested_g %>% with_groups(
+      aa, filter, if_any(where(is.character), ~ .x == "x")
+    )),
+    # A `.` the caller wrote takes the input's place in the pipe.
+    quote(nested_g %>% with_groups(
+      ., aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, function(df, ...) mutate(df, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(with_groups(
+      nested_g, aa, filter, if_any(where(is.character), ~ .x == "x")
+    )),
+    # Formals named in part take no position, so the selection reaches `...`.
+    quote(with_groups(
+      .d = nested_g, .g = aa, filter,
+      if_any(where(is.character), ~ .x == "x")
+    ))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+  expect_selection_refused(input, quote({
+    ng <- nested_g
+    ng %<>% with_groups(
+      aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )
+    nrow(ng)
+  }), "if_any")
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = if_all(where(is.character), ~ .x == "x")
+    ))),
+    "if_all"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = ncol(across(everything()))
+    ))),
+    "across"
+  )
+  expect_selection_refused(
+    input,
+    quote(nrow(with_groups(
+      nested_g, aa, mutate, k = length(c_across(everything()))
+    ))),
+    "c_across"
+  )
+  expect_error(
+    summarize_with_margins(
+      input,
+      n = nrow(with_groups(
+        nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+      )),
+      .grouping = rollup(g)
+    ),
+    "depends on the function given as `.f`",
+    fixed = TRUE
+  )
+})
+
+test_that("group_modify() refuses a selection passed on to .f (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  input <- tibble::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(group_modify(
+      group_by(nested_g, aa), function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(dplyr::group_modify(
+      nested_g, function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    )),
+    quote(group_by(nested_g, aa) %>% group_modify(
+      function(x, y, ...) mutate(x, ...),
+      k = if_any(where(is.character), ~ .x == "x")
+    ))
+  )) {
+    expect_selection_refused(input, call("nrow", expr), "if_any")
+  }
+})
+
+test_that("a selection .f is not passed is accepted (#1984)", {
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  value <- function(expr, grouping = quote(rollup(g))) {
+    summarize_with_margins(
+      input, n = !!expr, .grouping = !!grouping, .sort = "last"
+    )$n
+  }
+  # dplyr expands `pick()` against the Margin summary's data.
+  expect_identical(
+    value(
+      quote(sum(with_groups(
+        nested_g, aa, mutate, k = ncol(pick(where(is.character)))
+      )$k)),
+      quote(rollup(g, h))
+    ),
+    rep(0L, 6L)
+  )
+  # `group_map()` and `group_walk()` evaluate their dots before `.f` runs.
+  expect_identical(
+    value(quote(sum(dplyr::bind_rows(group_map(
+      group_by(nested_g, aa), function(x, y, ...) mutate(x, ...),
+      k = sum(if_any(where(is.numeric), ~ .x > 1))
+    ))$k))),
+    c(3L, 3L, 6L)
+  )
+  expect_identical(
+    value(quote(nrow(group_walk(
+      group_by(nested_g, aa), function(x, y, ...) NULL,
+      k = sum(if_any(where(is.numeric), ~ .x > 1))
+    )))),
+    rep(3L, 3L)
+  )
+  # `.data` belongs to the enclosing scope, `.f` is not passed on, and a
+  # registered verb owns its own arguments wherever it is written.
+  expect_identical(
+    value(quote(nrow(with_groups(
+      tibble::tibble(k = if_any(where(is.numeric), ~ .x > 1)), NULL, identity
+    )))),
+    c(2L, 1L, 3L)
+  )
+  expect_identical(
+    value(quote(sum(with_groups(
+      nested_g, aa, mutate,
+      k = nrow(filter(nested_g, if_any(where(is.character), ~ .x == "x")))
+    )$k))),
+    rep(3L, 3L)
+  )
+  lambda <- quote(sum(with_groups(nested_g, aa, function(df) {
+    mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+  })$k))
+  expect_identical(value(lambda), rep(1L, 3L))
+  # A `.` the caller wrote leaves the lambda matched to `.f`.
+  expect_identical(
+    value(quote(sum((nested_g %>% with_groups(., aa, function(df) {
+      mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+    }))$k))),
+    rep(1L, 3L)
+  )
+  expect_identical(
+    value(quote(nrow(nested_g %>% with_groups(
+      ., aa,
+      if (sum(if_any(where(is.numeric), ~ .x > 1)) > 1) {
+        function(df, n) head(df, n)
+      } else {
+        function(df, n) df
+      },
+      1L
+    )))),
+    c(3L, 3L, 1L)
+  )
+  # A formal named in full leaves the positions before it to the others.
+  expect_identical(
+    value(quote(sum(with_groups(
+      nested_g, aa, .f = function(df) {
+        mutate(df, k = if_any(where(is.character), ~ .x == "x"))
+      }
+    )$k))),
+    rep(1L, 3L)
+  )
+  # An empty argument is one the search has nothing to read.
+  trailing <- rlang::call2(
+    "with_groups", quote(nested_g), quote(aa), quote(mutate), k = 1L,
+    rlang::missing_arg(), .ns = "dplyr"
+  )
+  expect_identical(
+    value(call("sum", call("$", trailing, quote(k)))), rep(3L, 3L)
+  )
+  # The refusal's rewrite for selecting from the summary's own data.
+  expect_identical(
+    value(quote({
+      s <- sum(if_any(where(is.numeric), ~ .x > 1))
+      nrow(with_groups(nested_g, aa, head, n = s))
+    })),
+    c(1L, 1L, 2L)
+  )
+  # A pipe whose right-hand side is empty keeps magrittr's own error.
+  for (pipe in list(quote(magrittr::`%>%`), quote(magrittr::`%<>%`))) {
+    empty_rhs <- call(
+      "nrow", rlang::call2(pipe, quote(nested_g), rlang::missing_arg())
+    )
+    failed <- expect_error(value(empty_rhs))
+    expect_false(inherits(failed, "missingArgError"))
+  }
+})
+# nolint end
+
+test_that("with_groups() refuses a selection on a dtplyr input (#1984)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  nested_g <- expand_frame()
+  expect_selection_refused(
+    input,
+    quote(sum(with_groups(
+      nested_g, aa, mutate, k = if_any(where(is.character), ~ .x == "x")
+    )$k)),
+    "if_any"
+  )
+})
+
+# The refusal owns no argument, and its argument matching reads these formals.
+test_that("with_groups() and group_modify() are not registered (#1984)", {
+  verbs <- c("with_groups", "group_modify")
+  expect_setequal(static_spelling_names("dplyr_function_dots"), verbs)
+  for (verb in verbs) {
+    expect_null(independent_mask_input(rlang::call2(verb, quote(x))))
+    recorded <- static_spelling_rule("dplyr_function_dots")$formals[[verb]]
+    expect_identical(
+      names(formals(getExportedValue("dplyr", verb))),
+      c(recorded$before, "...", recorded$after),
+      label = verb
+    )
+  }
+})

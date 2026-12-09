@@ -525,6 +525,7 @@ summarize_with_margins <- function(.data,
       check_duckplyr_summaries(dots, .data)
       check_grouping_spec_summaries(dots, .data)
       check_summary_context_helpers(dots)
+      check_refused_mask_selections(dots)
       preflight_shares(dots)
     },
     call = call
