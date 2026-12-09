@@ -66,6 +66,10 @@ inner <- list(
     sum(dplyr::c_across(v)), origin = "1970-01-01", tz = "UTC"
   )),
   date = quote(as.Date(sum(dplyr::c_across(v)))),
+  date_subclass = quote(structure(
+    sum(dplyr::c_across(v)), class = c("other", "Date")
+  )),
+  vctr = quote(vctrs::new_vctr(sum(dplyr::c_across(v)))),
   cbind_if_any = quote(cbind(any(dplyr::if_any(c(v, w), ~ .x > 3)))),
   cbind_across = quote(cbind(ncol(dplyr::across(v, sum)))),
   plain = quote(sum(v))

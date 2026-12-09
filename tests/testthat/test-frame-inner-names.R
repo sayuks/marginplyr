@@ -257,22 +257,54 @@ test_that("a non-literal fix.empty.names is evaluated as often as dplyr does", {
     run
     evaluations
   }
+  for (data in frame_inner_inputs()) {
+    for (summary in list(
+      quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(TRUE))),
+      quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(FALSE))),
+      quote(data.frame(
+        sum(dplyr::c_across(v)), sum(dplyr::c_across(w)),
+        fix.empty.names = fix(TRUE)
+      ))
+    )) {
+      by <- if (dplyr::is_grouped_df(data)) list() else list(.by = "g")
+      margins <- count(rlang::inject(summarize_with_margins(
+        data, out = !!summary, !!!by, .grouping = grouping_set("h")
+      )))
+      native <- count(rlang::inject(dplyr::summarise(
+        dplyr::ungroup(data), out = !!summary, .by = c("g", "h")
+      )))
+      expect_identical(margins, native)
+    }
+  }
+})
+
+test_that("a value of a class outside base is named as dplyr names it", {
   for (summary in list(
-    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(TRUE))),
-    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = fix(FALSE))),
     quote(data.frame(
-      sum(dplyr::c_across(v)), sum(dplyr::c_across(w)),
-      fix.empty.names = fix(TRUE)
-    ))
+      structure(sum(dplyr::c_across(v)), class = c("other", "Date"))
+    )),
+    quote(data.frame(vctrs::new_vctr(sum(dplyr::c_across(v)))))
   )) {
-    margins <- count(rlang::inject(summarize_with_margins(
+    names <- rlang::inject(frame_inner_names(frame_inner_data(), !!summary))
+    expect_identical(names$margins, names$native)
+  }
+})
+
+test_that("a condition under a non-literal fix.empty.names names no helper", {
+  for (summary in list(
+    rlang::call2(
+      quote(data.frame), quote(sum(dplyr::c_across(v)) + stop("boom")),
+      fix.empty.names = as.name("T")
+    ),
+    quote(data.frame(sum(dplyr::c_across(v)), fix.empty.names = stop("boom")))
+  )) {
+    margins <- rlang::catch_cnd(rlang::inject(summarize_with_margins(
       frame_inner_data(), out = !!summary, .by = g,
       .grouping = grouping_set(h)
-    )))
-    native <- count(rlang::inject(dplyr::summarise(
-      frame_inner_data(), out = !!summary, .by = c(g, h)
-    )))
-    expect_identical(margins, native)
+    )), "error")
+    expect_match(
+      rlang::cnd_message(margins), "Caused by error:\n! boom", fixed = TRUE
+    )
   }
 })
 

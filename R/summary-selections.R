@@ -1248,10 +1248,9 @@ is_rewritten_frame_argument <- function(original, resolved) {
 # is forced here because the caller reads it in a loop. `option` is NULL when
 # `fix.empty.names` is absent or a literal TRUE, and otherwise the environment
 # its value is kept in. Under `reads` the head is the call's first wrapped
-# argument and stores the option there after forcing the value, as
-# data.frame() forces its arguments before the option; otherwise it reads it.
-# The parenthesised call keeps R from blaming this function for a condition
-# the argument raises.
+# argument and receives the option to store; otherwise it reads the stored
+# value. The parenthesised call keeps R from blaming this function for a
+# condition the argument or the option raises.
 named_frame_argument_head <- function(label, base_frame, option, reads) {
   force(label)
   force(base_frame)
@@ -1262,22 +1261,29 @@ named_frame_argument_head <- function(label, base_frame, option, reads) {
   }
   if (reads) {
     return(function(value, fix) {
-      force(value)
-      option$value <- fix
-      (named_frame_argument)(value, label, base_frame, option$value)
+      (named_frame_argument)(value, label, base_frame, fix, option)
     })
   }
   function(value) (named_frame_argument)(value, label, base_frame, option$value)
 }
 
-# A frame constructor's argument value as the constructor receives it. A frame
+# A frame constructor's argument value as the constructor receives it. The
+# value is forced first and then `fix`, which is stored in `option` when one is
+# given, as data.frame() forces its arguments before `fix.empty.names`. A frame
 # passes unchanged, for the constructor to unpack. Under `base_frame`, a value
 # `data_frame_names_from_spelling()` accepts is held under `label` in a list
 # when `fix` is true as data.frame() tests it, and any other value passes
 # unchanged; otherwise a plain vector is a one-column frame named `label`,
 # which the constructor unpacks into that column. Any other value is the
 # constructor's to refuse or name.
-named_frame_argument <- function(value, label, base_frame, fix) {
+named_frame_argument <- function(value, label, base_frame, fix, option = NULL) {
+  passed <- is.null(value) || is.data.frame(value)
+  if (!is.null(option)) {
+    option$value <- fix
+  }
+  if (passed) {
+    return(value)
+  }
   if (base_frame) {
     fixed <- tryCatch(fix && TRUE, error = function(cnd) FALSE)
     if (!isTRUE(fixed) || !data_frame_names_from_spelling(value)) {
@@ -1286,8 +1292,7 @@ named_frame_argument <- function(value, label, base_frame, fix) {
     # A list, so data.frame() applies its own stringsAsFactors to it.
     return(rlang::set_names(list(value), label))
   }
-  if (is.null(value) || is.data.frame(value) ||
-        !vctrs::obj_is_vector(value)) {
+  if (!vctrs::obj_is_vector(value)) {
     return(value)
   }
   vctrs::new_data_frame(
@@ -1302,27 +1307,39 @@ data_frame_label <- function(label) {
   label
 }
 
-# Whether data.frame() makes `value` one column it names from the argument's
-# spelling, which is when `as.data.frame(value, optional = TRUE)` is one column
-# without names. That is decided here from the classes whose base methods
-# give it, without calling `as.data.frame()`, an execution entry point in
-# ADR 0020's catalogue; a value of any other class is FALSE.
+# Whether data.frame() names `value`'s column from the argument's spelling,
+# which it does when `as.data.frame(value, optional = TRUE)` is one column
+# without names. This is decided from the `as.data.frame()` method dispatch
+# selects, without calling it, since it is an execution entry point in ADR
+# 0020's catalogue. A method from outside base is taken to give one unnamed
+# column; one that gives several columns makes data.frame() prefix them with
+# `label`.
 data_frame_names_from_spelling <- function(value) {
-  classes <- oldClass(value)
-  if (identical(classes[1L], "AsIs")) {
+  base <- asNamespace("base")
+  for (class in c(.class2(value), "default")) {
+    method <- utils::getS3method(
+      "as.data.frame", class, optional = TRUE, envir = base
+    )
+    if (!is.null(method)) {
+      break
+    }
+  }
+  own <- get0(paste0("as.data.frame.", class), envir = base, inherits = FALSE)
+  if (!identical(method, own)) {
     return(TRUE)
   }
-  vector_classes <- c(
-    "Date", "POSIXct", "POSIXlt", "POSIXt", "difftime", "factor", "ordered",
-    "numeric_version", "noquote"
+  one_column <- c(
+    "AsIs", "Date", "POSIXct", "POSIXlt", "character", "complex", "difftime",
+    "factor", "integer", "logical", "model.matrix", "noquote", "numeric",
+    "numeric_version", "ordered", "raw", "vector"
   )
-  if (length(classes) && all(classes %in% vector_classes)) {
+  if (class %in% one_column) {
     return(TRUE)
   }
-  if (length(classes) && !all(classes %in% c("mts", "ts", "matrix", "array"))) {
-    return(FALSE)
+  if (class == "default") {
+    return(is.atomic(value))
   }
-  if (!is.atomic(value) || is.null(value)) {
+  if (!class %in% c("array", "matrix", "ts")) {
     return(FALSE)
   }
   dims <- dim(value)
