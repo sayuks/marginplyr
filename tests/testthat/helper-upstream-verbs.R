@@ -788,7 +788,7 @@ upstream_verb_margin_results <- function() {
 }
 
 # Every cell of `family`'s behaviour matrix: for each `table` generic it
-# registers, the probe run natively, then direction A for the four Margin verbs
+# registers, the probe run natively, then direction A for the Margin verbs
 # and direction B for the Margin results, each compared with its reference. One
 # element per cell, with `status` one of `agree`, `differs`,
 # `refused` (a Package condition), `native-fails` (the probe's own error),
@@ -1201,7 +1201,7 @@ upstream_verb_plain_results <- function() {
   )
 }
 
-# Inputs no verb probe builds, each run through the four Margin verbs as a
+# Inputs no verb probe builds, each run through the Margin verbs as a
 # probe's result is. `families` are the ones it exists for; `build` takes the
 # context `local_upstream_verb_family()` returns and the source table.
 upstream_verb_sources <- function() {
@@ -1216,7 +1216,7 @@ upstream_verb_sources <- function() {
 }
 
 # The cells of `upstream_verb_sources()` that exist for `family`, in the shape
-# `upstream_verb_outcomes()` returns, each run through the four Margin verbs
+# `upstream_verb_outcomes()` returns, each run through the Margin verbs
 # against the same call on its collected self.
 upstream_verb_source_outcomes <- function(family, env = parent.frame()) {
   context <- local_upstream_verb_family(family, env)
