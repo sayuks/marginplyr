@@ -138,6 +138,26 @@ add("input:mutate_paste", quote(nrow(tidyr::expand(
          k = paste(g, if_any(where(is.character), ~ .x == "x"))),
   k
 ))))
+# A pipe into a call that names its input: R matches the written `data`, or a
+# prefix of it, to the input, and the pipe's left side goes to `...`.
+# magrittr's argument insertion is what these probe, so they keep its pipes.
+# nolint start: pipe_consistency_linter.
+piped_named_inputs <- list(
+  magrittr = quote(tibble(z = 1) %>% tidyr::expand(data = I, g)),
+  eager = quote(tibble(z = 1) %!>% tidyr::expand(data = I, g)),
+  partial = quote(tibble(z = 1) %>% tidyr::expand(d = I, g))
+)
+# nolint end
+for (input in names(inputs)) {
+  selected <- rlang::expr(
+    (!!inputs[[input]])[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ]
+  )
+  for (spelling in names(piped_named_inputs)) {
+    call <- fill(piped_named_inputs[[spelling]], selected, NULL)
+    add(paste("piped_input", input, spelling, sep = ":"),
+        rlang::expr(nrow(!!call)))
+  }
+}
 add("rewrite:local", quote({
   s <- if_any(where(is.character), ~ .x == "x")
   nrow(tidyr::expand(nested_g, k = s))
