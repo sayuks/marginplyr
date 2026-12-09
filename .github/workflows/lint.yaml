@@ -134,6 +134,9 @@ jobs:
       - name: Verify the hunt records table
         run: Rscript tools/test-hunt-records.R
 
+      - name: Verify the upstream-verb issue report
+        run: Rscript tools/test-upstream-verbs-report.R
+
       # Jarl complements rather than replaces lintr. Package-specific rules
       # need R and installed packages, so this reuses the dependency environment
       # instead of duplicating it in a separate job. The action and binary are

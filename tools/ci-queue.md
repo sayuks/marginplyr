@@ -4,7 +4,11 @@ The policy is [CI queue efficiency](../design/specs/ci-queue-efficiency.md).
 Automatic concurrency groups use workflow/ref identities. Manual dispatches
 use a separate per-run namespace. `R-CMD-check.yaml`'s weekly scheduled run
 uses a `scheduled-<ref>` namespace, so it and a push to main do not cancel each
-other; its trigger's comment says what the run is for. The Pages deployment
+other; its trigger's comment says what the run is for. `upstream-verbs.yaml`,
+which runs the upstream-verb ledger against development heads weekly, is
+scheduled or manual only and uses the one fixed `upstream-verbs` group for both,
+never cancelling, so that two runs cannot file the same issue at once; its
+header says what it is for. The Pages deployment
 job retains its `pages` serialization group; altdoc cancellation remains scoped
 to the build job.
 
