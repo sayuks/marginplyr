@@ -7,7 +7,19 @@
           "master"
         ]
       },
-      "pull_request": null,
+      "pull_request": {
+        "paths-ignore": [
+          "investigation/**",
+          "design/**",
+          "tools/hunt/**",
+          ".claude/**",
+          ".codex/**",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "CONTEXT.md",
+          "CODE_OF_CONDUCT.md"
+        ]
+      },
       "schedule": [
         {
           "cron": "23 4 * * 1"
@@ -32,8 +44,128 @@
           "matrix": {
             "config": [
               {
+                "os": "ubuntu-latest",
+                "r": "release",
+                "no_build_vignettes": "true",
+                "http-user-agent": ""
+              },
+              {
+                "os": "windows-latest",
+                "r": "release",
+                "cran_tier": "true"
+              }
+            ]
+          }
+        },
+        "env": {
+          "GITHUB_PAT": "${{ secrets.GITHUB_TOKEN }}",
+          "R_KEEP_PKG_SOURCE": "yes",
+          "NOT_CRAN": "false",
+          "MARGINPLYR_COMPLETE_SUITE": "${{ matrix.config.cran_tier && 'false' || 'true' }}",
+          "TESTTHAT_PARALLEL": "${{ matrix.config.cran_tier && 'false' || 'true' }}",
+          "TESTTHAT_CPUS": "4"
+        },
+        "steps": [
+          {
+            "uses": "actions/checkout@v7"
+          },
+          {
+            "uses": "quarto-dev/quarto-actions/setup@v2"
+          },
+          {
+            "uses": "r-lib/actions/setup-r@v2",
+            "id": "setup-r",
+            "with": {
+              "r-version": "${{ matrix.config.r }}",
+              "http-user-agent": "${{ matrix.config.http-user-agent }}"
+            }
+          },
+          {
+            "name": "Preinstall Zstandard-compressed macOS dependencies",
+            "if": "runner.os == 'macOS'",
+            "run": "install.packages(\n  c(\"knitr\", \"xfun\"),\n  dependencies = NA,\n  type = \"binary\"\n)\n",
+            "shell": "Rscript {0}"
+          },
+          {
+            "name": "Install P3M binary dependencies for R-devel",
+            "if": "matrix.config.r == 'devel'",
+            "run": "user_agent <- getOption(\"HTTPUserAgent\")\nmatch <- regexec(\"R [(]([0-9]+[.][0-9]+)[.]\", user_agent)\nrelease <- regmatches(user_agent, match)[[1]][2]\nif (is.na(release) || !grepl(\"^[0-9]+[.][0-9]+$\", release)) {\n  stop(\"Could not derive the release R series from: \", user_agent)\n}\n# setup-r selects the P3M repository for the runner's Linux\n# distribution and architecture (for example noble or resolute).\np3m <- Sys.getenv(\"RSPM\")\np3m_prefix <- \"https://packagemanager.posit.co/cran/__linux__/\"\nif (!nzchar(p3m) || !startsWith(p3m, p3m_prefix)) {\n  stop(\"setup-r did not configure a supported P3M repository: \", p3m)\n}\nvariables <- c(\n  PKG_R_VERSIONS = release,\n  PKG_CRAN_MIRROR = p3m,\n  RENV_CONFIG_REPOS_OVERRIDE = p3m\n)\nwrite(\n  paste(names(variables), variables, sep = \"=\"),\n  file = Sys.getenv(\"GITHUB_ENV\"),\n  append = TRUE\n)\nmessage(\"Using P3M binary repository: \", p3m)\n\ndescription <- read.dcf(\"DESCRIPTION\")\nfields <- intersect(\n  c(\"Depends\", \"Imports\", \"Suggests\", \"LinkingTo\"),\n  colnames(description)\n)\nreferences <- unlist(strsplit(\n  paste(description[1, fields], collapse = \",\"),\n  \",\",\n  fixed = TRUE\n))\ndependencies <- trimws(sub(\" *[(].*[)] *$\", \"\", references))\nbundled <- rownames(installed.packages(\n  priority = c(\"base\", \"recommended\")\n))\ndependencies <- sort(unique(setdiff(\n  c(dependencies, \"rcmdcheck\"),\n  c(\"\", \"R\", bundled)\n)))\nmessage(\"Installing P3M binaries: \", paste(dependencies, collapse = \", \"))\ninstall.packages(dependencies, repos = p3m, dependencies = NA)\n\n# When a binary is unavailable P3M serves source instead, silently\n# and without an error, so a successful install proves nothing on\n# its own. `Built` is the only field that separates a served release\n# binary from a source build that happened to compile.\npackages <- c(\"arrow\", \"duckdb\")\nbuilt <- vapply(\n  packages,\n  packageDescription,\n  FUN.VALUE = character(1),\n  fields = \"Built\"\n)\nprint(data.frame(package = packages, built = unname(built)))\nexpected <- paste0(\"R \", release, \".\")\nif (!all(startsWith(built, expected))) {\n  stop(\"P3M did not serve release binaries for Arrow and DuckDB\")\n}\n",
+            "shell": "Rscript {0}"
+          },
+          {
+            "name": "Install full dependencies",
+            "uses": "r-lib/actions/setup-r-dependencies@v2",
+            "with": {
+              "install-pandoc": "false",
+              "extra-packages": "any::rcmdcheck, local::. ${{ runner.os == 'Windows' && ', any::tzdb, any::filelock' || '' }}",
+              "needs": "check",
+              "cache-version": "full-1"
+            }
+          },
+          {
+            "name": "Provision and check Windows Arrow timezone data",
+            "if": "runner.os == 'Windows'",
+            "run": "Rscript .github/scripts/provision-windows-arrow-timezone.R"
+          },
+          {
+            "name": "Verify P3M binary backends on R-devel",
+            "if": "matrix.config.r == 'devel'",
+            "run": "packages <- c(\"arrow\", \"duckdb\")\nbuilt <- vapply(\n  packages,\n  packageDescription,\n  FUN.VALUE = character(1),\n  fields = \"Built\"\n)\nprint(data.frame(package = packages, built = unname(built)))\nexpected <- paste0(\"R \", Sys.getenv(\"PKG_R_VERSIONS\"), \".\")\nif (!all(startsWith(built, expected))) {\n  stop(\"Arrow and DuckDB were not installed from P3M release binaries\")\n}\n",
+            "shell": "Rscript {0}"
+          },
+          {
+            "name": "Load the P3M binary backends on R-devel",
+            "if": "matrix.config.r == 'devel'",
+            "run": "# The internals-UUID comparison lives in `loadNamespace()`, not in\n# `library()`, so every load path trips it; `library()` is simply\n# the shortest one to write.\nlibrary(arrow)\nlibrary(duckdb)\nmessage(\"Loaded arrow and duckdb under \", R.version.string)\n",
+            "shell": "Rscript {0}"
+          },
+          {
+            "name": "Provision DuckDB JSON extension",
+            "run": "Rscript .github/scripts/provision-duckdb-json.R"
+          },
+          {
+            "name": "Verify Windows DuckDB JSON provisioning command fixtures",
+            "if": "runner.os == 'Windows'",
+            "run": "Rscript tools/test-duckdb-json-provision.R"
+          },
+          {
+            "name": "Check package",
+            "uses": "r-lib/actions/check-r-package@v2",
+            "with": {
+              "args": "c(\"--no-manual\", \"--as-cran\", ${{ matrix.config.no_build_vignettes && '\"--no-build-vignettes\"' || 'NULL' }})",
+              "build_args": "c(\"--no-manual\",\"--compact-vignettes=gs+qpdf\")",
+              "upload-results": "true"
+            }
+          },
+          {
+            "name": "Verify the CRAN tier's test time",
+            "if": "matrix.config.cran_tier",
+            "run": "Rscript .github/scripts/verify-cran-test-budget.R"
+          },
+          {
+            "name": "Summarize the check log",
+            "if": "always() && steps.setup-r.outcome == 'success'",
+            "run": "Rscript .github/scripts/summarize-check-log.R",
+            "env": {
+              "MARGINPLYR_CHECK_LABEL": "${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.cran_tier && ', CRAN tier' || '' }})"
+            }
+          }
+        ]
+      },
+      "R-CMD-check-full": {
+        "if": "${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}",
+        "runs-on": "${{ matrix.config.os }}",
+        "timeout-minutes": "180",
+        "name": "${{ matrix.config.os }} (${{ matrix.config.r }})",
+        "strategy": {
+          "fail-fast": "false",
+          "matrix": {
+            "config": [
+              {
                 "os": "macos-latest",
-                "r": "release"
+                "r": "release",
+                "no_build_vignettes": "false",
+                "cran_tier": "false"
               },
               {
                 "os": "windows-latest",
@@ -46,17 +178,7 @@
               },
               {
                 "os": "ubuntu-latest",
-                "r": "release",
-                "no_build_vignettes": "true"
-              },
-              {
-                "os": "ubuntu-latest",
                 "r": "oldrel-1"
-              },
-              {
-                "os": "windows-latest",
-                "r": "release",
-                "cran_tier": "true"
               }
             ]
           }
@@ -746,7 +868,19 @@
           "master"
         ]
       },
-      "pull_request": null,
+      "pull_request": {
+        "paths-ignore": [
+          "investigation/**",
+          "design/**",
+          "tools/hunt/**",
+          ".claude/**",
+          ".codex/**",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "CONTEXT.md",
+          "CODE_OF_CONDUCT.md"
+        ]
+      },
       "workflow_dispatch": null
     },
     "name": "release-matrix.yaml",
@@ -815,12 +949,13 @@
               "if-no-files-found": "error"
             }
           }
-        ]
+        ],
+        "if": "${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}"
       },
       "structure-verdict": {
         "name": "Suite coverage by construction",
         "needs": "structure",
-        "if": "${{ !cancelled() }}",
+        "if": "${{ !cancelled() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}",
         "runs-on": "ubuntu-latest",
         "timeout-minutes": "30",
         "steps": [
@@ -875,7 +1010,8 @@
             "timeout-minutes": "2",
             "run": "Rscript .github/scripts/generate-backend-matrix.R"
           }
-        ]
+        ],
+        "if": "${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}"
       },
       "build": {
         "name": "Build source tarball",
@@ -1202,7 +1338,8 @@
               "retention-days": "7"
             }
           }
-        ]
+        ],
+        "if": "${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}"
       }
     }
   },
@@ -1387,7 +1524,19 @@
           "master"
         ]
       },
-      "pull_request": null
+      "pull_request": {
+        "paths-ignore": [
+          "investigation/**",
+          "design/**",
+          "tools/hunt/**",
+          ".claude/**",
+          ".codex/**",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "CONTEXT.md",
+          "CODE_OF_CONDUCT.md"
+        ]
+      }
     },
     "name": "test-coverage.yaml",
     "permissions": {

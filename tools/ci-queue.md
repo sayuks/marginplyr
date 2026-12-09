@@ -14,6 +14,46 @@ group. Pre-change automatic runs in those old groups finish naturally or are
 retired by the close handler; no backlog cancellation is performed at rollout.
 Workflows without manual dispatch retain their former automatic groups.
 
+## Tiers and path filter
+
+`R-CMD-check.yaml` and `release-matrix.yaml` divide their jobs into two tiers.
+The pull-request tier runs for every event. The full tier runs on a push to
+main, on a scheduled or manual run, and on a pull request labelled `full-ci`.
+
+| Workflow | Pull-request tier | Full tier |
+|---|---|---|
+| `R-CMD-check.yaml` | `R-CMD-check` (Ubuntu release with the complete suite, Windows release with the CRAN tier), `duckdb-floor` | `R-CMD-check-full` (macOS, Windows, R-devel and oldrel with the complete suite) |
+| `release-matrix.yaml` | `build`, `depends-only`, `tarball` | `backend-matrix`, `structure`, `structure-verdict`, `backend` |
+
+`test-coverage.yaml` and every other routine workflow have one tier. What a
+pull request therefore leaves to main is a failure specific to a platform, an
+R version, or a library holding one optional backend, and the structural
+verdict that every test executes with at most one backend; `Rscript
+.github/scripts/verify-suite-coverage.R` gives that verdict locally. Apply
+`full-ci` to a pull request that changes what only the full tier reads: a
+full-tier job's own steps, an entry of `optional_suggest_spec()`, or code that
+branches on the platform or the R version.
+
+A job's condition reads the labels in the event that started its run. A label
+added afterwards takes effect at the next push, and re-running a run repeats
+its original event. `labeled` is not a trigger: every label would then start a
+run that cancels the one in progress.
+
+The same three workflows skip a pull request whose changed files all match
+their shared `paths-ignore` list. A path is on that list only when none of the
+three reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
+step, script under `.github/scripts/`, or test reads it from the working
+tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and
+`tools/duckdb-json.R` are read there; `tools/hunt/` is, and `lint.yaml` runs
+its fixtures. GitHub evaluates the filter over the pull request's whole diff
+from its merge-base, so one package change anywhere in the branch runs them.
+A push to main is not filtered.
+
+Nothing gates a merge on the full tier, so its failure on main is read by
+whoever integrates next:
+[*Check the current base*](../design/agents/integration.md#check-the-current-base)
+has the command.
+
 ## Close-event eligibility
 
 `retire-pr-ci.yaml` runs only default-branch control code, without checkout,

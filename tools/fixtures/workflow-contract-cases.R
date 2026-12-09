@@ -49,6 +49,12 @@ workflow_contract_cases <- function() {
       "retire-pr-ci.yaml"), diagnostic = mismatch),
     close_selection = list(edit = edit_workflow("run.event === 'pull_request'",
       "true", "retire-pr-ci.yaml"), diagnostic = mismatch),
+    full_tier_label = list(edit = edit_workflow("'full-ci'", "'other'",
+      "R-CMD-check.yaml"), diagnostic = mismatch),
+    full_tier_verdict = list(edit = edit_workflow("!cancelled() && (github.event_name",
+      "!cancelled() || (github.event_name", "release-matrix.yaml"), diagnostic = mismatch),
+    widened_path_filter = list(edit = edit_workflow("      - 'tools/hunt/**'\n",
+      "      - 'tools/**'\n", "test-coverage.yaml"), diagnostic = mismatch),
     queue_fixtures = list(edit = edit_workflow("Rscript tools/test-ci-queue.R",
       "echo skipped"), diagnostic = mismatch),
     json_check_setup = list(edit = edit_workflow(

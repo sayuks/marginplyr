@@ -21,6 +21,20 @@ commit of the branch, and its clean merge assesses nothing.
 `FETCH_HEAD` is not read: every agent in the worktree writes it, so another
 agent's fetch can leave it naming a pull request instead of `main`.
 
+Read main's full tier with the fetch, because no pull request ran it
+([Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter)):
+
+```sh
+gh run list --branch main --event push --limit 4 \
+  --workflow R-CMD-check.yaml --json headSha,status,conclusion
+gh run list --branch main --event push --limit 4 \
+  --workflow release-matrix.yaml --json headSha,status,conclusion
+```
+
+A failed run at or before `base_sha` with no later success is a defect on
+main. Find the issue that tracks it or file one before integrating, and say in
+the record whether the branch touches what failed.
+
 Stop if fetching or resolving either revision fails; a stale local `main`
 does not establish compatibility. `merge-tree` examines the prospective merge
 without changing the index or working tree. Inspect its output and exit status:
