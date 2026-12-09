@@ -57,6 +57,14 @@ expect(identical(rows("R-CMD-check-full"), c("macos-latest release complete",
 expect(identical(check$`R-CMD-check-full`$steps, check$`R-CMD-check`$steps) &&
   identical(check$`R-CMD-check-full`$env, check$`R-CMD-check`$env),
   "Both tiers run the same check")
+# `check-r-package` names its upload from the platform, R version and `id`, or
+# the row's index when the row has no `id`.
+uploads <- unlist(lapply(c("R-CMD-check", "R-CMD-check-full"), function(job) {
+  config <- check[[job]]$strategy$matrix$config
+  vapply(seq_along(config), function(index) paste(config[[index]]$os, config[[index]]$r,
+    if (is.null(config[[index]]$id)) index - 1L else config[[index]]$id), character(1))
+}))
+expect(!anyDuplicated(uploads), "Each check row uploads its results under its own name")
 cat("Tier and path-filter contracts passed.\n")
 hygiene <- workflows[["lint.yaml"]]$jobs$`repository-hygiene`
 expect(!is.null(hygiene), "Base-R hygiene checks must share one job")

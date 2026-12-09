@@ -164,21 +164,25 @@
               {
                 "os": "macos-latest",
                 "r": "release",
+                "id": "full",
                 "no_build_vignettes": "false",
                 "cran_tier": "false"
               },
               {
                 "os": "windows-latest",
-                "r": "release"
+                "r": "release",
+                "id": "full"
               },
               {
                 "os": "ubuntu-latest",
                 "r": "devel",
+                "id": "full",
                 "http-user-agent": "release"
               },
               {
                 "os": "ubuntu-latest",
-                "r": "oldrel-1"
+                "r": "oldrel-1",
+                "id": "full"
               }
             ]
           }
