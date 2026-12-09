@@ -373,6 +373,17 @@ test_that("a dtplyr geometry dimension reaches the geometry refusal", {
     backend = backend, carried = names(data)
   )
   expect_identical(info$geometries, c("pt", "geometry"))
+  expect_geometry_label_refusal(
+    validate_margin_label(
+      data[0L, ], dimensions = c("g", "pt", "geometry"),
+      omitted = c("g", "pt", "geometry"), backend = backend,
+      fixed = fixed_keys(), .margin_label = "Total",
+      margin_labels = list(g = "Total", pt = "Total", geometry = "Total"),
+      .check_margin_label = FALSE, column_info = info,
+      on_observed_collision = abort_observed_label_collision
+    ),
+    c("pt", "geometry")
+  )
 })
 
 test_that("a collected dtplyr operation keeps its geometry dimensions", {
