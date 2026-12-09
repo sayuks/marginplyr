@@ -909,6 +909,11 @@ margin_column_info <- function(data_proxy,
   # Read before Arrow scalars replace the R shapes of STRUCT prototypes.
   packed <- dimensions[vapply(prototypes, is.data.frame, logical(1))]
   arrow_schema <- attr(data_proxy, "marginplyr_arrow_schema", exact = TRUE)
+  # An extension type's R proxy is not a data frame, so its struct storage is
+  # read from the schema (#1944).
+  packed <- dimensions[dimensions %in% c(
+    packed, margin_extension_struct_dimensions(dimensions, arrow_schema)
+  )]
   if (!is.null(arrow_schema)) {
     # The R prototype loses Arrow widths, precision, and temporal units.
     prototypes <- Map(
@@ -1005,10 +1010,30 @@ margin_list_dimensions <- function(columns, backend, arrow_schema = NULL) {
   if (!is.null(arrow_schema)) {
     return(names(columns)[vapply(names(columns), function(name) {
       inherits(
-        arrow_schema$GetFieldByName(name)$type,
+        arrow_storage_type(arrow_schema$GetFieldByName(name)$type),
         c("ListType", "LargeListType", "FixedSizeListType")
       )
     }, logical(1))])
   }
   character()
+}
+
+# An Arrow type with an extension type replaced by its storage type. The
+# type is read from the schema snapshot and no query is sent (ADR 0020).
+arrow_storage_type <- function(type) {
+  if (inherits(type, "ExtensionType")) type$storage_type() else type
+}
+
+# The `dimensions` whose Arrow type is an extension type with struct storage.
+# `arrow_schema` is NULL off Arrow. A plain struct is not named: its R proxy is
+# already a data frame.
+margin_extension_struct_dimensions <- function(dimensions, arrow_schema) {
+  if (is.null(arrow_schema)) {
+    return(character())
+  }
+  dimensions[vapply(dimensions, function(name) {
+    type <- arrow_schema$GetFieldByName(name)$type
+    inherits(type, "ExtensionType") &&
+      inherits(arrow_storage_type(type), "StructType")
+  }, logical(1))]
 }
