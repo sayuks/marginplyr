@@ -5,7 +5,9 @@
 #   Rscript tools/hunt/journal-results.R SCRATCH JOURNAL.jsonl [PREFIX]
 #
 # A finder's return (a `lane` and its `candidates`) becomes
-# SCRATCH/cands/<PREFIX><lane>-<k>.md, PREFIX defaulting to "L"; a refuter's
+# SCRATCH/cands/<PREFIX><lane>-<k>.md, PREFIX defaulting to "L", ending in a
+# `## lane` section, and its `not_reproduced`, `covered`, `not_covered` and
+# `lane_notes` become SCRATCH/lanes/<lane>/coverage.md; a refuter's
 # return (an `id` and a `verdict`) becomes SCRATCH/refs/<id>-refute.md. Each
 # field of a result is a `## field` section. A task's output file cuts a long
 # result short; the journal holds all of it.
@@ -30,6 +32,7 @@ sections <- function(title, fields) {
     c(paste("##", name), "", as.character(unlist(fields[[name]])), "")
   })))
 }
+coverage_fields <- c("not_reproduced", "covered", "not_covered", "lane_notes")
 for (directory in c("cands", "refs")) {
   dir.create(file.path(scratch, directory), showWarnings = FALSE,
              recursive = TRUE)
@@ -38,10 +41,16 @@ for (result in results) {
   if (!is.null(result$candidates)) {
     cat(sprintf("lane %s: %d candidates, %d not reproduced\n", result$lane,
                 length(result$candidates), length(result$not_reproduced)))
+    coverage <- file.path(scratch, "lanes", result$lane)
+    dir.create(coverage, showWarnings = FALSE, recursive = TRUE)
+    writeLines(sections(paste("Coverage", result$lane), stats::setNames(
+      lapply(coverage_fields, function(field) result[[field]]),
+      coverage_fields)), file.path(coverage, "coverage.md"))
     for (k in seq_along(result$candidates)) {
       candidate <- result$candidates[[k]]
       id <- paste0(prefix, result$lane, "-", k)
-      writeLines(sections(paste("Candidate", id), candidate),
+      writeLines(sections(paste("Candidate", id),
+                          c(candidate, list(lane = result$lane))),
                  file.path(scratch, "cands", paste0(id, ".md")))
       cat(sprintf("  %s [%s | %s] %s\n", id, candidate$severity,
                   candidate$direction, candidate$title))
