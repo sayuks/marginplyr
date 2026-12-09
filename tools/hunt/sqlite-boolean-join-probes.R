@@ -677,3 +677,143 @@ for (shape in names(renamed_shapes)) {
     }
   }
 }
+
+# A plain table carrying the word, or a set operation or collapse of it, under
+# shapes #1940's walk never reached (#1948, #1951, #1958). `t` is the table,
+# and every shape is a function of it; the twin is the same shape over
+# `facts_word2`. `render` is recorded for every shape, since some return today
+# and keep their rendered SQL, and some fail as native does.
+DBI::dbWriteTable(con, "pk", data.frame(k = 1:2))
+DBI::dbWriteTable(con, "facts_word2",
+                  stats::setNames(facts, c("g", "h", "v", "word2")))
+plain_sources <- list(
+  table = function(t) t,
+  filter = function(t) filter(t, v > 0L),
+  union_all = function(t) union_all(t, t),
+  union = function(t) union(t, t),
+  collapse = function(t) collapse(t),
+  left = function(t) left_join(t, o(), by = "g")
+)
+plain_shapes <- list(
+  # A plain table on a join's left, with a layer or join above (#1948).
+  filter_left = function(t) left_join(filter(t, v > 0L), o(), by = "g"),
+  filter_inner = function(t) inner_join(filter(t, v > 0L), o(), by = "g"),
+  filter_semi = function(t) semi_join(filter(t, v > 0L), o(), by = "g"),
+  table_left = function(t) left_join(t, o(), by = "g"),
+  left_mutate = function(t) mutate(left_join(t, o(), by = "g"), u = v * 2L),
+  left_mutate_left = function(t) {
+    left_join(mutate(left_join(t, o(), by = "g"), u = v * 2L), o2(), by = "h")
+  },
+  filter_left_left = function(t) {
+    left_join(left_join(filter(t, v > 0L), o(), by = "g"), o2(), by = "h")
+  },
+  left_mutate_mutate = function(t) {
+    mutate(mutate(left_join(t, o(), by = "g"), u = v * 2L), u2 = u + 1L)
+  },
+  table_cross = function(t) cross_join(t, select(o(), w))
+)
+# Select layers dbplyr writes with a star, which keep their SQL (#1948,
+# #1958), over the table, a union of it or its collapse.
+stacked <- list(
+  bare = function(x) x,
+  filter = function(x) filter(x, v > 0L),
+  mutate = function(x) mutate(x, u = v * 2L),
+  window = function(x) ungroup(mutate(group_by(x, g), r = row_number())),
+  arrange = function(x) arrange(x, v),
+  head = function(x) head(x, 2L),
+  mutate_mutate = function(x) mutate(mutate(x, u = v * 2L), u2 = u + 1L),
+  filter_mutate = function(x) filter(mutate(x, u = v * 2L), u > 2L),
+  window_mutate = function(x) {
+    mutate(ungroup(mutate(group_by(x, g), r = row_number())), u = v * 2L)
+  },
+  filter_mutate_arrange = function(x) {
+    filter(mutate(arrange(x, v), u = v * 2L), u > 2L)
+  }
+)
+for (source in c("table", "union_all", "collapse")) {
+  for (layer in names(stacked)) {
+    local({
+      source <- source
+      layer <- layer
+      plain_shapes[[paste("stacked", source, layer, sep = "_")]] <<-
+        function(t) stacked[[layer]](plain_sources[[source]](t))
+    })
+  }
+}
+# A starred right input of a cross join (#1951), with nothing, a layer or a
+# join above.
+cross_rights <- plain_sources[c("table", "union_all", "union", "collapse",
+                                "filter")]
+cross_above <- list(
+  none = function(x) x,
+  mutate = function(x) mutate(x, u = v * 2L),
+  left = function(x) left_join(x, o2(), by = "h")
+)
+for (right in names(cross_rights)) {
+  for (above in names(cross_above)) {
+    local({
+      right <- right
+      above <- above
+      plain_shapes[[paste("cross", right, above, sep = "_")]] <<- function(t) {
+        joined <- cross_join(tbl(con, "pk"), cross_rights[[right]](t))
+        cross_above[[above]](joined)
+      }
+    })
+  }
+}
+# A select layer dbplyr writes by name over another subquery (#1958), alone or
+# on a join's left, where native fails.
+windowed <- list(
+  distinct = function(x) distinct(x, g, .keep_all = TRUE),
+  slice_max = function(x) slice_max(x, v, n = 2),
+  window_filter = function(x) {
+    ungroup(filter(group_by(x, g), v == max(v, na.rm = TRUE)))
+  }
+)
+windowed_sources <- plain_sources[c("table", "filter", "union_all",
+                                    "collapse", "left")]
+for (w in names(windowed)) {
+  for (source in names(windowed_sources)) {
+    for (place in c("bare", "join_left")) {
+      local({
+        w <- w
+        source <- source
+        place <- place
+        plain_shapes[[paste("windowed", w, source, place, sep = "_")]] <<-
+          function(t) {
+            x <- windowed[[w]](windowed_sources[[source]](t))
+            if (place == "join_left") x <- left_join(x, o2(), by = "h")
+            x
+          }
+      })
+    }
+  }
+}
+# A filtered, computed expansion on a join's left (#1948).
+plain_shapes$expanded_left <- function(t) {
+  name <- paste0("expanded_", dbplyr::op_vars(t)[[4L]])
+  expanded <- compute(
+    expand_with_margins(t, .grouping = rollup(g, h)),
+    name = name, overwrite = TRUE, temporary = TRUE
+  )
+  left_join(filter(expanded, !is.na(v)), o(), by = "g")
+}
+plain_probe <- function(shape, word, verb, output) {
+  force(shape)
+  force(verb)
+  build <- function(w) {
+    verbs[[verb]](plain_shapes[[shape]](tbl(con, paste0("facts_", w))))
+  }
+  word2_probe(build, word, verb, output)
+}
+for (shape in names(plain_shapes)) {
+  for (word in c("TRUE", "fAlSe")) {
+    for (verb in names(verbs)) {
+      for (output in c("sql", "render", "rows", "compute", "build", "collect",
+                       "twin")) {
+        name <- paste("plain", shape, word, verb, output, sep = "|")
+        probes[[name]] <- plain_probe(shape, word, verb, output)
+      }
+    }
+  }
+}
