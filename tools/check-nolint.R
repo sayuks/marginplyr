@@ -23,8 +23,7 @@
 # lint is measured again with the name dropped from the marker text, because
 # the marker lengthens the line it sits on.
 #
-# The parser is lintr's internal `parse_exclusions()`, so that a marker is read
-# as lintr reads it, abbreviated linter names included. `lintr_internal()`
+# The parser is lintr's internal `parse_exclusions()`. `lintr_internal()`
 # stops when an internal this script calls is gone or no longer takes the
 # arguments it passes.
 
@@ -113,8 +112,9 @@ unexcluded_lints <- function(file) {
   as.data.frame(lints)
 }
 
-# `lines` with `name` dropped from the marker occupying `unit`, and the marker
-# removed once it names no linter; `name` "" removes it outright.
+# `lines` with `name` and one separator beside it cut from the marker occupying
+# `unit`. A marker left naming no linter, or `name` "", is removed with the
+# rest of its comment.
 without_name <- function(lines, unit, name, linter_names,
                          patterns = marker_patterns()) {
   first <- lines[[unit[[1L]]]]
@@ -125,26 +125,32 @@ without_name <- function(lines, unit, name, linter_names,
   }
   found <- regexpr(form, first, perl = TRUE)
   end <- found + attr(found, "match.length")
-  before <- substr(first, 1L, found - 1L)
-  rest <- substring(first, end)
-  listed <- regexpr(patterns$exclude_linter, rest, perl = TRUE)
-  kept <- character()
-  if (listed > 0L) {
-    start <- attr(listed, "capture.start")[, "linters"]
-    width <- attr(listed, "capture.length")[, "linters"]
-    written <- strsplit(substr(rest, start, start + width - 1L),
-                        patterns$exclude_linter_sep, perl = TRUE)[[1L]]
+  listed <- regexpr(patterns$exclude_linter, substring(first, end), perl = TRUE)
+  if (nzchar(name) && listed > 0L) {
+    # Where the name list sits in `first`.
+    from <- end - 1L + attr(listed, "capture.start")[, "linters"]
+    to <- from + attr(listed, "capture.length")[, "linters"] - 1L
+    names_text <- substr(first, from, to)
+    separators <- regmatches(
+      names_text, gregexpr(patterns$exclude_linter_sep, names_text, perl = TRUE)
+    )[[1L]]
+    written <- strsplit(names_text, patterns$exclude_linter_sep,
+                        perl = TRUE)[[1L]]
     matched <- pmatch(written, linter_names, duplicates.ok = TRUE)
     resolved <- linter_names[matched]
-    if (nzchar(name)) kept <- written[is.na(resolved) | resolved != name]
-    rest <- substring(rest, listed + attr(listed, "match.length"))
+    kept <- which(is.na(resolved) | resolved != name)
+    if (length(kept)) {
+      joined <- written[[kept[[1L]]]]
+      for (index in kept[-1L]) {
+        joined <- paste0(joined, separators[[index - 1L]], written[[index]])
+      }
+      lines[[unit[[1L]]]] <- paste0(substr(first, 1L, from - 1L), joined,
+                                    substring(first, to + 1L))
+      return(lines)
+    }
   }
-  if (length(kept)) {
-    lines[[unit[[1L]]]] <- paste0(before, substr(first, found, end - 1L), ": ",
-                                  paste(kept, collapse = ", "), ".", rest)
-    return(lines)
-  }
-  lines[[unit[[1L]]]] <- sub("[[:space:]]+$", "", paste0(before, rest))
+  comment <- paste0("[[:space:]]*", form, ".*$")
+  lines[[unit[[1L]]]] <- sub(comment, "", first, perl = TRUE)
   if (length(unit) == 2L) {
     end_marker <- paste0("[[:space:]]*", patterns$exclude_end, ".*$")
     lines[[unit[[2L]]]] <- sub(end_marker, "", lines[[unit[[2L]]]], perl = TRUE)
@@ -157,8 +163,6 @@ without_name <- function(lines, unit, name, linter_names,
 long_without_name <- function(lines, unit, name, linters, at,
                               patterns = marker_patterns()) {
   shortened <- without_name(lines, unit, name, names(linters), patterns)
-  # The markers left in `shortened` name linters this run does not have, which
-  # lintr warns about; they exclude no line-length lint either way.
   lints <- suppressWarnings(lintr::lint(
     text = shortened, linters = linters["line_length_linter"],
     parse_settings = FALSE
@@ -245,7 +249,7 @@ check_nolint_main <- function(load = TRUE) {
     cat("Every nolint marker suppresses a lint of each linter it names.\n")
     return(0L)
   }
-  cat(sprintf("%s:%d: names %s, which reports nothing it excludes.\n",
+  cat(sprintf("%s:%d: names %s.\n",
               inert$file, inert$line, inert$linter), sep = "")
   cat("\nRemove each name, and the marker once it names none, with any",
       "comment giving the reason for it (AGENTS.md *Linting*).\n")

@@ -18,6 +18,8 @@ local({
   short <- paste0("y <- \"", strrep("b", 30), "\"")
   # Past the limit with only its other name left in the marker.
   kept_long <- paste0("x <- c(T, \"", strrep("c", 50), "\")")
+  # Exactly at the limit once only `line_length_linter` and its comma go.
+  exact_long <- paste0("x <- c(T, \"", strrep("e", 35), "\")")
   cases <- list(
     live = paste("x <- T", t_and_f("")),
     inert = paste("x <- TRUE", t_and_f("")),
@@ -42,6 +44,13 @@ local({
     ),
     bare_redundant = c(
       t_and_f(" start"), paste("x <- T", marker("")), marker(" end")
+    ),
+    long_reasoned = paste(
+      paste0("z <- \"", strrep("d", 50), "\""),
+      marker(": line_length_linter. the reason")
+    ),
+    long_unspaced = paste(
+      exact_long, marker(":T_and_F_symbol_linter,line_length_linter.")
     )
   )
   for (name in names(cases)) {
@@ -62,7 +71,9 @@ local({
     "long_lengthened.R 1 line_length_linter",
     "long_lengthened.R 1 T_and_F_symbol_linter",
     "bare_redundant.R 1 T_and_F_symbol_linter",
-    "bare_redundant.R 2 <all>"
+    "bare_redundant.R 2 <all>",
+    "long_reasoned.R 1 line_length_linter",
+    "long_unspaced.R 1 line_length_linter"
   )
   expect(setequal(key, expected), paste0(
     "check_nolint() reported:\n  ", paste(key, collapse = "\n  "),
