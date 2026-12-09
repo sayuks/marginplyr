@@ -128,6 +128,9 @@ jobs:
       - name: Verify the regression sweep's commands
         run: Rscript tools/test-regression-sweep.R
 
+      - name: Verify the hunt script porter's commands
+        run: Rscript tools/test-port-scripts.R
+
       # Jarl complements rather than replaces lintr. Package-specific rules
       # need R and installed packages, so this reuses the dependency environment
       # instead of duplicating it in a separate job. The action and binary are
