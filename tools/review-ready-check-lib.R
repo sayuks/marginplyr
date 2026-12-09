@@ -209,7 +209,8 @@ verify_review_ready_test_packages <- function(
   invisible(TRUE)
 }
 
-# Preserves spelling, jarl and package-aware lintr before admission.
+# Preserves spelling, jarl and package-aware lintr, with its measurement of
+# every nolint marker, before admission.
 review_ready_source_steps <- function(prerequisites) {
   list(
     `Package spelling` = list(
@@ -236,7 +237,9 @@ review_ready_source_steps <- function(prerequisites) {
         "-e",
         paste0(
           "pkgload::load_all('.', quiet = TRUE); ",
-          "lintr::lint_package()"
+          "lintr::lint_package(); ",
+          "source('tools/check-nolint.R'); ",
+          "quit(status = check_nolint_main(load = FALSE))"
         )
       ),
       env = c(LINTR_ERROR_ON_LINT = "true")

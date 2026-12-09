@@ -180,7 +180,9 @@ and the six checks, so a mismatch cannot request shared capacity.
 3. roxygen regeneration and committed-source consistency;
 4. package spelling;
 5. `jarl check .`;
-6. package-aware lintr after `pkgload::load_all()`.
+6. package-aware lintr after `pkgload::load_all()`, followed by
+   `tools/check-nolint.R`, which reports each linter a `nolint` marker names
+   where removing that name surfaces no lint.
 
 Documentation consistency runs `roxygen2::roxygenise()` in the pinned disposable
 copy and compares all filenames and file contents against its pre-generation

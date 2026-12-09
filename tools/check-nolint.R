@@ -1,0 +1,206 @@
+# Reports every linter a `nolint` marker names where removing that name would
+# surface no lint, so the marker records a fact that is false of its lines.
+# AGENTS.md *Linting* says what a marker records; this is the measurement a
+# reviewer would otherwise make by hand, one marker at a time.
+#
+# Run it from the repository root: `Rscript tools/check-nolint.R`. It loads the
+# package first, as the lint step does, because `object_usage_linter()`
+# resolves symbols through the loaded namespace. It exits 1 when it reports.
+#
+# Every file under `scan_roots` with an R, R Markdown or Quarto extension is
+# read, `tools/` and `.github/` included although `lintr::lint_package()` reads
+# neither: a marker there is measured against what `lintr::lint()` reports for
+# that file under the repository's configuration. A file with no marker is not
+# linted.
+#
+# A file is linted once with every marker form disabled. Each marker is then
+# taken alone: lintr's own parser reads the file with every other marker
+# disabled, which gives the lines that marker excludes for each linter it
+# names. A name is reported when no lint of that linter falls on a line it
+# excludes that no other marker also excludes for it, which is what removing
+# the name and linting again would show. A marker naming no linter is measured
+# against every linter. `line_length_linter()` is measured again with the
+# marker text removed, because the marker lengthens the line it sits on.
+#
+# The parser is lintr's internal `parse_exclusions()`, so that a marker is read
+# as lintr reads it, abbreviated linter names included. `lintr_internal()`
+# stops when an internal this script calls is gone or no longer takes the
+# arguments it passes.
+
+scan_roots <- c(
+  "R", "tests", "inst", "vignettes", "data-raw", "demo", "exec",
+  "tools", ".github"
+)
+
+# The internal lintr function `name`, refused when it lacks `arguments`.
+lintr_internal <- function(name, arguments = character()) {
+  namespace <- asNamespace("lintr")
+  version <- utils::packageVersion("lintr")
+  if (!exists(name, envir = namespace, inherits = FALSE)) {
+    stop("lintr ", version, " has no internal `", name,
+         "`; tools/check-nolint.R needs updating.", call. = FALSE)
+  }
+  value <- get(name, envir = namespace, inherits = FALSE)
+  missing <- character()
+  if (length(arguments)) missing <- setdiff(arguments, names(formals(value)))
+  if (length(missing)) {
+    stop("lintr ", version, "'s `", name, "` no longer takes ",
+         paste(missing, collapse = ", "),
+         "; tools/check-nolint.R needs updating.", call. = FALSE)
+  }
+  value
+}
+
+# The files under `root` this script reads, relative to `root`.
+nolint_candidate_files <- function(root = ".") {
+  roots <- scan_roots[dir.exists(file.path(root, scan_roots))]
+  files <- unlist(lapply(roots, function(directory) {
+    found <- list.files(file.path(root, directory),
+                        pattern = "\\.(R|r|Rmd|rmd|qmd)$",
+                        recursive = TRUE, all.files = TRUE)
+    file.path(directory, found)
+  }))
+  sort(files)
+}
+
+# The marker patterns, from the defaults `.lintr.R` does not override.
+marker_patterns <- function() {
+  forms <- c("exclude", "exclude_start", "exclude_end", "exclude_next")
+  lintr::default_settings[forms]
+}
+
+# The configured linters, read as `lintr::lint()` reads them for `file`.
+configured_linters <- function(file) {
+  lintr_internal("read_settings", "filename")(file)
+  on.exit(lintr_internal("reset_settings")(), add = TRUE)
+  lintr_internal("settings")$linters
+}
+
+# Each marker in `lines` as the line numbers it occupies: one line, or a start
+# line and the end line lintr pairs with it.
+marker_units <- function(lines, patterns = marker_patterns()) {
+  marked <- grep(patterns$exclude, lines, perl = TRUE)
+  starts <- grep(patterns$exclude_start, lines, perl = TRUE)
+  ends <- grep(patterns$exclude_end, lines, perl = TRUE)
+  # lintr pairs the i-th start with the i-th end, and refuses unequal counts.
+  lapply(setdiff(marked, ends), function(line) {
+    if (line %in% starts) c(line, ends[match(line, starts)]) else line
+  })
+}
+
+# `lines` with every marker outside `keep` disabled.
+disable_markers <- function(lines, markers, keep,
+                            patterns = marker_patterns()) {
+  others <- setdiff(unlist(markers), keep)
+  lines[others] <- gsub(patterns$exclude, "#no-lint", lines[others],
+                        perl = TRUE)
+  lines
+}
+
+# The linter each entry of a parsed exclusion list names; "" for every linter.
+exclusion_names <- function(exclusions) {
+  if (is.null(names(exclusions))) rep("", length(exclusions)) else
+    names(exclusions)
+}
+
+# The lints of `file` with every marker form disabled.
+unexcluded_lints <- function(file) {
+  never <- "#[[:space:]]*nolint-never-matches"
+  lints <- lintr::lint(file, exclude = never, exclude_start = never,
+                       exclude_end = never, exclude_next = never)
+  as.data.frame(lints)
+}
+
+# Whether `linter` still reports on any of `at` once the marker text on the
+# marker's own lines is removed.
+reports_without_marker_text <- function(lines, unit, linter, at,
+                                        patterns = marker_patterns()) {
+  marker_text <- paste0("[[:space:]]*", patterns$exclude, ".*$")
+  lines[unit] <- sub(marker_text, "", lines[unit], perl = TRUE)
+  lints <- lintr::lint(text = lines, linters = linter, parse_settings = FALSE)
+  any(as.data.frame(lints)$line_number %in% at)
+}
+
+inert_markers_empty <- function() {
+  data.frame(file = character(), line = integer(), linter = character())
+}
+
+# The inert names in `file`, as rows of `file`, `line` and `linter`; a marker
+# naming no linter is reported with `linter` "<all>".
+inert_markers <- function(file, linters = configured_linters(file)) {
+  lines <- readLines(file, warn = FALSE)
+  patterns <- marker_patterns()
+  markers <- marker_units(lines, patterns)
+  if (!length(markers)) return(inert_markers_empty())
+  parse_exclusions <- lintr_internal(
+    "parse_exclusions", c("file", "lines", "linter_names")
+  )
+  # An unknown name stays in the exclusions under its own spelling, where no
+  # lint can fall, so it is reported below; lintr's warning only repeats it.
+  exclusions <- lapply(markers, function(unit) {
+    suppressWarnings(parse_exclusions(
+      file,
+      lines = disable_markers(lines, markers, unit, patterns),
+      linter_names = names(linters)
+    ))
+  })
+  lints <- unexcluded_lints(file)
+  rows <- list(inert_markers_empty())
+  for (index in seq_along(markers)) {
+    own <- exclusions[[index]]
+    for (entry in seq_along(own)) {
+      name <- exclusion_names(own)[[entry]]
+      others <- unlist(lapply(exclusions[-index], function(other) {
+        other[exclusion_names(other) %in% c("", name)]
+      }))
+      matching <- !nzchar(name) | lints$linter == name
+      at <- intersect(setdiff(lints$line_number[matching], others),
+                      own[[entry]])
+      live <- length(at) > 0L
+      if (live && name == "line_length_linter") {
+        live <- reports_without_marker_text(lines, markers[[index]],
+                                            linters[name], at, patterns)
+      }
+      if (!live) {
+        rows[[length(rows) + 1L]] <- data.frame(
+          file = file, line = markers[[index]][[1L]],
+          linter = if (nzchar(name)) name else "<all>"
+        )
+      }
+    }
+  }
+  do.call(rbind, rows)
+}
+
+# The inert names across `files`, relative to `root`.
+check_nolint <- function(root = ".", files = nolint_candidate_files(root)) {
+  old <- setwd(root)
+  on.exit(setwd(old), add = TRUE)
+  patterns <- marker_patterns()
+  marked <- Filter(function(file) {
+    any(grepl(patterns$exclude, readLines(file, warn = FALSE), perl = TRUE))
+  }, files)
+  if (!length(marked)) return(inert_markers_empty())
+  linters <- configured_linters(marked[[1L]])
+  do.call(rbind, lapply(marked, inert_markers, linters = linters))
+}
+
+# The exit status for a run from the repository root; `load = FALSE` when the
+# caller has already loaded the package.
+check_nolint_main <- function(load = TRUE) {
+  if (load) pkgload::load_all(".", quiet = TRUE)
+  inert <- check_nolint(".")
+  if (!nrow(inert)) {
+    cat("Every nolint marker suppresses a lint of each linter it names.\n")
+    return(0L)
+  }
+  cat(sprintf("%s:%d: names %s, which reports nothing it excludes.\n",
+              inert$file, inert$line, inert$linter), sep = "")
+  cat("\nRemove each name, and the marker once it names none, with any",
+      "comment giving the reason for it (AGENTS.md *Linting*).\n")
+  1L
+}
+
+if (sys.nframe() == 0L) {
+  quit(status = check_nolint_main())
+}

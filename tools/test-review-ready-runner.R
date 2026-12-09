@@ -117,6 +117,10 @@ local({
       "Config/Needs/review: digest, filelock, jsonlite, lintr, pkgload, processx, ps, R6, rcmdcheck, roxygen2, spelling, testthat, yaml"),
       file.path(repo, "DESCRIPTION"))
     writeLines(character(), file.path(repo, "NAMESPACE"))
+    writeLines(c('check_nolint_main <- function(load = TRUE) {',
+      '  stopifnot(!load, isTRUE(getOption("fixture.loaded")))',
+      '  cat("fixture nolint check executed\\n")', '0L', '}'),
+      file.path(repo, "tools", "check-nolint.R"))
     writeLines(c("/.review-ready/"), file.path(repo, ".gitignore"))
     writeLines(c("^\\.review-ready$", "^tools$", "^\\.github$"), file.path(repo, ".Rbuildignore"))
     dir.create(file.path(repo, "tests", "testthat"), recursive = TRUE)
@@ -308,7 +312,7 @@ local({
   expect(all(vapply(c("Test dependency syntax", "Required test Suggests",
     "fixture roxygen executed",
     "fixture spelling executed", "fixture jarl executed", "fixture package loaded",
-    "fixture package-aware lintr executed",
+    "fixture package-aware lintr executed", "fixture nolint check executed",
     "fixture explicit judgment", git(repo, "rev-parse", "HEAD")),
     grepl, logical(1), x = output, fixed = TRUE)), "source executes six checks and records its scope/reason/SHA")
   expect(grepl("Package build/check, the complete suite and snapshots omitted: fixture explicit judgment",
