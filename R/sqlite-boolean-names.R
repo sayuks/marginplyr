@@ -203,13 +203,17 @@ sqlite_boolean_query_state <- function(query, aliases) {
 }
 
 # Whether a select layer in `query`'s chain of select layers reads a
-# Boolean-word column by name. With `over_select`, only a layer whose input is
-# itself a select layer counts: one reading a named table directly reads the
-# column SQLite keeps there (#1958).
+# Boolean-word column by name from a subquery (#1958). A layer reading a bare
+# named table reads the column SQLite keeps there, so it never counts; with
+# `over_select`, only a layer whose input is itself a select layer counts.
 sqlite_select_chain_names_word <- function(query, over_select = FALSE) {
   while (inherits(query, "lazy_select_query")) {
-    if ((!over_select || inherits(query$x, "lazy_select_query")) &&
-          sqlite_select_names_word(query)) {
+    counts <- if (over_select) {
+      inherits(query$x, "lazy_select_query")
+    } else {
+      !sqlite_bare_table(query$x)
+    }
+    if (counts && sqlite_select_names_word(query)) {
       return(TRUE)
     }
     query <- query$x
@@ -270,4 +274,9 @@ sqlite_boolean_source_in_place <- function(data, aliases, backend) {
   }
   data$lazy_query <- query
   sqlite_boolean_query(data, NULL, aliases, public = FALSE)
+}
+
+# Whether lazy query `query` is a bare named table rather than a subquery.
+sqlite_bare_table <- function(query) {
+  inherits(query, "lazy_base_remote_query") && !inherits(query$x, "sql")
 }

@@ -166,8 +166,7 @@ sqlite_join_names_right_word <- function(join) {
   word_var <- sqlite_boolean_word(vars$var)
   inputs <- c(list(join$x), join$joins$table)
   for (i in unique(vars$table[vars$table != 1L & word_var])) {
-    bare <- inherits(inputs[[i]], "lazy_base_remote_query") &&
-      !inherits(inputs[[i]]$x, "sql")
+    bare <- sqlite_bare_table(inputs[[i]])
     # A copy of dbplyr 2.6.0's unexported `join_can_use_star()`.
     at <- which(vars$table == i)
     input_vars <- dbplyr::op_vars(inputs[[i]])

@@ -768,4 +768,26 @@ test_that("SQLite Boolean word under a select layer naming it keeps rows", {
       }, info = paste(window, source))
     }
   }
+  # A second word the source carries and the layer drops or renames.
+  second <- c(`TRUE` = "fAlSe", fAlSe = "TRUE", word2 = "word3")
+  for (word in names(second)) {
+    facts <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "x"), v = 1:3,
+                        a = 4:6, b = 7:9)
+    names(facts)[4:5] <- c(word, second[[word]])
+    DBI::dbWriteTable(con, paste0("facts2_", word), facts)
+  }
+  layers <- list(
+    drop = function(x, word) {
+      dplyr::select(windows$distinct(x), -dplyr::all_of(word))
+    },
+    rename = function(x, word) {
+      dplyr::rename(windows$distinct(x), other = dplyr::all_of(word))
+    }
+  )
+  for (layer in names(layers)) {
+    expect_boolean_twin_summary(function(word) {
+      t <- dplyr::tbl(con, paste0("facts2_", word))
+      layers[[layer]](dplyr::union_all(t, t), second[[word]])
+    }, info = paste("second word", layer))
+  }
 })
