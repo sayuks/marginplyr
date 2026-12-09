@@ -221,13 +221,13 @@ A step that only renames, subsets or reorders the columns of an sf result for
 the package's own bookkeeping — the private key names `summarize_with_margins()`
 restores to the caller's, the private names around binding the sets, the
 aliases it gives a share's local binding, and the leading-column reorder of
-`reorder_margin_columns()` — runs on the result's column frame whenever its
-grouping set holds no dot-dot key, whatever the number of geometry (`sfc`)
-columns and the backing, and the sf result is rebuilt once, keeping the column
-order the step produced. The caller wrote none of these steps, and sf's
-`rename()` and `[` methods misread the attribute-geometry relation whenever a
-geometry column stands before a non-geometry one, leaving an `NA` name that
-sf's own `rename()` then refuses (#1950, #1954), so the reference this verb
+`reorder_margin_columns()` — runs on the result's column frame, whatever the
+number of geometry (`sfc`) columns and the backing, and the sf result is
+rebuilt once, keeping the column order the step produced. The caller wrote
+none of these steps, and sf's `rename()` and `[` methods misread the
+attribute-geometry relation whenever a geometry column stands before a
+non-geometry one, leaving an `NA` name that sf's own `rename()` then refuses
+(#1950, #1954), so the reference this verb
 names, each set's native `summarise()` combined natively, succeeds where the
 package's own step would not. What the rule keeps is the relation's names,
 one for each non-geometry column in column order; its values are not carried
@@ -243,7 +243,15 @@ constructor, `st_as_sf()` naming the active geometry with its crs and
 precision. A plain tibble
 with the sf state stripped was rejected, a class loss that comes only from the
 package's processing, and so was refusing the name on sf, which would refuse
-calls native runs. A dot-dot grouping key is not decided here.
+calls native runs.
+
+A grouping key named like one, such as `..+1` or `.. 1`, which native
+`summarise(.by = )` keeps on sf, is decided the same way (#1952): the result is
+the same call with an ordinary key in its place, with the name put back,
+whatever the order of the grouping sets, and each set's key takes the column
+step above. The plain tibble and the refusal were rejected on #1939's
+grounds. A `...` or `..j` key stays refused, as native `summarise(.by = )`
+refuses it on every input.
 
 This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
@@ -265,9 +273,9 @@ for a geometry summary.
 The position is native's whatever the number of geometry columns: a result
 with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put where sf's method would put them
-(#1938). A result with a dot-dot name among its outputs or as its `.id` puts
-its columns where the same call with an ordinary name in that place does
-(#1939).
+(#1938). A result with a dot-dot name among its outputs, as its `.id` or as a
+grouping key puts its columns where the same call with an ordinary name in
+that place does (#1939, #1952).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf

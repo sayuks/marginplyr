@@ -1729,8 +1729,7 @@ summarize_margin_union <- function(.data,
         if (!is.null(share_state)) {
           result <- check_local_share_bindings(
             result, share_state$share_aliases, share_state$share_markers,
-            share_state$share_kinds,
-            dot_dot_keys = any(margin_dot_dot_names(grouping_set))
+            share_state$share_kinds
           )
         }
 
@@ -1777,14 +1776,14 @@ summarize_margin_union <- function(.data,
             rlang::syms(unname(key_names[grouping_set])),
             grouping_set
           )
-          dot_dot_keys <- any(margin_dot_dot_names(grouping_set))
-          dot_dot <- is.data.frame(result) &&
-            (dot_dot_keys || any(margin_dot_dot_names(names(result))))
-          if (inherits(result, "sf") && !dot_dot_keys) {
+          dot_dot <- is.data.frame(result) && (
+            any(margin_dot_dot_names(grouping_set)) ||
+              any(margin_dot_dot_names(names(result)))
+          )
+          if (inherits(result, "sf")) {
             # sf's `rename()` refuses a dot-dot name and misnames the
             # relation when a geometry column stands before a renamed key
-            # (ADR 0044, #1924, #1939, #1950). A dot-dot key takes the column
-            # frame below: #1939 leaves its sf result undecided.
+            # (ADR 0044, #1924, #1939, #1950, #1952).
             old <- unname(key_names[grouping_set])
             result <- margin_sf_column_step(
               result,
