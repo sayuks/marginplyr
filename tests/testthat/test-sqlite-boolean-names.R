@@ -452,3 +452,24 @@ test_that("recreating an empty SQLite table refuses an unreported column", {
   )
   expect_identical(DBI::dbListFields(con, "created"), "a")
 })
+
+test_that("an output named like a Boolean alias leaves the anchor's source", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(
+    con, 'CREATE TABLE alias_named ("TRUE" TEXT COLLATE NOCASE, g TEXT, v INT)'
+  )
+  DBI::dbExecute(
+    con, "INSERT INTO alias_named VALUES ('p', 'a', 1), ('q', 'b', 2)"
+  )
+  result <- summarize_with_margins(
+    dplyr::tbl(con, "alias_named"), `..marginplyr_boolean_1` = dplyr::n(),
+    .grouping = rollup(`TRUE`, g), .margin_label = NA_character_
+  )
+  # The anchor is the compound's first SELECT, so it is what gives `TRUE` the
+  # source's NOCASE collation; one reading NULL there compares by case.
+  matched <- dplyr::collect(dplyr::filter(result, `TRUE` == "P"))
+  expect_identical(sort(matched$g, na.last = TRUE), c("a", NA))
+  expect_identical(matched[["..marginplyr_boolean_1"]], c(1L, 1L))
+})
