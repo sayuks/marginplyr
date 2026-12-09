@@ -446,6 +446,12 @@ NOTE is printed; a NOTE outside the shared CRAN policy needs a written
 disposition before review readiness. A failed check ends once. Make and commit
 any fix before starting another invocation.
 
+The invocation's terminal result is in `record.md` in its artifact directory:
+the lines of [`pr.md`](pr.md#illustrative-verification-comment) the runner
+owns are filled in, and the comparison basis, consumer/effect assessment,
+execution handle and NOTE dispositions are that template's placeholders for
+the agent. Start the pull request's verification comment from it.
+
 Record the submitted SHA, cumulative baseline SHA and basis, consumer/effect
 assessment, change-specific checks/results, chosen scope and reason, repository
 contract consistency and all six check outcomes,

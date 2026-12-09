@@ -158,6 +158,16 @@ extracted. Git and R source builds exclude `.review-ready/`.
 Supported child environment settings direct owned temporary and cache output
 there without a separate renderer capability registry.
 
+When an invocation has a run directory, it ends by writing `record.md` there,
+and the console's last line names it. The file is the lines of
+[`design/agents/pr.md`'s verification template](../design/agents/pr.md#illustrative-verification-comment)
+the runner owns, filled in from `result.rds`, `checks.rds` and
+`check-result.rds`, and the template's own placeholders for the rest. A check is
+`not run` when an earlier stage ended the invocation, and `failed` when it was
+running at a failure or cancellation. `checks.rds` holds the six outcomes apart
+from `result.rds`, whose fields timing eligibility compares. An invocation that
+fails before a run directory exists writes no record.
+
 One lifetime covers every artifact and every outcome: seven consecutive
 24-hour periods from the recorded UTC start time. Reads, log writes and a
 missing finish record do not renew or change that clock. On a later invocation

@@ -549,14 +549,19 @@ run_review_ready_documentation <- function(source_root, identity, prerequisites,
 }
 
 # Runs the six mandatory source/environment checks without requesting capacity.
-run_review_ready_source <- function(source_root, identity, prerequisites, runner = review_ready_run_system) {
-  verify_review_ready_test_packages(source_root)
+# `outcomes` is from `review_ready_new_outcomes()`, or NULL when nothing records
+# them; the checks run in the order `review_ready_record_checks` lists.
+run_review_ready_source <- function(source_root, identity, prerequisites, runner = review_ready_run_system,
+                                    outcomes = NULL) {
+  review_ready_track_check(outcomes, 1L, verify_review_ready_test_packages(source_root))
   cat("\n==> Required test Suggests\n")
-  required <- required_test_suggests(source_root)
-  run_review_ready_documentation(source_root, identity, prerequisites, runner)
+  required <- review_ready_track_check(outcomes, 2L, required_test_suggests(source_root))
+  review_ready_track_check(outcomes, 3L,
+    run_review_ready_documentation(source_root, identity, prerequisites, runner))
   steps <- review_ready_source_steps(prerequisites)
-  for (label in names(steps)) {
-    run_review_ready_step(label, steps[[label]], source_root, runner = runner)
+  for (index in seq_along(steps)) {
+    review_ready_track_check(outcomes, 3L + index,
+      run_review_ready_step(names(steps)[[index]], steps[[index]], source_root, runner = runner))
   }
   required
 }
@@ -630,10 +635,98 @@ finish_review_ready_timing <- function(source_root, run) {
   }, error = function(cnd) cat("Review-ready timing disabled: ", conditionMessage(cnd), "\n", sep = ""))
 }
 
+# The verification record's line labels and the lines it leaves to the agent.
+# `design/agents/pr.md`'s *Illustrative verification comment* is their
+# authority; `tools/test-review-ready-runner.R` compares this copy to it.
+review_ready_record_checks <- c(
+  "Test dependency-declaration scan",
+  "Required optional test Suggests presence/version",
+  "Roxygen regeneration and committed-source consistency",
+  "Package spelling",
+  "jarl check .",
+  "Package-aware lintr after pkgload::load_all()"
+)
+review_ready_record_contract <- "Repository contract consistency (workflow and review dependencies)"
+review_ready_record_agent <- c(
+  `Comparison baseline/target SHAs and basis` = "<immutable cumulative range>",
+  `Consumers/effects and change-specific checks` = "<evidence and results>",
+  `Execution handle` = "<retained invocation identity>",
+  `NOTE dispositions` = "<each NOTE and its disposition, or none>"
+)
+
+# Holds each baseline check's outcome for the invocation's record.
+review_ready_new_outcomes <- function() {
+  outcomes <- new.env(parent = emptyenv())
+  outcomes$checks <- rep("not run", length(review_ready_record_checks))
+  outcomes
+}
+
+# Marks check `index` failed until `check` returns, so an error or an interrupt
+# leaves it failed; `check` is evaluated here, lazily.
+review_ready_track_check <- function(outcomes, index, check) {
+  if (is.null(outcomes)) return(check)
+  outcomes$checks[[index]] <- "failed"
+  value <- check
+  outcomes$checks[[index]] <- "passed"
+  value
+}
+
+# Writes `record.md` from the run directory's terminal files: the lines of
+# `design/agents/pr.md`'s template the runner owns, filled in, and the agent's
+# own left as the template's placeholders. It runs after the last write to
+# `result.rds`, so the record states what `result.rds` does.
+review_ready_write_record <- function(directory, checks) {
+  saveRDS(checks, file.path(directory, "checks.rds"))
+  result <- readRDS(file.path(directory, "result.rds"))
+  heavy <- if (identical(result$scope, "source")) {
+    "package build/check, complete suite and snapshots omitted"
+  } else {
+    counts <- tryCatch(
+      readRDS(file.path(directory, "check-result.rds")),
+      error = function(cnd) NULL, warning = function(cnd) NULL
+    )
+    if (is.null(counts)) "no check result" else paste0(
+      "source-tarball check: ", length(counts$errors), " ERROR, ",
+      length(counts$warnings), " WARNING, ", length(counts$notes), " NOTE"
+    )
+  }
+  contract <- switch(result$repository_contracts, passed = "passed", failed = "failed", "not run")
+  terminal <- switch(result$status, passed = "passed", cancelled = "cancelled (130)",
+    "failed (exit 1)")
+  owned <- c(
+    `Submitted SHA` = result$sha, Scope = result$scope, Reason = result$reason,
+    stats::setNames(contract, review_ready_record_contract),
+    stats::setNames(checks, review_ready_record_checks),
+    `Heavy verification` = heavy, `Terminal outcome` = terminal,
+    `Artifact directory` = paste0(".review-ready/runs/", basename(directory), "/")
+  )
+  values <- c(owned, review_ready_record_agent)
+  order <- c("Submitted SHA", "Scope", "Reason", names(review_ready_record_agent)[1:2],
+    review_ready_record_contract, review_ready_record_checks, "Heavy verification",
+    "Terminal outcome", names(review_ready_record_agent)[3L], "Artifact directory",
+    names(review_ready_record_agent)[4L])
+  path <- file.path(directory, "record.md")
+  writeLines(c("Review-ready", paste0(order, ": ", values[order])), path)
+  path
+}
+
+# Records the terminal result; a record that cannot be written leaves the exit
+# status as it was.
+review_ready_finish_record <- function(run, outcomes) {
+  tryCatch({
+    path <- review_ready_write_record(run$directory, outcomes$checks)
+    cat("Verification record: ", file.path(".review-ready", "runs",
+      basename(run$directory), basename(path)), "\n", sep = "")
+  }, error = function(cnd) {
+    cat("Verification record not written: ", conditionMessage(cnd), "\n", sep = "")
+  })
+}
+
 # The command records one result for one committed revision; it never retries.
 review_ready_check_cli <- function(args, expected_root) {
   run <- NULL
   console <- NULL
+  outcomes <- review_ready_new_outcomes()
   contracts <- "not-run"
   status <- tryCatch({
     selection <- parse_review_ready_args(args)
@@ -661,7 +754,8 @@ review_ready_check_cli <- function(args, expected_root) {
       env = character()), source_root, runner = runner)
     contracts <- "passed"
     prerequisites <- review_ready_prerequisites(read.dcf(file.path(source_root, "DESCRIPTION")))
-    required <- run_review_ready_source(source_root, identity, prerequisites, runner = runner)
+    required <- run_review_ready_source(source_root, identity, prerequisites, runner = runner,
+      outcomes = outcomes)
     if (selection$scope == "source") {
       cat("\nSix mandatory checks passed for ", identity$sha, ".\n",
         "Package build/check, the complete suite and snapshots omitted: ",
@@ -697,5 +791,6 @@ review_ready_check_cli <- function(args, expected_root) {
       finish_review_ready_timing(source_root, run)
     }
   }
+  if (!is.null(run)) review_ready_finish_record(run, outcomes)
   as.integer(status)
 }
