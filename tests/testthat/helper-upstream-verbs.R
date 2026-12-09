@@ -140,11 +140,12 @@ upstream_verb_owners <- function() {
   c("base", "utils", "generics", "dplyr", "tidyr")
 }
 
-# The S3 methods tables of the owners, as `list(<owner> = list(methods, generic))`:
-# the names the table holds, and whether a name is a function of that
-# namespace. The table is an argument of the enumerator below so that its own
-# test can feed it a made-up one. generics is reached with `asNamespace()`:
-# dplyr imports it and it is not in DESCRIPTION.
+# The S3 methods tables of the owners, as
+# `list(<owner> = list(methods, generic))`: the names the table holds, and
+# whether a name is a function of that namespace. The table is an argument of
+# the enumerator below so that its own test can feed it a made-up one. generics
+# is reached with `asNamespace()`: dplyr imports it and it is not in
+# DESCRIPTION.
 upstream_verb_methods_tables <- function(owners = upstream_verb_owners()) {
   tables <- lapply(owners, function(owner) {
     namespace <- asNamespace(owner)
@@ -160,7 +161,8 @@ upstream_verb_methods_tables <- function(owners = upstream_verb_owners()) {
 
 # The generics those tables register for `classes`, one row per generic and
 # owner with the classes it is registered for.
-upstream_verb_registry <- function(classes, tables = upstream_verb_methods_tables()) {
+upstream_verb_registry <- function(classes,
+                                   tables = upstream_verb_methods_tables()) {
   rows <- list()
   for (owner in names(tables)) {
     methods <- tables[[owner]]$methods
@@ -216,10 +218,11 @@ upstream_verb_load_family <- function(family) {
 # vector holds that the registry lacks. Both are empty when the ledger is
 # current. `tables` and `generics` are arguments so that a test can drive
 # either side with a made-up value.
-upstream_verb_inventory <- function(family,
-                                    generics = upstream_verb_generics()[[family]],
-                                    tables = NULL) {
+upstream_verb_inventory <- function(family, generics = NULL, tables = NULL) {
   spec <- upstream_verb_load_family(family)
+  if (is.null(generics)) {
+    generics <- upstream_verb_generics()[[family]]
+  }
   if (is.null(tables)) {
     tables <- upstream_verb_methods_tables()
   }
@@ -391,7 +394,9 @@ local_upstream_verb_family <- function(family, env = parent.frame()) {
         dplyr::copy_to(connection, data, name, overwrite = TRUE)
       }
     },
-    dtplyr = function(data, name) dtplyr::lazy_dt(data.table::as.data.table(data)),
+    dtplyr = function(data, name) {
+      dtplyr::lazy_dt(data.table::as.data.table(data))
+    },
     arrow = function(data, name) arrow::arrow_table(data),
     duckplyr = {
       local_duckplyr(env)
@@ -415,7 +420,6 @@ local_upstream_verb_family <- function(family, env = parent.frame()) {
 # spelled `.data$name`, or as a character vector where a verb selects, so that
 # package lintr passes without a global-variable suppression.
 upstream_verb_probes <- function() {
-  groups <- c("g1", "g2")
   list(
     add_count = function(d, o, s) dplyr::add_count(d, g1 = .data$g1),
     anti_join = function(d, o, s) dplyr::anti_join(d, o, by = "g1"),
@@ -427,7 +431,9 @@ upstream_verb_probes <- function() {
     },
     count = function(d, o, s) dplyr::count(d, g1 = .data$g1, g2 = .data$g2),
     cross_join = function(d, o, s) dplyr::cross_join(d, dplyr::select(o, "z")),
-    distinct = function(d, o, s) dplyr::distinct(d, g1 = .data$g1, g2 = .data$g2),
+    distinct = function(d, o, s) {
+      dplyr::distinct(d, g1 = .data$g1, g2 = .data$g2)
+    },
     drop_na = function(d, o, s) tidyr::drop_na(d, "g1"),
     expand = function(d, o, s) tidyr::expand(d, g1 = .data$g1, g2 = .data$g2),
     fill = function(d, o, s) tidyr::fill(dplyr::arrange(d, .data$x), "x"),
@@ -436,14 +442,18 @@ upstream_verb_probes <- function() {
     full_join = function(d, o, s) dplyr::full_join(d, o, by = "g1"),
     gather = function(d, o, s) tidyr::gather(d, "k", "v", "x", "y"),
     group_by = function(d, o, s) dplyr::group_by(d, g2 = .data$g2),
-    group_keys = function(d, o, s) dplyr::group_keys(dplyr::group_by(d, g2 = .data$g2)),
+    group_keys = function(d, o, s) {
+      dplyr::group_keys(dplyr::group_by(d, g2 = .data$g2))
+    },
     group_modify = function(d, o, s) {
       dplyr::group_modify(
         dplyr::group_by(d, g2 = .data$g2), head, n = 2L
       )
     },
     group_nest = function(d, o, s) dplyr::group_nest(d, g2 = .data$g2),
-    group_trim = function(d, o, s) dplyr::group_trim(dplyr::group_by(d, g2 = .data$g2)),
+    group_trim = function(d, o, s) {
+      dplyr::group_trim(dplyr::group_by(d, g2 = .data$g2))
+    },
     head = function(d, o, s) utils::head(dplyr::arrange(d, .data$x), 4L),
     inner_join = function(d, o, s) dplyr::inner_join(d, o, by = "g1"),
     intersect = function(d, o, s) dplyr::intersect(d, s),
@@ -482,7 +492,9 @@ upstream_verb_probes <- function() {
     right_join = function(d, o, s) dplyr::right_join(d, o, by = "g1"),
     rows_append = function(d, o, s) dplyr::rows_append(d, s),
     rows_delete = function(d, o, s) {
-      dplyr::rows_delete(d, dplyr::select(s, "x"), by = "x", unmatched = "ignore")
+      dplyr::rows_delete(
+        d, dplyr::select(s, "x"), by = "x", unmatched = "ignore"
+      )
     },
     rows_insert = function(d, o, s) {
       dplyr::rows_insert(
@@ -550,7 +562,9 @@ upstream_verb_probes <- function() {
     },
     transform = function(d, o, s) transform(d, w = d$x * 2),
     transmute = function(d, o, s) {
-      dplyr::transmute(d, g1 = .data$g1, g2 = .data$g2, x = .data$x, y = .data$y + 1L)
+      dplyr::transmute(
+        d, g1 = .data$g1, g2 = .data$g2, x = .data$x, y = .data$y + 1L
+      )
     },
     ungroup = function(d, o, s) dplyr::ungroup(d),
     union = function(d, o, s) dplyr::union(d, s),
@@ -654,7 +668,9 @@ upstream_verb_normalise <- function(x) {
           return("")
         }
         cell <- cell[do.call(order, unname(as.list(cell))), , drop = FALSE]
-        paste(utils::capture.output(print(cell, row.names = FALSE)), collapse = "|")
+        paste(
+          utils::capture.output(print(cell, row.names = FALSE)), collapse = "|"
+        )
       }, character(1))
     })
     table[] <- lapply(table, function(column) {
@@ -762,14 +778,17 @@ upstream_verb_outcomes <- function(family, generics, spec,
   )
   margin_verbs <- upstream_verb_margin_verbs()
   margin_results <- upstream_verb_margin_results()
-  cells <- list()
+  recorded <- new.env(parent = emptyenv())
+  recorded$cells <- list()
   # A lazy backend can build a verb and refuse it only when it collects, so a
   # probe counts as having failed natively when its own result cannot be read.
   force_native <- function(result) {
     dplyr::collect(result)
     result
   }
-  add <- function(...) cells[[length(cells) + 1L]] <<- list(family = family, ...)
+  add <- function(...) {
+    recorded$cells[[length(recorded$cells) + 1L]] <- list(family = family, ...)
+  }
   classify <- function(attempt, reference, generic, direction, margin) {
     if (!attempt$ok) {
       status <- if (inherits(attempt$condition, "marginplyr_error")) {
@@ -835,7 +854,8 @@ upstream_verb_outcomes <- function(family, generics, spec,
         keys <- NULL
         if (reference_result$ok) {
           grouped <- tryCatch(
-            dplyr::group_vars(native$value), error = function(condition) character()
+            dplyr::group_vars(native$value),
+            error = function(condition) character()
           )
           keys <- setdiff(
             intersect(c("g1", "g2"), names(reference_result$value)), grouped
@@ -864,7 +884,9 @@ upstream_verb_outcomes <- function(family, generics, spec,
     # Direction B.
     if (!"B" %in% omit) {
       for (margin in names(margin_results)) {
-        result <- upstream_verb_attempt(margin_results[[margin]](native_input$src))
+        result <- upstream_verb_attempt(
+          margin_results[[margin]](native_input$src)
+        )
         if (!result$ok) {
           add(
             generic = generic, direction = "B", margin = margin,
@@ -887,7 +909,11 @@ upstream_verb_outcomes <- function(family, generics, spec,
           add(
             generic = generic, direction = "B", margin = margin,
             status = "native-fails", message = upstream_verb_message(got),
-            control = if (control$ok) NA_character_ else upstream_verb_message(control)
+            control = if (control$ok) {
+              NA_character_
+            } else {
+              upstream_verb_message(control)
+            }
           )
           next
         }
@@ -912,7 +938,7 @@ upstream_verb_outcomes <- function(family, generics, spec,
       }
     }
   }
-  cells
+  recorded$cells
 }
 
 # The generics that return no table a Margin verb can take: extraction and
@@ -1093,9 +1119,12 @@ upstream_verb_native_failures <- function() {
       stringsAsFactors = FALSE
     )
   }
+  unsupported_verbs <- c(
+    "reframe", "tail", "slice", "slice_head", "slice_tail"
+  )
   rbind(
-    unsupported("sqlite", c("reframe", "tail", "slice", "slice_head", "slice_tail")),
-    unsupported("duckdb", c("reframe", "tail", "slice", "slice_head", "slice_tail")),
+    unsupported("sqlite", unsupported_verbs),
+    unsupported("duckdb", unsupported_verbs),
     data.frame(
       family = "arrow", generic = "slice_sample", direction = "B",
       fragment = "slice_sample() with `n` when the query has joins",
@@ -1188,7 +1217,8 @@ upstream_verb_source_outcomes <- function(family, env = parent.frame()) {
       }
       cells[[length(cells) + 1L]] <- list(
         family = family, generic = source, direction = "A", margin = margin,
-        status = status, message = if (!got$ok) upstream_verb_message(got) else ""
+        status = status,
+        message = if (!got$ok) upstream_verb_message(got) else ""
       )
     }
   }
@@ -1197,8 +1227,8 @@ upstream_verb_source_outcomes <- function(family, env = parent.frame()) {
 
 # Every node class of the native result of each `table` probe `family` runs,
 # and of each of its sources, before any Margin verb.
-upstream_verb_family_node_classes <- function(family, generics, spec,
-                                              env = parent.frame()) {
+upstream_verb_family_nodes <- function(family, generics, spec,
+                                       env = parent.frame()) {
   context <- local_upstream_verb_family(family, env)
   make <- context$make
   data <- upstream_verb_data()
@@ -1217,7 +1247,9 @@ upstream_verb_family_node_classes <- function(family, generics, spec,
   }
   for (entry in upstream_verb_sources()) {
     if (family %in% entry$families) {
-      found <- c(found, upstream_verb_node_classes(entry$build(context, data$src)))
+      found <- c(
+        found, upstream_verb_node_classes(entry$build(context, data$src))
+      )
     }
   }
   sort(unique(found))
@@ -1226,7 +1258,7 @@ upstream_verb_family_node_classes <- function(family, generics, spec,
 # What is wrong with the node classes a family produced against its written
 # set: a class the set lacks, which the message says to decide, and a class the
 # set holds that nothing produced.
-upstream_verb_node_class_problems <- function(found, written) {
+upstream_verb_node_problems <- function(found, written) {
   c(
     vapply(setdiff(found, written), function(class) {
       sprintf(
@@ -1240,7 +1272,10 @@ upstream_verb_node_class_problems <- function(found, written) {
     }, character(1), USE.NAMES = FALSE),
     vapply(setdiff(written, found), function(class) {
       sprintf(
-        "`%s` is in the written node classes and no probe or source produced it.",
+        paste0(
+          "`%s` is in the written node classes and no probe or source ",
+          "produced it."
+        ),
         class
       )
     }, character(1), USE.NAMES = FALSE)
@@ -1273,12 +1308,12 @@ upstream_verb_rows_for <- function(table, cell) {
 # refused exactly as a refusal row lists, or fail natively exactly as a
 # native-failure row lists, and nothing listed may have stopped happening. A
 # row that applies to no cell is a failure too: it is a typo or it is stale.
-upstream_verb_judge <- function(cells,
-                                refusals = upstream_verb_refusals(),
-                                native_failures = upstream_verb_native_failures(),
+upstream_verb_judge <- function(cells, refusals = upstream_verb_refusals(),
+                                native = upstream_verb_native_failures(),
                                 names_cells = upstream_verb_names_cells()) {
-  problems <- character()
-  note <- function(...) problems <<- c(problems, sprintf(...))
+  found <- new.env(parent = emptyenv())
+  found$problems <- character()
+  note <- function(...) found$problems <- c(found$problems, sprintf(...))
   label <- function(cell) {
     sprintf(
       "%s `%s` in direction %s%s", cell$family, cell$generic, cell$direction,
@@ -1289,14 +1324,8 @@ upstream_verb_judge <- function(cells,
     !is.null(text) && !is.na(text) && grepl(fragment, text, fixed = TRUE)
   }
   used <- list(refusals = integer(), native = integer())
-  index <- function(table, row) {
-    which(
-      table$family == row$family & table$generic == row$generic &
-        table$direction == row$direction
-    )[[1]]
-  }
   for (cell in cells) {
-    native_rows <- upstream_verb_rows_for(native_failures, cell)
+    native_rows <- upstream_verb_rows_for(native, cell)
     refusal_rows <- upstream_verb_rows_for(refusals, cell)
     if (nrow(native_rows) > 0L) {
       used$native <- c(used$native, rownames(native_rows))
@@ -1316,7 +1345,10 @@ upstream_verb_judge <- function(cells,
         native_rows$fragment, mentions, logical(1), text = cell$control
       ))) {
         note(
-          "%s fails on a Margin result, and its control over a native aggregation does not fail with the listed fragment.",
+          paste0(
+            "%s fails on a Margin result, and its control over a native ",
+            "aggregation does not fail with the listed fragment."
+          ),
           label(cell)
         )
       }
@@ -1369,9 +1401,9 @@ upstream_verb_judge <- function(cells,
   families <- unique(vapply(cells, function(cell) cell$family, character(1)))
   mine <- function(table) table[table$family %in% families, , drop = FALSE]
   c(
-    problems,
+    found$problems,
     unused(mine(refusals), "refusal", used$refusals),
-    unused(mine(native_failures), "native-failure", used$native)
+    unused(mine(native), "native-failure", used$native)
   )
 }
 
@@ -1402,13 +1434,13 @@ upstream_verb_ledger_edits <- function(cells, family) {
       upstream_verb_judge(cells, refusals = refusals[-first(refusals), ])
     },
     native_removed = if (!is.na(first(native))) {
-      upstream_verb_judge(cells, native_failures = native[-first(native), ])
+      upstream_verb_judge(cells, native = native[-first(native), ])
     },
     refusal_added = upstream_verb_judge(
       cells, refusals = rbind(refusals, returns)
     ),
     native_added = upstream_verb_judge(
-      cells, native_failures = rbind(native, returns[names(native)])
+      cells, native = rbind(native, returns[names(native)])
     )
   )
 }

@@ -20,7 +20,7 @@ test_that("ledger: the families are the six the test files are named by", {
   expect_length(list.files(".", pattern = "^test-duckdb-upstream"), 0L)
 })
 
-test_that("ledger: every generic a family names has a row, and every row is named", {
+test_that("ledger: every named generic has a row and every row is named", {
   spec <- upstream_verb_spec()
   named <- unique(unlist(upstream_verb_generics()))
 
@@ -126,14 +126,16 @@ test_that("ledger: the enumerator reads a made-up methods table", {
 
   registry <- upstream_verb_registry("made_class", tables)
 
-  expect_identical(registry$generic, c("dim", "madeverb", "print", "pseudo.lib"))
+  expect_identical(
+    registry$generic, c("dim", "madeverb", "print", "pseudo.lib")
+  )
   expect_identical(registry$owner, c("base", "dplyr", "dplyr", "dplyr"))
   # A name that is not a function of the owner is not a verb, however it ends.
   expect_false("notgeneric" %in% registry$generic)
   expect_false("elsewhere" %in% registry$generic)
 })
 
-test_that("ledger: a made-up method is reported as missing, and a stale name as stale", {
+test_that("ledger: a made-up method is missing and a stale name is stale", {
   registry <- upstream_verb_registry("made_class", list(
     dplyr = list(
       methods = c("madeverb.made_class", "filter.made_class"),
@@ -149,10 +151,8 @@ test_that("ledger: a made-up method is reported as missing, and a stale name as 
   expect_identical(inventory$stale, "gone")
   # The canary a family's inventory test asserts first.
   expect_true("filter" %in% inventory$registered)
-  expect_identical(
-    upstream_verb_inventory_of(registry, c("filter", "madeverb"))$unlisted$generic,
-    character()
-  )
+  complete <- upstream_verb_inventory_of(registry, c("filter", "madeverb"))
+  expect_identical(nrow(complete$unlisted), 0L)
   expect_identical(
     upstream_verb_registry("none", list(
       dplyr = list(methods = "filter.made_class", generic = function(name) TRUE)
@@ -161,7 +161,7 @@ test_that("ledger: a made-up method is reported as missing, and a stale name as 
   )
 })
 
-test_that("ledger: the unlisted message names the generic, its formals and both remedies", {
+test_that("ledger: the unlisted message names the generic and both remedies", {
   inventory <- list(unlisted = data.frame(
     generic = "filter", owner = "dplyr", classes = "made_class"
   ))
@@ -201,45 +201,49 @@ made_up_row <- function(generic = "made_verb", direction = "A", margins = "*",
 
 no_rows <- function() made_up_row()[0L, ]
 
+judge <- upstream_verb_judge
+
 test_that("ledger: the judge accepts an agreeing cell and a listed refusal", {
   agree <- made_up_cell("agree")
   refused <- made_up_cell("refused", message = "A made-up refusal happened")
 
-  expect_identical(upstream_verb_judge(list(agree), no_rows(), no_rows()), character())
+  expect_identical(judge(list(agree), no_rows(), no_rows()), character())
   expect_identical(
-    upstream_verb_judge(list(refused), made_up_row(fragment = "made-up refusal"),
-                        no_rows()),
+    judge(
+      list(refused), made_up_row(fragment = "made-up refusal"), no_rows()
+    ),
     character()
   )
 })
 
-test_that("ledger: the judge fails a refusal removed, and a refusal added for a call that returns", {
+test_that("ledger: the judge fails a refusal removed or added for a return", {
   agree <- made_up_cell("agree")
   refused <- made_up_cell("refused", message = "A made-up refusal happened")
   row <- made_up_row(fragment = "made-up refusal")
 
   expect_match(
-    upstream_verb_judge(list(refused), no_rows(), no_rows()),
+    judge(list(refused), no_rows(), no_rows()),
     "does not list it", fixed = TRUE
   )
   expect_match(
-    upstream_verb_judge(list(agree), row, no_rows()),
+    judge(list(agree), row, no_rows()),
     "no longer refuses", fixed = TRUE
   )
   # A fragment the message lacks is a refusal for another reason.
   expect_match(
-    upstream_verb_judge(list(refused), made_up_row(fragment = "something else"),
-                        no_rows()),
+    judge(
+      list(refused), made_up_row(fragment = "something else"), no_rows()
+    ),
     "does not list it", fixed = TRUE
   )
   # A row that applies to no cell is a typo or is stale.
   expect_match(
-    upstream_verb_judge(list(agree), made_up_row(generic = "typo"), no_rows()),
+    judge(list(agree), made_up_row(generic = "typo"), no_rows()),
     "applies to no cell", fixed = TRUE
   )
 })
 
-test_that("ledger: the judge holds a native failure to its listing and, in direction B, its control", {
+test_that("ledger: the judge holds a native failure to its listing", {
   native_a <- made_up_cell("native-fails", margin = NA_character_,
                            message = "The verb failed")
   native_b <- made_up_cell(
@@ -255,27 +259,29 @@ test_that("ledger: the judge holds a native failure to its listing and, in direc
   }
 
   expect_identical(
-    upstream_verb_judge(list(native_a), no_rows(), listed("A")), character()
+    judge(list(native_a), no_rows(), listed("A")), character()
   )
   expect_identical(
-    upstream_verb_judge(list(native_b), no_rows(), listed("B")), character()
+    judge(list(native_b), no_rows(), listed("B")), character()
   )
   expect_match(
-    upstream_verb_judge(list(native_a), no_rows(), no_rows()),
+    judge(list(native_a), no_rows(), no_rows()),
     "does not list it", fixed = TRUE
   )
   expect_match(
-    upstream_verb_judge(list(made_up_cell("agree", margin = NA_character_)),
-                        no_rows(), listed("A")),
+    judge(
+      list(made_up_cell("agree", margin = NA_character_)), no_rows(),
+      listed("A")
+    ),
     "now returns", fixed = TRUE
   )
   expect_match(
-    upstream_verb_judge(list(uncontrolled), no_rows(), listed("B")),
+    judge(list(uncontrolled), no_rows(), listed("B")),
     "control", fixed = TRUE
   )
 })
 
-test_that("ledger: the judge holds a difference to a names cell that agrees on names", {
+test_that("ledger: the judge holds a difference to a names cell", {
   names_cell <- data.frame(
     generic = "made_verb", family = "made_family", direction = "A",
     reason = "made up", stringsAsFactors = FALSE
@@ -284,21 +290,22 @@ test_that("ledger: the judge holds a difference to a names cell that agrees on n
   names_differ <- made_up_cell("differs", names_agree = FALSE)
 
   expect_match(
-    upstream_verb_judge(list(differs), no_rows(), no_rows(), names_cells = names_cell[0L, ]),
+    judge(list(differs), no_rows(), no_rows(), names_cells = names_cell[0L, ]),
     "differs from its reference", fixed = TRUE
   )
   expect_identical(
-    upstream_verb_judge(list(differs), no_rows(), no_rows(), names_cells = names_cell),
+    judge(list(differs), no_rows(), no_rows(), names_cells = names_cell),
     character()
   )
   expect_match(
-    upstream_verb_judge(list(names_differ), no_rows(), no_rows(), names_cells = names_cell),
+    judge(list(names_differ), no_rows(), no_rows(), names_cells = names_cell),
     "column names", fixed = TRUE
   )
   for (status in c("margin-fails", "reference-fails", "unreadable")) {
     expect_match(
-      upstream_verb_judge(list(made_up_cell(status, message = "boom")),
-                          no_rows(), no_rows()),
+      judge(
+        list(made_up_cell(status, message = "boom")), no_rows(), no_rows()
+      ),
       "could not be compared", fixed = TRUE
     )
   }
@@ -307,16 +314,16 @@ test_that("ledger: the judge holds a difference to a names cell that agrees on n
 test_that("ledger: the node class check names a new class and a missing one", {
   found <- c("a_node", "b_node")
 
-  expect_identical(upstream_verb_node_class_problems(found, found), character())
+  expect_identical(upstream_verb_node_problems(found, found), character())
   expect_match(
-    upstream_verb_node_class_problems(found, "a_node"), "b_node", fixed = TRUE
+    upstream_verb_node_problems(found, "a_node"), "b_node", fixed = TRUE
   )
   expect_match(
-    upstream_verb_node_class_problems(found, "a_node"), "Decide it in",
+    upstream_verb_node_problems(found, "a_node"), "Decide it in",
     fixed = TRUE
   )
   expect_match(
-    upstream_verb_node_class_problems(found, c(found, "made_up_node")),
+    upstream_verb_node_problems(found, c(found, "made_up_node")),
     "made_up_node", fixed = TRUE
   )
 })

@@ -1,11 +1,13 @@
-# duckplyr: the upstream verbs ledger held against what the family registers and
-# against what a Margin verb does with each of them (#1962). The ledger, the
-# probes and every rule below are `helper-upstream-verbs.R`'s; this file only
-# runs the family through them. Every description begins `inventory:`,
+# duckplyr: the upstream verbs ledger held against what the family
+# registers and against what a Margin verb does with each of them (#1962).
+# The ledger, the
+# probes and every rule below are `helper-upstream-verbs.R`'s; this file
+# only runs the family through them. Every description begins `inventory:`,
 # `node classes:` or `behaviour:`, which is how #1963 tells them apart.
-# duckplyr frames are made under `local_duckplyr()`, which keeps its connection's home and fallback log in `tempdir()`.
+# duckplyr frames are made under `local_duckplyr()`, which keeps its
+# connection's home and fallback log in `tempdir()`.
 
-test_that("inventory: the registry holds exactly the generics the ledger names", {
+test_that("inventory: the registry matches the ledger", {
   skip_if_suggest_absent("duckplyr")
   inventory <- upstream_verb_inventory("duckplyr")
 
@@ -16,7 +18,7 @@ test_that("inventory: the registry holds exactly the generics the ledger names",
   expect_identical(inventory$stale, character())
 })
 
-test_that("inventory: a name missing from the vector is reported with its remedies", {
+test_that("inventory: a missing name is reported with remedies", {
   skip_if_suggest_absent("duckplyr")
   trimmed <- setdiff(upstream_verb_generics()$duckplyr, "filter")
   inventory <- upstream_verb_inventory("duckplyr", generics = trimmed)
@@ -29,7 +31,7 @@ test_that("inventory: a name missing from the vector is reported with its remedi
   expect_match(message, "an `other` row", fixed = TRUE)
 })
 
-test_that("behaviour: the verbs whose native result is a plain data frame are the written set", {
+test_that("behaviour: plain data frame results are the written set", {
   skip_if_suggest_absent("duckplyr")
   context <- local_upstream_verb_family("duckplyr")
   data <- upstream_verb_data()
@@ -48,7 +50,7 @@ test_that("behaviour: the verbs whose native result is a plain data frame are th
   expect_setequal(plain, upstream_verb_plain_results())
 })
 
-test_that("behaviour: every probe agrees with its reference or is listed", {
+test_that("behaviour: every probe agrees or is listed", {
   skip_if_suggest_absent("duckplyr")
   spec <- upstream_verb_spec()
   cells <- c(
@@ -57,7 +59,8 @@ test_that("behaviour: every probe agrees with its reference or is listed", {
   )
 
   expect_gt(length(cells), 0L)
-  expect_identical(upstream_verb_report(upstream_verb_judge(cells)), character())
+  problems <- upstream_verb_judge(cells)
+  expect_identical(upstream_verb_report(problems), character())
 
   # Each edit of the ledger that must make this fail does: a row removed
   # from the refusals or the native failures, and one added for a call that
