@@ -476,7 +476,7 @@ assert_reusable_margin_input <- function(x) {
 #
 # A call `has_plain_symbol_head()` accepts is answered here, with what
 # `rlang::call_name()` and `rlang::call_ns()` answer for it: the head's string
-# unless it is `::` or `:::`, and no namespace. rlang's two readers validate
+# unless the head is the symbol `::` or `:::`, and no namespace. rlang's two readers validate
 # their argument at R level before reading it.
 static_call_name <- function(expr) {
   named <- nameable_call(expr)
@@ -484,11 +484,11 @@ static_call_name <- function(expr) {
     return(NULL)
   }
   if (has_plain_symbol_head(named)) {
-    name <- rlang::as_string(named[[1L]])
-    if (name == "::" || name == ":::") {
+    if (identical(named[[1L]], quote(`::`)) ||
+          identical(named[[1L]], quote(`:::`))) {
       return(NULL)
     }
-    return(name)
+    return(rlang::as_string(named[[1L]]))
   }
   rlang::call_name(named)
 }
@@ -501,13 +501,12 @@ static_call_ns <- function(expr) {
   rlang::call_ns(named)
 }
 
-# `named` is what `nameable_call()` answered, and not `NULL`. Three shapes are
-# left to rlang: a call headed by `~`, which `nameable_call()` hands back for
-# `(`~`)(x)`; one headed by R's empty argument, which is a symbol too; and one
-# carrying a class, whose `[[` may be a method.
+# `named` is what `nameable_call()` answered, and not `NULL`. A call headed by
+# `~`, which `nameable_call()` hands back for `(`~`)(x)`, and a call carrying a
+# class, whose `[[` may be a method, are left to rlang.
 has_plain_symbol_head <- function(named) {
   !is.object(named) && is.symbol(named[[1L]]) &&
-    !identical(named[[1L]], quote(`~`)) && !rlang::is_missing(named[[1L]])
+    !identical(named[[1L]], quote(`~`))
 }
 
 # Whether `rlang::call_name()` and `rlang::call_ns()` may be asked about this
