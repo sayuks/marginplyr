@@ -13,8 +13,9 @@ something else over inputs the ticket does not list — the native adapter,
 mechanism several backends share. Every other ticket is local.
 
 - Reference tickets get their own integration branch and pull request, so the
-  local tickets do not wait on their review rounds. On #1932, 38 of the 40
-  Important findings from rounds 10 to 27 were on #1930, #1924 and #1925.
+  local tickets that follow none of them do not wait on their review rounds.
+  On #1932, 38 of the 40 Important findings from rounds 10 to 27 were on
+  #1930, #1924 and #1925.
 - A reference ticket is built against a sweep whose oracle is its reference,
   `tools/hunt/adapter-parity-sweep.R` for the native adapter, and against
   `tools/hunt/regression-sweep.R` from the merge-base with `main`, with a
@@ -33,6 +34,35 @@ mechanism several backends share. Every other ticket is local.
   [`code-review.md`](code-review.md#rounds) puts to the maintainer, is moving
   the tickets the finding falls on to a pull request of their own as
   reference tickets and marking the rest ready.
+
+## Waves
+
+A run's sort opens at most three reference pull requests, or the number its
+request names. Each has review rounds and a Review-ready result of its own.
+The split *Reference tickets* ends on is not held to the limit.
+
+The sort reads every ticket of the run. When it gives more reference pull
+requests than the limit, the run dispatches one wave and leaves the other
+tickets undispatched, so the same request starts the next wave once this
+one's pull requests have merged and closed their issues.
+
+A ticket's kind and sequencing are read from its triage brief where one
+states them ([*Briefs*](triage.md#briefs)), and otherwise from its body. A
+ticket that states no kind is sorted from its Acceptance, and one that states
+no sequencing has none.
+
+- Tickets joined as one change are sorted as one ticket, a reference ticket
+  when any of them is, and are one lane.
+- Reference tickets where one follows another share an integration branch
+  and pull request. Every other reference lane has its own.
+- A wave's candidates are the reference pull request holding the lowest
+  issue number, then the next lowest, up to the limit, and the local lanes.
+- Of those, a lane that follows one on its own pull request is dispatched
+  after that one reaches the integration branch. A lane that follows
+  anything else not yet on `main`, or a lane this rule leaves, is left
+  undispatched.
+
+Each pull request's body lists the tickets the run left undispatched.
 
 ## The implementer brief
 
