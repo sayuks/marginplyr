@@ -476,8 +476,8 @@ assert_reusable_margin_input <- function(x) {
 #
 # A call `has_plain_symbol_head()` accepts is answered here, with what
 # `rlang::call_name()` and `rlang::call_ns()` answer for it: the head's string
-# unless the head is the symbol `::` or `:::`, and no namespace. rlang's two readers validate
-# their argument at R level before reading it.
+# unless the head is the symbol `::` or `:::`, and no namespace. rlang's two
+# readers validate their argument at R level before reading it.
 static_call_name <- function(expr) {
   named <- nameable_call(expr)
   if (is.null(named)) {
