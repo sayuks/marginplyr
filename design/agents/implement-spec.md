@@ -51,15 +51,16 @@ states them ([*Briefs*](triage.md#briefs)), and otherwise from its body. A
 ticket that states no kind is sorted from its Acceptance, and one that states
 no sequencing has none.
 
-- Tickets joined as one change are one lane, a reference lane when any of
-  them is a reference ticket.
+- Tickets joined as one change are sorted as one ticket, a reference ticket
+  when any of them is, and are one lane.
 - Reference tickets where one follows another share an integration branch
   and pull request. Every other reference lane has its own.
-- A wave takes the reference pull request holding the lowest issue number
-  first, then the next lowest, up to the limit, and every local ticket.
-- A ticket that follows one on its own pull request is dispatched after that
-  one reaches the integration branch. A ticket that follows anything else
-  not yet on `main`, or a ticket this rule leaves, is left undispatched.
+- A wave's candidates are the reference pull request holding the lowest
+  issue number, then the next lowest, up to the limit, and the local lanes.
+- Of those, a lane that follows one on its own pull request is dispatched
+  after that one reaches the integration branch. A lane that follows
+  anything else not yet on `main`, or a lane this rule leaves, is left
+  undispatched.
 
 Each pull request's body lists the tickets the run left undispatched.
 
