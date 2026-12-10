@@ -472,7 +472,8 @@ Config/testthat/start-first:
     upstream-verbs-duckplyr,
     upstream-verbs-ledger,
     upstream-verbs-sf,
-    upstream-verbs-sqlite
+    upstream-verbs-sqlite,
+    parenthesized-call-head
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
