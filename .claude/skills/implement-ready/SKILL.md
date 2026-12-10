@@ -16,7 +16,8 @@ Only the maintainer can start that run, by typing
 - Local tickets are implemented on `claude-sonnet-5-5` at `high`, reference
   tickets on `claude-opus-5-5` at `high`, and a fix that rebuilds a mechanism
   on `claude-opus-5-5`.
-- Every review round runs on `claude-opus-5-5` at `xhigh`.
+- Every review round runs on `claude-opus-5-5`, at `xhigh` on a reference
+  pull request and at `high` on the local one.
 - A behaviour finding reaches its fixer with a remedy the reviewer measured
   on a mutant.
 - The request has made two of *Rounds*' choices in advance

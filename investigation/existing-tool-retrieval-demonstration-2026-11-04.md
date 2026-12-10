@@ -1,6 +1,7 @@
 # Existing-tool retrieval demonstration
 
 Investigated: 2026-11-04
+Revised: 2026-12-10 — tool output measured in Claude Code 2.1.340 and read from Codex source
 
 ## Scope
 
@@ -76,3 +77,40 @@ The operator selected ranges, inspected delivery and tracked unread content.
 The one-off log query targeted the fixture's known schema; it was not a new
 general-purpose log reader. Neither a source byte size nor a line-count cap
 was treated as an exact host token count.
+
+## Revisions (2026-12-10)
+
+This section re-examined the procedure against the two runtimes then in use.
+The findings above stand as what was shown on 2026-11-04.
+
+**What #1200 was written against.** The session #1200 cited
+(`01a1a1c4-36fd-7e31-a12c-66f5fbc4e0af`, 2026-11-03) ran in Codex code mode.
+Re-reading it showed the truncation was announced, not silent: each batched
+`functions.exec` cell began `Warning: truncated output (original token count:
+N)` and cut its body in the middle with `…N tokens truncated…`. Nothing kept
+the cut text, and because several documents shared one cell, the reader could
+not tell which had been cut. The `max_output_tokens = 350` above was the
+demonstration's own argument, not a runtime default.
+
+**Claude Code 2.1.340, measured 2026-12-10** (with
+<https://code.claude.com/docs/en/tools-reference>, *Output limits* and
+*Large files*):
+
+| Case | Observed |
+|---|---|
+| Read, 3.5 MB file | Refused, naming the 256KB limit and offset/limit |
+| Read, 200 KB file of about 143k tokens | Lines 1–423, then "PARTIAL view … Call Read with offset=424" |
+| Read, one 280 KB line with offset=1 limit=1 | Refused on the 25,000-token limit; offset/limit cannot split a line |
+| Read, a 2,100-line file; offset=480 on a 2,500-line file; an 11,520-character line | Delivered in full (2,100 and 2,021 lines), no notice |
+| Bash, exit 0, 70,000 characters | Saved in full to a `tool-results/` file it named, with a 2 KB preview |
+| Bash, nonzero exit, 70,000 characters | Head, `... [20012 characters truncated] ...`, and a tail ending near character 30,000; the remaining ~40,000 characters were dropped with no notice and no file |
+
+The last row was reproduced the same day with 10,000 numbered lines and exit
+status 1: the display ended at line 1,667.
+
+**Codex, source read at `rust-v0.175.0` (2026-12-09), not run.**
+`utils/output-truncation/src/lib.rs` and `utils/string/src/truncate.rs` kept
+the announced middle cut; `core/src/unified_exec/mod.rs` set
+`DEFAULT_MAX_OUTPUT_TOKENS = 10_000` and a 1 MiB retained-output cap. A code
+search found a spill-to-file only for hook output, not for exec output; the
+search was rate-limited partway, so that is not proof of absence.
