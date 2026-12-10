@@ -1,6 +1,6 @@
 # Probes for `regression-sweep.R`: `tidyr::expand()`, `complete()` and their
 # underscored forms nested in a Margin summary, over a nested frame that is
-# grouped or not (#1967).
+# grouped or not (#1967, #1987).
 #
 # A `native` probe is plain dplyr's `summarise(.by = )` of the same
 # expression, the reference the marginplyr probe is read against; it is the
@@ -13,10 +13,14 @@ suppressMessages({
 
 d <- tibble(g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4))
 nested_g <- tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+# Its column is named so that no name of the Margin summary collides with it.
+nested_r <- tibble(gg = c("x", "y", "z"), aa = c(1L, 1L, 2L))
 
 inputs <- list(
   ungrouped = quote(nested_g),
-  grouped = quote(group_by(nested_g, aa))
+  grouped = quote(group_by(nested_g, aa)),
+  ungrouped_renamed = quote(nested_r),
+  grouped_renamed = quote(group_by(nested_r, aa))
 )
 groupings <- list(g = "g", gh = c("g", "h"))
 
@@ -29,6 +33,8 @@ shapes <- list(
   qualified_if_any = quote(dplyr::if_any(where(is.character), ~ .x == "x")),
   pick = quote(ncol(pick(everything()))),
   c_across = quote(length(c_across(everything()))),
+  c_across_numeric = quote(sum(c_across(where(is.numeric)))),
+  c_across_paste = quote(nchar(paste(c_across(everything()), collapse = "+"))),
   cur_group_id = quote(cur_group_id()),
   outer_column = quote(h[[1L]]),
   n = quote(n()),
@@ -159,6 +165,14 @@ for (input in names(inputs)) {
 add("rewrite:local", quote({
   s <- if_any(where(is.character), ~ .x == "x")
   nrow(tidyr::expand(nested_g, k = s))
+}))
+add("rewrite:c_across_mutate", quote(sum(tidyr::expand(
+  mutate(group_by(nested_g, aa), k = length(c_across(everything()))),
+  k
+)$k)))
+add("rewrite:c_across_local", quote({
+  s <- sum(c_across(where(is.numeric)))
+  sum(tidyr::expand(nested_g, k = s)$k)
 }))
 add("rewrite:complete", quote(nrow(tidyr::complete(
   mutate(group_by(nested_g, aa), g = if_else(

@@ -156,9 +156,9 @@ Second round, repaired by PR #1838:
   `unnest_legacy()` (#1965) is read as ordinary code, so a column of the nested
   frame that shares an earlier summary's name is refused as a dependency.
   Registering tidyr's other bare names would claim other packages' calls.
-  `expand()` and `complete()` refuse `across()`, `if_any()` and `if_all()` in
-  an argument of theirs other than the input (#1967) rather than evaluating
-  them against the outer summary.
+  `expand()` and `complete()` refuse `across()`, `if_any()`, `if_all()` and
+  `c_across()` in an argument of theirs other than the input (#1967, #1987),
+  because the mask that evaluates it depends on whether the input is grouped.
 - #1845: the share dependency walk knows callees by name and the set is open
   (`cli::format_error("{sh}")`, `tibble::tibble_("sum(sh)")`,
   `glue::identity_transformer()`, `purrr::invoke_map()` on that date). One
