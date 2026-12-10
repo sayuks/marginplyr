@@ -232,9 +232,10 @@ input's precision before they are combined, so the result carries it as every
 keyed plan's does. A key-less set with no keyed set beside it keeps the
 precision native gives it, and a caller-written geometry summary keeps the
 precision its own expression gives, including the mismatch native refuses when
-sets disagree. Where an unnamed `across()`, `pick()` or frame has outputs
-neither recorded nor statically known, the geometry is treated as
-caller-written and the call is refused as before.
+sets disagree. Where an unnamed summary has no output, or an unnamed
+`across()`, `pick()` or frame has outputs neither recorded nor statically
+known, the geometry is treated as caller-written and the call is refused as
+before.
 
 Precision 0 for the combined result was rejected: it would change the results
 keyed plans return and make multi-set results disagree with them.
