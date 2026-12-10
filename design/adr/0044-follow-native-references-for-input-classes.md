@@ -226,16 +226,11 @@ names, each set's native summary combined natively, is refused:
 "Precision mismatch", and no native combination answers. Injecting
 `across(geometry, st_union)` into every set was rejected for the reason #1891 gave, an output the caller did not write.
 
-When a keyed set is among the sets combined, a key-less set whose geometry is
-the one sf's method injects, because no summary output was an `sfc`, takes the
-input's precision before they are combined, so the result carries it as every
-keyed plan's does. A key-less set with no keyed set beside it keeps the
-precision native gives it, and a caller-written geometry summary keeps the
-precision its own expression gives, including the mismatch native refuses when
-sets disagree. Where an unnamed summary has no output, or an unnamed
-`across()`, `pick()` or frame has outputs neither recorded nor statically
-known, the geometry is treated as caller-written and the call is refused as
-before.
+When a keyed set is among the sets combined, a key-less set whose geometry
+`injected_sf_geometry()`'s header counts as the one sf's method injects takes
+the input's precision before they are combined, so the result carries it as
+every keyed plan's does. Every other key-less set keeps the precision native
+gives it, including the mismatch native refuses when sets disagree.
 
 Precision 0 for the combined result was rejected: it would change the results
 keyed plans return and make multi-set results disagree with them.

@@ -352,9 +352,9 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
   dplyr::select(anchor, dplyr::all_of(stats::setNames(sources, branch_columns)))
 }
 
-# Whether `result`'s one geometry column is the one sf's summary method
-# injects because no output was an `sfc`: the only geometry column, under the
-# input's active geometry name, which no caller output carries. `dots` are the
+# Whether `result`'s one geometry column counts as the one sf's summary method
+# injected: the only geometry column, under the input's active geometry name,
+# which no caller output carries. `dots` are the
 # caller's summaries and `type_states` what evaluating each unnamed one
 # recorded. An unnamed summary with no output, or whose outputs are neither
 # recorded nor statically known, counts as possibly carrying the name.
