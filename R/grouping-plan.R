@@ -276,7 +276,7 @@ normalize_grouping_input <- function(.data, by_quo) {
     ))
   }
 
-  .data <- dplyr::ungroup(.data)
+  .data <- margin_ungroup(.data)
 
   list(data = .data, groups = input_groups)
 }
