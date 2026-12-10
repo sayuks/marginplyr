@@ -89,3 +89,25 @@ test_that("an sf expansion's relation names its columns behind a geometry", {
     }
   }
 })
+
+test_that("a single-set sf expansion keeps native mutate()'s relation values", {
+  skip_if_suggest_absent("sf")
+  for (backing in c("df", "tbl")) {
+    data <- sf::st_set_agr(
+      sf_relation_inputs("geometry")[[backing]],
+      c(g = "identity", h = "constant", v = "aggregate")
+    )
+    for (call in list(
+      list(.grouping = grouping_sets(g)), list(.by = "g"), list()
+    )) {
+      native <- if (is.null(call$.by)) {
+        dplyr::mutate(data)
+      } else {
+        dplyr::mutate(data, .by = g)
+      }
+      result <- do.call(expand_with_margins, c(list(data), call))
+      info <- paste(backing, names(call))
+      expect_identical(sf::st_agr(result), sf::st_agr(native), info = info)
+    }
+  }
+})

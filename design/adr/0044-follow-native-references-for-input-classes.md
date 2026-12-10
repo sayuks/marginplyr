@@ -247,7 +247,8 @@ aliases it gives a share's local binding, and the leading-column reorder of
 number of geometry (`sfc`) columns and the backing, and the sf result is
 rebuilt once, keeping the column order the step produced (#1950, #1954). What
 the rule keeps is the relation's names, one for each non-geometry column in
-column order; its values are not carried (#1926).
+column order, and the values the result reaches it with; it restores none an
+sf method has reset (#1926).
 
 An sf result with a dot-dot name (`...` or `..j`) among its outputs or as its
 `.id` stays sf, as the same call with an ordinary name in that place does
@@ -291,7 +292,11 @@ with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put where sf's method would put them
 (#1938). A result with a dot-dot name among its outputs or as its `.id`, or
 with a grouping key such as `..+1`, puts its columns where the same call with
-an ordinary name in that place does (#1939, #1952).
+an ordinary name in that place does (#1939, #1952). A step the caller did not
+write, removing groups from an input or a result that has none or ordering the
+rows `.sort` asks for, does not move a data-frame-backed sf's geometry column,
+so a single-set expansion keeps the input's order behind its leading columns,
+as native `mutate(.by = )` does (#1955).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf

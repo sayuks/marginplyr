@@ -560,3 +560,17 @@ test_that("a `..1` or `...` grouping key on sf stays refused", {
     }
   }
 })
+
+test_that("an sf summary's .by selection reads the input's column order", {
+  skip_if_suggest_absent("sf")
+  input <- geometry_inside_sf()
+  # Native `summarise(.by = 3)` groups by `h` and `.by = g:h` by
+  # `g, geometry, h`.
+  by_position <- summarize_with_margins(input, n = dplyr::n(), .by = 3)
+  expect_identical(names(by_position), c("h", "n", "geometry"))
+  expect_identical(by_position$h, c("x", "y"))
+  expect_identical(by_position$n, c(1L, 2L))
+  by_range <- summarize_with_margins(input, n = dplyr::n(), .by = g:h)
+  expect_identical(names(by_range), c("g", "geometry", "h", "n"))
+  expect_identical(by_range$n, c(1L, 1L, 1L))
+})
