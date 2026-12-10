@@ -6,10 +6,16 @@ arrow_key_read_data <- function() {
 }
 
 # The outcome a summary reaches on one Arrow input: the class of its error, or
-# its collected rows.
+# its collected rows sorted.
 arrow_key_read_outcome <- function(input, ...) {
   tryCatch(
-    as.data.frame(dplyr::collect(summarize_with_margins(input, ...))),
+    {
+      rows <- as.data.frame(dplyr::collect(summarize_with_margins(input, ...)))
+      # Arrow returns groups in no fixed order.
+      rows <- rows[do.call(order, unname(as.list(rows))), , drop = FALSE]
+      rownames(rows) <- NULL
+      rows
+    },
     error = function(cnd) class(cnd)[[1L]]
   )
 }
@@ -54,4 +60,28 @@ test_that("an Arrow pronoun key read refusal names the caller's spelling", {
     summarize_with_margins(input, s = sum(v), x = .data[["k"]] - 1L, .by = k),
     error = TRUE
   )
+})
+
+test_that("an Arrow pronoun index of a key inside an aggregate reads as bare", {
+  skip_if_suggest_absent("arrow")
+  data <- arrow_key_read_data()
+  inputs <- c(absorbing_arrow_inputs(data), refusing_arrow_inputs(data))
+  name <- "k"
+  for (input_name in names(inputs)) {
+    for (grouping in list(
+      list(.by = quote(k)),
+      list(.grouping = quote(rollup(k, g)), .margin_label = NULL)
+    )) {
+      bare <- rlang::inject(arrow_key_read_outcome(
+        inputs[[input_name]], s = sum(v), x = max(k), !!!grouping
+      ))
+      expect_s3_class(bare, "data.frame")
+      for (read in list(quote(max(.data[["k"]])), quote(max(.data[[name]])))) {
+        observed <- rlang::inject(arrow_key_read_outcome(
+          inputs[[input_name]], s = sum(v), x = !!read, !!!grouping
+        ))
+        expect_identical(observed, bare, info = input_name)
+      }
+    }
+  }
 })

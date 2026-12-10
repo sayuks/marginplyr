@@ -59,6 +59,8 @@ dt_summaries <- list(
   index_var_other = rlang::exprs(s = sum(v), x = .data[[value_name]]),
   across = rlang::exprs(s = sum(v), across(g, toupper)),
   across_first = rlang::exprs(s = sum(v), across(g, first)),
+  across_read = rlang::exprs(across(v, ~ paste0(g, .x))),
+  across_reduced = rlang::exprs(across(v, ~ paste0(first(g), sum(.x)))),
   unnamed = rlang::exprs(s = sum(v), paste0(g, "!")),
   grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g))
 )
