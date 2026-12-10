@@ -1,6 +1,3 @@
-# An unnamed argument of a frame constructor in a summary is named from the
-# caller's spelling when marginplyr rewrote it, as dplyr names it (#1972).
-
 frame_inner_data <- function() {
   data.frame(
     g = c(1, 1, 1, 2, 2, 2), h = c("a", "a", "b", "b", "b", "a"),
