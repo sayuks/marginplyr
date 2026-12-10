@@ -41,8 +41,9 @@ added afterwards takes effect at the next push, and re-running a run repeats
 its original event. `labeled` is not a trigger: every label would then start a
 run that cancels the one in progress.
 
-Those two workflows and `test-coverage.yaml` skip a pull request whose changed
-files all match their shared `paths-ignore` list. A path is on that list only
+Those two workflows, `test-coverage.yaml`, `mssql-portable.yaml` and
+`postgres-transactions.yaml` skip a pull request whose changed files all match
+their shared `paths-ignore` list. A path is on that list only
 when none of them reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
 step, script under `.github/scripts/`, or test reads it from the working
 tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and

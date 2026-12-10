@@ -20,7 +20,8 @@ for (path in routine) {
 }
 cat("Routine concurrency and manual isolation contracts passed.\n")
 # `tools/ci-queue.md`'s *Tiers and path filter* owns what these assert.
-filtered <- c("R-CMD-check.yaml", "release-matrix.yaml", "test-coverage.yaml")
+filtered <- c("R-CMD-check.yaml", "mssql-portable.yaml", "postgres-transactions.yaml",
+  "release-matrix.yaml", "test-coverage.yaml")
 ignored <- lapply(workflows[filtered], function(workflow) workflow$on$pull_request$`paths-ignore`)
 expect(length(ignored[[1L]]) > 0L && all(vapply(ignored, identical, logical(1), ignored[[1L]])),
   "The filtered workflows must share one pull-request path filter")
