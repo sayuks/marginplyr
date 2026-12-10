@@ -319,3 +319,34 @@ A dtplyr input holds the `sfc` column and reaches the same display conversion,
 so it takes the same refusal (#1943). Its summary cannot group by an `sfc` key
 under any label, as native `summarise()` over a dtplyr input cannot, so there
 the refusal replaces data.table's error.
+
+## Amendment: a held key read outside an aggregate on dtplyr and Arrow (#1969)
+
+Outside SQL, a summary that reads a key its grouping set holds outside an
+aggregate is refused, never answered with extra rows or a missing value. This
+departs from the reference above: native `summarise()` computes the read on
+dtplyr, and on Arrow for `.data[["k"]]`. Each set's branch groups by private
+copies of the keys, so the caller's column is ungrouped there, and the
+answers it gave were data.table recycling the group's rows and Arrow pruning
+the column. SQL reads the group's value instead (#1930).
+
+- On dtplyr, a summary that reads a held key is checked when collected for one
+  value per group, as dplyr checks every summary of a local data frame. A
+  reducing read such as `first(g)` or `max(g)` returns, and a summary that
+  reads no held key is not checked. A data pronoun index counts by the column
+  it names where that can be read without running caller code, and as a read
+  otherwise.
+- On Arrow, `.data[["k"]]` or `.data[[nm]]` of a key reads through the grouped
+  copy, so it gets what the bare `k` gets on the same input: the Package
+  refusal on a Table, RecordBatch or query, and Arrow's own error on a
+  Dataset.
+
+Computing the group's value was rejected: R cannot tell an aggregate from a
+scalar call, so one name cannot be the group's rows inside `sum()` and one
+value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
+
+Accepted cost: both backends refuse calls their own `summarise()` computes. On
+dtplyr the check takes a key-reading summary out of GForce, so
+`m = median(i), t = max(g)` with an integer `i` fails with data.table's type
+error, as native dtplyr does (#1920). On Arrow, `.data[["k"]]` inside an
+aggregate, which was refused, returns what the bare `sum(k)` returns.
