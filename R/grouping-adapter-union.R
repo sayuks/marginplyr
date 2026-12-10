@@ -1801,7 +1801,7 @@ summarize_margin_union <- function(.data,
           )
         }
 
-        if (length(plan$sets) > 1L && length(grouping_set) == 0L &&
+        if (any(lengths(plan$sets) > 0L) && length(grouping_set) == 0L &&
               inherits(source_data, "sf") &&
               injected_sf_geometry(result, source_data, dots, type_states)) {
           # On geographic coordinates s2 gives sf's ungrouped summary precision

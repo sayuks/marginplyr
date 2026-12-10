@@ -1,8 +1,8 @@
-# A combined sf summary carries the input's precision (ADR 0044, #1953). The
-# fixture is polygons on geographic coordinates (EPSG:4326), where s2 gives the
-# ungrouped `summarise()` precision 0. With no CRS, a projected CRS or
-# `sf_use_s2(FALSE)` the ungrouped summary keeps the input's precision and the
-# refusal is never reached.
+# A combined sf summary with a keyed set carries the input's precision (ADR
+# 0044, #1953). The fixture is polygons on geographic coordinates (EPSG:4326),
+# where s2 gives the ungrouped `summarise()` precision 0. With no CRS, a
+# projected CRS or `sf_use_s2(FALSE)` the ungrouped summary keeps the input's
+# precision and the refusal is never reached.
 sf_precision_source <- function(tibble_backed) {
   polygons <- lapply(0:2, function(i) {
     sf::st_polygon(list(rbind(
@@ -178,6 +178,22 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
         label = name
       )
     }
+  }
+})
+
+test_that("key-less sets combined alone keep sf's precision", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    result <- summarize_with_margins(
+      input, n = sum(v), .grouping = grouping_sets(c(), c()),
+      .duplicates = "keep"
+    )
+    native <- dplyr::bind_rows(
+      dplyr::summarise(input, n = sum(v)),
+      dplyr::summarise(input, n = sum(v))
+    )
+    expect_identical(sf::st_precision(result), sf::st_precision(native))
   }
 })
 
