@@ -1793,14 +1793,9 @@ summarize_margin_union <- function(.data,
           )
         }
 
-        if (any(lengths(plan$sets) > 0L) && length(grouping_set) == 0L &&
-              inherits(source_data, "sf") &&
-              injected_sf_geometry(result, source_data, dots, type_states)) {
-          # On geographic coordinates s2 gives sf's ungrouped summary precision
-          # 0 where a keyed set's has the input's, and combining refuses the
-          # pair (ADR 0044, #1953).
-          result <- sf::st_set_precision(result, sf::st_precision(source_data))
-        }
+        injected <- any(lengths(plan$sets) > 0L) &&
+          length(grouping_set) == 0L && inherits(source_data, "sf") &&
+          injected_sf_geometry(result, source_data, dots, type_states)
 
         # Without the placeholder: what this asks about is the names the summary
         # produced, and that column is the adapter's own.
@@ -1928,9 +1923,7 @@ summarize_margin_union <- function(.data,
         # Last, so that the columns the result keeps are all in place before the
         # branch gives up the only one it had: dropping ahead of the identifier
         # would hand the same zero-column query to the same `mutate()`.
-        if (is.null(placeholder)) {
-          result
-        } else {
+        if (!is.null(placeholder)) {
           # A scalar-only SQL result can otherwise have its unused COUNT(*)
           # removed by dbplyr when the placeholder is selected away. Reference
           # it through a visible column without changing that column's value.
@@ -1952,16 +1945,34 @@ summarize_margin_union <- function(.data,
             }
           }
           # tidyselect refuses dot-dot output names a dtplyr step can hold.
-          if (is.data.frame(result) || identical(backend$kind, "dtplyr")) {
+          result <- if (is.data.frame(result) ||
+                          identical(backend$kind, "dtplyr")) {
             dplyr::mutate(result, !!placeholder := NULL)
           } else {
             dplyr::select(result, -dplyr::all_of(placeholder))
           }
         }
+        list(branch = result, injected = injected)
       },
       plan$sets,
       plan$set_ids
     )
+    injected <- vapply(branches, `[[`, logical(1), "injected")
+    branches <- lapply(branches, `[[`, "branch")
+    if (any(injected)) {
+      precision <- sf::st_precision(source_data)
+      keyed <- lengths(plan$sets) > 0L
+      # On geographic coordinates s2 gives sf's ungrouped summary precision 0,
+      # which combining refuses beside keyed sets carrying the input's
+      # (ADR 0044, #1953).
+      if (all(vapply(branches[keyed], function(branch) {
+        inherits(branch, "sf") && identical(sf::st_precision(branch), precision)
+      }, logical(1)))) {
+        branches[injected] <- lapply(
+          branches[injected], sf::st_set_precision, precision
+        )
+      }
+    }
 
     if (!is.null(branch_schemas)) {
       check_eager_summary_fields(branch_schemas, call, summaries)

@@ -182,6 +182,58 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
   }
 })
 
+test_that("key-less sets keep sf's precision beside keyed sets' own", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    for (geometry_name in c("geometry", "shape")) {
+      input <- sf_precision_source(tibble_backed)
+      if (geometry_name == "shape") {
+        input <- dplyr::rename(input, shape = geometry)
+      }
+      geometry <- rlang::sym(geometry_name)
+      # Only the key-less set's frame omits the geometry.
+      frame_of <- function(cols, geom) {
+        if (nrow(cols) > 2) {
+          dplyr::tibble(a = 1)
+        } else {
+          dplyr::tibble(a = 1, !!geometry_name := sf::st_union(geom))
+        }
+      }
+      summaries <- list(
+        inline = rlang::quos(
+          if (dplyr::n() > 2) {
+            dplyr::tibble(a = 1)
+          } else {
+            dplyr::tibble(a = 1, !!geometry_name := sf::st_union(!!geometry))
+          }
+        ),
+        assigned = rlang::quos(frame_of(dplyr::pick(v), !!geometry))
+      )
+      for (name in names(summaries)) {
+        dots <- summaries[[name]]
+        keyed <- dplyr::summarise(
+          dplyr::group_by(input, g), !!!dots, .groups = "drop"
+        )
+        keyless <- dplyr::summarise(input, !!!dots)
+        rolled <- summarize_with_margins(input, !!!dots, .grouping = rollup(g))
+        expect_identical(
+          sf::st_precision(rolled),
+          sf::st_precision(dplyr::bind_rows(keyed, keyless)),
+          label = paste(name, geometry_name, "rollup")
+        )
+        swapped <- summarize_with_margins(
+          input, !!!dots, .grouping = grouping_sets(c(), g)
+        )
+        expect_identical(
+          sf::st_precision(swapped),
+          sf::st_precision(dplyr::bind_rows(keyless, keyed)),
+          label = paste(name, geometry_name, "grouping_sets")
+        )
+      }
+    }
+  }
+})
+
 test_that("key-less sets combined alone keep sf's precision", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(FALSE, TRUE)) {
