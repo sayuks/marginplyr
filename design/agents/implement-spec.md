@@ -22,7 +22,10 @@ mechanism several backends share. Every other ticket is local.
   probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
   Each runs before the lane's first change and again at the head it reports,
   and the lane commits a sweep or a probe file under `tools/hunt/` first when
-  none covers the ticket.
+  none covers the ticket. A probe a review round measures a behaviour finding
+  with joins that file in the fix, so every later round and fixer reruns it.
+  On #2012, #1953's sweep and the forms its rounds added stayed in scratch
+  files, and a regression from `main` surfaced only in round 10.
 - Where an Acceptance item lets a change to inputs that return on `main` stand
   once the shapes it reaches are named, name them by the rule that decides
   them: the predicate or function whose answer differs from `main`'s, with the
@@ -113,6 +116,20 @@ pull request, the split *Reference tickets* describes. Before each
 round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
+
+A false sentence the decision still needs is answered with the decision's
+premise alone, measured at the head: nothing about an upstream mechanism the
+decision does not rest on. On #2012, rounds 8 to 11 each raised a false
+sentence on #1953's sf behaviour, in ADR 0044's amendment or a function
+header; round 12 raised none after round 11's answer cut the amendment's
+first paragraph to its premise.
+
+Once a round's record is posted, remove its reviewers' worktrees, each the
+`worktreePath` that `t3_thread_read` reports for its child thread. A reviewer
+leaves its checkout clean and keeps its scratch files outside it, and every
+round dispatches new reviewers, so nothing reads a removed one again. Run one
+`git worktree remove <path>` per call; inside a loop or a chain the sandbox
+refuses it. The run behind #2004 to #2012 left 80 worktrees for its end.
 
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
 reviewer has run against the ticket's sweeps, and the fixer's report carries
