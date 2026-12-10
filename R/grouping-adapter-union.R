@@ -371,12 +371,13 @@ injected_sf_geometry <- function(result, source_data, dots, type_states) {
   proxy <- vctrs::vec_slice(margin_column_source(source_data), 0L)
   dot_names <- rlang::names2(dots)
   for (i in seq_along(dots)) {
-    if (nzchar(dot_names[[i]])) {
+    ptype <- type_states[[i]]$ptype
+    # A frame value discards its Assigned summary name (ADR 0028).
+    if (nzchar(dot_names[[i]]) && !is.data.frame(ptype)) {
       outputs <- dot_names[[i]]
     } else {
       expr <- rlang::quo_get_expr(dots[[i]])
       kind <- data_frame_valued_summary_kind(expr)
-      ptype <- type_states[[i]]$ptype
       outputs <- if (!is.null(kind) && kind %in% c("across", "pick")) {
         known_data_frame_output_names(
           expr, rlang::quo_get_env(dots[[i]]), proxy

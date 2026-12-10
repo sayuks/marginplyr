@@ -56,6 +56,9 @@ test_that("combined sf sets with a key-less set carry the input's precision", {
           input, dplyr::tibble(a = sum(v)), .grouping = rollup(g)
         )
       },
+      scalar = function() {
+        summarize_with_margins(input, sum(v), .grouping = rollup(g))
+      },
       none = function() {
         summarize_with_margins(input, .grouping = rollup(g))
       }
@@ -92,6 +95,9 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(FALSE, TRUE)) {
     input <- sf_precision_source(tibble_backed)
+    frame_of <- function(cols, geom) {
+      dplyr::tibble(n = sum(cols$v), geometry = sf::st_union(geom))
+    }
     alone <- summarize_with_margins(
       input, n = sum(v), .grouping = grouping_sets(c())
     )
@@ -129,6 +135,13 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
           input, dplyr::tibble(geometry = sf::st_union(geometry)),
           .grouping = rollup(g)
         )
+      },
+      # An unnamed call whose frame value expands despite its Assigned
+      # summary name (ADR 0028).
+      assigned_frame = function() {
+        summarize_with_margins(
+          input, frame_of(dplyr::pick(v), geometry), .grouping = rollup(g)
+        )
       }
     )
     # The same summary's native ungrouped precision, which is sf's own.
@@ -153,6 +166,9 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
         dplyr::summarise(
           input, dplyr::tibble(geometry = sf::st_union(geometry))
         )
+      },
+      assigned_frame = function() {
+        dplyr::summarise(input, frame_of(dplyr::pick(v), geometry))
       }
     )
     for (name in names(written)) {
@@ -162,6 +178,29 @@ test_that("a lone key-less set and written geometry keep sf's precision", {
         label = name
       )
     }
+  }
+})
+
+test_that("an unnamed across() with outputs not statically known is refused", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    fns <- list(s = sum)
+    expect_error(
+      summarize_with_margins(
+        input, dplyr::across(v, fns), .grouping = rollup(g)
+      ),
+      "Precision mismatch"
+    )
+    expect_error(
+      dplyr::bind_rows(
+        dplyr::summarise(
+          dplyr::group_by(input, g), dplyr::across(v, fns), .groups = "drop"
+        ),
+        dplyr::summarise(input, dplyr::across(v, fns))
+      ),
+      "Precision mismatch"
+    )
   }
 })
 
