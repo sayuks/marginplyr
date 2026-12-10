@@ -59,9 +59,8 @@ Initial CRAN release.
   with `duckplyr::as_tbl()` to summarize it in DuckDB with DuckDB's own
   functions.
 
-* A summary call whose head is a parenthesized `pkg::fn`, such as
-  `(base::as.integer)(2.7)`, keeps that pair when marginplyr rebuilds it, as
-  `dplyr::summarise()` receives it. So `(base::sum)(v)` on a SQL input and
+* In a summary on a SQL input, `(base::as.integer)(2.7)` returns what
+  `dplyr::summarise()` returns for it. `(base::sum)(v)` on a SQL input and
   `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
   refuses them.
 

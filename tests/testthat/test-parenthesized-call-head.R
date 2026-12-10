@@ -1,7 +1,5 @@
 # dbplyr evaluates a call whose head is a parenthesized `pkg::fn` in R and
-# translates the unparenthesized spelling to SQL, so a Margin summary keeps the
-# caller's pair in the call-head position and returns what
-# `dplyr::summarise()` returns at each grain (#1970). Expected values are
+# translates the unparenthesized spelling to SQL (#1970). Expected values are
 # native summaries over the same table, never another marginplyr path.
 
 call_head_input <- function() {
