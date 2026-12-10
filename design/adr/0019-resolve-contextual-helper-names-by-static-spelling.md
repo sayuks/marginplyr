@@ -831,8 +831,8 @@ reads the rebuilt call's head rather than its position, so the pair around a
 `list()` or `c()` is dropped wherever one is rebuilt; neither is an infix
 operator, so no operand grouping depends on it.
 
-The right-hand side of a data pipe and a call's head are the two positions
-that rule does not read by head. On a pipe's right (#1826) a pair around a
+The right-hand side of a data pipe is the one position that rule does not
+read by head. On a pipe's right (#1826) a pair around a
 function literal or a qualified name is not grouping: it is what tells
 magrittr to apply the value rather than insert `.` into it as a call, so
 dropping it fails an expression native dplyr evaluates. A rebuilt pipe whose
@@ -842,10 +842,8 @@ compound expression in R and translates one whose head is a bare `pkg::fn` to
 SQL, so dropping the pair around `(base::as.integer)(2.7)` changes the value a
 lazy SQL summary returns, or refuses a call native dplyr returns. A head the
 caller wrote parenthesized that the rebuild returns as a bare `::` or `:::`
-call keeps one pair. Calls that returned only because the pair was dropped,
-`(base::sum)(v)` on SQL and `(dplyr::n)()` on SQL and dtplyr, are refused as
-the native summary refuses them. No `across()` `.fns` stands in either
-position, so #1602's output names are unaffected.
+call keeps one pair. No `across()` `.fns` stands in either position, so
+#1602's output names are unaffected.
 
 Restoring the pair only for a lazy SQL input is rejected: the rebuild does not
 know the backend, and the pair is the caller's own spelling, which every

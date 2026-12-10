@@ -49,7 +49,6 @@ cases <- list(
   # Controls: a bare head keeps its pair, and the unparenthesized spelling.
   bare_round = case(s = sum(v, na.rm = TRUE) + (round)(2.5)),
   unparenthesized = case(s = sum(v, na.rm = TRUE) + base::as.integer(2.7)),
-  # Shapes decided earlier, unchanged by #1970.
   literal_head = case(s = (function(x) sum(x, na.rm = TRUE))(v)),
   infix_sub = case(s = sum(w, na.rm = TRUE) - (sum(v, na.rm = TRUE) - 1)),
   infix_and = case(s = sum(if_else(g == "a" & (v > 1 | w > 30), w, 0),
