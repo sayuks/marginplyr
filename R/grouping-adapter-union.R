@@ -1664,6 +1664,7 @@ summarize_margin_union <- function(.data,
   } else {
     NULL
   }
+  keyed <- lengths(plan$sets) > 0L
   tryCatch({
     branches <- Map(
       function(grouping_set, set_id) {
@@ -1793,7 +1794,7 @@ summarize_margin_union <- function(.data,
           )
         }
 
-        injected <- any(lengths(plan$sets) > 0L) &&
+        injected <- any(keyed) &&
           length(grouping_set) == 0L && inherits(source_data, "sf") &&
           injected_sf_geometry(result, source_data, dots, type_states)
 
@@ -1961,7 +1962,6 @@ summarize_margin_union <- function(.data,
     branches <- lapply(branches, `[[`, "branch")
     if (any(injected)) {
       precision <- sf::st_precision(source_data)
-      keyed <- lengths(plan$sets) > 0L
       # On geographic coordinates s2 gives sf's ungrouped summary precision 0,
       # which combining refuses beside keyed sets carrying the input's
       # (ADR 0044, #1953).
