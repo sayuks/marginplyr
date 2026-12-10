@@ -131,7 +131,9 @@ arrow_summaries <- list(
   index_minus = rlang::exprs(s = sum(v), x = .data[["k"]] - 1L),
   index_var = rlang::exprs(s = sum(v), x = .data[[nm]] - 1L),
   index_cast = rlang::exprs(s = sum(v), x = as.numeric(.data[["k"]])),
-  index_ifelse = rlang::exprs(s = sum(v), x = ifelse(.data[["k"]] > 1L, 1L, 0L)),
+  index_ifelse = rlang::exprs(
+    s = sum(v), x = ifelse(.data[["k"]] > 1L, 1L, 0L)
+  ),
   index_plus_sum = rlang::exprs(s = sum(v) + .data[["k"]]),
   inside = rlang::exprs(s = sum(v), x = sum(.data[["k"]])),
   inside_var = rlang::exprs(s = sum(v), x = max(.data[[nm]])),

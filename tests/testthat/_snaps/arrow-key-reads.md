@@ -1,4 +1,4 @@
-# an Arrow refusal of a pronoun key read names the caller's spelling
+# an Arrow pronoun key read refusal names the caller's spelling
 
     Code
       summarize_with_margins(input, s = sum(v), x = .data[["k"]] - 1L, .by = k)

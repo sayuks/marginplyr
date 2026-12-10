@@ -47,7 +47,7 @@ test_that("an Arrow pronoun index of a held key gets the bare key's outcome", {
   }
 })
 
-test_that("an Arrow refusal of a pronoun key read names the caller's spelling", {
+test_that("an Arrow pronoun key read refusal names the caller's spelling", {
   skip_if_suggest_absent("arrow")
   input <- arrow::arrow_table(arrow_key_read_data())
   expect_snapshot(
