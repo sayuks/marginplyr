@@ -905,21 +905,16 @@ local_share_binding <- function(name, marker) {
 # the callees it knows, and that set is open* decides for a result, with each
 # column `bind_local_share_names()` added renamed to its alias. `bindings` maps
 # public names to aliases, `markers` aliases to tokens, and `kinds` public names
-# to kinds. `dot_dot_keys` is whether a key of this grouping set has a dot-dot
-# public name, which `result` still holds under its private name.
-check_local_share_bindings <- function(result, bindings, markers, kinds,
-                                       dot_dot_keys) {
+# to kinds.
+check_local_share_bindings <- function(result, bindings, markers, kinds) {
   for (alias in unname(bindings)) {
     if (alias %in% names(result)) {
       abort_share_alias_collision(alias)
     }
   }
   columns <- names(result)
-  if (margin_has_several_geometries(result) && !dot_dot_keys) {
-    # `[.sf` can misread the attribute-geometry relation of a frame with a
-    # second geometry column (ADR 0044, #1924): subset the column frame and
-    # rebuild once. A grouping set with a dot-dot key keeps the method call,
-    # as its key rename keeps the column frame (#1939 leaves it undecided).
+  if (inherits(result, "sf")) {
+    # Subset the column frame and rebuild once (ADR 0044, #1924, #1950).
     result <- margin_sf_column_step(result, function(frame) {
       for (name in names(bindings)) {
         frame[[bindings[[name]]]] <- frame[[name]]
@@ -928,10 +923,6 @@ check_local_share_bindings <- function(result, bindings, markers, kinds,
       frame[columns]
     })
   } else {
-    # Copied and subset rather than renamed: on a result with at most one
-    # geometry column `[.sf` keeps the attribute-geometry relation, which
-    # `names<-` leaves stale and `rename.sf()` misaligns when the geometry
-    # column comes first.
     for (name in names(bindings)) {
       result[[bindings[[name]]]] <- result[[name]]
     }

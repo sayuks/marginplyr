@@ -146,3 +146,26 @@ test_that("a dot-dot .id on an sf expansion gives the ordinary-name result", {
     }
   }
 })
+
+# #1952: a dot-dot grouping key gives the result an ordinary key gives,
+# whatever the order of the grouping sets.
+test_that("a dot-dot grouping key on an sf expansion gives the twin result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    for (grouping in list(
+      function(key) grouping_sets(c(), dplyr::all_of(key)),
+      function(key) grouping_sets(dplyr::all_of(key), c())
+    )) {
+      expand <- function(key) {
+        expand_with_margins(
+          sf_dot_dot_keyed(tibble_backed, key), .grouping = grouping(key)
+        )
+      }
+      result <- expand("..+1")
+      expect_s3_class(result, "sf")
+      expect_identical(
+        result, rename_sf_dot_dot_twin(expand("k"), "k", "..+1")
+      )
+    }
+  }
+})

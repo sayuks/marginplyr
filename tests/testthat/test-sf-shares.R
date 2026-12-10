@@ -463,7 +463,7 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
     sf_column_name = "a"
   )
   aliased <- check_local_share_bindings(
-    result, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
+    result, c(p = "..share_p"), list(), c(p = "total")
   )
   expect_named(aliased, c("a", "c", "n", "..share_p"))
   expect_identical(names(sf::st_agr(aliased)), c("n", "..share_p"))
@@ -477,7 +477,7 @@ test_that("a share alias keeps a two-geometry result's attribute relation", {
   names(dot_dot)[3] <- "..1"
   dot_dot <- sf::st_as_sf(dot_dot, sf_column_name = "a")
   aliased <- check_local_share_bindings(
-    dot_dot, c(p = "..share_p"), list(), c(p = "total"), dot_dot_keys = FALSE
+    dot_dot, c(p = "..share_p"), list(), c(p = "total")
   )
   expect_identical(names(sf::st_agr(aliased)), c("..1", "..share_p"))
 })

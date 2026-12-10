@@ -21,3 +21,15 @@ rename_sf_dot_dot_twin <- function(x, from, to) {
   names(attr(x, "agr")) <- swap(names(attr(x, "agr")))
   x
 }
+
+# `sf_dot_dot_source()` with a copy of `g` under `key`, the grouping key #1952's
+# cases name, and a second geometry `pt` for a geometry `.by`.
+sf_dot_dot_keyed <- function(tibble_backed, key) {
+  input <- sf_dot_dot_source(tibble_backed)
+  input$pt <- sf::st_sfc(
+    sf::st_point(c(9, 9)), sf::st_point(c(9, 9)), sf::st_point(c(8, 8)),
+    crs = 3857
+  )
+  input[[key]] <- input$g
+  input
+}

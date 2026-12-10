@@ -81,26 +81,38 @@ test_that("a non-missing geometry label is refused on every local input", {
   }
 })
 
-test_that("a geometry every set holds is accepted by the named remedy", {
+test_that("a geometry every set holds is accepted by the named remedies", {
   skip_if_suggest_absent("sf")
   source <- sf_label_source()
-  inputs <- list(sf = source, tbl = sf::st_as_sf(dplyr::as_tibble(source)))
+  source$h <- "x"
+  inputs <- list(
+    sf = source, tbl = sf::st_as_sf(dplyr::as_tibble(source)),
+    grouped = dplyr::group_by(source, h)
+  )
   for (input in names(inputs)) {
     verbs <- sf_label_verbs(inputs[[input]])
     for (verb in names(verbs)) {
       info <- paste(input, verb)
       error <- expect_error(
-        verbs[[verb]](.grouping = grouping_sets(c(pt, g))),
+        verbs[[verb]](.grouping = grouping_sets(c(pt, g), c(pt))),
         class = "marginplyr_error", info = info
       )
       message <- conditionMessage(error)
-      expect_match(message, "`.by`", fixed = TRUE, info = info)
-      expect_no_match(message, "typed-missing", info = info)
+      for (fragment in c("`.by`", "`NULL`", "`NA_character_`")) {
+        expect_match(message, fragment, fixed = TRUE, info = info)
+      }
       expect_no_match(message, "st_as_text", info = info)
 
-      expect_no_error(
-        verbs[[verb]](.by = pt, .grouping = grouping_sets(g))
-      )
+      for (label in list(NULL, NA_character_)) {
+        expect_no_error(verbs[[verb]](
+          .grouping = grouping_sets(c(pt, g), c(pt)), .margin_label = label
+        ))
+      }
+      if (input != "grouped") {
+        expect_no_error(
+          verbs[[verb]](.by = pt, .grouping = grouping_sets(g, c()))
+        )
+      }
     }
   }
 })
@@ -214,15 +226,19 @@ test_that("a refusal of held and omitted geometries gives each its remedy", {
       class = "marginplyr_error", info = verb
     )
     message <- conditionMessage(error)
-    for (fragment in c("`geometry`", "`pt`", "`.by`", "`.grouping`")) {
+    for (fragment in c("`geometry`", "`pt`", "`.by`", "`.grouping`",
+                       "`NULL`")) {
       expect_match(message, fragment, fixed = TRUE, info = verb)
     }
-    # `NULL` is refused for the omitted `pt`, so it is not offered.
-    expect_no_match(message, "typed-missing", info = verb)
 
     expect_no_error(
       verbs[[verb]](.by = geometry, .grouping = grouping_sets(pt_text, c()))
     )
+    # The held `geometry`'s typed-missing label, with `pt` as text.
+    expect_no_error(verbs[[verb]](
+      .grouping = grouping_sets(c(geometry, pt_text), c(geometry)),
+      .margin_label = list(geometry = NULL, pt_text = NULL)
+    ))
   }
 })
 
@@ -334,7 +350,7 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
       held = list(
         grouping = quote(grouping_sets(c(pt, g, r), c(pt))),
         label = list(pt = "T", g = "T", r = NULL),
-        fragments = c("`r`", "`pt`", "`.by`")
+        fragments = c("`r`", "`pt`", "`.by`", "`NULL`")
       )
     )
     for (call in names(calls)) {
@@ -351,6 +367,11 @@ test_that("a labelled geometry's refusal names each typed-missing column", {
         expect_match(message, fragment, fixed = TRUE, info = info)
       }
     }
+    # The held `pt`'s typed-missing remedy, with a non-missing label for `r`.
+    expect_no_error(verbs[[verb]](
+      .grouping = grouping_sets(c(pt, g, r), c(pt)),
+      .margin_label = list(pt = NULL, g = "T", r = "x")
+    ))
   }
 })
 
@@ -395,4 +416,100 @@ test_that("a collected dtplyr operation keeps its geometry dimensions", {
   )
   collected <- collect_dtplyr_operation(operation)
   expect_identical(collected$column_info$geometries, "pt")
+})
+
+
+# `x`'s columns in their order, as a plain data frame.
+sf_label_columns <- function(x) {
+  vctrs::new_data_frame(as.list(x))
+}
+
+test_that("a typed-missing label beside a held geometry returns on sf", {
+  skip_if_suggest_absent("sf")
+  source <- sf_label_source()
+  source$h <- "x"
+  source$pt_text <- sf::st_as_text(source$pt)
+  inputs <- list(
+    tbl = sf::st_as_sf(dplyr::as_tibble(source)),
+    grouped_df = dplyr::group_by(source, h),
+    grouped_tbl = dplyr::group_by(sf::st_as_sf(dplyr::as_tibble(source)), h)
+  )
+  run <- function(data, case, label) {
+    args <- list(data, n = quote(sum(v)), .grouping = case$grouping)
+    args$.by <- case$by
+    args <- c(args, if (!identical(label, "default")) {
+      list(.margin_label = label)
+    })
+    rlang::inject(summarize_with_margins(!!!args))
+  }
+  cases <- list(
+    list(by = quote(pt), grouping = quote(rollup(g)), keys = "g"),
+    list(grouping = quote(grouping_sets(c(pt, g), c(pt))),
+         keys = c("pt", "g")),
+    list(grouping = quote(grouping_sets(c(geometry, g), c(geometry))),
+         keys = c("geometry", "g")),
+    list(grouping = quote(grouping_sets(c(geometry, pt_text), c(geometry))),
+         keys = c("geometry", "pt_text"))
+  )
+  for (case in cases) {
+    labels <- list(NULL, NA_character_, stats::setNames(
+      rep(list(NULL), length(case$keys)), case$keys
+    ))
+    for (input in names(inputs)) {
+      grouped <- dplyr::is_grouped_df(inputs[[input]])
+      if (grouped && !is.null(case$by)) next
+      # The ungrouped data-frame-backed call, with a grouped input's group as
+      # its `.by`.
+      reference <- if (grouped) utils::modifyList(case, list(by = quote(h)))
+      # Where the default label returns, it fixes the result's class and
+      # column order; a held geometry refuses it.
+      sibling <- tryCatch(
+        run(inputs[[input]], case, "default"),
+        marginplyr_error = function(cnd) NULL
+      )
+      for (label in labels) {
+        info <- paste(input, deparse(case$grouping), deparse(label))
+        result <- run(inputs[[input]], case, label)
+        expect_s3_class(result, c("sf", "tbl_df"))
+        if (!is.null(sibling)) {
+          expect_identical(class(result), class(sibling), info = info)
+          expect_identical(names(result), names(sibling), info = info)
+        }
+        expected <- run(source, reference %||% case, label)
+        expect_identical(attr(result, "sf_column"), attr(expected, "sf_column"),
+                         info = info)
+        expect_identical(
+          sf_label_columns(result), sf_label_columns(expected), info = info
+        )
+        expect_identical(
+          names(attr(result, "agr")),
+          names(result)[!vapply(result, inherits, logical(1), "sfc")],
+          info = info
+        )
+      }
+    }
+  }
+  # Only `g` typed-missing beside `.by = pt`, and `.by` and the groups.
+  tbl <- inputs$tbl
+  expect_identical(
+    sf_label_columns(summarize_with_margins(
+      tbl, n = sum(v), .by = pt, .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    )),
+    sf_label_columns(summarize_with_margins(
+      source, n = sum(v), .by = pt, .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    ))
+  )
+  for (data in list(source, tbl)) {
+    result <- summarize_with_margins(
+      dplyr::group_by(data, h, pt), n = sum(v), .grouping = rollup(g),
+      .margin_label = list(g = NULL)
+    )
+    expect_s3_class(result, "sf")
+    expect_identical(
+      names(attr(result, "agr")),
+      names(result)[!vapply(result, inherits, logical(1), "sfc")]
+    )
+  }
 })

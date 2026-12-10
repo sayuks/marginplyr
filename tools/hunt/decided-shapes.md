@@ -351,8 +351,7 @@ Filed, open on that date:
   cast.
 - #1924 is the rule for an sf result with two geometry columns: a step that
   only renames or subsets columns for the package's bookkeeping runs on the
-  column frame and the sf result is rebuilt once (ADR 0044). The
-  attribute-geometry relation after `reorder_margin_columns()` stays sf's.
+  column frame and the sf result is rebuilt once (ADR 0044).
 - #1925 documentation: an sf geometry summary stands where sf's own
   combination puts it; the share path differs and neither is promised.
 - #1927 on SQLite a summary over a set-operation or collapsed input with an

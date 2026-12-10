@@ -431,17 +431,16 @@ restore_margin_combine_args <- function(cnd, private_names, public_names) {
 }
 
 # Rename a branch's known columns through dplyr so subclass metadata follows.
-# Dot-dot names and sf branches with multiple geometries use a column frame;
-# an sf branch with one geometry and a dot-dot name is rebuilt from it.
+# Dot-dot names and sf branches with multiple geometries use a column frame,
+# which `bind_margin_branches()` binds; any other sf branch is rebuilt from
+# it (ADR 0044, #1950).
 rename_margin_branch_columns <- function(data, from, to) {
-  # rename.sf() can index past the attribute-geometry relation when the frame
-  # has more than one geometry column.
   if (margin_has_several_geometries(data)) {
     return(rlang::set_names(
       margin_column_source(data), to[match(names(data), from)]
     ))
   }
-  if (inherits(data, "sf") && any(margin_dot_dot_names(c(from, to)))) {
+  if (inherits(data, "sf")) {
     return(margin_sf_column_step(
       data,
       function(frame) rlang::set_names(frame, to[match(names(frame), from)]),
@@ -1750,8 +1749,7 @@ summarize_margin_union <- function(.data,
         if (!is.null(share_state)) {
           result <- check_local_share_bindings(
             result, share_state$share_aliases, share_state$share_markers,
-            share_state$share_kinds,
-            dot_dot_keys = any(margin_dot_dot_names(grouping_set))
+            share_state$share_kinds
           )
         }
 
@@ -1798,14 +1796,13 @@ summarize_margin_union <- function(.data,
             rlang::syms(unname(key_names[grouping_set])),
             grouping_set
           )
-          dot_dot_keys <- any(margin_dot_dot_names(grouping_set))
-          dot_dot <- is.data.frame(result) &&
-            (dot_dot_keys || any(margin_dot_dot_names(names(result))))
-          if (inherits(result, "sf") && !dot_dot_keys &&
-                (dot_dot || margin_has_several_geometries(result))) {
-            # sf's `rename()` refuses a dot-dot name and can misread a second
-            # geometry column (ADR 0044, #1924, #1939). A dot-dot key takes
-            # the column frame below: #1939 leaves its sf result undecided.
+          dot_dot <- is.data.frame(result) && (
+            any(margin_dot_dot_names(grouping_set)) ||
+              any(margin_dot_dot_names(names(result)))
+          )
+          if (inherits(result, "sf")) {
+            # sf's `rename()` refuses a dot-dot name (ADR 0044, #1924, #1939,
+            # #1950, #1952).
             old <- unname(key_names[grouping_set])
             result <- margin_sf_column_step(
               result,
