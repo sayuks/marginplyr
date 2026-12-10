@@ -1241,6 +1241,13 @@ rewrite_evaluated_call_parts <- function(expr, rewrite,
   evaluated_head <- evaluated_call_head(expr)
   if (length(evaluated_head)) {
     head <- rewrite_head(evaluated_head[[1L]])
+    # A head the caller parenthesized selects dbplyr's R-evaluation path, so
+    # the pair the rebuild drops around a qualified name goes back here (ADR
+    # 0019, *a rebuilt call keeps the caller's pair*).
+    if (is_parenthesized(evaluated_head[[1L]]) &&
+          rlang::is_call(head, c("::", ":::"))) {
+      head <- rlang::call2("(", head)
+    }
   }
   map_call_parts(
     expr,
