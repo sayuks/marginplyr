@@ -407,6 +407,14 @@ test_that("an argument whose spelling cannot be a symbol keeps its value", {
     rlang::call2(
       quote(data.frame), quote(sum(dplyr::c_across(v))),
       rlang::call2(quote(nchar), long)
+    ),
+    # `get()` reads the column the label's symbol would hide.
+    rlang::call2(
+      quote(data.frame), quote(sum(dplyr::c_across(v))),
+      rlang::call2(
+        quote(`+`), quote(sum(get("sum(dplyr::c_across(v))"))),
+        rlang::call2(quote(nchar), long)
+      )
     )
   )) {
     spellings <- vapply(as.list(summary)[-1L], function(arg) {

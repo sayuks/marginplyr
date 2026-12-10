@@ -1153,10 +1153,10 @@ name_rewritten_summary_dots <- function(original, resolved,
 # than `original`, and for an argument it leaves alone:
 # a named one, an injected one, a spliced one, one reading `pick()`, which
 # dplyr expands itself and names after the expansion, and one no rewrite
-# reached. A `data.frame()` call is handed to `labelled_frame_call()`, which
-# names none where a spelling is longer than a symbol can be. Any
-# other constructor's argument is wrapped in `named_frame_argument()`, since
-# whether its value is a frame is known only when it is evaluated (ADR 0028).
+# reached. A `data.frame()` call is handed to `labelled_frame_head()`, whose
+# header says where it names none. Any other constructor's argument is wrapped
+# in `named_frame_argument()`, since whether its value is a frame is known only
+# when it is evaluated (ADR 0028).
 # The caller is the local branch (#1972), and holds the position of `resolved`
 # among the dots and `original`, the caller's dot it came from.
 name_rewritten_frame_arguments <- function(original, resolved, position) {
@@ -1184,7 +1184,7 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
       next
     }
     labels[[j]] <- if (base_frame) {
-      deparse(original_args[[j]], nlines = 1L)[[1L]]
+      data_frame_spelling(original_args[[j]])
     } else {
       expression_label(original_args[[j]])
     }
@@ -1194,7 +1194,7 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
   }
   if (base_frame) {
     bound <- bind_local_position(
-      expr, env, "..marginplyr_frame_", position, labelled_frame_call(labels)
+      expr, env, "..marginplyr_frame_", position, labelled_frame_head(labels)
     )
     return(rlang::new_quosure(rlang::call2(bound$head, expr), env = bound$env))
   }
@@ -1238,7 +1238,7 @@ is_rewritten_frame_argument <- function(original, resolved) {
 # names an unnamed one-column argument by deparsing what it receives, which for
 # a symbol is its name. A symbol's name is at most 10000 bytes, and where an
 # unnamed argument's would be longer, the call is evaluated as it came.
-labelled_frame_call <- function(labels) {
+labelled_frame_head <- function(labels) {
   force(labels)
   function(frame) {
     frame <- substitute(frame)
@@ -1251,9 +1251,7 @@ labelled_frame_call <- function(labels) {
     }, logical(1))
     symbols <- labels
     spelled <- which(supplied & is.na(labels) & !nzchar(arg_names))
-    symbols[spelled] <- vapply(args[spelled], function(arg) {
-      deparse(arg, nlines = 1L)[[1L]]
-    }, character(1))
+    symbols[spelled] <- vapply(args[spelled], data_frame_spelling, character(1))
     if (any(nchar(symbols, "bytes") > 10000L, na.rm = TRUE)) {
       return(eval(frame, caller))
     }
@@ -1277,6 +1275,8 @@ labelled_frame_call <- function(labels) {
     eval(rebuild_static_call(frame, args), scope)
   }
 }
+
+data_frame_spelling <- function(arg) deparse(arg, nlines = 1L)[[1L]]
 
 # The head `name_rewritten_frame_arguments()` binds for one argument of a
 # constructor other than `data.frame()`, with `label` the argument's spelling.
