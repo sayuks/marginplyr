@@ -1,10 +1,6 @@
 # Retrieval with existing tools
 
-A tool's output can arrive short of the source. What Claude Code and Codex did
-on 2026-12-10 with an oversized read or command output, and which losses they
-kept no copy of, is recorded in
-`investigation/existing-tool-retrieval-demonstration-2026-11-04.md`'s
-2026-12-10 revisions.
+A tool's output can arrive short of the source.
 
 - Read a required document to its end; a search hit or a summary is not a
   read. When a read is refused or returns part of the document, read the rest

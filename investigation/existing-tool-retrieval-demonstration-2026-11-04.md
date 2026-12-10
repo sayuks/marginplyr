@@ -1,7 +1,7 @@
 # Existing-tool retrieval demonstration
 
 Investigated: 2026-11-04
-Revised: 2026-12-10 — tool output measured in Claude Code 2.1.340 and read from Codex source; `design/agents/retrieval.md`
+Revised: 2026-12-10 — tool output measured in Claude Code 2.1.340 and read from Codex source
 
 ## Scope
 
@@ -114,5 +114,3 @@ the announced middle cut; `core/src/unified_exec/mod.rs` set
 `DEFAULT_MAX_OUTPUT_TOKENS = 10_000` and a 1 MiB retained-output cap. A code
 search found a spill-to-file only for hook output, not for exec output; the
 search was rate-limited partway, so that is not proof of absence.
-
-`design/agents/retrieval.md` was revised from these observations the same day.
