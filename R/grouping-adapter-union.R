@@ -1299,8 +1299,8 @@ reads_dtplyr_key <- function(expr, keys, env) {
 # Wrap each dtplyr summary that reads a key `held` names in a check that it is
 # one value per group (#1969). `held` spells each key as the branch's summaries
 # read it, so a special key is its read alias. dtplyr expands only an unwrapped
-# top-level `across()`, so there each `~` lambda body is wrapped instead. A
-# summary a share validator already checks stays unwrapped.
+# top-level `across()`, so there each `~` lambda body that reads such a key is
+# wrapped instead. A summary a share validator already checks stays unwrapped.
 wrap_dtplyr_key_reads <- function(dots, held, call_text) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1345,7 +1345,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   if (is.null(parsed$fns)) {
     return(expr)
   }
-  # The wrapped lambda, or `NULL` where `fn` reads no held key.
+  # The wrapped lambda, or `NULL` for any other `fn`.
   wrap_lambda <- function(fn) {
     lambda <- unparenthesized_value(fn)
     if (!rlang::is_call(lambda, "~", n = 1L) ||
