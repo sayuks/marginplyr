@@ -323,18 +323,21 @@ the refusal replaces data.table's error.
 ## Amendment: a held key read outside an aggregate on dtplyr and Arrow (#1969)
 
 Outside SQL, a summary that reads a key its grouping set holds outside an
-aggregate is refused, never answered with extra rows or a missing value. This
-departs from the reference above: native `summarise()` computes the read on
-dtplyr, and on Arrow for `.data[["k"]]`. Each set's branch groups by private
-copies of the keys, so the caller's column is ungrouped there, and the
-answers it gave were data.table recycling the group's rows and Arrow pruning
-the column. SQL reads the group's value instead (#1930).
+aggregate is refused, never answered with extra rows or a missing value, but
+for the dtplyr `across()` case below. This departs from the reference above:
+native `summarise()` computes the read on dtplyr, and on Arrow for
+`.data[["k"]]`. Each set's branch groups by private copies of the keys, so the
+caller's column is ungrouped there, and the answers it gave were data.table
+recycling the group's rows and Arrow pruning the column. SQL reads the group's
+value instead (#1930).
 
 - On dtplyr, a summary that reads a held key is checked when collected for one
   value per group, as dplyr checks every summary of a local data frame. A
   reducing read such as `first(g)` or `max(g)` returns, and a summary that
   reads no held key is not checked. A data pronoun index counts by the column
-  it names where that can be read without running caller code.
+  it names where that can be read without running caller code. A key passed
+  through `across()`'s `...`, as in `across(v, paste0, g)`, is not checked and
+  can return extra rows: dtplyr expands only an unwrapped `across()`.
 - On Arrow, `.data[["k"]]` or `.data[[nm]]` of a key reads through the grouped
   copy, so it gets what the bare `k` gets on the same input: the Package
   refusal on a Table, RecordBatch or query, and Arrow's own error on a
