@@ -1298,10 +1298,10 @@ reads_dtplyr_key <- function(expr, keys, env) {
 
 # Wrap each dtplyr summary that reads a key `held` names in a check that it is
 # one value per group (#1969). `held` spells each key as the branch's summaries
-# read it, so a special key is its read alias. dtplyr expands only an unwrapped
-# top-level `across()`, so there each `~` lambda body that reads such a key is
-# wrapped instead. A summary a share validator already checks stays unwrapped.
-wrap_dtplyr_key_reads <- function(dots, held, call_text) {
+# read it, so a special key is its read alias. `labels` holds the caller's
+# spelling of each dot. dtplyr expands only an unwrapped top-level `across()`,
+# so there each `~` lambda body that reads such a key is wrapped instead.
+wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
     marginplyr_private_call
@@ -1311,8 +1311,13 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text) {
     dot <- dots[[i]]
     expr <- rlang::quo_get_expr(dot)
     if (is_across_call(expr)) {
+      summary <- if (nzchar(output_names[[i]])) {
+        output_names[[i]]
+      } else {
+        labels[[i]]
+      }
       dots[[i]] <- rlang::quo_set_expr(dot, wrap_dtplyr_across_key_reads(
-        expr, held, rlang::quo_get_env(dot), rlang::as_label(dot), call_text
+        expr, held, rlang::quo_get_env(dot), summary, call_text
       ))
       next
     }
@@ -1339,18 +1344,38 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text) {
 }
 
 # `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
-# `~` lambda in its `.fns` reads a key `held` names.
+# `~` lambda in its `.fns`, or an argument it forwards through `...`, reads a
+# key `held` names.
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
   if (is.null(parsed$fns)) {
     return(expr)
   }
-  # The wrapped lambda, or `NULL` for any other `fn`.
+  fns <- unparenthesized_value(parsed$fns)
+  is_list <- is_known_function_list_call(fns, env)
+  entries <- if (is_list) static_call_args(fns) else list(fns)
+  present <- !vapply(entries, rlang::is_missing, logical(1))
+  # A key forwarded through `...` is read inside the function, which only a
+  # lambda body can be checked around, so each function becomes the lambda
+  # `inline_dtplyr_forwarded_fn()` writes. dtplyr refuses `...` beside a `~`
+  # lambda, so then nothing is inlined.
+  forwarded <- parsed$additional_args
+  inline <- length(forwarded) > 0L && any(present) &&
+    any(vapply(forwarded, function(arg) {
+      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
+    }, logical(1))) &&
+    !any(vapply(entries[present], function(fn) {
+      rlang::is_call(unparenthesized_value(fn), "~")
+    }, logical(1)))
+  # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_lambda <- function(fn) {
     lambda <- unparenthesized_value(fn)
+    if (inline) {
+      lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
+    }
     if (!rlang::is_call(lambda, "~", n = 1L) ||
           !reads_dtplyr_key(lambda[[2L]], held, env)) {
-      return(NULL)
+      return(if (inline) lambda)
     }
     lambda[[2L]] <- rlang::call2(
       marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
@@ -1358,27 +1383,30 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     )
     lambda
   }
-  fns <- unparenthesized_value(parsed$fns)
-  wrapped <- FALSE
-  if (is_known_function_list_call(fns, env)) {
-    entries <- static_call_args(fns)
-    for (j in seq_along(entries)) {
-      lambda <- if (!rlang::is_missing(entries[[j]])) wrap_lambda(entries[[j]])
-      if (!is.null(lambda)) {
-        entries[[j]] <- lambda
-        wrapped <- TRUE
-      }
+  wrapped <- inline
+  for (j in which(present)) {
+    lambda <- wrap_lambda(entries[[j]])
+    if (!is.null(lambda)) {
+      entries[[j]] <- lambda
+      wrapped <- TRUE
     }
-    fns <- rebuild_static_call(fns, entries)
-  } else {
-    fns <- wrap_lambda(fns)
-    wrapped <- !is.null(fns)
   }
   if (!wrapped) {
     return(expr)
   }
   args <- static_call_args(expr)
-  args[[parsed$fns_index]] <- fns
+  args[[parsed$fns_index]] <- if (is_list) {
+    rebuild_static_call(fns, entries)
+  } else {
+    entries[[1L]]
+  }
+  if (inline) {
+    recognized <- c(
+      parsed$cols_index, parsed$fns_index, parsed$names_index,
+      parsed$unpack_index
+    )
+    args <- args[-setdiff(seq_along(args), recognized)]
+  }
   rebuild_static_call(expr, args)
 }
 
@@ -1907,7 +1935,8 @@ summarize_margin_union <- function(.data,
             branch_dots,
             held = c(setdiff(grouping_set, held_specials),
                      unname(read_keys[held_specials])),
-            call_text = key_read_call_text
+            call_text = key_read_call_text,
+            labels = summaries$labels
           )
         }
         needs_placeholder <- length(grouping_set) == 0L &&

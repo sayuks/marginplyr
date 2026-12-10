@@ -50,12 +50,53 @@ test_that("dtplyr refuses a held key read that is not one value per group", {
 test_that("dtplyr refuses a held key read in a top-level across() lambda", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()
-  calls <- list(
-    rlang::exprs(across(v, ~ paste0(g, .x)), .by = g),
-    rlang::exprs(
-      s = sum(v), across(v, ~ paste0(g, .x)), .by = g, .grouping = rollup(h)
+  # The summary is named as the caller wrote it: by its name where it has one.
+  cases <- list(
+    list(
+      call = rlang::exprs(across(v, ~ paste0(g, .x)), .by = g),
+      summary = "across(v, ~paste0(g, .x))"
     ),
-    rlang::exprs(across(v, list(sum = sum, key = ~ paste0(g, .x))), .by = g)
+    list(
+      call = rlang::exprs(
+        s = sum(v), across(v, ~ paste0(g, .x)), .by = g, .grouping = rollup(h)
+      ),
+      summary = "across(v, ~paste0(g, .x))"
+    ),
+    list(
+      call = rlang::exprs(
+        across(v, list(sum = sum, key = ~ paste0(g, .x))), .by = g
+      ),
+      summary = "across(v, list(sum = sum, key = ~paste0(g, .x)))"
+    ),
+    list(
+      call = rlang::exprs(x = across(v, ~ paste0(g, .x)), .by = g),
+      summary = "x"
+    )
+  )
+  for (case in cases) {
+    query <- rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!case$call)
+    )
+    cnd <- expect_error(
+      dplyr::collect(query),
+      class = "marginplyr_key_read_cardinality_error",
+      info = deparse(case$call)
+    )
+    expect_identical(cnd$summary, case$summary, info = deparse(case$call))
+  }
+})
+
+test_that("dtplyr refuses a held key across() forwards through `...`", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  calls <- list(
+    rlang::exprs(across(v, paste0, g), .by = g),
+    rlang::exprs(
+      s = sum(v), across(v, paste0, g), .by = g, .grouping = rollup(h)
+    ),
+    rlang::exprs(across(v, paste0, .data$g), .by = g),
+    rlang::exprs(across(v, paste0, g, .names = "p_{.col}"), .by = g),
+    rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g)
   )
   for (call in calls) {
     query <- rlang::inject(
@@ -91,6 +132,27 @@ test_that("dtplyr keeps a key read that is one value per group", {
       )
     }
   }
+  # A reducing function keeps its rows and output names when a held key is
+  # forwarded to it through `across()`'s `...`, which dplyr deprecates.
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  for (call in list(
+    rlang::exprs(across(v, function(x, k) max(paste0(k, x)), g), .by = g),
+    rlang::exprs(
+      across(c(v, i), function(x, k) max(paste0(k, x)), g, .names = "m_{.col}"),
+      .by = g, .grouping = rollup(h)
+    ),
+    rlang::exprs(
+      across(v, list(m = function(x, k) max(paste0(k, x))), g), .by = g
+    )
+  )) {
+    expected <- rlang::inject(summarize_with_margins(data, !!!call))
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+    ))
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected), info = deparse(call)
+    )
+  }
 })
 
 test_that("dtplyr keeps a key read of single-row groups", {
@@ -125,6 +187,23 @@ test_that("dtplyr checks no summary that reads no held key", {
     .grouping = rollup(h)
   ))
   expect_identical(nrow(median), 5L)
+  across_median <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(i, ~ median(.x)), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_identical(nrow(across_median), 5L)
+  # Nothing forwarded through `across()`'s `...` reads a held key here.
+  forwarded <- list(
+    list(call = rlang::exprs(across(v, sum, na.rm = TRUE), .by = g), rows = 2L),
+    list(call = rlang::exprs(across(v, paste0, "!"), .by = g), rows = 3L)
+  )
+  for (case in forwarded) {
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!case$call)
+    ))
+    expect_identical(nrow(observed), case$rows, info = deparse(case$call))
+    expect_identical(names(observed), c("g", "v"), info = deparse(case$call))
+  }
 })
 
 test_that("a dtplyr key read refusal names the summary and the call", {
