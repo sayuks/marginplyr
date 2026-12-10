@@ -454,3 +454,109 @@ test_that("a dot-dot share measure or .id on sf gives the ordinary result", {
     expect_identical(result, rename_sf_dot_dot_twin(id("sid"), "sid", "..1"))
   }
 })
+
+# #1952: a dot-dot grouping key gives the result the same call gives with an
+# ordinary key in its place, whatever the order of the grouping sets.
+test_that("a dot-dot grouping key on sf gives the ordinary-key result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    for (grouping in list(
+      function(key) list(.grouping = grouping_sets(c(), dplyr::all_of(key))),
+      function(key) list(.grouping = grouping_sets(dplyr::all_of(key), c())),
+      function(key) list(.by = dplyr::all_of(key)),
+      function(key) list(.grouping = rollup(dplyr::all_of(key))),
+      function(key) list(.grouping = rollup(dplyr::all_of(key), g)),
+      function(key) {
+        list(.by = quote(pt), .grouping = rollup(dplyr::all_of(key)),
+             .margin_label = NULL)
+      }
+    )) {
+      call <- function(key) {
+        rlang::inject(summarize_with_margins(
+          sf_dot_dot_keyed(tibble_backed, key), n = sum(v), !!!grouping(key)
+        ))
+      }
+      result <- call("..+1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(call("k"), "k", "..+1"))
+    }
+  }
+})
+
+test_that("a dot-dot grouping key on sf with a share gives the twin result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    call <- function(key) {
+      summarize_with_margins(
+        sf_dot_dot_keyed(tibble_backed, key), n = sum(v),
+        p = share_of_total(n), .grouping = rollup(dplyr::all_of(key))
+      )
+    }
+    result <- call("..+1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(call("k"), "k", "..+1"))
+  }
+})
+
+test_that("a dot-dot grouping key on sf with .id gives the ordinary result", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    call <- function(key) {
+      summarize_with_margins(
+        sf_dot_dot_keyed(tibble_backed, key), n = sum(v),
+        .grouping = rollup(dplyr::all_of(key)), .id = "sid"
+      )
+    }
+    result <- call("..+1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(call("k"), "k", "..+1"))
+  }
+})
+
+# The geometry summaries stand where they stand in the ordinary-key result
+# (ADR 0044's #1925 amendment).
+test_that("a dot-dot grouping key on sf places geometry summaries alike", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    for (grouping in list(
+      function(key) grouping_sets(c(), dplyr::all_of(key)),
+      function(key) grouping_sets(dplyr::all_of(key), c())
+    )) {
+      first <- function(key) {
+        summarize_with_margins(
+          sf_dot_dot_keyed(tibble_backed, key), u = sf::st_union(geometry),
+          n = sum(v), .grouping = grouping(key)
+        )
+      }
+      result <- first("..+1")
+      expect_s3_class(result, "sf")
+      expect_identical(result, rename_sf_dot_dot_twin(first("k"), "k", "..+1"))
+    }
+    two <- function(key) {
+      summarize_with_margins(
+        sf_dot_dot_keyed(tibble_backed, key), a = sf::st_union(geometry),
+        c = sf::st_centroid(sf::st_union(geometry)), n = sum(v),
+        .grouping = rollup(dplyr::all_of(key))
+      )
+    }
+    result <- two("..+1")
+    expect_s3_class(result, "sf")
+    expect_identical(result, rename_sf_dot_dot_twin(two("k"), "k", "..+1"))
+  }
+})
+
+# Native `summarise(.by = )` refuses these names on every input.
+test_that("a `..1` or `...` grouping key on sf stays refused", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    for (key in c("..1", "...")) {
+      expect_error(
+        summarize_with_margins(
+          sf_dot_dot_keyed(tibble_backed, key), n = sum(v),
+          .grouping = rollup(dplyr::all_of(key))
+        ),
+        class = "vctrs_error_names_cannot_be_dot_dot"
+      )
+    }
+  }
+})

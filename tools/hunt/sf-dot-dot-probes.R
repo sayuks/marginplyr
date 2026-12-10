@@ -1,9 +1,10 @@
 # Probes for `regression-sweep.R`, and the cases `sf-dot-dot-sweep.R` compares:
 # calls on an sf input with dot-dot names in some places (a summary, a share's
-# measure, a geometry summary, `.id`) and the same call with ordinary names
-# there, crossing the backing, `sf::st_agr()`, a grouped, zero-row or
-# two-geometry input, the grouping and the order of its sets, a geometry `.by`
-# and `.sort`. Each case is two probes, the dot-dot call and its twin.
+# measure, a geometry summary, `.id`, a grouping key) and the same call with
+# ordinary names there, crossing the backing, `sf::st_agr()`, a grouped,
+# zero-row or two-geometry input, the grouping and the order of its sets, a
+# geometry `.by` and `.sort`. Each case is two probes, the dot-dot call and its
+# twin.
 suppressMessages(library(dplyr))
 
 points <- function(...) {
@@ -122,10 +123,104 @@ for (shape in names(shapes)) {
   }
 }
 
+# A grouping key named by the dot-dot name: a copy of `g` added under it, the
+# grouping reaching it through `all_of()`. `pt` is a second geometry for a
+# geometry `.by`; the `agr` inputs give the key a relation of its own.
+key_inputs <- list(
+  key_df = with_pt(d0), key_tbl = with_pt(tbl),
+  key_agr_df = with_pt(d0), key_agr_tbl = with_pt(tbl),
+  key_grouped = group_by(with_pt(tbl), h),
+  key_zero_df = with_pt(d0)[0, ], key_zero_tbl = with_pt(tbl)[0, ]
+)
+keyed <- function(data, agr = FALSE) {
+  force(data)
+  function(key) {
+    data[[key]] <- data$g
+    if (agr) {
+      key_relation <- rlang::set_names("identity", key)
+      data <- sf::st_set_agr(data, c(relations, key_relation))
+    }
+    data
+  }
+}
+all_of_key <- function(key) rlang::expr(dplyr::all_of(!!key))
+key_shapes <- list(
+  key_sum = function(key) list(n = quote(sum(v))),
+  key_total = function(key) {
+    list(n = quote(sum(v)), p = quote(share_of_total(n)))
+  },
+  key_id = function(key) list(n = quote(sum(v)), .id = "sid"),
+  key_geometry_first = function(key) list(u = union, n = quote(sum(v))),
+  key_two_geometries = function(key) {
+    list(a = union, c = quote(sf::st_centroid(sf::st_union(geometry))),
+         n = quote(sum(v)))
+  },
+  key_dot_dot_output = function(key) {
+    list(`..1` = quote(sum(v)), p = quote(share_of_total(`..1`)))
+  },
+  key_dot_dot_id = function(key) list(n = quote(sum(v)), .id = "..1"),
+  key_expand = function(key) list()
+)
+key_groupings <- list(
+  total_first = function(key) {
+    list(.grouping = rlang::expr(grouping_sets(c(), !!all_of_key(key))))
+  },
+  total_last = function(key) {
+    list(.grouping = rlang::expr(grouping_sets(!!all_of_key(key), c())))
+  },
+  by = function(key) list(.by = all_of_key(key)),
+  rollup = function(key) {
+    list(.grouping = rlang::expr(rollup(!!all_of_key(key))))
+  },
+  rollup_g = function(key) {
+    list(.grouping = rlang::expr(rollup(!!all_of_key(key), g)))
+  },
+  cube = function(key) {
+    list(.grouping = rlang::expr(cube(!!all_of_key(key), h)))
+  },
+  sort_id = function(key) {
+    list(.grouping = rlang::expr(rollup(!!all_of_key(key))), .sort = "first",
+         .id = "sid")
+  },
+  by_pt_geometry = function(key) {
+    list(.by = quote(c(pt, geometry)),
+         .grouping = rlang::expr(rollup(!!all_of_key(key))))
+  },
+  by_pt = function(key) {
+    list(.by = quote(pt), .grouping = rlang::expr(rollup(!!all_of_key(key))),
+         .margin_label = NULL)
+  }
+)
+for (shape in names(key_shapes)) {
+  verb <- "summarize_with_margins"
+  if (shape == "key_expand") verb <- "expand_with_margins"
+  for (input in names(key_inputs)) {
+    for (grouping in names(key_groupings)) {
+      if (verb == "expand_with_margins" && grouping %in% c("by", "by_pt")) next
+      if (input == "key_grouped" && grepl("^by|^cube", grouping)) next
+      # `sort_id` brings its own `.id`.
+      if (grepl("_id$", shape) && grouping == "sort_id") next
+      for (key in c("..+1", ".. 1")) {
+        name <- paste(shape, input, grouping, "none", key, sep = "|")
+        cases[[name]] <- list(
+          verb = verb,
+          data = keyed(key_inputs[[input]], agr = grepl("agr", input)),
+          grouping = key_groupings[[grouping]], args = key_shapes[[shape]],
+          names = key, twin = "k"
+        )
+      }
+    }
+  }
+}
+
 # The call a case makes with `names` in its places.
 run_case <- function(case, names) {
+  data <- case$data
+  grouping <- case$grouping
+  if (is.function(data)) data <- data(names)
+  if (is.function(grouping)) grouping <- grouping(names)
   rlang::inject(get(case$verb, asNamespace("marginplyr"))(
-    case$data, !!!case$args(names), !!!case$grouping
+    data, !!!case$args(names), !!!grouping
   ))
 }
 

@@ -88,7 +88,8 @@
 #' A geometry (`sfc`) Margin dimension of a local or dtplyr input, sf or not,
 #' takes no non-missing Margin label, whether or not a grouping set omits it,
 #' because a text label would turn its geometries into text. One that every
-#' grouping set holds can be a `.by` key instead.
+#' grouping set holds takes `NULL` or `NA_character_` instead, or can be a
+#' `.by` key or one of a grouped input's groups.
 #' One that a grouping set omits takes no Margin label at all: group by a new
 #' text column, for example from `sf::st_as_text()`, or leave it out of
 #' `.grouping`.

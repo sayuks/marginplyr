@@ -465,6 +465,7 @@ Config/testthat/start-first:
     arrow-extension-labels,
     frame-inner-names,
     sf-precision,
+    sf-relation,
     upstream-verbs-arrow,
     upstream-verbs-dtplyr,
     upstream-verbs-duckdb,
