@@ -96,7 +96,8 @@ test_that("dtplyr refuses a held key across() forwards through `...`", {
     ),
     rlang::exprs(across(v, paste0, .data$g), .by = g),
     rlang::exprs(across(v, paste0, g, .names = "p_{.col}"), .by = g),
-    rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g)
+    rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g),
+    rlang::exprs(across(v, list(p = "paste0"), g), .by = g)
   )
   for (call in calls) {
     query <- rlang::inject(
@@ -108,6 +109,27 @@ test_that("dtplyr refuses a held key across() forwards through `...`", {
       info = deparse(call)
     )
   }
+})
+
+test_that("dtplyr leaves a `.fns` it cannot call to its own refusal", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  for (call in list(
+    rlang::exprs(across(v, 1L, g), .by = g),
+    rlang::exprs(across(v, list(p = 1L), g), .by = g),
+    rlang::exprs(across(v, "max", g), .by = g)
+  )) {
+    expect_error(
+      dplyr::collect(rlang::inject(
+        summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+      )),
+      "argument to dtplyr::across()", fixed = TRUE, info = deparse(call)
+    )
+  }
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(v, list(m = "max"), g), .by = g
+  ))
+  expect_identical(nrow(observed), 2L)
 })
 
 test_that("dtplyr keeps a key read that is one value per group", {

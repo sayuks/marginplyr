@@ -1135,8 +1135,8 @@ add_grouping_set_id <- function(result,
 
 # Redirect data reads of the columns `keys` names to the copies it maps them
 # to. dtplyr redirects every read, before calls such as dplyr::n() become engine
-# reads; Arrow redirects only `.data[[`, the one read its column pruning cannot
-# see, with `index_only`.
+# reads; Arrow redirects only `.data[[` and a `.data$` naming its column by a
+# string, the reads its column pruning cannot see, with `index_only`.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
                              index_only = FALSE) {
   if (!index_only && is_name_part(expr) &&
@@ -1157,7 +1157,9 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
-  if (rlang::is_call(expr, c("$", "@", "[["), n = 2L)) {
+  if (rlang::is_call(expr, c("$", "@", "[["), n = 2L) ||
+        (rlang::is_call(expr, "[[", n = 3L) &&
+           identical(names(expr)[[4L]], "exact"))) {
     if (rlang::is_symbol(expr[[2L]], ".env")) {
       return(expr)
     }
@@ -1169,7 +1171,8 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
         expr[[3L]] <- rlang::call2(summary_key_alias, expr[[3L]], keys)
         return(expr)
       }
-      if (index_only && rlang::is_call(expr, "$")) {
+      if (index_only && rlang::is_call(expr, "$") &&
+            !rlang::is_string(expr[[3L]])) {
         return(expr)
       }
       name <- rlang::as_name(expr[[3L]])
@@ -1358,14 +1361,17 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # A key forwarded through `...` is read inside the function, which only a
   # lambda body can be checked around, so each function becomes the lambda
   # `inline_dtplyr_forwarded_fn()` writes. dtplyr refuses `...` beside a `~`
-  # lambda, so then nothing is inlined.
+  # lambda, and an entry other than a name, a call or a string in `list()`, so
+  # then nothing is inlined and that refusal stands.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
     any(vapply(forwarded, function(arg) {
       !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
     }, logical(1))) &&
-    !any(vapply(entries[present], function(fn) {
-      rlang::is_call(unparenthesized_value(fn), "~")
+    all(vapply(entries[present], function(fn) {
+      fn <- unparenthesized_value(fn)
+      (rlang::is_symbol(fn) || rlang::is_call(fn) ||
+         (is_list && rlang::is_string(fn))) && !rlang::is_call(fn, "~")
     }, logical(1)))
   # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_lambda <- function(fn) {

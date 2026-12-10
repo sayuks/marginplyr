@@ -32,6 +32,8 @@ test_that("an Arrow pronoun index of a held key gets the bare key's outcome", {
   )
   reads <- list(
     literal = quote(.data[["k"]] - 1L),
+    exact = quote(.data[["k", exact = TRUE]] - 1L),
+    dollar_string = quote(.data$"k" - 1L),
     variable = quote(.data[[name]] - 1L),
     cast = quote(as.numeric(.data[["k"]])),
     ifelse = quote(ifelse(.data[["k"]] > 1L, 1L, 0L))

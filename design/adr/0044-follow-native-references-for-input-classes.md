@@ -336,12 +336,12 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   reducing read such as `first(g)` or `max(g)` returns, and a summary that
   reads no held key is not checked. A data pronoun index counts by the column
   it names where that can be read without running caller code. A key read
-  through a computed name, as `get("g")` or `eval(as.name("g"))`, is not
-  checked and can return extra rows.
+  through a computed name, as `get("g")` or `eval(as.name("g"))`, or through
+  `.SD`, is not checked and can return extra rows.
 - On Arrow, `.data[["k"]]` or `.data[[nm]]` of a key reads through the grouped
   copy, so it gets what the bare `k` gets on the same input: the Package
-  refusal on a Table, RecordBatch or query, and Arrow's own error on a
-  Dataset.
+  refusal on a Table, a RecordBatch or a query over either, and Arrow's own
+  error on a Dataset or a query over one.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one

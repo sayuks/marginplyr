@@ -65,6 +65,11 @@ dt_summaries <- list(
   across_dots_reduced = rlang::exprs(
     across(v, function(x, k) paste0(first(k), sum(x)), g)
   ),
+  across_dots_string = rlang::exprs(across(v, "max", g)),
+  across_dots_literal = rlang::exprs(across(v, 1L, g)),
+  get = rlang::exprs(s = sum(v), x = paste0(get("g"), "!")),
+  eval_name = rlang::exprs(s = sum(v), x = paste0(eval(as.name("g")), "!")),
+  sd = rlang::exprs(s = sum(v), x = paste0(.SD$g, "!")),
   unnamed = rlang::exprs(s = sum(v), paste0(g, "!")),
   grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g))
 )
@@ -145,7 +150,9 @@ arrow_summaries <- list(
   inside_var = rlang::exprs(s = sum(v), x = max(.data[[nm]])),
   inside_bare = rlang::exprs(s = sum(v), x = max(k)),
   other_index = rlang::exprs(s = sum(v), x = sum(.data[["v"]])),
-  other_index_var = rlang::exprs(s = sum(v), x = .data[[other]])
+  other_index_var = rlang::exprs(s = sum(v), x = .data[[other]]),
+  dollar_string = rlang::exprs(s = sum(v), x = .data$"k" - 1L),
+  index_exact = rlang::exprs(s = sum(v), x = .data[["k", exact = TRUE]] - 1L)
 )
 for (input in names(arrow_inputs)) {
   for (grouping in names(arrow_groupings)) {
