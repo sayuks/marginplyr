@@ -334,8 +334,7 @@ the column. SQL reads the group's value instead (#1930).
   value per group, as dplyr checks every summary of a local data frame. A
   reducing read such as `first(g)` or `max(g)` returns, and a summary that
   reads no held key is not checked. A data pronoun index counts by the column
-  it names where that can be read without running caller code, and as a read
-  otherwise.
+  it names where that can be read without running caller code.
 - On Arrow, `.data[["k"]]` or `.data[[nm]]` of a key reads through the grouped
   copy, so it gets what the bare `k` gets on the same input: the Package
   refusal on a Table, RecordBatch or query, and Arrow's own error on a

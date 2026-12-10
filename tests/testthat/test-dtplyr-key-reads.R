@@ -47,6 +47,28 @@ test_that("dtplyr refuses a held key read that is not one value per group", {
   }
 })
 
+test_that("dtplyr refuses a held key read in a top-level across() lambda", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  calls <- list(
+    rlang::exprs(across(v, ~ paste0(g, .x)), .by = g),
+    rlang::exprs(
+      s = sum(v), across(v, ~ paste0(g, .x)), .by = g, .grouping = rollup(h)
+    ),
+    rlang::exprs(across(v, list(sum = sum, key = ~ paste0(g, .x))), .by = g)
+  )
+  for (call in calls) {
+    query <- rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+    )
+    expect_error(
+      dplyr::collect(query),
+      class = "marginplyr_key_read_cardinality_error",
+      info = deparse(call)
+    )
+  }
+})
+
 test_that("dtplyr keeps a key read that is one value per group", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()

@@ -1298,9 +1298,9 @@ reads_dtplyr_key <- function(expr, keys, env) {
 
 # Wrap each dtplyr summary that reads a key `held` names in a check that it is
 # one value per group (#1969). `held` spells each key as the branch's summaries
-# read it, so a special key is its read alias. A top-level `across()` stays
-# unwrapped, since dtplyr expands only an unwrapped one, and so does a summary
-# a share validator already checks.
+# read it, so a special key is its read alias. dtplyr expands only an unwrapped
+# top-level `across()`, so there each `~` lambda body is wrapped instead. A
+# summary a share validator already checks stays unwrapped.
 wrap_dtplyr_key_reads <- function(dots, held, call_text) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1310,9 +1310,15 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text) {
   for (i in seq_along(dots)) {
     dot <- dots[[i]]
     expr <- rlang::quo_get_expr(dot)
-    if (is_across_call(expr) || (rlang::is_call(expr) && any(vapply(
+    if (is_across_call(expr)) {
+      dots[[i]] <- rlang::quo_set_expr(dot, wrap_dtplyr_across_key_reads(
+        expr, held, rlang::quo_get_env(dot), rlang::as_label(dot), call_text
+      ))
+      next
+    }
+    if (rlang::is_call(expr) && any(vapply(
       validators, identical, logical(1), y = expr[[1L]]
-    )))) {
+    ))) {
       next
     }
     if (!reads_dtplyr_key(expr, held, rlang::quo_get_env(dot))) {
@@ -1330,6 +1336,47 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text) {
     )
   }
   stats::setNames(dots, output_names)
+}
+
+# `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
+# `~` lambda in its `.fns` reads a key `held` names.
+wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
+  parsed <- parse_across_arguments(expr)
+  if (is.null(parsed$fns)) {
+    return(expr)
+  }
+  wrapped <- FALSE
+  wrap_lambda <- function(fn) {
+    lambda <- unparenthesized_value(fn)
+    if (!rlang::is_call(lambda, "~", n = 1L) ||
+          !reads_dtplyr_key(lambda[[2L]], held, env)) {
+      return(fn)
+    }
+    wrapped <<- TRUE
+    lambda[[2L]] <- rlang::call2(
+      marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
+      summary = summary, call_text = call_text
+    )
+    lambda
+  }
+  fns <- unparenthesized_value(parsed$fns)
+  if (is_known_function_list_call(fns, env)) {
+    entries <- static_call_args(fns)
+    for (j in seq_along(entries)) {
+      if (!rlang::is_missing(entries[[j]])) {
+        entries[[j]] <- wrap_lambda(entries[[j]])
+      }
+    }
+    fns <- rebuild_static_call(fns, entries)
+  } else {
+    fns <- wrap_lambda(fns)
+  }
+  if (!wrapped) {
+    return(expr)
+  }
+  args <- static_call_args(expr)
+  args[[parsed$fns_index]] <- fns
+  rebuild_static_call(expr, args)
 }
 
 # Return one summary value for one grouped row of a dtplyr branch.
