@@ -37,7 +37,6 @@ cases <- list(
   round = case(s = sum(v, na.rm = TRUE) + (base::round)(2.5)),
   max = case(s = sum(v, na.rm = TRUE) + (base::max)(1, 2)),
   trunc = case(s = sum(v, na.rm = TRUE) * (base::trunc)(-2.5)),
-  # jarl-ignore internal_function: `:::` is the spelling under test.
   internal = case(s = sum(v, na.rm = TRUE) + (base:::as.integer)(2.7)),
   doubled = case(s = sum(v, na.rm = TRUE) + ((base::as.integer))(2.7)),
   share = case(
