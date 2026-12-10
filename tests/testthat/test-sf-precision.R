@@ -1,8 +1,9 @@
-# A combined sf summary with a keyed set carries the input's precision (ADR
-# 0044, #1953). The fixture is polygons on geographic coordinates (EPSG:4326),
-# where s2 gives the ungrouped `summarise()` precision 0. With no CRS, a
-# projected CRS or `sf_use_s2(FALSE)` the ungrouped summary keeps the input's
-# precision and the refusal is never reached.
+# Beside a keyed set, a key-less set's injected sf geometry takes the input's
+# precision in the cases ADR 0044 gives (#1953). The fixture is polygons on
+# geographic coordinates (EPSG:4326), where s2 gives the ungrouped
+# `summarise()` precision 0. With no CRS, a projected CRS or `sf_use_s2(FALSE)`
+# the ungrouped summary keeps the input's precision and the refusal is never
+# reached.
 sf_precision_source <- function(tibble_backed) {
   polygons <- lapply(0:2, function(i) {
     sf::st_polygon(list(rbind(
