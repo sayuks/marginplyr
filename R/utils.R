@@ -90,15 +90,15 @@ margin_has_several_geometries <- function(data) {
     sum(vapply(data, inherits, logical(1), "sfc")) > 1L
 }
 
-# A step that only renames, subsets or reorders an sf result's columns for
-# the package's own bookkeeping (ADR 0044, *an sf result's bookkeeping runs on
-# the column frame*). `step` receives the result's columns as a plain frame of
-# the same backing and returns that frame with the new names; `renamed` names
-# each column it renamed by its old name. The sf result is rebuilt once by
-# `margin_sf_reconstruct()`, whose crs and precision it keeps, in the column
-# order the step returned, and each retained column keeps its
-# attribute-geometry relation. The caller passes a `step` that keeps the
-# active geometry column.
+# A step that only renames, subsets or reorders an sf result's columns, or
+# orders its rows, for the package's own bookkeeping (ADR 0044, *an sf
+# result's bookkeeping runs on the column frame*). `step` receives the
+# result's columns as a plain frame of the same backing and returns that frame
+# with the new names; `renamed` names each column it renamed by its old name.
+# The sf result is rebuilt once by `margin_sf_reconstruct()`, whose crs and
+# precision it keeps, in the column order the step returned, and each retained
+# column keeps its attribute-geometry relation. The caller passes a `step`
+# that keeps the active geometry column.
 margin_sf_column_step <- function(data, step, renamed = character()) {
   new_name <- function(name) {
     hit <- match(name, names(renamed))
