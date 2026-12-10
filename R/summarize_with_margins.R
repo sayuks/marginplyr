@@ -707,7 +707,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
         names(dots),
         operation$data_vars,
         summary_output_names,
-        summary_frame_candidates(dots),
+        summary_plan$frame_candidates,
         operation$set_id_name
       ))
       has_shares <- length(summary_plan$requests) > 0L

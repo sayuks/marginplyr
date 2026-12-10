@@ -652,8 +652,16 @@
             "run": "Rscript tools/test-regression-sweep.R"
           },
           {
+            "name": "Verify the hunt script porter's commands",
+            "run": "Rscript tools/test-port-scripts.R"
+          },
+          {
             "name": "Verify the hunt records table",
             "run": "Rscript tools/test-hunt-records.R"
+          },
+          {
+            "name": "Verify the upstream-verb issue report",
+            "run": "Rscript tools/test-upstream-verbs-report.R"
           },
           {
             "uses": "etiennebacher/setup-jarl@v0.1.1",
@@ -1735,6 +1743,141 @@
             "name": "Repeat the coverage verdict",
             "if": "${{ failure() && hashFiles('coverage-verdict.log') != '' }}",
             "run": "Rscript tools/coverage-check.R --repeat-verdict coverage-verdict.log"
+          }
+        ]
+      }
+    }
+  },
+  ".github/workflows/upstream-verbs.yaml": {
+    "on": {
+      "schedule": [
+        {
+          "cron": "37 5 * * 3"
+        }
+      ],
+      "workflow_dispatch": {
+        "inputs": {
+          "file": {
+            "description": "File issues for what the run finds (otherwise they are printed only)",
+            "type": "boolean",
+            "default": "false"
+          }
+        }
+      }
+    },
+    "name": "upstream-verbs.yaml",
+    "permissions": {
+      "contents": "read"
+    },
+    "concurrency": {
+      "group": "upstream-verbs",
+      "cancel-in-progress": "false"
+    },
+    "jobs": {
+      "verify": {
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": "120",
+        "steps": [
+          {
+            "uses": "actions/checkout@v7",
+            "with": {
+              "persist-credentials": "false"
+            }
+          },
+          {
+            "uses": "r-lib/actions/setup-r@v2",
+            "id": "setup-r"
+          },
+          {
+            "name": "Install released dependencies",
+            "id": "dependencies",
+            "uses": "r-lib/actions/setup-r-dependencies@v2",
+            "env": {
+              "GITHUB_PAT": "${{ secrets.GITHUB_TOKEN }}"
+            },
+            "with": {
+              "install-pandoc": "false",
+              "extra-packages": "any::testthat, any::pkgload, any::pak, any::jsonlite, local::.",
+              "cache-version": "upstream-verbs-1"
+            }
+          },
+          {
+            "name": "Install the development heads",
+            "id": "heads",
+            "if": "${{ !cancelled() && steps.dependencies.outcome == 'success' }}",
+            "env": {
+              "GITHUB_PAT": "${{ secrets.GITHUB_TOKEN }}",
+              "UPSTREAM_VERBS_HEAD_LIBRARY": "${{ runner.temp }}/upstream-heads",
+              "UPSTREAM_VERBS_HEAD_STATUS": "${{ runner.temp }}/upstream-heads-status.json"
+            },
+            "run": "Rscript .github/scripts/install-upstream-heads.R"
+          },
+          {
+            "name": "Run the ledger against the heads",
+            "id": "verify",
+            "if": "${{ !cancelled() && steps.dependencies.outcome == 'success' }}",
+            "env": {
+              "R_LIBS": "${{ runner.temp }}/upstream-heads",
+              "UPSTREAM_VERBS_HEAD_STATUS": "${{ runner.temp }}/upstream-heads-status.json",
+              "UPSTREAM_VERBS_RESULT": "${{ runner.temp }}/upstream-verbs.json"
+            },
+            "run": "Rscript .github/scripts/verify-upstream-verbs.R"
+          },
+          {
+            "uses": "actions/upload-artifact@v7",
+            "if": "always()",
+            "with": {
+              "name": "upstream-verbs",
+              "path": "${{ runner.temp }}/upstream-verbs.json",
+              "if-no-files-found": "ignore"
+            }
+          }
+        ]
+      },
+      "report": {
+        "needs": "verify",
+        "if": "${{ !cancelled() && github.repository == 'sayuks/marginplyr' }}",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": "30",
+        "permissions": {
+          "contents": "read",
+          "issues": "write"
+        },
+        "steps": [
+          {
+            "uses": "actions/checkout@v7",
+            "with": {
+              "ref": "${{ github.sha }}",
+              "persist-credentials": "false"
+            }
+          },
+          {
+            "uses": "r-lib/actions/setup-r@v2"
+          },
+          {
+            "uses": "r-lib/actions/setup-r-dependencies@v2",
+            "with": {
+              "install-pandoc": "false",
+              "packages": "any::processx, any::jsonlite",
+              "cache": "false"
+            }
+          },
+          {
+            "uses": "actions/download-artifact@v8",
+            "continue-on-error": "true",
+            "with": {
+              "name": "upstream-verbs",
+              "path": "${{ runner.temp }}/artifact"
+            }
+          },
+          {
+            "name": "File what the run found",
+            "env": {
+              "GH_TOKEN": "${{ github.token }}",
+              "UPSTREAM_VERBS_RESULT": "${{ runner.temp }}/artifact/upstream-verbs.json",
+              "UPSTREAM_VERBS_FILE": "${{ github.event_name == 'schedule' || inputs.file }}"
+            },
+            "run": "Rscript .github/scripts/report-upstream-verbs.R"
           }
         ]
       }

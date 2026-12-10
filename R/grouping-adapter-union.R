@@ -352,6 +352,46 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
   dplyr::select(anchor, dplyr::all_of(stats::setNames(sources, branch_columns)))
 }
 
+# `dots` are the caller's summaries and `type_states` what evaluating each
+# unnamed one recorded. `source_data` is an sf input.
+injected_sf_geometry <- function(result, source_data, dots, type_states) {
+  geometry <- attr(source_data, "sf_column")
+  geometries <- names(result)[vapply(result, inherits, logical(1), "sfc")]
+  if (!identical(geometries, geometry)) {
+    return(FALSE)
+  }
+  proxy <- vctrs::vec_slice(margin_column_source(source_data), 0L)
+  dot_names <- rlang::names2(dots)
+  for (i in seq_along(dots)) {
+    ptype <- type_states[[i]]$ptype
+    # A frame value discards its Assigned summary name (ADR 0028).
+    if (nzchar(dot_names[[i]]) && !is.data.frame(ptype)) {
+      outputs <- dot_names[[i]]
+    } else {
+      expr <- rlang::quo_get_expr(dots[[i]])
+      kind <- data_frame_valued_summary_kind(expr)
+      outputs <- if (!is.null(kind) && kind %in% c("across", "pick")) {
+        known_data_frame_output_names(
+          expr, rlang::quo_get_env(dots[[i]]), proxy
+        )
+      } else if (is.data.frame(ptype)) {
+        names(ptype)
+      } else if (!is.null(ptype)) {
+        rlang::as_label(expr)
+      } else {
+        character()
+      }
+      if (length(outputs) == 0L) {
+        return(FALSE)
+      }
+    }
+    if (geometry %in% outputs) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
 # Combine eager branches with the same columns in one pass, preserving their
 # names. The column check retains `union_all()`'s strictness: filling a
 # missing column would hide a defect in the branch builders.
@@ -1624,6 +1664,7 @@ summarize_margin_union <- function(.data,
   } else {
     NULL
   }
+  keyed <- lengths(plan$sets) > 0L
   tryCatch({
     branches <- Map(
       function(grouping_set, set_id) {
@@ -1753,6 +1794,10 @@ summarize_margin_union <- function(.data,
           )
         }
 
+        injected <- any(keyed) &&
+          length(grouping_set) == 0L && inherits(source_data, "sf") &&
+          injected_sf_geometry(result, source_data, dots, type_states)
+
         # Without the placeholder: what this asks about is the names the summary
         # produced, and that column is the adapter's own.
         output_names <- setdiff(margin_col_names(result), placeholder)
@@ -1879,9 +1924,7 @@ summarize_margin_union <- function(.data,
         # Last, so that the columns the result keeps are all in place before the
         # branch gives up the only one it had: dropping ahead of the identifier
         # would hand the same zero-column query to the same `mutate()`.
-        if (is.null(placeholder)) {
-          result
-        } else {
+        if (!is.null(placeholder)) {
           # A scalar-only SQL result can otherwise have its unused COUNT(*)
           # removed by dbplyr when the placeholder is selected away. Reference
           # it through a visible column without changing that column's value.
@@ -1903,16 +1946,33 @@ summarize_margin_union <- function(.data,
             }
           }
           # tidyselect refuses dot-dot output names a dtplyr step can hold.
-          if (is.data.frame(result) || identical(backend$kind, "dtplyr")) {
+          result <- if (is.data.frame(result) ||
+                          identical(backend$kind, "dtplyr")) {
             dplyr::mutate(result, !!placeholder := NULL)
           } else {
             dplyr::select(result, -dplyr::all_of(placeholder))
           }
         }
+        list(branch = result, injected = injected)
       },
       plan$sets,
       plan$set_ids
     )
+    injected <- vapply(branches, `[[`, logical(1), "injected")
+    branches <- lapply(branches, `[[`, "branch")
+    if (any(injected)) {
+      precision <- sf::st_precision(source_data)
+      # On geographic coordinates s2 gives sf's ungrouped summary precision 0,
+      # which combining refuses beside keyed sets carrying the input's
+      # (ADR 0044, #1953).
+      if (all(vapply(branches[keyed], function(branch) {
+        identical(sf::st_precision(branch), precision)
+      }, logical(1)))) {
+        branches[injected] <- lapply(
+          branches[injected], sf::st_set_precision, precision
+        )
+      }
+    }
 
     if (!is.null(branch_schemas)) {
       check_eager_summary_fields(branch_schemas, call, summaries)

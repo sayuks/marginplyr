@@ -102,6 +102,51 @@ expect(identical(close$permissions, list(actions = "write", `pull-requests` = "r
 expect(length(close$jobs$retire$steps) == 1L &&
   identical(close$jobs$retire$steps[[1L]]$uses, "actions/github-script@v9"),
   "The handler runs API-only default-branch code without checkout, artifacts or caches")
+# `upstream-verbs.yaml` runs unreleased upstream code in `verify`, so the write
+# token belongs to `report` alone and the job that holds it installs and runs
+# nothing `verify` produced. Its header is what these assert.
+upstream <- workflows[["upstream-verbs.yaml"]]
+expect(!is.null(upstream), "The weekly upstream-verb workflow must exist")
+expect(identical(sort(names(upstream$on)), c("schedule", "workflow_dispatch")),
+  "The upstream-verb workflow is scheduled or manual, never a pull-request gate")
+expect(identical(upstream$on$workflow_dispatch$inputs$file$default, "false"),
+  "Manual runs file nothing unless asked")
+expect(identical(upstream$permissions, list(contents = "read")),
+  "The upstream-verb workflow is read-only by default")
+expect(is.null(upstream$env$GITHUB_PAT) && is.null(upstream$jobs$verify$env$GITHUB_PAT),
+  "No token reaches the job that runs unreleased code except on install steps")
+expect(identical(upstream$concurrency,
+  list(group = "upstream-verbs", `cancel-in-progress` = "false")),
+  "Scheduled and manual runs share one non-cancelling group")
+expect(!is.null(upstream$jobs$verify$`timeout-minutes`) && !is.null(upstream$jobs$report$`timeout-minutes`),
+  "Both upstream-verb jobs have a timeout")
+verify_steps <- upstream$jobs$verify$steps
+expect(is.null(upstream$jobs$verify$permissions), "verify holds no permissions of its own")
+expect(identical(verify_steps[[1L]]$with$`persist-credentials`, "false"),
+  "verify checks out without persisting credentials")
+tests_step <- Filter(function(step) identical(step$run, "Rscript .github/scripts/verify-upstream-verbs.R"),
+  verify_steps)
+expect(length(tests_step) == 1L && is.null(tests_step[[1L]]$env$GITHUB_PAT),
+  "The step that runs the tests has no GITHUB_PAT")
+uploads <- Filter(function(step) grepl("^actions/upload-artifact@", if (is.null(step$uses)) "" else step$uses), verify_steps)
+expect(length(uploads) == 1L && identical(uploads[[1L]]$`if`, "always()"),
+  "The artifact is uploaded whether or not the tests pass")
+report <- upstream$jobs$report
+expect(identical(report$permissions, list(contents = "read", issues = "write")),
+  "Only report writes issues")
+expect(identical(report$needs, "verify") && identical(report$`if`,
+  "${{ !cancelled() && github.repository == 'sayuks/marginplyr' }}"),
+  "report follows verify, pass or fail, and only in this repository")
+installs <- Filter(function(step) grepl("^r-lib/actions/setup-r-dependencies@", if (is.null(step$uses)) "" else step$uses),
+  report$steps)
+expect(length(installs) == 1L && identical(installs[[1L]]$with$cache, "false"),
+  "report installs without a dependency cache")
+expect(identical(installs[[1L]]$with$packages, "any::processx, any::jsonlite"),
+  "report installs released processx and jsonlite and no upstream head")
+expect(identical(report$steps[[1L]]$with$ref, "${{ github.sha }}") &&
+  identical(report$steps[[1L]]$with$`persist-credentials`, "false"),
+  "report checks out this repository at the workflow commit without credentials")
+cat("Upstream-verb workflow permission contracts passed.\n")
 workspace <- tempfile("ci-queue-")
 dir.create(workspace)
 script <- file.path(workspace, "handler.js")

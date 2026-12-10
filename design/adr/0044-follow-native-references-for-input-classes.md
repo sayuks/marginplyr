@@ -215,6 +215,28 @@ the guarantee above covers: generated nesting cells, whose metadata follows
 those classes, take no sf state, and the nesting verbs, whose native
 references drop sf, are unchanged.
 
+## Amendment: a combined sf result carries the input's precision (#1953)
+
+Where sf's own summary method injects the union of the geometry, a set with
+keys evaluated as the #1891 amendment does carries the input's precision, and a
+set with no key carries `st_union()`'s, which on geographic coordinates
+(EPSG:4326) with s2 enabled is 0. Where the two differ, `dplyr::bind_rows()`
+and `vctrs::vec_rbind()` refuse to combine the two sets' summaries. Injecting
+`across(geometry, st_union)` into every set was rejected for the reason #1891 gave, an output the caller did not write.
+
+When a keyed set is among the sets combined and every keyed set's summary
+carries the input's precision, a key-less set whose geometry
+`injected_sf_geometry()` counts as the one sf's method injects takes the
+input's precision before they are combined. Every other key-less set keeps the
+precision native gives it, including the mismatch native refuses when sets
+disagree.
+
+Precision 0 for the combined result was rejected: it would change the results
+keyed plans return and make multi-set results disagree with them.
+Evaluating the key-less set with the input's precision everywhere was rejected
+too, since it would move a lone key-less set away from its native reference.
+Coordinates, CRS, class, backing, row order and values are unchanged.
+
 ## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
 
 A step that only renames, subsets or reorders the columns of an sf result for

@@ -33,8 +33,12 @@ apart fall on opposite sides of it:
 `name_rewritten_summary_dots()` excludes the data-frame-valued shapes a static
 reading does reach — a summary written as `across()` or `pick()` itself, and
 the `tibble()`/`data.frame()` family — because each names its own outputs and a
-reading can say so. What is left is a data-frame-valued expression built from a
-function of the caller's own, which no reading separates from a scalar one:
+reading can say so. In the local branch, `name_rewritten_frame_arguments()`'s
+header says which unnamed arguments of that family are named from the caller's
+spelling, and one whose value is a data frame is unpacked, which the value
+alone says (#1972). What is left is a data-frame-valued expression
+built from a function of the caller's own, which no reading separates from a
+scalar one:
 `range_frame` is an ordinary closure and its return type is not in the call.
 
 So the summary receives an Assigned summary name during planning. For a local
