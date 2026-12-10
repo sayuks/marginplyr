@@ -1263,30 +1263,9 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
-# The column a data pronoun index names, or `NULL` where reading it would run
-# caller code: an index other than a string or a name bound to one, or a name
-# whose binding is active or an unforced promise.
-static_pronoun_index <- function(index, env) {
-  if (rlang::is_string(index)) {
-    return(index)
-  }
-  if (!is_name_part(index)) {
-    return(NULL)
-  }
-  name <- rlang::as_string(index)
-  binding <- selection_binding_env(env, name)
-  if (identical(binding, emptyenv()) || selection_binding_deferred(
-    env, name, allow_namespace_promises = FALSE
-  )) {
-    return(NULL)
-  }
-  value <- rlang::env_get(binding, name)
-  if (rlang::is_string(value)) value else NULL
-}
-
 # Whether a dtplyr summary reads a column `keys` names, by the reads
-# `rewrite_key_read()` redirects. A pronoun index `static_pronoun_index()`
-# cannot read counts as a read.
+# `rewrite_key_read()` redirects. A pronoun index that is not a string counts
+# as a read.
 reads_dtplyr_key <- function(expr, keys, env) {
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
@@ -1302,8 +1281,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
       return(FALSE)
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias)) {
-      name <- static_pronoun_index(part[[2L]], env)
-      return(is.null(name) || name %in% keys)
+      return(TRUE)
     }
     any(vapply(as.list(part), reads, logical(1)))
   }
@@ -1363,9 +1341,6 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
 # key `held` names.
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
-  if (is.null(parsed$fns)) {
-    return(expr)
-  }
   fns <- unparenthesized_value(parsed$fns)
   is_list <- is_known_function_list_call(fns, env)
   entries <- if (is_list) static_call_args(fns) else list(fns)

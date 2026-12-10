@@ -265,6 +265,54 @@ test_that("dtplyr checks no summary that reads no held key", {
     expect_identical(nrow(observed), case$rows, info = deparse(case$call))
     expect_identical(names(observed), c("g", "v"), info = deparse(case$call))
   }
+  # An across() with no function reads each column as it is.
+  for (dot in rlang::exprs(across(v), across(v, NULL), across(v, NULL, g))) {
+    expected <- dplyr::collect(rlang::inject(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected),
+      info = deparse(dot)
+    )
+  }
+})
+
+test_that("an unnamed dtplyr key read is named as dtplyr names it", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  native <- function(dot) {
+    dplyr::collect(rlang::inject(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+  }
+  margins <- function(dot) {
+    rlang::inject(summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g))
+  }
+  cnd <- expect_error(
+    dplyr::collect(margins(quote(paste0(g, "!")))),
+    class = "marginplyr_key_read_cardinality_error"
+  )
+  expect_identical(cnd$summary, names(native(quote(paste0(g, "!"))))[[2L]])
+  observed <- dplyr::collect(margins(quote(max(g))))
+  expect_identical(names(observed), names(native(quote(max(g)))))
+})
+
+test_that("dtplyr keeps a function that reads a key in its own mask", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  data$l <- list(list(a = 1), list(a = 2), list(a = 4))
+  # reads_dtplyr_key() does not count a read inside with()'s expression, so
+  # the function is inlined with no check around it.
+  expected <- dplyr::collect(dplyr::summarise(
+    dtplyr::lazy_dt(data), across(l, with, is.character(g)), .by = g
+  ))
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(l, with, is.character(g)), .by = g
+  ))
+  expect_equal(as.data.frame(observed), as.data.frame(expected))
 })
 
 test_that("a dtplyr key read refusal names the summary and the call", {
