@@ -239,11 +239,12 @@ Coordinates, CRS, class, backing, row order and values are unchanged.
 
 ## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
 
-A step that only renames, subsets or reorders the columns of an sf result for
-the package's own bookkeeping — the private key names `summarize_with_margins()`
-restores to the caller's, the private names around binding the sets, the
-aliases it gives a share's local binding, and the leading-column reorder of
-`reorder_margin_columns()` — runs on the result's column frame, whatever the
+A step that only renames, subsets or reorders the columns of an sf result, or
+orders its rows, for the package's own bookkeeping — the private key names
+`summarize_with_margins()` restores to the caller's, the private names around
+binding the sets, the aliases it gives a share's local binding, the
+leading-column reorder of `reorder_margin_columns()`, and the row order `.sort`
+asks for (#1955) — runs on the result's column frame, whatever the
 number of geometry (`sfc`) columns and the backing, and the sf result is
 rebuilt once, keeping the column order the step produced (#1950, #1954). What
 the rule keeps is the relation's names, one for each non-geometry column in
@@ -274,7 +275,7 @@ This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
 complete equivalence to its methods. It stops where native sf does. Where a
 geometry summary stands and what the relation holds are decided elsewhere
-(#1925, #1926). Refusing two geometry columns was rejected: it would refuse
+(#1925, #1926, #1955). Refusing two geometry columns was rejected: it would refuse
 calls that work.
 
 ## Amendment: a geometry summary's position follows sf (#1925)

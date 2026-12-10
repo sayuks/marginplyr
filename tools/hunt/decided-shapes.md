@@ -368,9 +368,9 @@ Filed, open on that date:
 
 Decided and closed as not planned:
 
-- #1926: the sf attribute-geometry relation is not carried through a Margin
-  verb; a single-set expansion resets it through `ungroup()`, sf's own
-  method.
+- #1926: the sf attribute-geometry relation is not restored where one of
+  sf's own methods resets it in a Margin verb. Since #1955 a single-set
+  expansion of an ungrouped sf keeps it, as native `mutate(.by = )` does.
 
 Rejected, so not findings: on DuckDB `SET default_order = 'desc'` reversing a
 Margin order (ADR 0018: `.sort` inherits `arrange()`'s contract, and native
