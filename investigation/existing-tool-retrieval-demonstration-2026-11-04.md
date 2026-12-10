@@ -101,7 +101,7 @@ demonstration's own argument, not a runtime default.
 | Read, 3.5 MB file | Refused, naming the 256KB limit and offset/limit |
 | Read, 200 KB file of about 143k tokens | Lines 1–423, then "PARTIAL view … Call Read with offset=424" |
 | Read, one 280 KB line with offset=1 limit=1 | Refused on the 25,000-token limit; offset/limit cannot split a line |
-| Read, 2,100- and 2,500-line files; an 11,520-character line | Delivered whole, no notice |
+| Read, a 2,100-line file; offset=480 on a 2,500-line file; an 11,520-character line | Delivered in full (2,100 and 2,021 lines), no notice |
 | Bash, exit 0, 70,000 characters | Saved in full to a `tool-results/` file it named, with a 2 KB preview |
 | Bash, nonzero exit, 70,000 characters | Head, `... [20012 characters truncated] ...`, and a tail ending near character 30,000; the remaining ~40,000 characters were dropped with no notice and no file |
 
@@ -115,8 +115,4 @@ the announced middle cut; `core/src/unified_exec/mod.rs` set
 search found a spill-to-file only for hook output, not for exec output; the
 search was rate-limited partway, so that is not proof of absence.
 
-What this left of the procedure: reading a required document to its end,
-continuing from a refusal's or partial view's offset, character ranges for a
-line too large for one read, and sending a long command's output to a file —
-the one case where both runtimes discarded text without keeping it.
-`design/agents/retrieval.md` was cut to those.
+`design/agents/retrieval.md` was revised from these observations the same day.
