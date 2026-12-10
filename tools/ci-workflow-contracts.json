@@ -656,6 +656,10 @@
             "run": "Rscript tools/test-port-scripts.R"
           },
           {
+            "name": "Verify the hunt records table",
+            "run": "Rscript tools/test-hunt-records.R"
+          },
+          {
             "name": "Verify the upstream-verb issue report",
             "run": "Rscript tools/test-upstream-verbs-report.R"
           },

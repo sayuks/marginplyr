@@ -198,3 +198,27 @@ test_that("a raw key with an empty payload nests as the deferred fold", {
   expect_identical(lapply(raw$data, dim), list(c(2L, 0L), c(1L, 0L)))
   expect_identical(raw$data, deferred$data)
 })
+
+# The step is collected for nesting, but a refusal its schema decides comes
+# first, so the step never runs (#2007).
+test_that("a schema refusal on a collected dtplyr step runs no step", {
+  skip_if_suggest_absent("dtplyr")
+  runs <- 0L
+  counted <- function(v) {
+    runs <<- runs + 1L
+    v > 0
+  }
+  df <- data.frame(g = c("a", "b", "a"), v = c(1.5, 2.5, 3.5))
+  df$l <- list(1L, "b", 1L)
+  df$r <- as.raw(c(1, 2, 1))
+  step <- dplyr::filter(dtplyr::lazy_dt(df), counted(v))
+  expect_error(
+    nest_by_with_margins(step, .grouping = rollup(g, l), .margin_label = "All"),
+    "list-column Margin dimensions", class = "marginplyr_error"
+  )
+  expect_error(
+    nest_by_with_margins(step, .grouping = rollup(g, r), .margin_label = NULL),
+    "typed-missing", class = "marginplyr_error"
+  )
+  expect_identical(runs, 0L)
+})

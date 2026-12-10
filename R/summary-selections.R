@@ -1410,6 +1410,9 @@ plan_summary_expressions <- function(dots,
   defer_local <- identical(backend_kind, "local")
   # Arrow owns expression translation and does not run dplyr's pick expansion.
   shield_independent_masks <- backend_kind != "arrow"
+  # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
+  # 0019, *Amendment: independent data-mask ownership*).
+  exempt_pick_input <- identical(backend_kind, "dtplyr")
   has_shares <- any(vapply(
     dots,
     function(dot) contains_share_helper(rlang::quo_get_expr(dot)),
@@ -1489,6 +1492,7 @@ plan_summary_expressions <- function(dots,
       group_vars = group_vars,
       caller_labels = caller_labels,
       shield_independent_masks = shield_independent_masks,
+      exempt_pick_input = exempt_pick_input,
       skip_shares = TRUE,
       defer_local = deferred,
       defer_nested_local = nested_deferred,
@@ -1647,6 +1651,7 @@ plan_summary_expressions <- function(dots,
     caller_labels = caller_labels,
     across_backend = backend_kind,
     shield_independent_masks = shield_independent_masks,
+    exempt_pick_input = exempt_pick_input,
     defer_local = deferred,
     defer_nested_local = nested_deferred,
     forbidden_names = if (defer_local) selection_state else character(),
@@ -2571,6 +2576,7 @@ resolve_summary_selections <- function(dots,
                                        selection_proxy,
                                        across_backend = NULL,
                                        shield_independent_masks = TRUE,
+                                       exempt_pick_input = FALSE,
                                        skip_shares = FALSE,
                                        defer_local = FALSE,
                                        defer_nested_local = FALSE,
@@ -2616,6 +2622,7 @@ resolve_summary_selections <- function(dots,
           data_proxy = selection_proxy,
           across_backend = across_backend,
           shield_independent_masks = shield_independent_masks,
+          exempt_pick_input = exempt_pick_input,
           defer_local = defer_local[[i]],
           defer_nested_local = defer_nested_local[[i]],
           skip_nested_deferred = skip_nested_deferred,
@@ -2641,6 +2648,7 @@ rewrite_summary_selections <- function(expr,
                                        data_proxy,
                                        across_backend = NULL,
                                        shield_independent_masks = TRUE,
+                                       exempt_pick_input = FALSE,
                                        defer_local = FALSE,
                                        defer_nested_local = FALSE,
                                        skip_nested_deferred = FALSE,
@@ -2656,6 +2664,7 @@ rewrite_summary_selections <- function(expr,
         data_proxy = data_proxy,
         across_backend = across_backend,
         shield_independent_masks = shield_independent_masks,
+        exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
         forbidden_names = forbidden_names
       )
@@ -2679,6 +2688,7 @@ summary_selection_rewrite_step <- function(expr,
                                            data_proxy,
                                            across_backend,
                                            shield_independent_masks,
+                                           exempt_pick_input,
                                            group_vars,
                                            forbidden_names) {
   if (!rlang::is_call(expr)) {
@@ -2744,6 +2754,7 @@ summary_selection_rewrite_step <- function(expr,
         data_proxy = data_proxy,
         across_backend = across_backend,
         shield_independent_masks = shield_independent_masks,
+        exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
         forbidden_names = forbidden_names
       )
@@ -2760,12 +2771,14 @@ finish_selection_rewrite <- function(expr,
                                      data_proxy,
                                      across_backend,
                                      shield_independent_masks,
+                                     exempt_pick_input,
                                      group_vars,
                                      forbidden_names) {
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  if (shield_independent_masks && any(independent_mask_call_parts(expr))) {
+  if (shield_independent_masks && any(independent_mask_call_parts(expr)) &&
+        !(exempt_pick_input && independent_mask_reads_pick(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
     return(rlang::call2(rlang::call2(
@@ -2864,6 +2877,29 @@ mark_spelled_head <- function(head, spelled) {
 # `NULL`.
 spelled_head <- function(head) {
   attr(head, "marginplyr_spelled_head", exact = TRUE)
+}
+
+# Whether the input of `expr`, a call owning an independent mask, reads a
+# `pick()` that dplyr would expand. `expr` holds its parts already rewritten.
+# dplyr skips function bodies, formulas and computed heads, so the search does
+# too, and it does not enter an argument the nested operation owns.
+independent_mask_reads_pick <- function(expr) {
+  owned <- independent_mask_call_parts(expr)
+  inputs <- static_call_args(expr)[!owned]
+  any(vapply(inputs, function(input) {
+    isTRUE(search_language(input, visit_expanded_pick, first = TRUE))
+  }, logical(1)))
+}
+
+visit_expanded_pick <- function(expr, state) {
+  if (!rlang::is_call(expr) ||
+        any(static_call_name(expr) %in% c("function", "~"))) {
+    return(NULL)
+  }
+  if (identical(static_spelling_name(expr, "selection"), "pick")) {
+    return(list(value = TRUE))
+  }
+  list(parts = evaluated_call_args(expr))
 }
 
 # Returns a zero-argument closure for the supplied nested call.
