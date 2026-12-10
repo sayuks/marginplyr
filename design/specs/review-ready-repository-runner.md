@@ -4,8 +4,9 @@ Status: accepted consolidated target from
 [#1114](https://github.com/sayuks/marginplyr/issues/1114), 2026-11-02.
 [ADR 0039](../adr/0039-run-review-ready-from-the-target-worktree.md) records
 the amended decision. Implementation and real Mac rollout acceptance are
-separate: [local checks](../agents/local-checks.md#rollout-state) records the
-active entry after the drained Mac cutover on 2026-11-02.
+separate: [local checks](../agents/local-checks.md) holds the active entry,
+and the [retirement guide](../../tools/review-ready-admission.md) records the
+drained Mac cutover on 2026-11-02.
 [PR #1124](https://github.com/sayuks/marginplyr/pull/1124) records per-revision
 real `source` and `full` results. FIFO adoption on 2026-11-03 is recorded
 separately in the

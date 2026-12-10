@@ -8,26 +8,6 @@ accepted design. CI remains the cross-platform and release-matrix authority;
 [Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter) says
 which of it a pull request runs.
 
-## Rollout state
-
-The drained Mac cutover completed on 2026-11-02. The repository-owned R
-command below is the required operational entry. The installed CLI and obsolete
-checker-owned state and diagnostics were removed, and the user-wide Codex/Claude
-instructions were updated together. The
-[retirement guide](../../tools/review-ready-admission.md) records the operation.
-Old worktrees and their existing sessions are outside migration scope.
-
-Cutover completion does not establish a package-check result.
-[PR #1124](https://github.com/sayuks/marginplyr/pull/1124) records real `source`
-and `full` results by pinned SHA, retained execution handle and terminal outcome.
-
-FIFO adoption completed on the maintainer Mac on 2026-11-03 for
-`604f1aebfeb954234e8c672d773c5906670621ec`. The
-[adoption evidence](../../investigation/review-ready-fifo-adoption-2026-11-03.md)
-records the empty pre-adoption process/queue state, real-process fixtures and
-real full result. Older nonparticipating runners retain heavy exclusion but
-fall outside FIFO; old worktrees remain outside migration scope.
-
 ## Boundary and scope
 
 Run one invocation against a clean committed `HEAD` before opening a non-draft
