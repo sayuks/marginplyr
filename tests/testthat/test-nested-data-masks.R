@@ -1477,9 +1477,9 @@ test_that("expand() and complete() refuse c_across() (#1987)", {
       dplyr::group_by(nested_g, aa), k = sum(c_across(where(is.numeric)))
     )$k)),
     quote(nrow(dplyr::group_by(nested_g, aa) %>%
-                tidyr::expand(k = length(c_across(everything()))))),
+                 tidyr::expand(k = length(c_across(everything()))))),
     quote(nrow(dplyr::group_by(nested_g, aa) |>
-                tidyr::expand(k = length(c_across(everything()))))),
+                 tidyr::expand(k = length(c_across(everything()))))),
     quote(paste(tidyr::complete(
       dplyr::group_by(nested_g, aa),
       g = paste(c_across(everything()), collapse = "+")
