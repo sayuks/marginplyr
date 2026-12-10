@@ -842,9 +842,8 @@ SQL, so dropping the pair around `(base::as.integer)(2.7)` changes the value a
 lazy SQL summary returns, or refuses a call native dplyr returns. A head the
 caller wrote parenthesized that the rebuild returns as a bare `::` or `:::`
 call keeps one pair, unless `static_spelling_name()` recognizes it as a
-selection helper, which *The fix is to qualify the recognized head* rebuilds
-in its own qualified spelling. No `across()` `.fns` stands in either position,
-so #1602's output names are unaffected.
+selection helper. No `across()` `.fns` stands in either position, so #1602's
+output names are unaffected.
 
 Restoring the pair only for a lazy SQL input is rejected: the rebuild does not
 know the backend, and the pair is the caller's own spelling, which every
