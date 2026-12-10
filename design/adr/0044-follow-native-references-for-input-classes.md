@@ -217,8 +217,8 @@ references drop sf, are unchanged.
 
 ## Amendment: a combined sf result carries the input's precision (#1953)
 
-sf's own summary method gives a set with keys the input's precision, because
-its grouped path rebuilds the unioned geometry with it. A set with no key
+sf's own summary method gives a set with keys the input's precision when it
+unions the geometry itself. A set with no key
 takes the precision of its ungrouped path, which on geographic coordinates
 (EPSG:4326) with s2 enabled is 0. Where the two differ, the reference this verb
 names, each set's native summary combined natively, is refused:
@@ -226,7 +226,8 @@ names, each set's native summary combined natively, is refused:
 "Precision mismatch", and no native combination answers. Injecting
 `across(geometry, st_union)` into every set was rejected for the reason #1891 gave, an output the caller did not write.
 
-When a keyed set is among the sets combined, a key-less set whose geometry
+When a keyed set is among the sets combined and every keyed set's summary
+carries the input's precision, a key-less set whose geometry
 `injected_sf_geometry()` counts as the one sf's method injects takes the
 input's precision before they are combined. Every other key-less set keeps the
 precision native gives it, including the mismatch native refuses when sets
