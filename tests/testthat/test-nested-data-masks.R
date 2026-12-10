@@ -1382,18 +1382,6 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
     )$k))),
     rep(4L, 3L)
   )
-  expect_identical(
-    value(quote(sum(tidyr::expand(
-      dplyr::group_by(nested_g, aa), k = sum(c_across(where(is.numeric)))
-    )$k))),
-    rep(0L, 3L)
-  )
-  expect_identical(
-    value(quote(sum(tidyr::expand(
-      nested_g, k = sum(c_across(where(is.numeric)))
-    )$k))),
-    c(3, 4, 7)
-  )
   # The input belongs to the enclosing scope, and a registered verb owns its
   # own arguments wherever it is written.
   expect_identical(
@@ -1460,6 +1448,126 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
     "expand", quote(nested_g), quote(aa), rlang::missing_arg(), .ns = "tidyr"
   )
   expect_identical(value(call("nrow", trailing)), rep(2L, 3L))
+})
+
+# The refusal is asked to read the infix spelling of the magrittr pipe, so the
+# test writes it where the linter prefers the native one.
+# nolint start: pipe_consistency_linter.
+test_that("expand() and complete() refuse c_across() (#1987)", {
+  withr::local_package("dplyr")
+  withr::local_package("tidyr")
+  `%>%` <- magrittr::`%>%`
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  for (expr in list(
+    quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = length(c_across(everything()))
+    )$k)),
+    quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = length(dplyr::c_across(everything()))
+    )$k)),
+    quote(paste(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = paste(c_across(everything()), collapse = "+")
+    )$k, collapse = "|")),
+    # An ungrouped input is refused as well.
+    quote(sum(tidyr::expand(
+      nested_g, k = sum(c_across(where(is.numeric)))
+    )$k)),
+    quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = sum(c_across(where(is.numeric)))
+    )$k)),
+    quote(nrow(dplyr::group_by(nested_g, aa) %>%
+                 tidyr::expand(k = length(c_across(everything()))))),
+    quote(nrow(dplyr::group_by(nested_g, aa) |>
+                 tidyr::expand(k = length(c_across(everything()))))),
+    quote(paste(tidyr::complete(
+      dplyr::group_by(nested_g, aa),
+      g = paste(c_across(everything()), collapse = "+")
+    )$g, collapse = ","))
+  )) {
+    expect_selection_refused(input, expr, "c_across")
+  }
+  for (verb in c("expand_", "complete_")) {
+    underscored <- rlang::call2(
+      verb, quote(nested_g),
+      quote(list(k = ~ length(c_across(everything())))),
+      .ns = "tidyr"
+    )
+    expect_selection_refused(input, call("nrow", underscored), "c_across")
+  }
+  # The refusal names every helper found, `c_across()` beside the others.
+  condition <- expect_error(
+    summarize_with_margins(
+      input,
+      n = !!quote(nrow(tidyr::expand(
+        nested_g,
+        k = length(c_across(everything())),
+        j = if_any(where(is.character), ~ .x == "x")
+      ))),
+      .grouping = rollup(dplyr::all_of("g"))
+    ),
+    class = "marginplyr_error"
+  )
+  expect_match(conditionMessage(condition), "`c_across()`", fixed = TRUE)
+  expect_match(conditionMessage(condition), "`if_any()`", fixed = TRUE)
+})
+# nolint end
+
+test_that("expand() accepts c_across() its rewrites place elsewhere (#1987)", {
+  withr::local_package("dplyr")
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- expand_frame()
+  value <- function(expr) {
+    summarize_with_margins(input, n = !!expr, .grouping = rollup(g))$n
+  }
+  # The input belongs to the enclosing scope, so the selection in it reads the
+  # nested frame, as native dplyr does.
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      dplyr::mutate(
+        dplyr::group_by(nested_g, aa), k = length(c_across(everything()))
+      ),
+      k
+    )$k))),
+    rep(3L, 3L)
+  )
+  # A registered verb owns its own arguments wherever it is written.
+  expect_identical(
+    value(quote(sum(tidyr::expand(
+      nested_g,
+      k = nrow(dplyr::mutate(
+        nested_g, s = sum(c_across(where(is.numeric)))
+      ))
+    )$k))),
+    rep(3L, 3L)
+  )
+  # The refusal's rewrite for selecting from the summary's own data.
+  expect_identical(
+    value(quote({
+      s <- sum(c_across(where(is.numeric)))
+      sum(tidyr::expand(nested_g, k = s)$k)
+    })),
+    c(3, 4, 7)
+  )
+})
+
+test_that("expand() refuses c_across() on a dtplyr input (#1987)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  nested_g <- expand_frame()
+  expect_selection_refused(
+    input,
+    quote(sum(tidyr::expand(
+      dplyr::group_by(nested_g, aa), k = length(c_across(everything()))
+    )$k)),
+    "c_across"
+  )
 })
 
 test_that("expand() refuses a selection on a dtplyr input (#1967)", {

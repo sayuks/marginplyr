@@ -326,7 +326,7 @@ check_summary_context_helpers <- function(dots) {
 selection_refusal_rules <- function() {
   list(
     tidyr_class_mask = list(
-      helpers = c("across", "if_any", "if_all"),
+      helpers = c("across", "if_any", "if_all", "c_across"),
       searched = non_input_args,
       refuse = refuse_class_masked_selection
     ),
