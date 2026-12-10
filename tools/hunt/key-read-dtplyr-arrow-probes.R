@@ -100,6 +100,58 @@ for (input in names(dt_inputs)) {
     }
   }
 }
+# Every `.fns` form dtplyr's `across()` tells apart, alone, in `list()` and in
+# `c()`, given a held key or a constant through `...`, for an expanding and a
+# reducing function.
+fns_forms <- function(fn) {
+  name <- rlang::sym(fn)
+  list(
+    name = name,
+    string = fn,
+    lambda = rlang::expr(~ (!!name)(.x, ..1)),
+    literal = rlang::expr(function(x, y) (!!name)(x, y)),
+    namespaced = rlang::call2("::", quote(base), name),
+    object = get(fn, envir = baseenv())
+  )
+}
+for (fn in c("paste0", "max")) {
+  forms <- fns_forms(fn)
+  for (form in names(forms)) {
+    for (container in c("bare", "list", "c")) {
+      fns <- switch(container,
+        bare = forms[[form]],
+        list = rlang::call2("list", p = forms[[form]]),
+        c = rlang::call2("c", p = forms[[form]])
+      )
+      for (extra in c("key", "constant")) {
+        arg <- if (extra == "key") quote(g) else "!"
+        dots <- list(rlang::call2("across", quote(v), fns, arg))
+        for (input in c("plain", "grouped")) {
+          for (grouping in names(dt_groupings)) {
+            if ((input == "grouped") != startsWith(grouping, "group")) {
+              next
+            }
+            local({
+              make <- dt_inputs[[input]]
+              args <- dt_groupings[[grouping]]
+              call_dots <- dots
+              name <- paste("dtplyr", input, grouping,
+                            paste("fns", fn, form, container, extra, sep = "_"),
+                            "none", sep = ":")
+              probes[[name]] <<- function() {
+                call <- rlang::call2(
+                  quote(marginplyr::summarize_with_margins),
+                  make(d), !!!call_dots, !!!args
+                )
+                sorted(eval(call))
+              }
+            })
+          }
+        }
+      }
+    }
+  }
+}
 for (summary in c("paste", "nchar", "pronoun", "first")) {
   local({
     dots <- dt_summaries[[summary]]
@@ -152,7 +204,12 @@ arrow_summaries <- list(
   other_index = rlang::exprs(s = sum(v), x = sum(.data[["v"]])),
   other_index_var = rlang::exprs(s = sum(v), x = .data[[other]]),
   dollar_string = rlang::exprs(s = sum(v), x = .data$"k" - 1L),
-  index_exact = rlang::exprs(s = sum(v), x = .data[["k", exact = TRUE]] - 1L)
+  index_exact = rlang::exprs(s = sum(v), x = .data[["k", exact = TRUE]] - 1L),
+  paren_index = rlang::exprs(s = sum(v), x = (.data)[["k"]] - 1L),
+  paren_dollar = rlang::exprs(s = sum(v), x = (.data)$"k" - 1L),
+  exact_first = rlang::exprs(s = sum(v), x = .data[[exact = TRUE, "k"]] - 1L),
+  get_element = rlang::exprs(s = sum(v), x = getElement(.data, "k") - 1L),
+  called = rlang::exprs(s = sum(v), x = (function(d) d[["k"]])(.data) - 1L)
 )
 for (input in names(arrow_inputs)) {
   for (grouping in names(arrow_groupings)) {

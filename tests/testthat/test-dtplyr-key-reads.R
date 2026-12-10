@@ -97,7 +97,9 @@ test_that("dtplyr refuses a held key across() forwards through `...`", {
     rlang::exprs(across(v, paste0, .data$g), .by = g),
     rlang::exprs(across(v, paste0, g, .names = "p_{.col}"), .by = g),
     rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g),
-    rlang::exprs(across(v, list(p = "paste0"), g), .by = g)
+    rlang::exprs(across(v, list(p = "paste0"), g), .by = g),
+    rlang::exprs(across(v, !!paste0, g), .by = g),
+    rlang::exprs(across(v, list(p = !!paste0), g), .by = g)
   )
   for (call in calls) {
     query <- rlang::inject(
@@ -111,13 +113,16 @@ test_that("dtplyr refuses a held key across() forwards through `...`", {
   }
 })
 
-test_that("dtplyr leaves a `.fns` it cannot call to its own refusal", {
+test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()
   for (call in list(
     rlang::exprs(across(v, 1L, g), .by = g),
     rlang::exprs(across(v, list(p = 1L), g), .by = g),
-    rlang::exprs(across(v, "max", g), .by = g)
+    rlang::exprs(across(v, "max", g), .by = g),
+    rlang::exprs(across(v, c(p = paste0), g), .by = g),
+    rlang::exprs(across(v, c(p = max), g), .by = g),
+    rlang::exprs(across(v, list(p = base::max), g), .by = g)
   )) {
     expect_error(
       dplyr::collect(rlang::inject(
@@ -165,6 +170,9 @@ test_that("dtplyr keeps a key read that is one value per group", {
     ),
     rlang::exprs(
       across(v, list(m = function(x, k) max(paste0(k, x))), g), .by = g
+    ),
+    rlang::exprs(
+      across(v, !!function(x, k) max(paste0(k, x)), g), .by = g
     )
   )) {
     expected <- rlang::inject(summarize_with_margins(data, !!!call))

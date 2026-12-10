@@ -323,25 +323,31 @@ the refusal replaces data.table's error.
 ## Amendment: a held key read outside an aggregate on dtplyr and Arrow (#1969)
 
 Outside SQL, a summary that reads a key its grouping set holds outside an
-aggregate is refused, never answered with extra rows or a missing value, but
-for the dtplyr limit below. This departs from the reference above: native
+aggregate is not given the group's value, and the reads marginplyr recognizes
+are refused, as below. This departs from the reference above: native
 `summarise()` computes the read on dtplyr, and on Arrow for `.data[["k"]]`.
 Each set's branch groups by private copies of the keys, so the caller's column
 is ungrouped there, and the answers it gave were data.table recycling the
 group's rows and Arrow pruning the column. SQL reads the group's value instead
 (#1930).
 
-- On dtplyr, a summary that reads a held key is checked when collected for one
-  value per group, as dplyr checks every summary of a local data frame. A
-  reducing read such as `first(g)` or `max(g)` returns, and a summary that
-  reads no held key is not checked. A data pronoun index counts by the column
-  it names where that can be read without running caller code. A key read
-  through a computed name, as `get("g")` or `eval(as.name("g"))`, or through
-  `.SD`, is not checked and can return extra rows.
-- On Arrow, `.data[["k"]]` or `.data[[nm]]` of a key reads through the grouped
-  copy, so it gets what the bare `k` gets on the same input: the Package
-  refusal on a Table, a RecordBatch or a query over either, and Arrow's own
-  error on a Dataset or a query over one.
+- On dtplyr, a summary `reads_dtplyr_key()` accepts is checked when collected
+  for one value per group, as dplyr checks every summary of a local data
+  frame. It accepts a read that names the key without running caller code: the
+  key's name or a data pronoun naming it, as `paste0(g, "!")` or
+  `.data[[nm]]`. A top-level `across()` is checked in its `~` lambda bodies,
+  and in the functions it passes such a read through `...` where
+  `wrap_dtplyr_across_key_reads()` can inline them. A reducing read such as
+  `first(g)` returns.
+- On Arrow, a data pronoun that `rewrite_key_read()` redirects, one naming the
+  key by an index or a string, as `.data[["k"]]` or `.data[[nm]]`, reads
+  through the grouped copy, so it gets what the bare `k` gets on the same
+  input: the Package refusal on a Table, a RecordBatch or a query over either,
+  and Arrow's own error on a Dataset or a query over one.
+
+Any other read of a held key, such as `get("g")` or one made inside a called
+function, is not checked and can return extra rows on dtplyr or a missing
+value on Arrow.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one

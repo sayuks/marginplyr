@@ -1133,10 +1133,11 @@ add_grouping_set_id <- function(result,
   )
 }
 
-# Redirect data reads of the columns `keys` names to the copies it maps them
-# to. dtplyr redirects every read, before calls such as dplyr::n() become engine
-# reads; Arrow redirects only `.data[[` and a `.data$` naming its column by a
-# string, the reads its column pruning cannot see, with `index_only`.
+# Redirect the reads of the columns `keys` names that name the column without
+# running caller code, a name or a data pronoun, to the copies it maps them to.
+# dtplyr redirects them all, before calls such as dplyr::n() become engine
+# reads; with `index_only`, Arrow redirects only a pronoun naming the column by
+# an index or a string, which its column pruning cannot see.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
                              index_only = FALSE) {
   if (!index_only && is_name_part(expr) &&
@@ -1157,6 +1158,10 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
+  if (rlang::is_call(expr, "[[", n = 3L) &&
+        identical(names(expr)[[3L]], "exact")) {
+    expr <- expr[c(1L, 2L, 4L, 3L)]
+  }
   if (rlang::is_call(expr, c("$", "@", "[["), n = 2L) ||
         (rlang::is_call(expr, "[[", n = 3L) &&
            identical(names(expr)[[4L]], "exact"))) {
@@ -1164,7 +1169,8 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "[[")) &&
-          rlang::is_symbol(expr[[2L]], ".data") && !".data" %in% bound) {
+          rlang::is_symbol(unparenthesized_value(expr[[2L]]), ".data") &&
+          !".data" %in% bound) {
       if (rlang::is_call(expr, "[[") && !rlang::is_string(expr[[3L]])) {
         # dtplyr evaluates the index in its quosure environment. Map the
         # resulting name there, leaving that evaluation to dtplyr.
@@ -1299,11 +1305,12 @@ reads_dtplyr_key <- function(expr, keys, env) {
   reads(rewritten)
 }
 
-# Wrap each dtplyr summary that reads a key `held` names in a check that it is
-# one value per group (#1969). `held` spells each key as the branch's summaries
-# read it, so a special key is its read alias. `labels` holds the caller's
-# spelling of each dot. dtplyr expands only an unwrapped top-level `across()`,
-# so there each `~` lambda body that reads such a key is wrapped instead.
+# Wrap each dtplyr summary `reads_dtplyr_key()` accepts for a key `held` names
+# in a check that it is one value per group (#1969). `held` spells each key as
+# the branch's summaries read it, so a special key is its read alias. `labels`
+# holds the caller's spelling of each dot. dtplyr expands only an unwrapped
+# top-level `across()`, so there `wrap_dtplyr_across_key_reads()` wraps lambda
+# bodies instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1370,13 +1377,20 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }, logical(1))) &&
     all(vapply(entries[present], function(fn) {
       fn <- unparenthesized_value(fn)
-      (rlang::is_symbol(fn) || rlang::is_call(fn) ||
-         (is_list && rlang::is_string(fn))) && !rlang::is_call(fn, "~")
+      rlang::is_symbol(fn) || is.function(fn) ||
+        rlang::is_call(fn, "function") ||
+        (is_list && rlang::is_string(fn)) ||
+        (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
   # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_lambda <- function(fn) {
     lambda <- unparenthesized_value(fn)
     if (inline) {
+      # dtplyr names a call whose head is a function object by looking for an
+      # attached dplyr, and errors without one; a parenthesized head it skips.
+      if (is.function(lambda)) {
+        lambda <- rlang::call2("(", lambda)
+      }
       lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
     }
     if (!rlang::is_call(lambda, "~", n = 1L) ||
