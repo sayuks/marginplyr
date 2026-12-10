@@ -228,9 +228,9 @@ names, each set's native summary combined natively, is refused:
 
 When a keyed set is among the sets combined, a key-less set whose geometry
 `injected_sf_geometry()` counts as the one sf's method injects takes the
-input's precision before they are combined, so the result carries it as
-every keyed plan's does. Every other key-less set keeps the precision native
-gives it, including the mismatch native refuses when sets disagree.
+input's precision before they are combined. Every other key-less set keeps the
+precision native gives it, including the mismatch native refuses when sets
+disagree.
 
 Precision 0 for the combined result was rejected: it would change the results
 keyed plans return and make multi-set results disagree with them.
