@@ -101,9 +101,12 @@ test_that("DuckDB refuses a parenthesized aggregate head as native does", {
   expect_error(dplyr::collect(dplyr::summarise(
     source, s = (base::sum)(v, na.rm = TRUE), .by = g
   )))
-  expect_error(dplyr::collect(summarize_with_margins(
-    source, s = (base::sum)(v, na.rm = TRUE), .grouping = rollup(g)
-  )))
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      source, s = (base::sum)(v, na.rm = TRUE), .grouping = rollup(g)
+    )),
+    "(base::sum)(v, na.rm = TRUE)", fixed = TRUE
+  )
   expect_error(
     dplyr::collect(summarize_with_margins(
       source, s = (dplyr::n)(), .grouping = rollup(g)
@@ -117,9 +120,12 @@ test_that("SQLite refuses a parenthesized aggregate head as native does", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   source <- dplyr::copy_to(con, call_head_input(), "call_head_refusal")
-  expect_error(dplyr::collect(summarize_with_margins(
-    source, s = (base::sum)(v, na.rm = TRUE), .by = g
-  )))
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      source, s = (base::sum)(v, na.rm = TRUE), .by = g
+    )),
+    "(base::sum)(v, na.rm = TRUE)", fixed = TRUE
+  )
   expect_error(
     dplyr::collect(summarize_with_margins(
       source, s = (dplyr::n)(), .grouping = rollup(g)

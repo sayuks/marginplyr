@@ -71,7 +71,23 @@ cases <- list(
     s = sum(v, na.rm = TRUE), sh = (marginplyr::share_of_total)(s),
     native = FALSE
   ),
-  pick_head = case(s = nrow((dplyr::pick)(v)))
+  pick_head = case(s = nrow((dplyr::pick)(v))),
+  # dplyr heads dtplyr may translate by name.
+  n_distinct_head = case(s = (dplyr::n_distinct)(v)),
+  first_head = case(s = (dplyr::first)(v)),
+  cur_group_id_head = case(s = (dplyr::cur_group_id)()),
+  row_number_head = case(s = max((dplyr::row_number)())),
+  # A candidate head inside a share, beside a Grouping helper, and beside a
+  # key read outside an aggregate.
+  inline_share = case(
+    sh = share_of_total(sum(v, na.rm = TRUE) + (base::as.integer)(2.7)),
+    native = FALSE
+  ),
+  beside_grouping_id = case(
+    s = sum(v, na.rm = TRUE) + (base::as.integer)(2.7) + grouping_id(),
+    native = FALSE
+  ),
+  beside_key = case(s = paste0(g, (base::as.integer)(2.7)), native = FALSE)
 )
 
 # Rows with the Grand total last and the groups in order.
