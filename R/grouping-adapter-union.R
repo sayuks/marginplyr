@@ -1142,7 +1142,10 @@ add_grouping_set_id <- function(result,
 # such as `g`, `.data$g` or `.data[[nm]]`. On dtplyr this runs before calls
 # such as dplyr::n() become engine reads. With `index_only`, as on Arrow, a
 # bare name and `.data$g`, which Arrow's column pruning sees, stay as written,
-# and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected.
+# and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected. Only there
+# are `(.data)` and an `exact` argument read through: dtplyr reads
+# `(.data)[[nm]]` and `.data[[nm, exact = TRUE]]` from a `.data` the caller
+# binds.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
                              index_only = FALSE) {
   if (!index_only && is_name_part(expr) &&
@@ -1163,23 +1166,23 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
-  if (rlang::is_call(expr, "[[", n = 3L) &&
+  if (index_only && rlang::is_call(expr, "[[", n = 3L) &&
         identical(names(expr)[[3L]], "exact")) {
     expr <- expr[c(1L, 2L, 4L, 3L)]
   }
   if (rlang::is_call(expr, c("$", "@", "[["), n = 2L) ||
-        (rlang::is_call(expr, "[[", n = 3L) &&
+        (index_only && rlang::is_call(expr, "[[", n = 3L) &&
            identical(names(expr)[[4L]], "exact"))) {
     if (rlang::is_symbol(expr[[2L]], ".env")) {
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "[[")) &&
-          rlang::is_symbol(unparenthesized_value(expr[[2L]]), ".data") &&
+          is_key_read_pronoun(expr[[2L]], index_only) &&
           !".data" %in% bound) {
       if (rlang::is_call(expr, "[[") && !rlang::is_string(expr[[3L]])) {
         # dtplyr evaluates the index in its quosure environment. Map the
         # resulting name there, leaving that evaluation to dtplyr.
-        expr[[3L]] <- rlang::call2(summary_key_alias, expr[[3L]], keys)
+        expr[[3L]] <- rlang::call2(summary_key_alias_head(), expr[[3L]], keys)
         return(expr)
       }
       if (index_only && rlang::is_call(expr, "$") &&
@@ -1238,10 +1241,23 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   rewrite_evaluated_call_parts(expr, rewrite)
 }
 
+# Whether `x`, the object a `$` or `[[` call subsets, is the data pronoun
+# `rewrite_key_read()` redirects through.
+is_key_read_pronoun <- function(x, index_only) {
+  rlang::is_symbol(if (index_only) unparenthesized_value(x) else x, ".data")
+}
+
 # Resolve the one name supplied by a data pronoun, retaining unmatched names
 # and invalid indexes for the backend's usual lookup and diagnostic.
 summary_key_alias <- function(name, keys) {
   if (rlang::is_string(name) && name %in% names(keys)) keys[[name]] else name
+}
+
+# The head a rewritten pronoun index calls `summary_key_alias()` by. Arrow
+# compares a deparsed call head with one name, and the closure itself deparses
+# to several lines.
+summary_key_alias_head <- function() {
+  rlang::call2(":::", quote(marginplyr), quote(summary_key_alias))
 }
 
 # Retain caller environments and dtplyr's auto-name for each rewritten dot.
@@ -1263,9 +1279,26 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
+# The value a name index of a data pronoun is bound to, or `NULL` where `index`
+# is not a name, has no binding, or is bound actively or to an unforced promise,
+# which reading would run.
+static_pronoun_index <- function(index, env) {
+  if (!is_name_part(index)) {
+    return(NULL)
+  }
+  name <- rlang::as_string(index)
+  binding <- selection_binding_env(env, name)
+  if (identical(binding, emptyenv()) || selection_binding_deferred(
+    env, name, allow_namespace_promises = FALSE
+  )) {
+    return(NULL)
+  }
+  rlang::env_get(binding, name)
+}
+
 # Whether a dtplyr summary reads a column `keys` names, by the reads
-# `rewrite_key_read()` redirects. A pronoun index that is not a string counts
-# as a read.
+# `rewrite_key_read()` redirects. A data pronoun index counts as a read unless
+# `static_pronoun_index()` reads it as a string naming no key.
 reads_dtplyr_key <- function(expr, keys, env) {
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
@@ -1280,8 +1313,9 @@ reads_dtplyr_key <- function(expr, keys, env) {
     if (!is.call(part) && !is.pairlist(part)) {
       return(FALSE)
     }
-    if (is.call(part) && identical(part[[1L]], summary_key_alias)) {
-      return(TRUE)
+    if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
+      name <- static_pronoun_index(part[[2L]], env)
+      return(!rlang::is_string(name) || name %in% keys)
     }
     any(vapply(as.list(part), reads, logical(1)))
   }

@@ -241,6 +241,41 @@ test_that("dtplyr checks no summary that reads no held key", {
     dtplyr::lazy_dt(data), x = .data[[value_name]], .by = g
   ))
   expect_identical(nrow(read), 3L)
+  # An index spliced with `!!` reaches the check unresolved; one written in the
+  # call, or spliced by rlang::inject(), is resolved first. Here it names no
+  # held key.
+  spliced <- quote(paste0(.data[[value_name]], "!"))
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = !!spliced, .by = g
+  ))
+  expect_identical(nrow(read), 3L)
+  spliced <- quote(max(.data[[value_name]]))
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), t = !!spliced, .by = g
+  ))
+  expect_identical(nrow(read), 2L)
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), m = median(i), t = !!spliced, .by = g
+  ))
+  expect_identical(nrow(read), 2L)
+  # One naming a held key, or one static_pronoun_index() cannot read, counts as
+  # a key read. Each query is built outside expect_error(), which splices `!!`
+  # itself and so resolves the index.
+  key_name <- "g"
+  delayedAssign("lazy_key", "g")
+  for (spliced in list(
+    quote(paste0(.data[[key_name]], "!")),
+    quote(paste0(.data[[key_name[[1L]]]], "!")),
+    quote(paste0(.data[[lazy_key]], "!"))
+  )) {
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(data), x = !!spliced, .by = g
+    )
+    expect_error(
+      dplyr::collect(query),
+      class = "marginplyr_key_read_cardinality_error", info = deparse(spliced)
+    )
+  }
   # An integer median() over groups of odd and even size stays in GForce
   # beside no key read (#1920).
   median <- dplyr::collect(summarize_with_margins(
@@ -313,6 +348,29 @@ test_that("dtplyr keeps a function that reads a key in its own mask", {
     dtplyr::lazy_dt(data), across(l, with, is.character(g)), .by = g
   ))
   expect_equal(as.data.frame(observed), as.data.frame(expected))
+})
+
+test_that("dtplyr reads a caller's `.data` as native dtplyr does", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  .data <- list(g = c("G1", "G2", "G3"), v = c("V1", "V2", "V3"))
+  for (nm in c("g", "v")) {
+    for (read in list(
+      quote((.data)[[nm]]), quote(.data[[exact = TRUE, nm]])
+    )) {
+      # Spliced with `!!`, since rlang::inject() would resolve the index.
+      expected <- dplyr::collect(
+        dplyr::summarise(dtplyr::lazy_dt(data), x = !!read, .by = g)
+      )
+      observed <- dplyr::collect(
+        summarize_with_margins(dtplyr::lazy_dt(data), x = !!read, .by = g)
+      )
+      expect_equal(
+        as.data.frame(observed), as.data.frame(expected),
+        info = paste(nm, deparse(read))
+      )
+    }
+  }
 })
 
 test_that("a dtplyr key read refusal names the summary and the call", {

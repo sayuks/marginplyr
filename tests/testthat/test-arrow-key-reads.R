@@ -38,6 +38,8 @@ test_that("an Arrow pronoun index of a held key gets the bare key's outcome", {
     paren_dollar = quote((.data)$"k" - 1L),
     exact_first = quote(.data[[exact = TRUE, "k"]] - 1L),
     variable = quote(.data[[name]] - 1L),
+    paren_variable = quote((.data)[[name]] - 1L),
+    exact_first_variable = quote(.data[[exact = TRUE, name]] - 1L),
     cast = quote(as.numeric(.data[["k"]])),
     ifelse = quote(ifelse(.data[["k"]] > 1L, 1L, 0L))
   )
@@ -81,7 +83,15 @@ test_that("an Arrow pronoun index of a key inside an aggregate reads as bare", {
         inputs[[input_name]], s = sum(v), x = max(k), !!!grouping
       ))
       expect_s3_class(bare, "data.frame")
-      for (read in list(quote(max(.data[["k"]])), quote(max(.data[[name]])))) {
+      reads <- list(quote(max(.data[["k"]])), quote(max(.data[[name]])))
+      # Arrow evaluates neither spelling itself, so they get the bare key's
+      # outcome only where every set holds the key.
+      if (is.null(grouping$.grouping)) {
+        reads <- c(reads, list(
+          quote(max((.data)[[name]])), quote(max(.data[[exact = TRUE, name]]))
+        ))
+      }
+      for (read in reads) {
         observed <- rlang::inject(arrow_key_read_outcome(
           inputs[[input_name]], s = sum(v), x = !!read, !!!grouping
         ))
