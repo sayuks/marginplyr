@@ -243,10 +243,11 @@ test_that("dtplyr checks no summary that reads no held key", {
   expect_identical(nrow(read), 3L)
   # An index spliced with `!!` reaches the check unresolved; one written in the
   # call, or spliced by rlang::inject(), is resolved first. Here it names no
-  # held key, by name, through a call or through a promise, and each summary
-  # returns what native summarise() returns.
+  # held key, by name, through a call, through a promise or through an active
+  # binding, and each summary returns what native summarise() returns.
   index_of <- function(x) x
   delayedAssign("lazy_value", "v")
+  makeActiveBinding("active_value", function() "v", environment())
   matches_native <- function(dots, nm = value_name) {
     observed <- dplyr::collect(
       summarize_with_margins(dtplyr::lazy_dt(data), !!!dots, .by = g)
@@ -261,7 +262,7 @@ test_that("dtplyr checks no summary that reads no held key", {
   for (read in list(
     quote(.data[[value_name]]), quote(.data[[index_of(value_name)]]),
     quote(.data[[value_name[[1L]]]]), quote(.data[[lazy_value]]),
-    quote(.data[[nm]])
+    quote(.data[[active_value]]), quote(.data[[nm]])
   )) {
     matches_native(rlang::exprs(x = paste0(!!read, "!")))
     matches_native(rlang::exprs(t = max(!!read)))
@@ -284,12 +285,17 @@ test_that("dtplyr checks no summary that reads no held key", {
       class = "marginplyr_key_read_cardinality_error", info = deparse(spliced)
     )
   }
-  # A key named through a call is not checked.
-  spliced <- quote(paste0(.data[[key_name[[1L]]]], "!"))
-  read <- dplyr::collect(summarize_with_margins(
-    dtplyr::lazy_dt(data), x = !!spliced, .by = g
-  ))
-  expect_identical(nrow(read), 3L)
+  # A key named through a call or an active binding is not checked.
+  makeActiveBinding("active_key", function() "g", environment())
+  for (spliced in list(
+    quote(paste0(.data[[key_name[[1L]]]], "!")),
+    quote(paste0(.data[[active_key]], "!"))
+  )) {
+    read <- dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data), x = !!spliced, .by = g
+    ))
+    expect_identical(nrow(read), 3L, info = deparse(spliced))
+  }
   # An integer median() over groups of odd and even size stays in GForce
   # beside no key read (#1920).
   median <- dplyr::collect(summarize_with_margins(
