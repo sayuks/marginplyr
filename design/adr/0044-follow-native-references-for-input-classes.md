@@ -344,11 +344,6 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   given the key through `...`, such as `across(v, paste0, g)`, that
   `wrap_dtplyr_across_key_reads()` inlines into a lambda. A reducing read
   such as `max(g)` returns.
-- On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
-  `.data[["k"]]` or `.data[[nm]]`, reads through the grouped copy, so it gets
-  what the bare `k` gets on the same input: the Package refusal on a Table, a
-  RecordBatch or a query over either, and Arrow's own error on a Dataset or a
-  query over one.
 
 Any other read of a held key, such as `get("g")`, `.SD$g` or
 `with(.data, paste0(g, "!"))`, is not checked and can return extra rows on

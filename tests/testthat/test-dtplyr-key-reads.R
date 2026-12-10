@@ -190,6 +190,29 @@ test_that("dtplyr keeps a key read that is one value per group", {
       )
     }
   }
+  user_env <- new.env(
+    parent = as.environment(match("package:marginplyr", search()) + 1L)
+  )
+  for (read in list(quote(first(g)), quote(last(g)))) {
+    qualified <- rlang::call2(
+      rlang::call2("::", quote(dplyr), read[[1L]]), quote(g)
+    )
+    for (grouping in list(
+      list(.by = quote(g)),
+      list(.by = quote(g), .grouping = quote(marginplyr::rollup(h)))
+    )) {
+      summarise_dt <- function(x) {
+        call <- rlang::call2(
+          quote(marginplyr::summarize_with_margins),
+          quote(dtplyr::lazy_dt(data)), s = quote(sum(v)), x = x, !!!grouping
+        )
+        as.data.frame(dplyr::collect(eval(call, list(data = data), user_env)))
+      }
+      expect_equal(
+        summarise_dt(read), summarise_dt(qualified), info = deparse(read)
+      )
+    }
+  }
   # A reducing function keeps its rows and output names when a held key is
   # forwarded to it through `across()`'s `...`, which dplyr deprecates.
   rlang::local_options(lifecycle_verbosity = "quiet")
@@ -268,26 +291,12 @@ test_that("dtplyr checks no summary that reads no held key", {
     matches_native(rlang::exprs(t = max(!!read)))
     matches_native(rlang::exprs(m = median(i), t = max(!!read)))
   }
-  # One naming a held key counts as a key read, through a promise too. Each
-  # query is built outside expect_error(), which splices `!!` itself and so
-  # resolves the index.
   key_name <- "g"
   delayedAssign("lazy_key", "g")
-  for (spliced in list(
-    quote(paste0(.data[[key_name]], "!")),
-    quote(paste0(.data[[lazy_key]], "!"))
-  )) {
-    query <- summarize_with_margins(
-      dtplyr::lazy_dt(data), x = !!spliced, .by = g
-    )
-    expect_error(
-      dplyr::collect(query),
-      class = "marginplyr_key_read_cardinality_error", info = deparse(spliced)
-    )
-  }
-  # A key named through a call or an active binding is not checked.
   makeActiveBinding("active_key", function() "g", environment())
   for (spliced in list(
+    quote(paste0(.data[[key_name]], "!")),
+    quote(paste0(.data[[lazy_key]], "!")),
     quote(paste0(.data[[key_name[[1L]]]], "!")),
     quote(paste0(.data[[active_key]], "!"))
   )) {

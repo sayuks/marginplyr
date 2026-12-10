@@ -246,8 +246,7 @@ for (input in names(arrow_inputs)) {
 
 # A summary spliced with `!!` where summarize_with_margins() captures it, so a
 # pronoun index reaches the package unresolved; alist() keeps it unresolved
-# too, where rlang::exprs() would resolve it. Each run binds `index_of()`,
-# and the lazy names in a fresh environment.
+# too. Each run binds `index_of()`, and the lazy names in a fresh environment.
 probe_env <- environment()
 spliced_dots <- function(dots) {
   lapply(dots, function(e) {
@@ -346,6 +345,63 @@ for (grouping in c("by", "by_rollup")) {
         dt_plain, dots, dt_groupings[[grouping]], wrapper = wrapper,
         caller_data = list(g = c("G1", "G2", "G3"), v = c("V1", "V2", "V3"))
       )
+    }
+  }
+  for (summary in c("across_paste", "across_plus", "across_dots",
+                    "across_list")) {
+    dots <- switch(summary,
+      across_paste = alist(across(v, ~ paste0(.x, .data[[nm]]))),
+      across_plus = alist(across(v, ~ .x + .data[[nm]])),
+      across_dots = alist(across(v, paste0, .data[[nm]])),
+      across_list = alist(across(v, list(a = ~ .x + .data[[nm]])))
+    )
+    for (wrapper in c(key_name, value_name)) {
+      probes[[paste(
+        "dtplyr:plain", grouping, "spliced",
+        paste(summary, wrapper, sep = "_"), sep = ":"
+      )]] <- spliced_probe(
+        dt_plain, dots, dt_groupings[[grouping]], wrapper = wrapper
+      )
+    }
+  }
+}
+dt_unattached_inputs <- list(
+  plain = quote(dtplyr::lazy_dt(d)),
+  grouped = quote(dplyr::group_by(dtplyr::lazy_dt(d), g)),
+  derived = quote(dplyr::mutate(dtplyr::lazy_dt(d), w = v * 2))
+)
+qualified_grouping <- function(args) {
+  lapply(args, function(arg) {
+    if (rlang::is_call(arg, c("rollup", "cube", "grouping_sets"))) {
+      arg[[1L]] <- rlang::call2("::", quote(marginplyr), arg[[1L]])
+    }
+    arg
+  })
+}
+for (input in names(dt_unattached_inputs)) {
+  for (grouping in names(dt_groupings)) {
+    for (summary in c("first", "last")) {
+      for (sort in c("none", "first")) {
+        if ((input == "grouped") != startsWith(grouping, "group")) {
+          next
+        }
+        local({
+          input_expr <- dt_unattached_inputs[[input]]
+          args <- qualified_grouping(dt_groupings[[grouping]])
+          read <- rlang::call2(summary, quote(g))
+          sort_arg <- sort
+          probes[[paste(
+            "dtplyr", input, grouping, paste0(summary, "_unattached"), sort,
+            sep = ":"
+          )]] <<- function() {
+            call <- rlang::call2(
+              quote(marginplyr::summarize_with_margins), input_expr,
+              s = quote(sum(v)), x = read, !!!args, .sort = sort_arg
+            )
+            sorted(eval(call, list(d = d), baseenv()))
+          }
+        })
+      }
     }
   }
 }

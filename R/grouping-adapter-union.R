@@ -1284,23 +1284,6 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
-# The value a name index of a data pronoun is bound to, or `NULL` where `index`
-# is not a name, has no binding, or is bound actively. A promise is forced.
-static_pronoun_index <- function(index, env) {
-  if (!is_name_part(index)) {
-    return(NULL)
-  }
-  name <- rlang::as_string(index)
-  binding <- selection_binding_env(env, name)
-  if (identical(binding, emptyenv()) ||
-        rlang::env_binding_are_active(binding, name)[[1L]]) {
-    return(NULL)
-  }
-  rlang::env_get(binding, name)
-}
-
-# Whether a dtplyr summary reads a column `keys` names, by the reads
-# `rewrite_key_read()` redirects.
 reads_dtplyr_key <- function(expr, keys, env) {
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
@@ -1316,7 +1299,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
       return(FALSE)
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
-      name <- static_pronoun_index(part[[2L]], env)
+      name <- part[[2L]]
       return(rlang::is_string(name) && name %in% keys)
     }
     any(vapply(as.list(part), reads, logical(1)))
@@ -1353,6 +1336,10 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
     if (rlang::is_call(expr) && any(vapply(
       validators, identical, logical(1), y = expr[[1L]]
     ))) {
+      next
+    }
+    if (rlang::is_call(expr, c("first", "last"), n = 1L) &&
+          is_name_part(expr[[2L]])) {
       next
     }
     if (!reads_dtplyr_key(expr, held, rlang::quo_get_env(dot))) {
@@ -1860,8 +1847,7 @@ summarize_margin_union <- function(.data,
     }
     if (identical(backend$kind, "arrow")) {
       # Arrow keeps only the columns `all.vars()` finds in a summary, so a key
-      # read as `.data[["k"]]` is pruned and reads as missing. Read through the
-      # grouped copy, it reaches what the bare `k` reaches (#1969).
+      # read as `.data[["k"]]` is pruned and reads as missing.
       dots <- rewrite_key_dots(dots, key_names, index_only = TRUE)
     }
   }

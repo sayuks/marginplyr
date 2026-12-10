@@ -22,7 +22,7 @@ arrow_key_read_outcome <- function(input, ...) {
 
 # The outcome of `x = !!read` beside `s = sum(v)`. The read is spliced where
 # summarize_with_margins() captures it, which leaves a pronoun index unresolved
-# there, as rlang::inject() would not; the caller's frame is its environment.
+# there.
 arrow_spliced_outcome <- function(input, read, grouping) {
   call <- rlang::call2(
     quote(arrow_key_read_outcome), quote(input), s = quote(sum(v)),
