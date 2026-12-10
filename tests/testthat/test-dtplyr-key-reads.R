@@ -1,0 +1,115 @@
+dtplyr_key_read_data <- function() {
+  data.frame(
+    g = c("a", "a", "b"), h = c("x", "y", "x"), v = c(1, 2, 4),
+    i = c(1L, 2L, 4L)
+  )
+}
+
+test_that("dtplyr refuses a held key read that is not one value per group", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  inputs <- list(
+    plain = list(data = function() dtplyr::lazy_dt(data), by = list(
+      list(.by = quote(g)),
+      list(.by = quote(g), .grouping = quote(rollup(h))),
+      list(.grouping = quote(cube(g, h)))
+    )),
+    grouped = list(
+      data = function() dplyr::group_by(dtplyr::lazy_dt(data), g),
+      by = list(list(), list(.grouping = quote(rollup(h))))
+    ),
+    derived = list(
+      data = function() dplyr::mutate(dtplyr::lazy_dt(data), w = v * 2),
+      by = list(list(.by = quote(g), .grouping = quote(rollup(h))))
+    )
+  )
+  reads <- list(
+    quote(paste0(g, "!")), quote(nchar(g)), quote(toupper(g)),
+    quote(paste0(.data$g, "!"))
+  )
+  for (input in names(inputs)) {
+    for (grouping in inputs[[input]]$by) {
+      for (read in reads) {
+        for (sort in c("none", "first")) {
+          info <- paste(input, deparse(read), sort)
+          query <- rlang::inject(summarize_with_margins(
+            inputs[[input]]$data(), s = sum(v), x = !!read, !!!grouping,
+            .sort = sort
+          ))
+          cnd <- expect_error(
+            dplyr::collect(query),
+            class = "marginplyr_key_read_cardinality_error", info = info
+          )
+          expect_identical(cnd$summary, "x", info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("dtplyr keeps a key read that is one value per group", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  reads <- list(
+    quote(dplyr::first(g)), quote(max(g)), quote(unique(g)), quote(g[1]),
+    quote(sum(nchar(g)))
+  )
+  for (read in reads) {
+    for (grouping in list(
+      list(.by = quote(g)), list(.by = quote(g), .grouping = quote(rollup(h)))
+    )) {
+      call <- rlang::inject(rlang::exprs(s = sum(v), x = !!read, !!!grouping))
+      expected <- rlang::inject(summarize_with_margins(data, !!!call))
+      observed <- dplyr::collect(rlang::inject(
+        summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+      ))
+      expect_equal(
+        as.data.frame(observed), as.data.frame(expected),
+        info = deparse(read)
+      )
+    }
+  }
+})
+
+test_that("dtplyr keeps a key read of single-row groups", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(g = c("a", "b"), h = c("x", "x"), v = c(1, 2))
+  expected <- summarize_with_margins(
+    data, s = sum(v), x = paste0(g, "!"), .by = g, .grouping = rollup(h)
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), s = sum(v), x = paste0(g, "!"), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_equal(as.data.frame(observed), as.data.frame(expected))
+})
+
+test_that("dtplyr checks no summary that reads no held key", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  expanded <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), s = sum(v), extra = 1:2, .by = g
+  ))
+  expect_identical(nrow(expanded), 4L)
+  value_name <- "v"
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = .data[[value_name]], .by = g
+  ))
+  expect_identical(nrow(read), 3L)
+  # An integer median() over groups of odd and even size stays in GForce
+  # beside no key read (#1920).
+  median <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), m = median(i), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_identical(nrow(median), 5L)
+})
+
+test_that("a dtplyr key read refusal names the summary and the call", {
+  skip_if_suggest_absent("dtplyr")
+  query <- summarize_with_margins(
+    dtplyr::lazy_dt(dtplyr_key_read_data()), s = sum(v), x = paste0(g, "!"),
+    .by = g
+  )
+  expect_snapshot(dplyr::collect(query), error = TRUE)
+})

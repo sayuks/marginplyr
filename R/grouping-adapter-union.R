@@ -1249,6 +1249,111 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
+# The column a data pronoun index names, or `NULL` where reading it would run
+# caller code: an index other than a string or a name bound to one, or a name
+# whose binding is active or an unforced promise.
+static_pronoun_index <- function(index, env) {
+  if (rlang::is_string(index)) {
+    return(index)
+  }
+  if (!is_name_part(index)) {
+    return(NULL)
+  }
+  name <- rlang::as_string(index)
+  binding <- selection_binding_env(env, name)
+  if (identical(binding, emptyenv()) || selection_binding_deferred(
+    env, name, allow_namespace_promises = FALSE
+  )) {
+    return(NULL)
+  }
+  value <- rlang::env_get(binding, name)
+  if (rlang::is_string(value)) value else NULL
+}
+
+# Whether a dtplyr summary reads a column `keys` names, by the reads
+# `rewrite_key_read()` redirects. A pronoun index `static_pronoun_index()`
+# cannot read counts as a read.
+reads_dtplyr_key <- function(expr, keys, env) {
+  marker <- new_margin_internal_names(
+    1L, all.names(expr), prefix = "..marginplyr_key_read_"
+  )
+  rewritten <- rewrite_key_read(
+    expr, rlang::set_names(rep(marker, length(keys)), keys), env
+  )
+  reads <- function(part) {
+    if (rlang::is_symbol(part, marker)) {
+      return(TRUE)
+    }
+    if (!is.call(part) && !is.pairlist(part)) {
+      return(FALSE)
+    }
+    if (is.call(part) && identical(part[[1L]], summary_key_alias)) {
+      name <- static_pronoun_index(part[[2L]], env)
+      return(is.null(name) || name %in% keys)
+    }
+    any(vapply(as.list(part), reads, logical(1)))
+  }
+  reads(rewritten)
+}
+
+# Wrap each dtplyr summary that reads a key `held` names in a check that it is
+# one value per group (#1969). `held` spells each key as the branch's summaries
+# read it, so a special key is its read alias. A top-level `across()` stays
+# unwrapped, since dtplyr expands only an unwrapped one, and so does a summary
+# a share validator already checks.
+wrap_dtplyr_key_reads <- function(dots, held, call_text) {
+  validators <- lapply(
+    c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
+    marginplyr_private_call
+  )
+  output_names <- rlang::names2(dots)
+  for (i in seq_along(dots)) {
+    dot <- dots[[i]]
+    expr <- rlang::quo_get_expr(dot)
+    if (is_across_call(expr) || (rlang::is_call(expr) && any(vapply(
+      validators, identical, logical(1), y = expr[[1L]]
+    )))) {
+      next
+    }
+    if (!reads_dtplyr_key(expr, held, rlang::quo_get_env(dot))) {
+      next
+    }
+    if (!nzchar(output_names[[i]])) {
+      output_names[[i]] <- rlang::as_label(dot)
+    }
+    dots[[i]] <- rlang::new_quosure(
+      rlang::call2(
+        marginplyr_private_call("check_dtplyr_key_read"), expr,
+        summary = output_names[[i]], call_text = call_text
+      ),
+      env = wrapped_summary_env(dot)
+    )
+  }
+  stats::setNames(dots, output_names)
+}
+
+# Return one summary value for one grouped row of a dtplyr branch.
+check_dtplyr_key_read <- function(value, summary, call_text) {
+  if (NROW(value) != 1L) {
+    abort_marginplyr(
+      c(
+        paste0(
+          "Summary {.var {summary}} reads a grouping column its grouping ",
+          "set holds and does not return one value per group."
+        ),
+        i = paste0(
+          "Reduce the column to one value per group, as {.code first()} or ",
+          "{.code max()} does."
+        )
+      ),
+      class = "marginplyr_key_read_cardinality_error",
+      summary = summary,
+      call = if (!is.null(call_text)) parse_call_text(call_text)
+    )
+  }
+  value
+}
+
 # The summary expression inside the cardinality check a call with a share
 # wraps around an ordinary summary, or `expr` itself where there is no wrapper.
 # A helper's single value always satisfies that check, so a helper assigned
@@ -1681,6 +1786,10 @@ summarize_margin_union <- function(.data,
     NULL
   }
   keyed <- lengths(plan$sets) > 0L
+  key_read_call_text <- if (identical(backend$kind, "dtplyr") &&
+                              !is.null(call)) {
+    share_call_text(call)
+  }
   tryCatch({
     branches <- Map(
       function(grouping_set, set_id) {
@@ -1741,6 +1850,15 @@ summarize_margin_union <- function(.data,
               branch_dots, share_state$share_aliases
             )
           }
+        }
+        if (identical(backend$kind, "dtplyr") && length(grouping_set) > 0L) {
+          held_specials <- intersect(grouping_set, names(read_keys))
+          branch_dots <- wrap_dtplyr_key_reads(
+            branch_dots,
+            held = c(setdiff(grouping_set, held_specials),
+                     unname(read_keys[held_specials])),
+            call_text = key_read_call_text
+          )
         }
         needs_placeholder <- length(grouping_set) == 0L &&
           (length(branch_dots) == 0L || backend$is_sql ||
