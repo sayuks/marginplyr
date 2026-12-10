@@ -1133,10 +1133,13 @@ add_grouping_set_id <- function(result,
   )
 }
 
-# Redirect dtplyr data reads before calls such as dplyr::n() become engine
-# reads. `keys` maps public names to ungrouped copies of the input columns.
-rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
-  if (is_name_part(expr) &&
+# Redirect data reads of the columns `keys` names to the copies it maps them
+# to. dtplyr redirects every read, before calls such as dplyr::n() become engine
+# reads; Arrow redirects only `.data[[`, the one read its column pruning cannot
+# see, with `index_only`.
+rewrite_key_read <- function(expr, keys, env, bound = character(),
+                             index_only = FALSE) {
+  if (!index_only && is_name_part(expr) &&
         rlang::as_name(expr) %in% setdiff(names(keys), bound)) {
     return(rlang::sym(keys[[rlang::as_name(expr)]]))
   }
@@ -1151,7 +1154,7 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
     env <- rlang::quo_get_env(expr)
   }
   if (is_parenthesized(expr)) {
-    expr[[2L]] <- rewrite_dtplyr_key_read(expr[[2L]], keys, env, bound)
+    expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
   if (rlang::is_call(expr, c("$", "@", "[["), n = 2L)) {
@@ -1163,7 +1166,10 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
       if (rlang::is_call(expr, "[[") && !rlang::is_string(expr[[3L]])) {
         # dtplyr evaluates the index in its quosure environment. Map the
         # resulting name there, leaving that evaluation to dtplyr.
-        expr[[3L]] <- rlang::call2(dtplyr_summary_key_alias, expr[[3L]], keys)
+        expr[[3L]] <- rlang::call2(summary_key_alias, expr[[3L]], keys)
+        return(expr)
+      }
+      if (index_only && rlang::is_call(expr, "$")) {
         return(expr)
       }
       name <- rlang::as_name(expr[[3L]])
@@ -1173,14 +1179,16 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "@"))) {
-      expr[[2L]] <- rewrite_dtplyr_key_read(expr[[2L]], keys, env, bound)
+      expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
       return(expr)
     }
   }
   if (rlang::is_call(expr, "function")) {
     bound <- union(bound, names(function_formal_defaults(expr)))
   }
-  rewrite <- function(part) rewrite_dtplyr_key_read(part, keys, env, bound)
+  rewrite <- function(part) {
+    rewrite_key_read(part, keys, env, bound, index_only)
+  }
   if (rlang::is_call(expr, c("<-", "=", "<<-"), n = 2L) &&
         is_name_part(expr[[2L]])) {
     expr[[3L]] <- rewrite(expr[[3L]])
@@ -1189,12 +1197,12 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
     expr[[3L]] <- rewrite(expr[[3L]])
-    expr[[4L]] <- rewrite_dtplyr_key_read(expr[[4L]], keys, env, inner)
+    expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
     return(expr)
   }
   if (rlang::is_call(expr, "{")) {
     return(map_call_parts(expr, function(part, index) {
-      rewritten <- rewrite_dtplyr_key_read(part, keys, env, bound)
+      rewritten <- rewrite_key_read(part, keys, env, bound, index_only)
       bound <<- static_statement_bound_names(part, bound, list(env = env))
       rewritten
     }))
@@ -1216,19 +1224,21 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
   rewrite_evaluated_call_parts(expr, rewrite)
 }
 
-# Resolve the one name supplied by a dtplyr data pronoun, retaining unmatched
-# names and invalid indexes for dtplyr's usual lookup and diagnostic.
-dtplyr_summary_key_alias <- function(name, keys) {
+# Resolve the one name supplied by a data pronoun, retaining unmatched names
+# and invalid indexes for the backend's usual lookup and diagnostic.
+summary_key_alias <- function(name, keys) {
   if (rlang::is_string(name) && name %in% names(keys)) keys[[name]] else name
 }
 
 # Retain caller environments and dtplyr's auto-name for each rewritten dot.
-rewrite_dtplyr_key_dots <- function(dots, keys) {
+rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   output_names <- rlang::names2(dots)
   for (i in seq_along(dots)) {
     dot <- dots[[i]]
     original <- rlang::quo_get_expr(dot)
-    expr <- rewrite_dtplyr_key_read(original, keys, rlang::quo_get_env(dot))
+    expr <- rewrite_key_read(
+      original, keys, rlang::quo_get_env(dot), index_only = index_only
+    )
     if (!identical(expr, original)) {
       if (!nzchar(output_names[[i]])) {
         output_names[[i]] <- rlang::as_label(dot)
@@ -1598,7 +1608,7 @@ summarize_margin_union <- function(.data,
         length(special_keys), c(reserved_names, caller_names),
         prefix = "..marginplyr_read_key_"
       ), special_keys)
-      rewritten <- rewrite_dtplyr_key_dots(dots, aliases)
+      rewritten <- rewrite_key_dots(dots, aliases)
       if (!identical(dots, rewritten)) {
         dots <- rewritten
         # data.table binds a `by` column to one value within j. Keep an
@@ -1619,6 +1629,12 @@ summarize_margin_union <- function(.data,
     )
     if (length(special_keys) > 0L) {
       .data <- dplyr::select(.data, -dplyr::all_of(special_keys))
+    }
+    if (identical(backend$kind, "arrow")) {
+      # Arrow keeps only the columns `all.vars()` finds in a summary, so a key
+      # read as `.data[["k"]]` is pruned and reads as missing. Read through the
+      # grouped copy, it reaches what the bare `k` reaches (#1969).
+      dots <- rewrite_key_dots(dots, key_names, index_only = TRUE)
     }
   }
 
