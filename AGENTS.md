@@ -122,8 +122,8 @@ broken vignette rather than a stale library.
 disposable copy; semantic audit decides every result. It sees `pkg::fun()` but
 not runtime optionality, so no package is promoted to Imports merely because
 the scanner saw it — `arrow::schema()` in `R/backend-metadata.R` is conditional.
-`attachment` 1.1.0 retains ordinary vignette `knitr` usage; the scanner's other
-limits are evidenced in `investigation/attachment-unused-suggests.md`. No
+`investigation/attachment-unused-suggests.md` measured the scanner retaining
+ordinary vignette `knitr` usage, and evidences its other limits. No
 `pkg_ignore` or `extra.suggests` configuration fixes a scanner false result,
 and its removals are no better evidence than its additions.
 
