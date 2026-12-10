@@ -227,8 +227,8 @@ names, each set's native summary combined natively, is refused:
 `across(geometry, st_union)` into every set was rejected for the reason #1891 gave, an output the caller did not write.
 
 When a keyed set is among the sets combined, a key-less set whose geometry
-`injected_sf_geometry()`'s header counts as the one sf's method injects takes
-the input's precision before they are combined, so the result carries it as
+`injected_sf_geometry()` counts as the one sf's method injects takes the
+input's precision before they are combined, so the result carries it as
 every keyed plan's does. Every other key-less set keeps the precision native
 gives it, including the mismatch native refuses when sets disagree.
 
