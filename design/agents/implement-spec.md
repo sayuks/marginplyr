@@ -118,9 +118,9 @@ findings.
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
 `t3_thread_read` reports for its child thread, one
-`git worktree remove <path>` per call. A reviewer keeps its scratch files
-outside its worktree, git refuses a dirty one, which then stays, and every
-round dispatches new reviewers, so nothing reads a removed one again. The run
+`git worktree remove <path>` per call. Git refuses a dirty one, which then
+stays, and every round dispatches new reviewers, so nothing reads a removed one
+again. The run
 behind #2004 to #2012 left 80 worktrees for its end.
 
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
