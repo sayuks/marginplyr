@@ -574,3 +574,26 @@ test_that("an sf summary's .by selection reads the input's column order", {
   expect_identical(names(by_range), c("g", "geometry", "h", "n"))
   expect_identical(by_range$n, c(1L, 1L, 1L))
 })
+
+test_that("a single-set sf summary puts geometry summaries where .by does", {
+  skip_if_suggest_absent("sf")
+  input <- geometry_inside_sf()
+  for (by in list(NULL, "h")) {
+    # On a data-frame backing native `summarise(.by = )` puts every `sfc`
+    # column last; nothing the caller wrote removes groups.
+    native <- dplyr::summarise(
+      input, a = sf::st_union(geometry), n = sum(v),
+      c = sf::st_centroid(sf::st_union(geometry)),
+      .by = dplyr::all_of(c(by, "g"))
+    )
+    result <- summarize_with_margins(
+      input, a = sf::st_union(geometry), n = sum(v),
+      c = sf::st_centroid(sf::st_union(geometry)),
+      .by = dplyr::all_of(by), .grouping = grouping_sets(g)
+    )
+    expect_identical(names(result), c(by, "g", "n", "a", "c"))
+    expect_identical(
+      setdiff(names(result), c(by, "g")), setdiff(names(native), c(by, "g"))
+    )
+  }
+})
