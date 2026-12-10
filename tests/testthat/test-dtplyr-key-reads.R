@@ -99,7 +99,9 @@ test_that("dtplyr refuses a held key across() forwards through `...`", {
     rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g),
     rlang::exprs(across(v, list(p = "paste0"), g), .by = g),
     rlang::exprs(across(v, !!paste0, g), .by = g),
-    rlang::exprs(across(v, list(p = !!paste0), g), .by = g)
+    rlang::exprs(across(v, list(p = !!paste0), g), .by = g),
+    rlang::exprs(across(v, function(x, k) paste0(k, x), g), .by = g),
+    rlang::exprs(across(v, base::paste0, g), .by = g)
   )
   for (call in calls) {
     query <- rlang::inject(

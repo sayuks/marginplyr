@@ -100,9 +100,9 @@ for (input in names(dt_inputs)) {
     }
   }
 }
-# Every `.fns` form dtplyr's `across()` tells apart, alone, in `list()` and in
-# `c()`, given a held key or a constant through `...`, for an expanding and a
-# reducing function.
+# Every `.fns` form dtplyr's `across()` tells apart, and a parenthesized name,
+# alone, in `list()` and in `c()`, given a held key or a constant through `...`,
+# for an expanding and a reducing function.
 fns_forms <- function(fn) {
   name <- rlang::sym(fn)
   list(
@@ -111,7 +111,8 @@ fns_forms <- function(fn) {
     lambda = rlang::expr(~ (!!name)(.x, ..1)),
     literal = rlang::expr(function(x, y) (!!name)(x, y)),
     namespaced = rlang::call2("::", quote(base), name),
-    object = get(fn, envir = baseenv())
+    object = get(fn, envir = baseenv()),
+    parenthesized = rlang::call2("(", name)
   )
 }
 for (fn in c("paste0", "max")) {

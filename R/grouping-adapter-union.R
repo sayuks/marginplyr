@@ -1133,11 +1133,11 @@ add_grouping_set_id <- function(result,
   )
 }
 
-# Redirect the reads of the columns `keys` names that name the column without
-# running caller code, a name or a data pronoun, to the copies it maps them to.
-# dtplyr redirects them all, before calls such as dplyr::n() become engine
-# reads; with `index_only`, Arrow redirects only a pronoun naming the column by
-# an index or a string, which its column pruning cannot see.
+# Redirect reads of the columns `keys` names to the copies it maps them to,
+# such as `g`, `.data$g` or `.data[[nm]]`. On dtplyr this runs before calls
+# such as dplyr::n() become engine reads. With `index_only`, as on Arrow, a
+# bare name and `.data$g`, which Arrow's column pruning sees, stay as written,
+# and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
                              index_only = FALSE) {
   if (!index_only && is_name_part(expr) &&
@@ -1367,16 +1367,19 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   present <- !vapply(entries, rlang::is_missing, logical(1))
   # A key forwarded through `...` is read inside the function, which only a
   # lambda body can be checked around, so each function becomes the lambda
-  # `inline_dtplyr_forwarded_fn()` writes. dtplyr refuses `...` beside a `~`
-  # lambda, and an entry other than a name, a call or a string in `list()`, so
-  # then nothing is inlined and that refusal stands.
+  # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
+  # present entry is a name, a function, a `function` literal, a string inside
+  # `list()` or a `::` reference outside it, and outside `list()` the entry is
+  # read through its parentheses.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
     any(vapply(forwarded, function(arg) {
       !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
     }, logical(1))) &&
     all(vapply(entries[present], function(fn) {
-      fn <- unparenthesized_value(fn)
+      if (!is_list) {
+        fn <- unparenthesized_value(fn)
+      }
       rlang::is_symbol(fn) || is.function(fn) ||
         rlang::is_call(fn, "function") ||
         (is_list && rlang::is_string(fn)) ||
@@ -1386,8 +1389,9 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   wrap_lambda <- function(fn) {
     lambda <- unparenthesized_value(fn)
     if (inline) {
-      # dtplyr names a call whose head is a function object by looking for an
-      # attached dplyr, and errors without one; a parenthesized head it skips.
+      # A function-object head dtplyr does not find among its GForce functions
+      # in base, as `paste0`, errors when dplyr is not attached; one it finds,
+      # as `max`, does not. dtplyr does not look up a parenthesized head.
       if (is.function(lambda)) {
         lambda <- rlang::call2("(", lambda)
       }
