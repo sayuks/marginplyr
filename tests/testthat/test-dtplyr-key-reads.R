@@ -124,7 +124,9 @@ test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
     rlang::exprs(across(v, "max", g), .by = g),
     rlang::exprs(across(v, c(p = paste0), g), .by = g),
     rlang::exprs(across(v, c(p = max), g), .by = g),
-    rlang::exprs(across(v, list(p = base::max), g), .by = g)
+    rlang::exprs(across(v, list(p = base::max), g), .by = g),
+    rlang::exprs(across(v, list(p = (max)), g), .by = g),
+    rlang::exprs(across(v, list(p = (paste0)), g), .by = g)
   )) {
     expect_error(
       dplyr::collect(rlang::inject(
@@ -137,6 +139,33 @@ test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
     dtplyr::lazy_dt(data), across(v, list(m = "max"), g), .by = g
   ))
   expect_identical(nrow(observed), 2L)
+})
+
+test_that("dtplyr's own error stands for a parenthesized `~` lambda", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  caught <- function(summarize, dot) {
+    tryCatch(
+      dplyr::collect(rlang::inject(
+        summarize(dtplyr::lazy_dt(data), !!dot, .by = g)
+      )),
+      error = identity
+    )
+  }
+  for (dot in rlang::exprs(
+    across(v, (~ paste0(first(g), sum(.x)))),
+    across(v, list(p = (~ max(g)))),
+    across(v, list(p = (~ paste0(g, .x))))
+  )) {
+    native <- caught(dplyr::summarise, dot)
+    observed <- caught(summarize_with_margins, dot)
+    expect_s3_class(native, "error")
+    expect_identical(class(observed), class(native), info = deparse(dot))
+    expect_identical(
+      conditionMessage(observed), conditionMessage(native),
+      info = deparse(dot)
+    )
+  }
 })
 
 test_that("dtplyr keeps a key read that is one value per group", {

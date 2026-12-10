@@ -67,6 +67,16 @@ dt_summaries <- list(
   ),
   across_dots_string = rlang::exprs(across(v, "max", g)),
   across_dots_literal = rlang::exprs(across(v, 1L, g)),
+  across_paren_reduced = rlang::exprs(
+    across(v, (~ paste0(first(g), sum(.x))))
+  ),
+  across_paren_entry_max = rlang::exprs(across(v, list(p = (~ max(g))))),
+  across_paren_entry_read = rlang::exprs(
+    across(v, list(p = (~ paste0(g, .x))))
+  ),
+  across_paren_list_read = rlang::exprs(
+    across(v, (list(p = ~ paste0(g, .x))))
+  ),
   get = rlang::exprs(s = sum(v), x = paste0(get("g"), "!")),
   eval_name = rlang::exprs(s = sum(v), x = paste0(eval(as.name("g")), "!")),
   sd = rlang::exprs(s = sum(v), x = paste0(.SD$g, "!")),

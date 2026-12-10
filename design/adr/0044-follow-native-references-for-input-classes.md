@@ -337,7 +337,7 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   top-level `across()` it is asked of each `~` lambda body and of a function
   given the key through `...`, such as `across(v, paste0, g)`, that
   `wrap_dtplyr_across_key_reads()` inlines into a lambda. A reducing read
-  such as `first(g)` returns.
+  such as `max(g)` returns.
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, reads through the grouped copy, so it gets
   what the bare `k` gets on the same input: the Package refusal on a Table, a

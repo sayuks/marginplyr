@@ -1369,8 +1369,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # lambda body can be checked around, so each function becomes the lambda
   # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
   # present entry is a name, a function, a `function` literal, a string inside
-  # `list()` or a `::` reference outside it, and outside `list()` the entry is
-  # read through its parentheses.
+  # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
+  # entry is read through its parentheses.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
     any(vapply(forwarded, function(arg) {
@@ -1385,9 +1385,15 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         (is_list && rlang::is_string(fn)) ||
         (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
+  # dtplyr does not read a `.fns` or a `list()` entry through its parentheses,
+  # so a parenthesized `~` lambda errors there; one not inlined stays as
+  # written.
+  if (!inline && is_parenthesized(parsed$fns)) {
+    return(expr)
+  }
   # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_lambda <- function(fn) {
-    lambda <- unparenthesized_value(fn)
+    lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
       # A function-object head dtplyr does not find among its GForce functions
       # in base, as `paste0`, errors when dplyr is not attached; one it finds,
