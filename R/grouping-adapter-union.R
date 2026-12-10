@@ -360,9 +360,6 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
 # recorded nor statically known, counts as possibly carrying the name.
 # `source_data` is an sf input.
 injected_sf_geometry <- function(result, source_data, dots, type_states) {
-  if (!inherits(result, "sf")) {
-    return(FALSE)
-  }
   geometry <- attr(source_data, "sf_column")
   geometries <- names(result)[vapply(result, inherits, logical(1), "sfc")]
   if (!identical(geometries, geometry)) {

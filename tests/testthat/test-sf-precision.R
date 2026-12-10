@@ -220,6 +220,24 @@ test_that("an unnamed across() with outputs not statically known is refused", {
   }
 })
 
+test_that("an unnamed NULL summary is refused as native combination is", {
+  skip_if_suggest_absent("sf")
+  for (tibble_backed in c(FALSE, TRUE)) {
+    input <- sf_precision_source(tibble_backed)
+    expect_error(
+      summarize_with_margins(input, NULL, .grouping = rollup(g)),
+      "Precision mismatch"
+    )
+    expect_error(
+      dplyr::bind_rows(
+        dplyr::summarise(dplyr::group_by(input, g), NULL, .groups = "drop"),
+        dplyr::summarise(input, NULL)
+      ),
+      "Precision mismatch"
+    )
+  }
+})
+
 test_that("keyed-only sf plans keep the input's precision", {
   skip_if_suggest_absent("sf")
   for (tibble_backed in c(FALSE, TRUE)) {
