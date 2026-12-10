@@ -14,7 +14,10 @@ value_name <- "v"
 
 sorted <- function(x) {
   x <- as.data.frame(collect(x))
-  x[do.call(order, unname(as.list(x))), , drop = FALSE]
+  # Arrow returns groups in no fixed order, so the row names are dropped too.
+  x <- x[do.call(order, unname(as.list(x))), , drop = FALSE]
+  rownames(x) <- NULL
+  x
 }
 
 probes <- list()
