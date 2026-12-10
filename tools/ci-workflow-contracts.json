@@ -693,7 +693,19 @@
   ".github/workflows/mssql-portable.yaml": {
     "name": "SQL Server portable summaries",
     "on": {
-      "pull_request": null,
+      "pull_request": {
+        "paths-ignore": [
+          "investigation/**",
+          "design/**",
+          "tools/hunt/**",
+          ".claude/**",
+          ".codex/**",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "CONTEXT.md",
+          "CODE_OF_CONDUCT.md"
+        ]
+      },
       "push": {
         "branches": [
           "main"
@@ -772,7 +784,19 @@
   ".github/workflows/postgres-transactions.yaml": {
     "name": "PostgreSQL share transactions",
     "on": {
-      "pull_request": null,
+      "pull_request": {
+        "paths-ignore": [
+          "investigation/**",
+          "design/**",
+          "tools/hunt/**",
+          ".claude/**",
+          ".codex/**",
+          "AGENTS.md",
+          "CLAUDE.md",
+          "CONTEXT.md",
+          "CODE_OF_CONDUCT.md"
+        ]
+      },
       "push": {
         "branches": [
           "main"
