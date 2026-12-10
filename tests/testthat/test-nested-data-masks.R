@@ -1468,8 +1468,11 @@ test_that("expand() and complete() refuse c_across() (#1987)", {
     quote(sum(tidyr::expand(
       dplyr::group_by(nested_g, aa), k = length(dplyr::c_across(everything()))
     )$k)),
-    # An ungrouped input is refused as well: the helper reads whichever mask
-    # is active, and which one that is depends on the input's class.
+    quote(paste(tidyr::expand(
+      dplyr::group_by(nested_g, aa),
+      k = paste(c_across(everything()), collapse = "+")
+    )$k, collapse = "|")),
+    # An ungrouped input is refused as well.
     quote(sum(tidyr::expand(
       nested_g, k = sum(c_across(where(is.numeric)))
     )$k)),
