@@ -61,8 +61,11 @@ holds each lane's model and the agent count planned for each phase.
 
 Write the finder brief from `tools/hunt/brief-finder.md` and one lane brief
 each, then run the finders as one workflow from
-`tools/hunt/finders.workflow.js`. Convert the journal into one file per
-candidate:
+`tools/hunt/finders.workflow.js`. Before the call, save its `args`,
+`{ scratch, lanes: [{ id, name, model, effort }] }`, as
+`<scratch>/args/<nn>-find.json`, `<nn>` a two-digit number in call order across
+the hunt's `Workflow` calls. Convert the journal into one file per candidate
+and one `coverage.md` per lane:
 
 ```sh
 Rscript tools/hunt/journal-results.R <scratch> <journal.jsonl>
@@ -92,8 +95,11 @@ lookup, and belongs to one cause group.
 
 One refuter per cause group, in a fresh context, on a model other than the
 finder's, from `tools/hunt/brief-refuter.md` and
-`tools/hunt/verify.workflow.js`. The refuter argues that the candidate is not a
-defect and judges the lookup's hits.
+`tools/hunt/verify.workflow.js`. Before the call, save its `args`,
+`{ scratch, groups: [{ id, refuter, members }] }`, as
+`<scratch>/args/<nn>-verify.json`, `members` being the ids of the group's
+candidates with the group's own id among them. The refuter argues that the
+candidate is not a defect and judges the lookup's hits.
 
 A refuter that fails is retried once on the same model. A second failure is
 left failed: read why before choosing another model, and when the cause is a
@@ -133,14 +139,15 @@ on a remedy has its `replayed` section.
 ### 8. Second round
 
 Search again only next to confirmed findings, with at most four finders, and
-only for families that have no sweep. Steps 5 to 7 apply unchanged.
+only for families that have no sweep. Steps 4 to 7 apply unchanged, each
+`Workflow` call's `args` saved as in steps 4 and 6.
 
 ### 9. Record
 
 Write the dated note and its script directory under `investigation/`, following
 `investigation/README.md`; every script exits 0 from the repository root. Read
-each count, model name and lookup result the note states from `plan.md`, a
-journal or a candidate's `## known` section as you write it.
+each count, model name and lookup result the note states from
+`Rscript tools/hunt/hunt-records.R <scratch>` as you write it.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
 Review-ready with the scope [Local checks](local-checks.md) selects, push, and
 open the pull request under [PR preparation](pr.md).

@@ -746,3 +746,24 @@ test_that("SQLite text-labelled Margin order types an empty fixed key", {
     }
   }
 })
+
+test_that("a type anchor renders what one transmute() of its columns does", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  input <- dplyr::copy_to(
+    con, data.frame(g = "a", h = "b", v = 1L), "anchor_source"
+  )
+  branch <- dplyr::transmute(input, label = "all", h, g, extra = NA, v)
+  anchor <- sql_margin_type_anchor(
+    input, branch, source_columns = c("g", "h", "v"),
+    declared_types = c(label = "character"), source_displays = "h"
+  )
+  spelled <- dplyr::transmute(
+    dplyr::filter(input, FALSE),
+    label = dbplyr::sql("CAST(NULL AS TEXT)"),
+    h = as.character(!!dbplyr::ident("h")), g, extra = NA, v
+  )
+  expect_identical(dbplyr::sql_render(anchor), dbplyr::sql_render(spelled))
+  expect_identical(colnames(anchor), colnames(spelled))
+})
