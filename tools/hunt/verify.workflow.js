@@ -1,8 +1,11 @@
 // Refutation of a bug hunt's candidates (design/agents/bug-hunt.md, step 6).
 //
 // Workflow({ scriptPath, args: { scratch, groups } }), where `scratch` holds
-// brief-refuter.md and cands/<id>.md, and each group is { id, refuter }: one
-// cause group, named by its first candidate, and the model that refutes it.
+// brief-refuter.md and cands/<id>.md, and each group is
+// { id, refuter, members }: one cause group, named by its first candidate, the
+// model that refutes it, and the ids of its candidates. Only `hunt-records.R`
+// reads `members`, to say which group holds a candidate; this script reads `id`
+// and `refuter`.
 // A refuter that returns nothing is tried once more on the same model and
 // then reported as failed. It is never moved to another model here: a usage
 // limit fails the same way as any other error, and the coordinator reads
