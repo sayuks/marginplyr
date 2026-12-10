@@ -1228,12 +1228,13 @@ is_rewritten_frame_argument <- function(original, resolved) {
 
 # The head evaluating the `data.frame()` call it is given in place of that
 # call, with each argument `labels` holds a label for respelled as that label's
-# symbol, every other unnamed one but `...` as the symbol of the first line of
-# its spelling, and every named one as a fresh symbol. The call holds one
-# argument per element of `labels`. Each symbol is bound, in a child of the
-# environment the call is evaluated from, to a promise of the argument there,
-# and a symbol two arguments share is bound again to the next one's promise
-# when the previous one is forced, which data.frame() does in argument order.
+# symbol, every other supplied unnamed one but `...` as the symbol of the first
+# line of its spelling, and every supplied named one as a fresh symbol. The
+# call holds one argument per element of `labels`. Each symbol is bound, in a
+# child of the environment the call is evaluated from, to a promise of the
+# argument there, and a symbol two arguments share is bound again to the next
+# one's promise when the previous one is forced, which data.frame() does in
+# argument order.
 # data.frame() itself then evaluates, converts and names every argument, and it
 # names an unnamed one-column argument by deparsing what it receives, which for
 # a symbol is its name. A symbol's name is at most 10000 bytes, and where an

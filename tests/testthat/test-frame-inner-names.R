@@ -72,6 +72,17 @@ test_that("a rewritten unnamed data.frame() argument is named as dplyr does", {
       data, data.frame(sum(dplyr::c_across(c(v, w))), check.names = FALSE)
     )
     expect_identical(names$margins, names$native)
+    names <- frame_inner_names(
+      data, data.frame(sum(dplyr::c_across(v)) + sum(dplyr::c_across(w)) *
+                         1000 + max(w) - min(w))
+    )
+    expect_identical(names$margins, names$native)
+    names <- frame_inner_names(
+      data, data.frame(sum(dplyr::c_across(v)), mean(w) + median(w) + max(w) -
+                         min(w) + sd(w) * 1000 + var(w) + sum(w) * 2 +
+                         prod(w) - length(w))
+    )
+    expect_identical(names$margins, names$native)
   }
 })
 
