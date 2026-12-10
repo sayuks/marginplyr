@@ -241,3 +241,138 @@ for (input in names(arrow_inputs)) {
     }
   }
 }
+
+# Spliced indexes ---------------------------------------------------------
+
+# A summary spliced with `!!` where summarize_with_margins() captures it, so a
+# pronoun index reaches the package unresolved; alist() keeps it unresolved
+# too, where rlang::exprs() would resolve it. Each run binds `index_of()`,
+# and the lazy names in a fresh environment.
+probe_env <- environment()
+spliced_dots <- function(dots) {
+  lapply(dots, function(e) {
+    rlang::call2("!", rlang::call2("!", rlang::call2("quote", e)))
+  })
+}
+spliced_env <- function() {
+  env <- new.env(parent = probe_env)
+  env$index_of <- function(x) x
+  delayedAssign("lazy_value", "v", assign.env = env)
+  delayedAssign("lazy_key", "g", assign.env = env)
+  delayedAssign("lazy_k", "k", assign.env = env)
+  env
+}
+spliced_probe <- function(input, dots, args, wrapper = NULL,
+                          caller_data = NULL) {
+  # Forced now, while the loops that call this still hold their values.
+  force(input)
+  force(dots)
+  force(args)
+  force(wrapper)
+  force(caller_data)
+  function() {
+    env <- spliced_env()
+    call <- rlang::call2(
+      quote(marginplyr::summarize_with_margins),
+      input, !!!spliced_dots(dots), !!!args
+    )
+    if (is.null(wrapper)) {
+      return(sorted(eval(call, env)))
+    }
+    # A name bound as a wrapper's argument, an unforced promise until read,
+    # and a `.data` the caller binds in the frame the summary is captured in.
+    body <- if (is.null(caller_data)) {
+      call
+    } else {
+      rlang::call2("{", rlang::call2("<-", quote(.data), caller_data), call)
+    }
+    run <- rlang::new_function(rlang::pairlist2(nm = ), body, env)
+    sorted(run(wrapper))
+  }
+}
+# Built in the frame the summary is captured in, where dtplyr finds a `.data`
+# the caller binds.
+dt_plain <- quote(dtplyr::lazy_dt(d))
+dt_spliced <- list(
+  value = alist(x = paste0(.data[[value_name]], "!")),
+  value_max = alist(t = max(.data[[value_name]])),
+  value_median = alist(m = median(i), t = max(.data[[value_name]])),
+  call = alist(x = paste0(.data[[index_of(value_name)]], "!")),
+  call_median = alist(
+    m = median(i), t = max(.data[[index_of(value_name)]])
+  ),
+  element = alist(x = paste0(.data[[value_name[[1L]]]], "!")),
+  element_median = alist(
+    m = median(i), t = max(.data[[value_name[[1L]]]])
+  ),
+  lazy = alist(x = paste0(.data[[lazy_value]], "!")),
+  lazy_median = alist(m = median(i), t = max(.data[[lazy_value]])),
+  key = alist(x = paste0(.data[[key_name]], "!")),
+  key_element = alist(x = paste0(.data[[key_name[[1L]]]], "!")),
+  lazy_key = alist(x = paste0(.data[[lazy_key]], "!"))
+)
+for (grouping in c("by", "by_rollup")) {
+  for (summary in names(dt_spliced)) {
+    probes[[paste("dtplyr:plain", grouping, "spliced", summary, sep = ":")]] <-
+      spliced_probe(
+        dt_plain, dt_spliced[[summary]], dt_groupings[[grouping]]
+      )
+  }
+  for (summary in c("paste", "median")) {
+    dots <- switch(summary,
+      paste = alist(x = paste0(.data[[nm]], "!")),
+      median = alist(m = median(i), t = max(.data[[nm]]))
+    )
+    for (wrapper in c(key_name, value_name)) {
+      probes[[paste(
+        "dtplyr:plain", grouping, "spliced",
+        paste("wrapper", wrapper, summary, sep = "_"), sep = ":"
+      )]] <- spliced_probe(
+        dt_plain, dots, dt_groupings[[grouping]], wrapper = wrapper
+      )
+    }
+  }
+  # A `.data` the caller binds, which native dtplyr reads these spellings from.
+  for (wrapper in c(key_name, value_name)) {
+    for (read in c("paren", "exact_first")) {
+      dots <- switch(read,
+        paren = alist(x = (.data)[[nm]]),
+        exact_first = alist(x = .data[[exact = TRUE, nm]])
+      )
+      probes[[paste(
+        "dtplyr:plain", grouping, "caller_data",
+        paste(read, wrapper, sep = "_"), sep = ":"
+      )]] <- spliced_probe(
+        dt_plain, dots, dt_groupings[[grouping]], wrapper = wrapper,
+        caller_data = list(g = c("G1", "G2", "G3"), v = c("V1", "V2", "V3"))
+      )
+    }
+  }
+}
+arrow_spliced <- list(
+  index_var = alist(s = sum(v), x = .data[[nm]] - 1L),
+  paren_var = alist(s = sum(v), x = (.data)[[nm]] - 1L),
+  exact_first_var = alist(
+    s = sum(v), x = .data[[exact = TRUE, nm]] - 1L
+  ),
+  call_var = alist(s = sum(v), x = (.data)[[index_of(nm)]] - 1L),
+  lazy_var = alist(s = sum(v), x = .data[[lazy_k]] - 1L),
+  inside_var = alist(s = sum(v), x = max(.data[[nm]])),
+  inside_paren = alist(s = sum(v), x = max((.data)[[nm]])),
+  inside_exact_first = alist(
+    s = sum(v), x = max(.data[[exact = TRUE, nm]])
+  ),
+  inside_call = alist(s = sum(v), x = max((.data)[[index_of(nm)]])),
+  other_var = alist(s = sum(v), x = .data[[other]])
+)
+for (input in names(arrow_inputs)) {
+  for (grouping in names(arrow_groupings)) {
+    for (summary in names(arrow_spliced)) {
+      name <- paste("arrow", input, grouping, "spliced", summary, sep = ":")
+      probes[[name]] <- spliced_probe(
+        rlang::call2(arrow_inputs[[input]]), arrow_spliced[[summary]],
+        arrow_groupings[[grouping]]
+      )
+    }
+  }
+}

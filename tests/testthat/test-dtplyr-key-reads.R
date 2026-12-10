@@ -243,29 +243,37 @@ test_that("dtplyr checks no summary that reads no held key", {
   expect_identical(nrow(read), 3L)
   # An index spliced with `!!` reaches the check unresolved; one written in the
   # call, or spliced by rlang::inject(), is resolved first. Here it names no
-  # held key.
-  spliced <- quote(paste0(.data[[value_name]], "!"))
-  read <- dplyr::collect(summarize_with_margins(
-    dtplyr::lazy_dt(data), x = !!spliced, .by = g
-  ))
-  expect_identical(nrow(read), 3L)
-  spliced <- quote(max(.data[[value_name]]))
-  read <- dplyr::collect(summarize_with_margins(
-    dtplyr::lazy_dt(data), t = !!spliced, .by = g
-  ))
-  expect_identical(nrow(read), 2L)
-  read <- dplyr::collect(summarize_with_margins(
-    dtplyr::lazy_dt(data), m = median(i), t = !!spliced, .by = g
-  ))
-  expect_identical(nrow(read), 2L)
-  # One naming a held key, or one static_pronoun_index() cannot read, counts as
-  # a key read. Each query is built outside expect_error(), which splices `!!`
-  # itself and so resolves the index.
+  # held key, by name, through a call or through a promise, and each summary
+  # returns what native summarise() returns.
+  index_of <- function(x) x
+  delayedAssign("lazy_value", "v")
+  matches_native <- function(dots, nm = value_name) {
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    expected <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected), info = deparse(dots)
+    )
+  }
+  for (read in list(
+    quote(.data[[value_name]]), quote(.data[[index_of(value_name)]]),
+    quote(.data[[value_name[[1L]]]]), quote(.data[[lazy_value]]),
+    quote(.data[[nm]])
+  )) {
+    matches_native(rlang::exprs(x = paste0(!!read, "!")))
+    matches_native(rlang::exprs(t = max(!!read)))
+    matches_native(rlang::exprs(m = median(i), t = max(!!read)))
+  }
+  # One naming a held key counts as a key read, through a promise too. Each
+  # query is built outside expect_error(), which splices `!!` itself and so
+  # resolves the index.
   key_name <- "g"
   delayedAssign("lazy_key", "g")
   for (spliced in list(
     quote(paste0(.data[[key_name]], "!")),
-    quote(paste0(.data[[key_name[[1L]]]], "!")),
     quote(paste0(.data[[lazy_key]], "!"))
   )) {
     query <- summarize_with_margins(
@@ -276,6 +284,12 @@ test_that("dtplyr checks no summary that reads no held key", {
       class = "marginplyr_key_read_cardinality_error", info = deparse(spliced)
     )
   }
+  # A key named through a call is not checked.
+  spliced <- quote(paste0(.data[[key_name[[1L]]]], "!"))
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = !!spliced, .by = g
+  ))
+  expect_identical(nrow(read), 3L)
   # An integer median() over groups of odd and even size stays in GForce
   # beside no key read (#1920).
   median <- dplyr::collect(summarize_with_margins(
@@ -358,7 +372,6 @@ test_that("dtplyr reads a caller's `.data` as native dtplyr does", {
     for (read in list(
       quote((.data)[[nm]]), quote(.data[[exact = TRUE, nm]])
     )) {
-      # Spliced with `!!`, since rlang::inject() would resolve the index.
       expected <- dplyr::collect(
         dplyr::summarise(dtplyr::lazy_dt(data), x = !!read, .by = g)
       )

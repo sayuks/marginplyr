@@ -1182,7 +1182,12 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
       if (rlang::is_call(expr, "[[") && !rlang::is_string(expr[[3L]])) {
         # dtplyr evaluates the index in its quosure environment. Map the
         # resulting name there, leaving that evaluation to dtplyr.
-        expr[[3L]] <- rlang::call2(summary_key_alias_head(), expr[[3L]], keys)
+        # Arrow's summarise() keeps only the columns all.vars() finds, so there
+        # the copies are named as arguments too.
+        expr[[3L]] <- rlang::call2(
+          summary_key_alias_head(), expr[[3L]], keys,
+          !!!if (index_only) rlang::syms(unname(keys))
+        )
         return(expr)
       }
       if (index_only && rlang::is_call(expr, "$") &&
@@ -1249,7 +1254,7 @@ is_key_read_pronoun <- function(x, index_only) {
 
 # Resolve the one name supplied by a data pronoun, retaining unmatched names
 # and invalid indexes for the backend's usual lookup and diagnostic.
-summary_key_alias <- function(name, keys) {
+summary_key_alias <- function(name, keys, ...) {
   if (rlang::is_string(name) && name %in% names(keys)) keys[[name]] else name
 }
 
@@ -1280,25 +1285,22 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
 }
 
 # The value a name index of a data pronoun is bound to, or `NULL` where `index`
-# is not a name, has no binding, or is bound actively or to an unforced promise,
-# which reading would run.
+# is not a name, has no binding, or is bound actively. A promise is forced.
 static_pronoun_index <- function(index, env) {
   if (!is_name_part(index)) {
     return(NULL)
   }
   name <- rlang::as_string(index)
   binding <- selection_binding_env(env, name)
-  if (identical(binding, emptyenv()) || selection_binding_deferred(
-    env, name, allow_namespace_promises = FALSE
-  )) {
+  if (identical(binding, emptyenv()) ||
+        rlang::env_binding_are_active(binding, name)[[1L]]) {
     return(NULL)
   }
   rlang::env_get(binding, name)
 }
 
 # Whether a dtplyr summary reads a column `keys` names, by the reads
-# `rewrite_key_read()` redirects. A data pronoun index counts as a read unless
-# `static_pronoun_index()` reads it as a string naming no key.
+# `rewrite_key_read()` redirects.
 reads_dtplyr_key <- function(expr, keys, env) {
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
@@ -1315,7 +1317,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
       name <- static_pronoun_index(part[[2L]], env)
-      return(!rlang::is_string(name) || name %in% keys)
+      return(rlang::is_string(name) && name %in% keys)
     }
     any(vapply(as.list(part), reads, logical(1)))
   }

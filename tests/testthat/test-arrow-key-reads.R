@@ -20,6 +20,17 @@ arrow_key_read_outcome <- function(input, ...) {
   )
 }
 
+# The outcome of `x = !!read` beside `s = sum(v)`. The read is spliced where
+# summarize_with_margins() captures it, which leaves a pronoun index unresolved
+# there, as rlang::inject() would not; the caller's frame is its environment.
+arrow_spliced_outcome <- function(input, read, grouping) {
+  call <- rlang::call2(
+    quote(arrow_key_read_outcome), quote(input), s = quote(sum(v)),
+    x = quote(!!read), !!!grouping
+  )
+  eval(call, list(input = input, read = read), parent.frame())
+}
+
 test_that("an Arrow pronoun index of a held key gets the bare key's outcome", {
   skip_if_suggest_absent("arrow")
   data <- arrow_key_read_data()
@@ -51,9 +62,7 @@ test_that("an Arrow pronoun index of a held key gets the bare key's outcome", {
       expect_type(bare, "character")
       for (read_name in names(reads)) {
         read <- reads[[read_name]]
-        observed <- rlang::inject(arrow_key_read_outcome(
-          inputs[[input_name]], s = sum(v), x = !!read, !!!grouping
-        ))
+        observed <- arrow_spliced_outcome(inputs[[input_name]], read, grouping)
         expect_identical(observed, bare, info = paste(input_name, read_name))
       }
     }
@@ -77,24 +86,18 @@ test_that("an Arrow pronoun index of a key inside an aggregate reads as bare", {
   for (input_name in names(inputs)) {
     for (grouping in list(
       list(.by = quote(k)),
-      list(.grouping = quote(rollup(k, g)), .margin_label = NULL)
+      list(.grouping = quote(rollup(k, g)), .margin_label = NULL),
+      list(.grouping = quote(cube(k, g)), .margin_label = NULL)
     )) {
       bare <- rlang::inject(arrow_key_read_outcome(
         inputs[[input_name]], s = sum(v), x = max(k), !!!grouping
       ))
       expect_s3_class(bare, "data.frame")
-      reads <- list(quote(max(.data[["k"]])), quote(max(.data[[name]])))
-      # Arrow evaluates neither spelling itself, so they get the bare key's
-      # outcome only where every set holds the key.
-      if (is.null(grouping$.grouping)) {
-        reads <- c(reads, list(
-          quote(max((.data)[[name]])), quote(max(.data[[exact = TRUE, name]]))
-        ))
-      }
-      for (read in reads) {
-        observed <- rlang::inject(arrow_key_read_outcome(
-          inputs[[input_name]], s = sum(v), x = !!read, !!!grouping
-        ))
+      for (read in list(
+        quote(max(.data[["k"]])), quote(max(.data[[name]])),
+        quote(max((.data)[[name]])), quote(max(.data[[exact = TRUE, name]]))
+      )) {
+        observed <- arrow_spliced_outcome(inputs[[input_name]], read, grouping)
         expect_identical(observed, bare, info = input_name)
       }
     }
