@@ -71,11 +71,10 @@ margin_column_source <- function(data) {
 }
 
 # Remove the groups of a frame the caller wrote no `ungroup()` for. sf's
-# `ungroup()` method rebuilds the frame through `st_as_sf()`, which moves a
-# data-frame-backed sf's active geometry last and resets its relations even
-# when there are no groups to remove, so an sf frame without groups is
-# returned as it is (ADR 0044, #1955). Every other frame takes `ungroup()`,
-# which `duckplyr-input.R` relies on for a duckplyr frame.
+# `ungroup()` method rebuilds the frame through `st_as_sf()`, which resets its
+# relations even when there are no groups to remove, so an sf frame without
+# groups is returned as it is (ADR 0044, #1955). Every other frame takes
+# `ungroup()`, which `duckplyr-input.R` relies on for a duckplyr frame.
 margin_ungroup <- function(data) {
   if (inherits(data, "sf") && length(dplyr::group_vars(data)) == 0L) {
     return(data)

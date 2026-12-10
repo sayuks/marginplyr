@@ -525,9 +525,8 @@ finalize_margin_operation <- function(operation, execution,
     result <- combine_margin_branches(list(anchor, result))
   }
   if (inherits(result, "sf") && margin_sorting(operation)) {
-    # sf's `arrange()` rebuilds through `st_as_sf()`, which moves a
-    # data-frame-backed sf's active geometry last and resets its relations
-    # (ADR 0044, #1955).
+    # sf's `arrange()` rebuilds through `st_as_sf()`, which resets its
+    # relations (ADR 0044, #1955).
     result <- margin_sf_column_step(result, function(frame) {
       order_margin_result(operation, frame, execution)
     })
