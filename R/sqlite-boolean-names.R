@@ -201,3 +201,78 @@ sqlite_boolean_query_state <- function(query, aliases) {
                              aliases = aliases)
   list(query = query, aliases = aliases)
 }
+
+sqlite_select_chain_names_word <- function(query, over_select = FALSE) {
+  while (inherits(query, "lazy_select_query")) {
+    counts <- if (over_select) {
+      inherits(query$x, "lazy_select_query")
+    } else {
+      !sqlite_bare_table(query$x)
+    }
+    if (counts && sqlite_select_names_word(query)) {
+      return(TRUE)
+    }
+    query <- query$x
+  }
+  FALSE
+}
+
+# Whether select layer `query` passes a Boolean-word input column through by
+# name. dbplyr 2.6.0 writes a contiguous run of all its input's columns,
+# unrenamed and in order, as the input's star instead (its unexported
+# `select_use_star()`), except in a summary.
+sqlite_select_names_word <- function(query) {
+  select <- query$select
+  reads <- vapply(select$expr, function(expr) {
+    is.symbol(expr) && sqlite_boolean_word(as.character(expr))
+  }, NA)
+  input_vars <- dbplyr::op_vars(query$x)
+  if (any(reads) && length(input_vars) > 0L &&
+        !identical(query$select_operation, "summarise")) {
+    at <- match(input_vars[[1L]], select$name) + seq_along(input_vars) - 1L
+    if (!anyNA(at) && max(at) <= nrow(select) &&
+          identical(select$name[at], input_vars) &&
+          identical(select$expr[at], lapply(input_vars, as.name))) {
+      reads[at] <- FALSE
+    }
+  }
+  any(reads)
+}
+
+# Bind the source under `data`'s select layers by position where it sits, so
+# the layers read its Boolean-word columns under private names (#1958). The
+# caller holds a live SQLite input whose select layers name such a column, and
+# supplies `aliases` for its Boolean-word outputs, which leave under them.
+sqlite_boolean_source_in_place <- function(data, aliases, backend) {
+  layers <- list()
+  query <- data$lazy_query
+  while (inherits(query, "lazy_select_query")) {
+    layers <- c(layers, list(query))
+    query <- query$x
+  }
+  # A word the layers rename or drop still needs a private name below them.
+  used <- unique(c(unlist(lapply(layers, dbplyr::op_vars)),
+                   dbplyr::op_vars(query), aliases))
+  hidden <- setdiff(sqlite_boolean_columns(dbplyr::op_vars(query)),
+                    names(aliases))
+  aliases <- c(aliases, stats::setNames(new_margin_internal_names(
+    length(hidden), used, prefix = "..marginplyr_input_", backend = backend
+  ), hidden))
+  bound <- aliases[intersect(names(aliases), dbplyr::op_vars(query))]
+  source <- data
+  source$lazy_query <- query
+  source <- dplyr::rename(sqlite_boolean_input_relation(source, bound),
+                          dplyr::all_of(bound))
+  query <- source$lazy_query
+  for (layer in rev(layers)) {
+    layer$x <- query
+    query <- layer
+  }
+  data$lazy_query <- query
+  sqlite_boolean_query(data, NULL, aliases, public = FALSE)
+}
+
+# Whether lazy query `query` is a bare named table rather than a subquery.
+sqlite_bare_table <- function(query) {
+  inherits(query, "lazy_base_remote_query") && !inherits(query$x, "sql")
+}
