@@ -998,7 +998,8 @@ summarize_margin_branch <- function(.data,
   # names, so a geometry key is recognised by its class, not its name. A set
   # with no key stays on `.by`, which gives it its one row. Grouping turns
   # a data-frame-backed sf into a tibble-backed one, so that class is dropped
-  # again to match what `.by` returns.
+  # again and the `sfc` columns put last, which is what `.by` returns on that
+  # backing.
   run_summary <- function(summary_input) {
     summary_by <- rlang::expr(dplyr::all_of(!!.by))
     groups <- NULL
@@ -1051,6 +1052,10 @@ summarize_margin_branch <- function(.data,
     }
     if (sf_set && !tibble_input) {
       class(result) <- setdiff(class(result), c("tbl_df", "tbl"))
+      result <- margin_sf_column_step(result, function(frame) {
+        geometries <- vapply(frame, inherits, logical(1), "sfc")
+        frame[c(which(!geometries), which(geometries))]
+      })
     }
     result
   }

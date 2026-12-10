@@ -695,12 +695,12 @@ package's call and take its arguments out of the dependency walk. This ground
 governs only a verb that does not do so whatever its input. A nested
 tidyr verb whose column shares an earlier summary's name is refused as a
 dependency instead, which renaming answers; for `expand()` and `complete()`
-the refusal also covers `across()`, `if_any()` and `if_all()` in an argument
-of theirs other than the input. Those two are left unregistered on a ground of
+the refusal also covers `across()`, `if_any()`, `if_all()` and `c_across()` in
+an argument of theirs other than the input. Those two are left unregistered on a ground of
 their own too: `dplyr::reframe()` evaluates their dots on a grouped input, and
 rlang's `eval_tidy()` under the enclosing mask otherwise, so the owner depends
 on the input's class, which a spelling cannot see. Those helpers are refused
-there instead (#1967). That refusal is not a
+there instead (#1967, #1987). That refusal is not a
 registration: it owns no argument, so the dependency walk the clash ground
 protects is unchanged. A verb taking a function, such as
 `group_modify()` or `with_groups()`, is not registered: which mask owns that
@@ -826,18 +826,24 @@ A pair around a qualified name, a function literal, or a `list()` or `c()`
 collection stays dropped: such a value has no operands to group, and dbplyr
 ignores `.names` for an `across()` whose `.fns` is parenthesized, while dtplyr
 and Arrow refuse a parenthesized `.fns` collection, so keeping that pair would
-change the output names a lazy `across()` gives or refuse it (#1602). The rule
-reads the rebuilt call's head rather than its position, so the pair around a
-`list()` or `c()` is dropped wherever one is rebuilt; neither is an infix
-operator, so no operand grouping depends on it.
+change the output names a lazy `across()` gives or refuse it (#1602). The pair
+around a `list()` or `c()` is dropped wherever one is rebuilt; neither is an
+infix operator, so no operand grouping depends on it.
 
-The right-hand side of a data pipe is the one position that rule does not
-read by head (#1826). There a pair around a function literal or a qualified
-name is not grouping: it is what tells magrittr to apply the value rather than
-insert `.` into it as a call, so dropping it fails an expression native dplyr
-evaluates. A rebuilt pipe whose written right-hand side was parenthesized keeps
-one pair there whatever its head. No `across()` `.fns` stands in that
-position, so #1602's output names are unaffected.
+That rule does not decide two positions by head alone. On a pipe's right
+(#1826) a pair around a
+function literal or a qualified name is not grouping: it is what tells
+magrittr to apply the value rather than insert `.` into it as a call, so
+dropping it fails an expression native dplyr evaluates. A rebuilt pipe whose
+written right-hand side was parenthesized keeps one pair there whatever its
+head. In a call's head (#1970) dbplyr evaluates a call whose head is a
+compound expression in R and translates one whose head is a bare `pkg::fn` to
+SQL, so dropping the pair around `(base::as.integer)(2.7)` changes the value a
+lazy SQL summary returns, or refuses a call native dplyr returns. A head the
+caller wrote parenthesized that the rebuild returns as a bare `::` or `:::`
+call keeps one pair, unless `static_spelling_name()` recognizes it as a
+selection helper. No `across()` `.fns` stands in either position, so #1602's
+output names are unaffected.
 
 Restoring the pair only for a lazy SQL input is rejected: the rebuild does not
 know the backend, and the pair is the caller's own spelling, which every

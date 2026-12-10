@@ -169,3 +169,42 @@ test_that("a dot-dot grouping key on an sf expansion gives the twin result", {
     }
   }
 })
+
+test_that("a single-set sf expansion keeps native mutate()'s column order", {
+  skip_if_suggest_absent("sf")
+  input <- geometry_inside_sf()
+  expected <- names(dplyr::mutate(input, .by = g))
+  expect_identical(expected, c("g", "geometry", "h", "v"))
+  expect_identical(
+    names(expand_with_margins(input, .grouping = grouping_sets(g))), expected
+  )
+  expect_identical(names(expand_with_margins(input, .by = g)), expected)
+  expect_identical(
+    names(expand_with_margins(input, .grouping = grouping_sets(c()))),
+    names(dplyr::mutate(input))
+  )
+  for (sort in c("none", "first", "last")) {
+    expect_identical(
+      names(expand_with_margins(
+        input, .grouping = grouping_sets(g), .id = "sid", .sort = sort
+      )),
+      c("g", "sid", setdiff(expected, "g"))
+    )
+  }
+})
+
+test_that("an sf expansion's .by selection reads the input's column order", {
+  skip_if_suggest_absent("sf")
+  input <- geometry_inside_sf()
+  # Native `mutate(.by = 3)` groups by `h` and `.by = g:h` by `g, geometry, h`.
+  expect_identical(
+    names(expand_with_margins(input, .by = 3)), c("h", "g", "geometry", "v")
+  )
+  expect_identical(
+    names(expand_with_margins(input, .by = g:h)), c("g", "geometry", "h", "v")
+  )
+  expect_identical(
+    names(expand_with_margins(input, .grouping = grouping_sets(3))),
+    c("h", "g", "geometry", "v")
+  )
+})

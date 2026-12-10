@@ -59,6 +59,11 @@ Initial CRAN release.
   with `duckplyr::as_tbl()` to summarize it in DuckDB with DuckDB's own
   functions.
 
+* In a summary on a SQL input, `(base::as.integer)(2.7)` returns what
+  `dplyr::summarise()` returns for it. `(base::sum)(v)` on a SQL input and
+  `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
+  refuses them.
+
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.
 
