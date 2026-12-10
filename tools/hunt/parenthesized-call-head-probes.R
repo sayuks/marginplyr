@@ -43,7 +43,6 @@ cases <- list(
     s = sum(v, na.rm = TRUE) + (base::as.integer)(2.7),
     sh = share_of_total(s), native = FALSE
   ),
-  # Calls that return only because the pair was dropped (#1970's cost).
   sum_head = case(s = (base::sum)(v, na.rm = TRUE)),
   n_head = case(s = (dplyr::n)()),
   # Controls: a bare head keeps its pair, and the unparenthesized spelling.

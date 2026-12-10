@@ -826,10 +826,9 @@ A pair around a qualified name, a function literal, or a `list()` or `c()`
 collection stays dropped: such a value has no operands to group, and dbplyr
 ignores `.names` for an `across()` whose `.fns` is parenthesized, while dtplyr
 and Arrow refuse a parenthesized `.fns` collection, so keeping that pair would
-change the output names a lazy `across()` gives or refuse it (#1602). The rule
-reads the rebuilt call's head rather than its position, so the pair around a
-`list()` or `c()` is dropped wherever one is rebuilt; neither is an infix
-operator, so no operand grouping depends on it.
+change the output names a lazy `across()` gives or refuse it (#1602). The pair
+around a `list()` or `c()` is dropped wherever one is rebuilt; neither is an
+infix operator, so no operand grouping depends on it.
 
 The right-hand side of a data pipe is the one position that rule does not
 read by head. On a pipe's right (#1826) a pair around a

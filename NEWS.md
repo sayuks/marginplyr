@@ -60,10 +60,10 @@ Initial CRAN release.
   functions.
 
 * A summary call whose head is a parenthesized `pkg::fn`, such as
-  `(base::as.integer)(2.7)`, takes the path `dplyr::summarise()` takes for the
-  same expression: dbplyr evaluates it in R rather than translating it to SQL.
-  So `(base::sum)(v)` on a SQL input and `(dplyr::n)()` on a SQL or dtplyr
-  input are refused, as the native summary refuses them.
+  `(base::as.integer)(2.7)`, keeps that pair when marginplyr rebuilds it, as
+  `dplyr::summarise()` receives it. So `(base::sum)(v)` on a SQL input and
+  `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
+  refuses them.
 
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.
