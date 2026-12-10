@@ -492,7 +492,7 @@ finalize_margin_operation <- function(operation, execution,
   stopifnot(inherits(execution, "marginplyr_margin_execution"))
   stopifnot(rlang::is_bool(anchor_query))
   sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
-  result <- dplyr::ungroup(execution$result)
+  result <- margin_ungroup(execution$result)
   factor_info <- execution$factor_info
   if (is.null(factor_info)) {
     factor_info <- operation$column_info$factors
@@ -524,7 +524,15 @@ finalize_margin_operation <- function(operation, execution,
     )
     result <- combine_margin_branches(list(anchor, result))
   }
-  result <- order_margin_result(operation, result, execution)
+  if (inherits(result, "sf") && margin_sorting(operation)) {
+    # sf's `arrange()` rebuilds through `st_as_sf()`, which resets its
+    # relations (ADR 0044, #1955).
+    result <- margin_sf_column_step(result, function(frame) {
+      order_margin_result(operation, frame, execution)
+    })
+  } else {
+    result <- order_margin_result(operation, result, execution)
+  }
   if (is.data.frame(result) && margin_sorting(operation)) {
     # A subclass arrange method can move columns while ordering rows.
     result <- reorder_margin_columns(result, margin_cols)

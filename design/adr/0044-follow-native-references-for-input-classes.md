@@ -239,15 +239,17 @@ Coordinates, CRS, class, backing, row order and values are unchanged.
 
 ## Amendment: an sf result's bookkeeping runs on the column frame (#1924)
 
-A step that only renames, subsets or reorders the columns of an sf result for
-the package's own bookkeeping — the private key names `summarize_with_margins()`
-restores to the caller's, the private names around binding the sets, the
-aliases it gives a share's local binding, and the leading-column reorder of
-`reorder_margin_columns()` — runs on the result's column frame, whatever the
+A step that only renames, subsets or reorders the columns of an sf result, or
+orders its rows, for the package's own bookkeeping — the private key names
+`summarize_with_margins()` restores to the caller's, the private names around
+binding the sets, the aliases it gives a share's local binding, the
+leading-column reorder of `reorder_margin_columns()`, and the row order `.sort`
+asks for (#1955) — runs on the result's column frame, whatever the
 number of geometry (`sfc`) columns and the backing, and the sf result is
 rebuilt once, keeping the column order the step produced (#1950, #1954). What
 the rule keeps is the relation's names, one for each non-geometry column in
-column order; its values are not carried (#1926).
+column order, and the values the result reaches it with; it restores none an
+sf method has reset (#1926).
 
 An sf result with a dot-dot name (`...` or `..j`) among its outputs or as its
 `.id` stays sf, as the same call with an ordinary name in that place does
@@ -273,7 +275,7 @@ This is not a repair of sf: the rule adds no restoration of its own, and the
 guarantee above still adds no repair of defects in a class's own methods or
 complete equivalence to its methods. It stops where native sf does. Where a
 geometry summary stands and what the relation holds are decided elsewhere
-(#1925, #1926). Refusing two geometry columns was rejected: it would refuse
+(#1925, #1926, #1955). Refusing two geometry columns was rejected: it would refuse
 calls that work.
 
 ## Amendment: a geometry summary's position follows sf (#1925)
@@ -291,7 +293,11 @@ with two or more, whose per-set results the package binds as column frames
 (#1924), has its geometry columns put where sf's method would put them
 (#1938). A result with a dot-dot name among its outputs or as its `.id`, or
 with a grouping key such as `..+1`, puts its columns where the same call with
-an ordinary name in that place does (#1939, #1952).
+an ordinary name in that place does (#1939, #1952). A step the caller did not
+write, removing groups from an input or a result that has none or ordering the
+rows `.sort` asks for, does not move a data-frame-backed sf's geometry column,
+so a single-set expansion keeps the input's order behind its leading columns,
+as native `mutate(.by = )` does (#1955).
 
 Restoring the written order was not adopted: it would depart from the native
 reference and move a geometry summary in the single-set data-frame-backed sf

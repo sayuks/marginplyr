@@ -70,6 +70,18 @@ margin_column_source <- function(data) {
   dplyr::as_tibble(data, .name_repair = "minimal")
 }
 
+# Remove the groups of a frame the caller wrote no `ungroup()` for. sf's
+# `ungroup()` method rebuilds the frame through `st_as_sf()`, which resets its
+# relations even when there are no groups to remove, so an sf frame without
+# groups is returned as it is (ADR 0044, #1955). Every other frame takes
+# `ungroup()`, which `duckplyr-input.R` relies on for a duckplyr frame.
+margin_ungroup <- function(data) {
+  if (inherits(data, "sf") && length(dplyr::group_vars(data)) == 0L) {
+    return(data)
+  }
+  dplyr::ungroup(data)
+}
+
 # Whether `data` is an sf frame with more than one geometry (`sfc`) column,
 # whose sets `bind_margin_branches()` binds as column frames (ADR 0044, #1924).
 margin_has_several_geometries <- function(data) {
@@ -77,15 +89,15 @@ margin_has_several_geometries <- function(data) {
     sum(vapply(data, inherits, logical(1), "sfc")) > 1L
 }
 
-# A step that only renames, subsets or reorders an sf result's columns for
-# the package's own bookkeeping (ADR 0044, *an sf result's bookkeeping runs on
-# the column frame*). `step` receives the result's columns as a plain frame of
-# the same backing and returns that frame with the new names; `renamed` names
-# each column it renamed by its old name. The sf result is rebuilt once by
-# `margin_sf_reconstruct()`, whose crs and precision it keeps, in the column
-# order the step returned, and each retained column keeps its
-# attribute-geometry relation. The caller passes a `step` that keeps the
-# active geometry column.
+# A step that only renames, subsets or reorders an sf result's columns, or
+# orders its rows, for the package's own bookkeeping (ADR 0044, *an sf
+# result's bookkeeping runs on the column frame*). `step` receives the
+# result's columns as a plain frame of the same backing and returns that frame
+# with the new names; `renamed` names each column it renamed by its old name.
+# The sf result is rebuilt once by `margin_sf_reconstruct()`, whose crs and
+# precision it keeps, in the column order the step returned, and each retained
+# column keeps its attribute-geometry relation. The caller passes a `step`
+# that keeps the active geometry column.
 margin_sf_column_step <- function(data, step, renamed = character()) {
   new_name <- function(name) {
     hit <- match(name, names(renamed))
