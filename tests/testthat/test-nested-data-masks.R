@@ -1450,9 +1450,9 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
   expect_identical(value(call("nrow", trailing)), rep(2L, 3L))
 })
 
-# magrittr fixes the pipes' names, and their infix spellings are what the
-# refusal is asked to read.
-# nolint start: object_name_linter, pipe_consistency_linter.
+# The refusal is asked to read the infix spelling of the magrittr pipe, so the
+# test writes it where the linter prefers the native one.
+# nolint start: pipe_consistency_linter.
 test_that("expand() and complete() refuse c_across() (#1987)", {
   withr::local_package("dplyr")
   withr::local_package("tidyr")
