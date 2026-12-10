@@ -334,7 +334,7 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 - On dtplyr, a summary `reads_dtplyr_key()` accepts is checked when collected
   for one value per group, as dplyr checks every summary of a local data
   frame. It accepts reads such as `paste0(g, "!")` or `.data[[nm]]`, and in a
-  top-level `across()` it is asked of each `~` lambda body and of a function
+  top-level `across()` it is asked of a `~` lambda body and of a function
   given the key through `...`, such as `across(v, paste0, g)`, that
   `wrap_dtplyr_across_key_reads()` inlines into a lambda. A reducing read
   such as `max(g)` returns.

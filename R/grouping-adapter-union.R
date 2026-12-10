@@ -1385,8 +1385,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         (is_list && rlang::is_string(fn)) ||
         (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
-  # dtplyr does not read a `.fns` or a `list()` entry through its parentheses,
-  # so a parenthesized `~` lambda errors there; one not inlined stays as
+  # A parenthesized `~` lambda errors on dtplyr; one not inlined stays as
   # written.
   if (!inline && is_parenthesized(parsed$fns)) {
     return(expr)
