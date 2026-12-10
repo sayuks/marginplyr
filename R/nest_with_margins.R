@@ -332,6 +332,15 @@ nest_margin_pipeline <- function(.data,
   # (ADR 0042). The read is the verb's documented collection (ADR 0020).
   collected_dtplyr <- rowwise && dtplyr_ungroupable_keys(operation)
   if (collected_dtplyr) {
+    # A refusal the step's schema decides is raised before the step is
+    # collected (#1943, #2007). The observed-collision check reads rows and
+    # waits for the local validation after the collect.
+    schema_only <- operation
+    schema_only$check_margin_label <- FALSE
+    validate_margin_operation(
+      schema_only,
+      on_observed_collision = abort_observed_label_collision
+    )
     operation <- collect_dtplyr_operation(operation)
   }
   execution <- execute_margin_nest(
@@ -421,9 +430,6 @@ collect_dtplyr_operation <- function(operation) {
     data, operation$plan$dimensions,
     backend = operation$backend, carried = operation$data_vars
   )
-  # A dtplyr input is outside the geometry label refusal (#1933), though its
-  # collected rows are local.
-  operation$column_info$geometries <- character()
   operation
 }
 
