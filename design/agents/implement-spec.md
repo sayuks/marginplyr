@@ -22,7 +22,8 @@ mechanism several backends share. Every other ticket is local.
   probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
   Each runs before the lane's first change and again at the head it reports,
   and the lane commits a sweep or a probe file under `tools/hunt/` first when
-  none covers the ticket.
+  none covers the ticket. A probe a review round measures a behaviour finding
+  with joins that file in the fix.
 - Where an Acceptance item lets a change to inputs that return on `main` stand
   once the shapes it reaches are named, name them by the rule that decides
   them: the predicate or function whose answer differs from `main`'s, with the
@@ -113,6 +114,14 @@ pull request, the split *Reference tickets* describes. Before each
 round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
+
+Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
+remove its reviewers' worktrees, each the `worktreePath` that
+`t3_thread_read` reports for its child thread, one
+`git worktree remove <path>` per call. Git refuses a dirty one, which then
+stays, and every round dispatches new reviewers, so nothing reads a removed one
+again. The run
+behind #2004 to #2012 left 80 worktrees for its end.
 
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
 reviewer has run against the ticket's sweeps, and the fixer's report carries

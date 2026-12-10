@@ -912,7 +912,9 @@ is the page's own argument and not a copy of anything. #392 measured the
 
 Two answers join the list above when a finding is about prose. A claim found
 false is deleted rather than restated, as *Code comments* in `AGENTS.md`
-requires of a comment. A finding this branch's Acceptance does not reach
+requires of a comment. One a repository document requires is corrected
+instead, to carry only what the decision it supports rests on, measured at the
+head. A finding this branch's Acceptance does not reach
 becomes a ticket rather than prose added here.
 
 Where code is misread without a comment, the finding is the naming or the
