@@ -830,8 +830,8 @@ change the output names a lazy `across()` gives or refuse it (#1602). The pair
 around a `list()` or `c()` is dropped wherever one is rebuilt; neither is an
 infix operator, so no operand grouping depends on it.
 
-The right-hand side of a data pipe is the one position that rule does not
-read by head. On a pipe's right (#1826) a pair around a
+That rule does not decide two positions by head alone. On a pipe's right
+(#1826) a pair around a
 function literal or a qualified name is not grouping: it is what tells
 magrittr to apply the value rather than insert `.` into it as a call, so
 dropping it fails an expression native dplyr evaluates. A rebuilt pipe whose
