@@ -1966,7 +1966,7 @@ summarize_margin_union <- function(.data,
       # which combining refuses beside keyed sets carrying the input's
       # (ADR 0044, #1953).
       if (all(vapply(branches[keyed], function(branch) {
-        inherits(branch, "sf") && identical(sf::st_precision(branch), precision)
+        identical(sf::st_precision(branch), precision)
       }, logical(1)))) {
         branches[injected] <- lapply(
           branches[injected], sf::st_set_precision, precision
