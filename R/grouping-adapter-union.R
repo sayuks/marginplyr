@@ -1345,14 +1345,13 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   if (is.null(parsed$fns)) {
     return(expr)
   }
-  wrapped <- FALSE
+  # The wrapped lambda, or `NULL` where `fn` reads no held key.
   wrap_lambda <- function(fn) {
     lambda <- unparenthesized_value(fn)
     if (!rlang::is_call(lambda, "~", n = 1L) ||
           !reads_dtplyr_key(lambda[[2L]], held, env)) {
-      return(fn)
+      return(NULL)
     }
-    wrapped <<- TRUE
     lambda[[2L]] <- rlang::call2(
       marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
       summary = summary, call_text = call_text
@@ -1360,16 +1359,20 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     lambda
   }
   fns <- unparenthesized_value(parsed$fns)
+  wrapped <- FALSE
   if (is_known_function_list_call(fns, env)) {
     entries <- static_call_args(fns)
     for (j in seq_along(entries)) {
-      if (!rlang::is_missing(entries[[j]])) {
-        entries[[j]] <- wrap_lambda(entries[[j]])
+      lambda <- if (!rlang::is_missing(entries[[j]])) wrap_lambda(entries[[j]])
+      if (!is.null(lambda)) {
+        entries[[j]] <- lambda
+        wrapped <- TRUE
       }
     }
     fns <- rebuild_static_call(fns, entries)
   } else {
     fns <- wrap_lambda(fns)
+    wrapped <- !is.null(fns)
   }
   if (!wrapped) {
     return(expr)
