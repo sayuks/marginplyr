@@ -217,13 +217,11 @@ references drop sf, are unchanged.
 
 ## Amendment: a combined sf result carries the input's precision (#1953)
 
-sf's own summary method gives a set with keys the input's precision when it
-unions the geometry itself. A set with no key
-takes the precision of its ungrouped path, which on geographic coordinates
-(EPSG:4326) with s2 enabled is 0. Where the two differ, the reference this verb
-names, each set's native summary combined natively, is refused:
-`dplyr::bind_rows()`, `rbind()` and `vctrs::vec_rbind()` of the two raise
-"Precision mismatch", and no native combination answers. Injecting
+Where sf's own summary method injects the union of the geometry, a set with
+keys evaluated as the #1891 amendment does carries the input's precision, and a
+set with no key carries `st_union()`'s, which on geographic coordinates
+(EPSG:4326) with s2 enabled is 0. Where the two differ, `dplyr::bind_rows()`
+and `vctrs::vec_rbind()` refuse to combine the two sets' summaries. Injecting
 `across(geometry, st_union)` into every set was rejected for the reason #1891 gave, an output the caller did not write.
 
 When a keyed set is among the sets combined and every keyed set's summary
