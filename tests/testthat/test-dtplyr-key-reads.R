@@ -1,0 +1,420 @@
+dtplyr_key_read_data <- function() {
+  data.frame(
+    g = c("a", "a", "b"), h = c("x", "y", "x"), v = c(1, 2, 4),
+    i = c(1L, 2L, 4L)
+  )
+}
+
+test_that("dtplyr refuses a held key read that is not one value per group", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  inputs <- list(
+    plain = list(data = function() dtplyr::lazy_dt(data), by = list(
+      list(.by = quote(g)),
+      list(.by = quote(g), .grouping = quote(rollup(h))),
+      list(.grouping = quote(cube(g, h)))
+    )),
+    grouped = list(
+      data = function() dplyr::group_by(dtplyr::lazy_dt(data), g),
+      by = list(list(), list(.grouping = quote(rollup(h))))
+    ),
+    derived = list(
+      data = function() dplyr::mutate(dtplyr::lazy_dt(data), w = v * 2),
+      by = list(list(.by = quote(g), .grouping = quote(rollup(h))))
+    )
+  )
+  reads <- list(
+    quote(paste0(g, "!")), quote(nchar(g)), quote(toupper(g)),
+    quote(paste0(.data$g, "!"))
+  )
+  for (input in names(inputs)) {
+    for (grouping in inputs[[input]]$by) {
+      for (read in reads) {
+        for (sort in c("none", "first")) {
+          info <- paste(input, deparse(read), sort)
+          query <- rlang::inject(summarize_with_margins(
+            inputs[[input]]$data(), s = sum(v), x = !!read, !!!grouping,
+            .sort = sort
+          ))
+          cnd <- expect_error(
+            dplyr::collect(query),
+            class = "marginplyr_key_read_cardinality_error", info = info
+          )
+          expect_identical(cnd$summary, "x", info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("dtplyr refuses a held key read in a top-level across() lambda", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  # The summary is named as the caller wrote it: by its name where it has one.
+  cases <- list(
+    list(
+      call = rlang::exprs(across(v, ~ paste0(g, .x)), .by = g),
+      summary = "across(v, ~paste0(g, .x))"
+    ),
+    list(
+      call = rlang::exprs(
+        s = sum(v), across(v, ~ paste0(g, .x)), .by = g, .grouping = rollup(h)
+      ),
+      summary = "across(v, ~paste0(g, .x))"
+    ),
+    list(
+      call = rlang::exprs(
+        across(v, list(sum = sum, key = ~ paste0(g, .x))), .by = g
+      ),
+      summary = "across(v, list(sum = sum, key = ~paste0(g, .x)))"
+    ),
+    list(
+      call = rlang::exprs(x = across(v, ~ paste0(g, .x)), .by = g),
+      summary = "x"
+    )
+  )
+  for (case in cases) {
+    query <- rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!case$call)
+    )
+    cnd <- expect_error(
+      dplyr::collect(query),
+      class = "marginplyr_key_read_cardinality_error",
+      info = deparse(case$call)
+    )
+    expect_identical(cnd$summary, case$summary, info = deparse(case$call))
+  }
+})
+
+test_that("dtplyr refuses a held key across() forwards through `...`", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  calls <- list(
+    rlang::exprs(across(v, paste0, g), .by = g),
+    rlang::exprs(
+      s = sum(v), across(v, paste0, g), .by = g, .grouping = rollup(h)
+    ),
+    rlang::exprs(across(v, paste0, .data$g), .by = g),
+    rlang::exprs(across(v, paste0, g, .names = "p_{.col}"), .by = g),
+    rlang::exprs(across(v, list(m = max, p = paste0), g), .by = g),
+    rlang::exprs(across(v, list(p = "paste0"), g), .by = g),
+    rlang::exprs(across(v, !!paste0, g), .by = g),
+    rlang::exprs(across(v, list(p = !!paste0), g), .by = g),
+    rlang::exprs(across(v, function(x, k) paste0(k, x), g), .by = g),
+    rlang::exprs(across(v, base::paste0, g), .by = g)
+  )
+  for (call in calls) {
+    query <- rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+    )
+    expect_error(
+      dplyr::collect(query),
+      class = "marginplyr_key_read_cardinality_error",
+      info = deparse(call)
+    )
+  }
+})
+
+test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  for (call in list(
+    rlang::exprs(across(v, 1L, g), .by = g),
+    rlang::exprs(across(v, list(p = 1L), g), .by = g),
+    rlang::exprs(across(v, "max", g), .by = g),
+    rlang::exprs(across(v, c(p = paste0), g), .by = g),
+    rlang::exprs(across(v, c(p = max), g), .by = g),
+    rlang::exprs(across(v, list(p = base::max), g), .by = g),
+    rlang::exprs(across(v, list(p = (max)), g), .by = g),
+    rlang::exprs(across(v, list(p = (paste0)), g), .by = g)
+  )) {
+    expect_error(
+      dplyr::collect(rlang::inject(
+        summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+      )),
+      "argument to dtplyr::across()", fixed = TRUE, info = deparse(call)
+    )
+  }
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(v, list(m = "max"), g), .by = g
+  ))
+  expect_identical(nrow(observed), 2L)
+})
+
+test_that("dtplyr's own error stands for a parenthesized `~` lambda", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  caught <- function(summarize, dot) {
+    tryCatch(
+      dplyr::collect(rlang::inject(
+        summarize(dtplyr::lazy_dt(data), !!dot, .by = g)
+      )),
+      error = identity
+    )
+  }
+  for (dot in rlang::exprs(
+    across(v, (~ paste0(first(g), sum(.x)))),
+    across(v, list(p = (~ max(g)))),
+    across(v, list(p = (~ paste0(g, .x))))
+  )) {
+    native <- caught(dplyr::summarise, dot)
+    observed <- caught(summarize_with_margins, dot)
+    expect_s3_class(native, "error")
+    expect_identical(class(observed), class(native), info = deparse(dot))
+    expect_identical(
+      conditionMessage(observed), conditionMessage(native),
+      info = deparse(dot)
+    )
+  }
+})
+
+test_that("dtplyr keeps a key read that is one value per group", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  reads <- list(
+    quote(dplyr::first(g)), quote(max(g)), quote(unique(g)), quote(g[1]),
+    quote(sum(nchar(g)))
+  )
+  for (read in reads) {
+    for (grouping in list(
+      list(.by = quote(g)), list(.by = quote(g), .grouping = quote(rollup(h)))
+    )) {
+      call <- rlang::inject(rlang::exprs(s = sum(v), x = !!read, !!!grouping))
+      expected <- rlang::inject(summarize_with_margins(data, !!!call))
+      observed <- dplyr::collect(rlang::inject(
+        summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+      ))
+      expect_equal(
+        as.data.frame(observed), as.data.frame(expected),
+        info = deparse(read)
+      )
+    }
+  }
+  user_env <- new.env(
+    parent = as.environment(match("package:marginplyr", search()) + 1L)
+  )
+  for (pair in list(
+    list(quote(first(g)), quote(dplyr::first(g))),
+    list(quote(last(g)), quote(dplyr::last(g))),
+    list(quote(first(.data$g)), quote(dplyr::first(.data$g))),
+    list(quote(last(.data[["g"]])), quote(dplyr::last(.data[["g"]]))),
+    list(quote(across(v, ~ first(g))), quote(across(v, ~ dplyr::first(g)))),
+    list(
+      quote(across(v, list(a = ~ last(g)))),
+      quote(across(v, list(a = ~ dplyr::last(g))))
+    )
+  )) {
+    for (grouping in list(
+      list(.by = quote(g)),
+      list(.by = quote(g), .grouping = quote(marginplyr::rollup(h)))
+    )) {
+      summarise_dt <- function(x) {
+        dot <- if (rlang::is_call(x, "across")) list(x) else list(x = x)
+        call <- rlang::call2(
+          quote(marginplyr::summarize_with_margins),
+          quote(dtplyr::lazy_dt(data)), s = quote(sum(v)), !!!dot, !!!grouping
+        )
+        as.data.frame(dplyr::collect(eval(call, list(data = data), user_env)))
+      }
+      expect_equal(
+        summarise_dt(pair[[1L]]), summarise_dt(pair[[2L]]),
+        info = deparse(pair[[1L]])
+      )
+    }
+  }
+  # A reducing function keeps its rows and output names when a held key is
+  # forwarded to it through `across()`'s `...`, which dplyr deprecates.
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  for (call in list(
+    rlang::exprs(across(v, function(x, k) max(paste0(k, x)), g), .by = g),
+    rlang::exprs(
+      across(c(v, i), function(x, k) max(paste0(k, x)), g, .names = "m_{.col}"),
+      .by = g, .grouping = rollup(h)
+    ),
+    rlang::exprs(
+      across(v, list(m = function(x, k) max(paste0(k, x))), g), .by = g
+    ),
+    rlang::exprs(
+      across(v, !!function(x, k) max(paste0(k, x)), g), .by = g
+    )
+  )) {
+    expected <- rlang::inject(summarize_with_margins(data, !!!call))
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!call)
+    ))
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected), info = deparse(call)
+    )
+  }
+})
+
+test_that("dtplyr keeps a key read of single-row groups", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(g = c("a", "b"), h = c("x", "x"), v = c(1, 2))
+  expected <- summarize_with_margins(
+    data, s = sum(v), x = paste0(g, "!"), .by = g, .grouping = rollup(h)
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), s = sum(v), x = paste0(g, "!"), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_equal(as.data.frame(observed), as.data.frame(expected))
+})
+
+test_that("dtplyr checks no summary that reads no held key", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  expanded <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), s = sum(v), extra = 1:2, .by = g
+  ))
+  expect_identical(nrow(expanded), 4L)
+  value_name <- "v"
+  read <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = .data[[value_name]], .by = g
+  ))
+  expect_identical(nrow(read), 3L)
+  # An index spliced with `!!` reaches the check unresolved; one written in the
+  # call, or spliced by rlang::inject(), is resolved first. Here it names no
+  # held key, by name, through a call, through a promise or through an active
+  # binding, and each summary returns what native summarise() returns.
+  index_of <- function(x) x
+  delayedAssign("lazy_value", "v")
+  makeActiveBinding("active_value", function() "v", environment())
+  matches_native <- function(dots, nm = value_name) {
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    expected <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected), info = deparse(dots)
+    )
+  }
+  for (read in list(
+    quote(.data[[value_name]]), quote(.data[[index_of(value_name)]]),
+    quote(.data[[value_name[[1L]]]]), quote(.data[[lazy_value]]),
+    quote(.data[[active_value]]), quote(.data[[nm]])
+  )) {
+    matches_native(rlang::exprs(x = paste0(!!read, "!")))
+    matches_native(rlang::exprs(t = max(!!read)))
+    matches_native(rlang::exprs(m = median(i), t = max(!!read)))
+  }
+  key_name <- "g"
+  delayedAssign("lazy_key", "g")
+  makeActiveBinding("active_key", function() "g", environment())
+  for (spliced in list(
+    quote(paste0(.data[[key_name]], "!")),
+    quote(paste0(.data[[lazy_key]], "!")),
+    quote(paste0(.data[[key_name[[1L]]]], "!")),
+    quote(paste0(.data[[active_key]], "!"))
+  )) {
+    read <- dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data), x = !!spliced, .by = g
+    ))
+    expect_identical(nrow(read), 3L, info = deparse(spliced))
+  }
+  # An integer median() over groups of odd and even size stays in GForce
+  # beside no key read (#1920).
+  median <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), m = median(i), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_identical(nrow(median), 5L)
+  across_median <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(i, ~ median(.x)), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_identical(nrow(across_median), 5L)
+  # Nothing forwarded through `across()`'s `...` reads a held key here.
+  forwarded <- list(
+    list(call = rlang::exprs(across(v, sum, na.rm = TRUE), .by = g), rows = 2L),
+    list(call = rlang::exprs(across(v, paste0, "!"), .by = g), rows = 3L)
+  )
+  for (case in forwarded) {
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!case$call)
+    ))
+    expect_identical(nrow(observed), case$rows, info = deparse(case$call))
+    expect_identical(names(observed), c("g", "v"), info = deparse(case$call))
+  }
+  # An across() with no function reads each column as it is.
+  for (dot in rlang::exprs(across(v), across(v, NULL), across(v, NULL, g))) {
+    expected <- dplyr::collect(rlang::inject(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+    observed <- dplyr::collect(rlang::inject(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+    expect_equal(
+      as.data.frame(observed), as.data.frame(expected),
+      info = deparse(dot)
+    )
+  }
+})
+
+test_that("an unnamed dtplyr key read is named as dtplyr names it", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  native <- function(dot) {
+    dplyr::collect(rlang::inject(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    ))
+  }
+  margins <- function(dot) {
+    rlang::inject(summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g))
+  }
+  cnd <- expect_error(
+    dplyr::collect(margins(quote(paste0(g, "!")))),
+    class = "marginplyr_key_read_cardinality_error"
+  )
+  expect_identical(cnd$summary, names(native(quote(paste0(g, "!"))))[[2L]])
+  observed <- dplyr::collect(margins(quote(max(g))))
+  expect_identical(names(observed), names(native(quote(max(g)))))
+})
+
+test_that("dtplyr keeps a function that reads a key in its own mask", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  data$l <- list(list(a = 1), list(a = 2), list(a = 4))
+  # reads_dtplyr_key() does not count a read inside with()'s expression, so
+  # the function is inlined with no check around it.
+  expected <- dplyr::collect(dplyr::summarise(
+    dtplyr::lazy_dt(data), across(l, with, is.character(g)), .by = g
+  ))
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(l, with, is.character(g)), .by = g
+  ))
+  expect_equal(as.data.frame(observed), as.data.frame(expected))
+})
+
+test_that("dtplyr reads a caller's `.data` as native dtplyr does", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  .data <- list(g = c("G1", "G2", "G3"), v = c("V1", "V2", "V3"))
+  for (nm in c("g", "v")) {
+    for (read in list(
+      quote((.data)[[nm]]), quote(.data[[exact = TRUE, nm]])
+    )) {
+      expected <- dplyr::collect(
+        dplyr::summarise(dtplyr::lazy_dt(data), x = !!read, .by = g)
+      )
+      observed <- dplyr::collect(
+        summarize_with_margins(dtplyr::lazy_dt(data), x = !!read, .by = g)
+      )
+      expect_equal(
+        as.data.frame(observed), as.data.frame(expected),
+        info = paste(nm, deparse(read))
+      )
+    }
+  }
+})
+
+test_that("a dtplyr key read refusal names the summary and the call", {
+  skip_if_suggest_absent("dtplyr")
+  query <- summarize_with_margins(
+    dtplyr::lazy_dt(dtplyr_key_read_data()), s = sum(v), x = paste0(g, "!"),
+    .by = g
+  )
+  expect_snapshot(dplyr::collect(query), error = TRUE)
+})

@@ -325,3 +325,42 @@ A dtplyr input holds the `sfc` column and reaches the same display conversion,
 so it takes the same refusal (#1943). Its summary cannot group by an `sfc` key
 under any label, as native `summarise()` over a dtplyr input cannot, so there
 the refusal replaces data.table's error.
+
+## Amendment: a held key read outside an aggregate on dtplyr and Arrow (#1969)
+
+Outside SQL, a summary that reads a key its grouping set holds outside an
+aggregate is not given the group's value, and the reads marginplyr recognizes
+are checked, as below. This departs from the reference above: native
+`summarise()` computes the read on dtplyr, and on Arrow for `.data[["k"]]`.
+Each set's branch groups by private copies of the keys, so the caller's column
+is ungrouped there, and the answers it gave were data.table recycling the
+group's rows and Arrow pruning the column. SQL reads the group's value instead
+(#1930).
+
+- On dtplyr, a summary `reads_dtplyr_key()` accepts is checked when collected
+  for one value per group, as dplyr checks every summary of a local data
+  frame. It accepts reads such as `paste0(g, "!")` or `.data[[nm]]`, and in a
+  top-level `across()` it is asked of a `~` lambda body and of a function
+  given the key through `...`, such as `across(v, paste0, g)`, that
+  `wrap_dtplyr_across_key_reads()` inlines into a lambda. A reducing read
+  such as `max(g)` returns.
+- On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
+  `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
+  input outside an aggregate: the Package refusal on a Table, a RecordBatch or
+  a query over either, and Arrow's own error on a Dataset or a query over one.
+  Inside an aggregate, one whose index Arrow's own mask translates keeps the
+  refusal it got before this amendment.
+
+Any other read of a held key, such as `get("g")`, `.SD$g` or
+`with(.data, paste0(g, "!"))`, is not checked and can return extra rows on
+dtplyr or a missing value on Arrow.
+
+Computing the group's value was rejected: R cannot tell an aggregate from a
+scalar call, so one name cannot be the group's rows inside `sum()` and one
+value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
+
+Accepted cost: both backends refuse calls their own `summarise()` computes. On
+dtplyr the check takes a key-reading summary out of GForce, so
+`m = median(i), t = max(g)` with an integer `i` fails with data.table's type
+error, as native dtplyr does (#1920). On Arrow, `.data[["k"]]` inside an
+aggregate, which was refused, returns what the bare `sum(k)` returns.

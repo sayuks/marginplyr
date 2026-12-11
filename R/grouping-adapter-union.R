@@ -1138,10 +1138,17 @@ add_grouping_set_id <- function(result,
   )
 }
 
-# Redirect dtplyr data reads before calls such as dplyr::n() become engine
-# reads. `keys` maps public names to ungrouped copies of the input columns.
-rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
-  if (is_name_part(expr) &&
+# Redirect reads of the columns `keys` names to the copies it maps them to,
+# such as `g`, `.data$g` or `.data[[nm]]`. On dtplyr this runs before calls
+# such as dplyr::n() become engine reads. With `index_only`, as on Arrow, a
+# bare name and `.data$g`, which Arrow's column pruning sees, stay as written,
+# and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected. Only there
+# are `(.data)` and an `exact` argument read through: dtplyr reads
+# `(.data)[[nm]]` and `.data[[nm, exact = TRUE]]` from a `.data` the caller
+# binds.
+rewrite_key_read <- function(expr, keys, env, bound = character(),
+                             index_only = FALSE) {
+  if (!index_only && is_name_part(expr) &&
         rlang::as_name(expr) %in% setdiff(names(keys), bound)) {
     return(rlang::sym(keys[[rlang::as_name(expr)]]))
   }
@@ -1156,19 +1163,35 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
     env <- rlang::quo_get_env(expr)
   }
   if (is_parenthesized(expr)) {
-    expr[[2L]] <- rewrite_dtplyr_key_read(expr[[2L]], keys, env, bound)
+    expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
-  if (rlang::is_call(expr, c("$", "@", "[["), n = 2L)) {
+  if (index_only && rlang::is_call(expr, "[[", n = 3L) &&
+        identical(names(expr)[[3L]], "exact")) {
+    expr <- expr[c(1L, 2L, 4L, 3L)]
+  }
+  if (rlang::is_call(expr, c("$", "@", "[["), n = 2L) ||
+        (index_only && rlang::is_call(expr, "[[", n = 3L) &&
+           identical(names(expr)[[4L]], "exact"))) {
     if (rlang::is_symbol(expr[[2L]], ".env")) {
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "[[")) &&
-          rlang::is_symbol(expr[[2L]], ".data") && !".data" %in% bound) {
+          is_key_read_pronoun(expr[[2L]], index_only) &&
+          !".data" %in% bound) {
       if (rlang::is_call(expr, "[[") && !rlang::is_string(expr[[3L]])) {
         # dtplyr evaluates the index in its quosure environment. Map the
         # resulting name there, leaving that evaluation to dtplyr.
-        expr[[3L]] <- rlang::call2(dtplyr_summary_key_alias, expr[[3L]], keys)
+        # Arrow's summarise() keeps only the columns all.vars() finds, so there
+        # the copies are named as arguments too.
+        expr[[3L]] <- rlang::call2(
+          summary_key_alias_head(), expr[[3L]], keys,
+          !!!if (index_only) rlang::syms(unname(keys))
+        )
+        return(expr)
+      }
+      if (index_only && rlang::is_call(expr, "$") &&
+            !rlang::is_string(expr[[3L]])) {
         return(expr)
       }
       name <- rlang::as_name(expr[[3L]])
@@ -1178,14 +1201,16 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "@"))) {
-      expr[[2L]] <- rewrite_dtplyr_key_read(expr[[2L]], keys, env, bound)
+      expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
       return(expr)
     }
   }
   if (rlang::is_call(expr, "function")) {
     bound <- union(bound, names(function_formal_defaults(expr)))
   }
-  rewrite <- function(part) rewrite_dtplyr_key_read(part, keys, env, bound)
+  rewrite <- function(part) {
+    rewrite_key_read(part, keys, env, bound, index_only)
+  }
   if (rlang::is_call(expr, c("<-", "=", "<<-"), n = 2L) &&
         is_name_part(expr[[2L]])) {
     expr[[3L]] <- rewrite(expr[[3L]])
@@ -1194,12 +1219,12 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
     expr[[3L]] <- rewrite(expr[[3L]])
-    expr[[4L]] <- rewrite_dtplyr_key_read(expr[[4L]], keys, env, inner)
+    expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
     return(expr)
   }
   if (rlang::is_call(expr, "{")) {
     return(map_call_parts(expr, function(part, index) {
-      rewritten <- rewrite_dtplyr_key_read(part, keys, env, bound)
+      rewritten <- rewrite_key_read(part, keys, env, bound, index_only)
       bound <<- static_statement_bound_names(part, bound, list(env = env))
       rewritten
     }))
@@ -1221,19 +1246,34 @@ rewrite_dtplyr_key_read <- function(expr, keys, env, bound = character()) {
   rewrite_evaluated_call_parts(expr, rewrite)
 }
 
-# Resolve the one name supplied by a dtplyr data pronoun, retaining unmatched
-# names and invalid indexes for dtplyr's usual lookup and diagnostic.
-dtplyr_summary_key_alias <- function(name, keys) {
+# Whether `x`, the object a `$` or `[[` call subsets, is the data pronoun
+# `rewrite_key_read()` redirects through.
+is_key_read_pronoun <- function(x, index_only) {
+  rlang::is_symbol(if (index_only) unparenthesized_value(x) else x, ".data")
+}
+
+# Resolve the one name supplied by a data pronoun, retaining unmatched names
+# and invalid indexes for the backend's usual lookup and diagnostic.
+summary_key_alias <- function(name, keys, ...) {
   if (rlang::is_string(name) && name %in% names(keys)) keys[[name]] else name
 }
 
+# The head a rewritten pronoun index calls `summary_key_alias()` by. Arrow
+# compares a deparsed call head with one name, and the closure itself deparses
+# to several lines.
+summary_key_alias_head <- function() {
+  rlang::call2(":::", quote(marginplyr), quote(summary_key_alias))
+}
+
 # Retain caller environments and dtplyr's auto-name for each rewritten dot.
-rewrite_dtplyr_key_dots <- function(dots, keys) {
+rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   output_names <- rlang::names2(dots)
   for (i in seq_along(dots)) {
     dot <- dots[[i]]
     original <- rlang::quo_get_expr(dot)
-    expr <- rewrite_dtplyr_key_read(original, keys, rlang::quo_get_env(dot))
+    expr <- rewrite_key_read(
+      original, keys, rlang::quo_get_env(dot), index_only = index_only
+    )
     if (!identical(expr, original)) {
       if (!nzchar(output_names[[i]])) {
         output_names[[i]] <- rlang::as_label(dot)
@@ -1242,6 +1282,183 @@ rewrite_dtplyr_key_dots <- function(dots, keys) {
     }
   }
   stats::setNames(dots, output_names)
+}
+
+reads_dtplyr_key <- function(expr, keys, env) {
+  if (rlang::is_call(expr, c("first", "last"), n = 1L)) {
+    return(FALSE)
+  }
+  marker <- new_margin_internal_names(
+    1L, all.names(expr), prefix = "..marginplyr_key_read_"
+  )
+  rewritten <- rewrite_key_read(
+    expr, rlang::set_names(rep(marker, length(keys)), keys), env
+  )
+  reads <- function(part) {
+    if (rlang::is_symbol(part, marker)) {
+      return(TRUE)
+    }
+    if (!is.call(part) && !is.pairlist(part)) {
+      return(FALSE)
+    }
+    if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
+      name <- part[[2L]]
+      return(rlang::is_string(name) && name %in% keys)
+    }
+    any(vapply(as.list(part), reads, logical(1)))
+  }
+  reads(rewritten)
+}
+
+# `held` spells each key as the branch's summaries read it, so a special key is
+# its read alias. `labels` holds the caller's spelling of each dot. dtplyr
+# expands only an unwrapped top-level `across()`, so there
+# `wrap_dtplyr_across_key_reads()` wraps lambda bodies instead.
+wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
+  validators <- lapply(
+    c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
+    marginplyr_private_call
+  )
+  output_names <- rlang::names2(dots)
+  for (i in seq_along(dots)) {
+    dot <- dots[[i]]
+    expr <- rlang::quo_get_expr(dot)
+    if (is_across_call(expr)) {
+      summary <- if (nzchar(output_names[[i]])) {
+        output_names[[i]]
+      } else {
+        labels[[i]]
+      }
+      dots[[i]] <- rlang::quo_set_expr(dot, wrap_dtplyr_across_key_reads(
+        expr, held, rlang::quo_get_env(dot), summary, call_text
+      ))
+      next
+    }
+    if (rlang::is_call(expr) && any(vapply(
+      validators, identical, logical(1), y = expr[[1L]]
+    ))) {
+      next
+    }
+    if (!reads_dtplyr_key(expr, held, rlang::quo_get_env(dot))) {
+      next
+    }
+    if (!nzchar(output_names[[i]])) {
+      output_names[[i]] <- rlang::as_label(dot)
+    }
+    dots[[i]] <- rlang::new_quosure(
+      rlang::call2(
+        marginplyr_private_call("check_dtplyr_key_read"), expr,
+        summary = output_names[[i]], call_text = call_text
+      ),
+      env = wrapped_summary_env(dot)
+    )
+  }
+  stats::setNames(dots, output_names)
+}
+
+# `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
+# `~` lambda in its `.fns`, or an argument it forwards through `...`, reads a
+# key `held` names.
+wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
+  parsed <- parse_across_arguments(expr)
+  fns <- unparenthesized_value(parsed$fns)
+  is_list <- is_known_function_list_call(fns, env)
+  entries <- if (is_list) static_call_args(fns) else list(fns)
+  present <- !vapply(entries, rlang::is_missing, logical(1))
+  # A key forwarded through `...` is read inside the function, which only a
+  # lambda body can be checked around, so each function becomes the lambda
+  # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
+  # present entry is a name, a function, a `function` literal, a string inside
+  # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
+  # entry is read through its parentheses.
+  forwarded <- parsed$additional_args
+  inline <- length(forwarded) > 0L && any(present) &&
+    any(vapply(forwarded, function(arg) {
+      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
+    }, logical(1))) &&
+    all(vapply(entries[present], function(fn) {
+      if (!is_list) {
+        fn <- unparenthesized_value(fn)
+      }
+      rlang::is_symbol(fn) || is.function(fn) ||
+        rlang::is_call(fn, "function") ||
+        (is_list && rlang::is_string(fn)) ||
+        (!is_list && rlang::is_call(fn, c("::", ":::")))
+    }, logical(1)))
+  # A parenthesized `~` lambda errors on dtplyr; one not inlined stays as
+  # written.
+  if (!inline && is_parenthesized(parsed$fns)) {
+    return(expr)
+  }
+  # What replaces `fn`, or `NULL` where `fn` stays as written.
+  wrap_lambda <- function(fn) {
+    lambda <- if (inline) unparenthesized_value(fn) else fn
+    if (inline) {
+      # A function-object head dtplyr does not find among its GForce functions
+      # in base, as `paste0`, errors when dplyr is not attached; one it finds,
+      # as `max`, does not. dtplyr does not look up a parenthesized head.
+      if (is.function(lambda)) {
+        lambda <- rlang::call2("(", lambda)
+      }
+      lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
+    }
+    if (!rlang::is_call(lambda, "~", n = 1L) ||
+          !reads_dtplyr_key(lambda[[2L]], held, env)) {
+      return(if (inline) lambda)
+    }
+    lambda[[2L]] <- rlang::call2(
+      marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
+      summary = summary, call_text = call_text
+    )
+    lambda
+  }
+  wrapped <- inline
+  for (j in which(present)) {
+    lambda <- wrap_lambda(entries[[j]])
+    if (!is.null(lambda)) {
+      entries[[j]] <- lambda
+      wrapped <- TRUE
+    }
+  }
+  if (!wrapped) {
+    return(expr)
+  }
+  args <- static_call_args(expr)
+  args[[parsed$fns_index]] <- if (is_list) {
+    rebuild_static_call(fns, entries)
+  } else {
+    entries[[1L]]
+  }
+  if (inline) {
+    recognized <- c(
+      parsed$cols_index, parsed$fns_index, parsed$names_index,
+      parsed$unpack_index
+    )
+    args <- args[-setdiff(seq_along(args), recognized)]
+  }
+  rebuild_static_call(expr, args)
+}
+
+# Return one summary value for one grouped row of a dtplyr branch.
+check_dtplyr_key_read <- function(value, summary, call_text) {
+  if (NROW(value) != 1L) {
+    abort_marginplyr(
+      c(
+        paste0(
+          "Summary {.var {summary}} reads a grouping column its grouping ",
+          "set holds and does not return one value per group."
+        ),
+        i = paste0(
+          "Reduce the column to one value per group, as {.code first()} or ",
+          "{.code max()} does."
+        )
+      ),
+      class = "marginplyr_key_read_cardinality_error",
+      summary = summary,
+      call = if (!is.null(call_text)) parse_call_text(call_text)
+    )
+  }
+  value
 }
 
 # The summary expression inside the cardinality check a call with a share
@@ -1603,7 +1820,7 @@ summarize_margin_union <- function(.data,
         length(special_keys), c(reserved_names, caller_names),
         prefix = "..marginplyr_read_key_"
       ), special_keys)
-      rewritten <- rewrite_dtplyr_key_dots(dots, aliases)
+      rewritten <- rewrite_key_dots(dots, aliases)
       if (!identical(dots, rewritten)) {
         dots <- rewritten
         # data.table binds a `by` column to one value within j. Keep an
@@ -1624,6 +1841,11 @@ summarize_margin_union <- function(.data,
     )
     if (length(special_keys) > 0L) {
       .data <- dplyr::select(.data, -dplyr::all_of(special_keys))
+    }
+    if (identical(backend$kind, "arrow")) {
+      # Arrow keeps only the columns `all.vars()` finds in a summary, so a key
+      # read as `.data[["k"]]` is pruned and reads as missing.
+      dots <- rewrite_key_dots(dots, key_names, index_only = TRUE)
     }
   }
 
@@ -1670,6 +1892,10 @@ summarize_margin_union <- function(.data,
     NULL
   }
   keyed <- lengths(plan$sets) > 0L
+  key_read_call_text <- if (identical(backend$kind, "dtplyr") &&
+                              !is.null(call)) {
+    share_call_text(call)
+  }
   tryCatch({
     branches <- Map(
       function(grouping_set, set_id) {
@@ -1730,6 +1956,16 @@ summarize_margin_union <- function(.data,
               branch_dots, share_state$share_aliases
             )
           }
+        }
+        if (identical(backend$kind, "dtplyr") && length(grouping_set) > 0L) {
+          held_specials <- intersect(grouping_set, names(read_keys))
+          branch_dots <- wrap_dtplyr_key_reads(
+            branch_dots,
+            held = c(setdiff(grouping_set, held_specials),
+                     unname(read_keys[held_specials])),
+            call_text = key_read_call_text,
+            labels = summaries$labels
+          )
         }
         needs_placeholder <- length(grouping_set) == 0L &&
           (length(branch_dots) == 0L || backend$is_sql ||
