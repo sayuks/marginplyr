@@ -1454,8 +1454,6 @@ test_that("a dot-pipe verb still owns its other arguments (#1989)", {
   )
 })
 
-# The pipe is what the summary shields from dplyr's `pick()` expansion, so a
-# `pick()` in an argument the verb owns selects from the verb's input.
 test_that("a dot-pipe verb's own pick() reads as the unpiped call's (#1989)", {
   rhs <- quote(
     dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .)
