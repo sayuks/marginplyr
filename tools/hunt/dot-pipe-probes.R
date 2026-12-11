@@ -553,9 +553,8 @@ for (name in names(assigned_pick_shapes)) {
   })
 }
 
-# The assignment pipe leading a chain with a tee or a second assignment pipe
-# below, above or between eager and lazy pipes, with a plain step reading the
-# summary's `pick()` or, in one, none, on a data frame and on dtplyr.
+# The assignment pipe leading a chain, with a plain step reading the summary's
+# `pick()` or, in one, none, on a data frame and on dtplyr.
 tee_eager_shapes <- list(
   pick_before_tee = quote({
     x <- nested_g

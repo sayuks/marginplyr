@@ -1762,8 +1762,6 @@ test_that("a `%T>%` or `%<>%` under `%!>%` stays in the `%<>%` chain (#1989)", {
   }
 })
 
-# magrittr assigns to the left side of a `%<>%` whose chain ends below it,
-# here a pipe call, which R refuses.
 test_that("a `%<>%` whose chain ends below it is refused (#1989)", {
   skip_if_suggest_absent("dtplyr")
   refused <- list(
