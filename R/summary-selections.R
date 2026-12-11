@@ -2948,8 +2948,8 @@ unshielded <- function(expr) {
   if (is_nested_mask_shield(expr)) expr[[1L]][[2L]] else expr
 }
 
-# Whether `expr` is the call `finish_selection_rewrite()` shields a nested
-# operation in.
+# Whether `expr` is the call `finish_selection_rewrite()` shields a bare
+# nested operation in.
 is_nested_mask_shield <- function(expr) {
   is.call(expr) && length(expr) == 1L && is.call(expr[[1L]]) &&
     length(expr[[1L]]) == 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)

@@ -1292,8 +1292,7 @@ dot_pipe_env <- function() {
 # The summary's `n` for `expr`, evaluated in `dot_pipe_env()`, under
 # `.grouping`, `rollup(g)` by default, over a data frame or, with `lazy`, the
 # same rows on dtplyr. dtplyr evaluates its translation in the environment
-# `lazy_dt()` was called from rather than the quosure's, so it is called from
-# that one.
+# `lazy_dt()` was called from rather than the quosure's.
 dot_pipe_value <- function(expr, .grouping = NULL, lazy = FALSE) {
   input <- tibble::tibble(
     g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
@@ -1560,8 +1559,6 @@ test_that("a `%<>%` chain assigns its whole value (#2035)", {
   )
 })
 
-# A plain step after the dot-pipe verb reads the summary's `pick()`, which
-# dtplyr translates only where it can see it.
 test_that("a dot-pipe chain's later step reads the summary's pick() (#1989)", {
   skip_if_suggest_absent("dtplyr")
   chain_of <- function(lead, lhs, input, picked) {

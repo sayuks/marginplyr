@@ -740,8 +740,8 @@ evaluated in the caller's scope. Arrow evaluates its own expressions and
 receives the nested call directly, so its translation and refusal follow ADR 0025.
 
 dtplyr translates a `pick()` it can see, and the shield hides one in a head it
-cannot, so a nested operation whose input reads the enclosing summary's
-`pick()` is not shielded on a dtplyr input (#1974). The input is searched as
+cannot, so a nested operation written bare whose input reads the enclosing
+summary's `pick()` is not shielded on a dtplyr input (#1974). The input is searched as
 dplyr expands `pick()`: not into function bodies, formulas or computed heads.
 Every other nested operation on dtplyr keeps the shield, including one whose
 own arguments read the outer `pick()`.

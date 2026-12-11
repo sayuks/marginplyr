@@ -199,8 +199,8 @@ probes$parenthesized_rhs <- function() {
   margins(n = !!shape)
 }
 
-# The backends whose shield differs: dtplyr exempts an input reading `pick()`,
-# and arrow receives the nested call unshielded.
+# The same shapes on dtplyr, and on arrow, which receives the nested call
+# unshielded.
 probes$dtplyr_input <- function() {
   shape <- substitute_shape(piped$input_first, "%>%", input)
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
@@ -358,8 +358,7 @@ probes$`inserted_then_filter %<>% chain` <- function() {
   }))
 }
 
-# dtplyr exempts an input reading `pick()` from the shield, here inside a
-# chain the dot-pipe verb leads.
+# A dot-pipe verb whose input reads `pick()`, leading a chain on dtplyr.
 probes$dtplyr_pick_chain <- function() {
   shape <- substitute_shape(
     quote(nested_g %>% dplyr::filter(
@@ -370,10 +369,9 @@ probes$dtplyr_pick_chain <- function() {
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
 
-# On dtplyr, a later plain step reading the summary's `pick()` exempts the
-# chain above a dot-pipe verb from the shield: the assignment pipe leading it,
-# with and without a Grouping helper or a `pick()` of the verb's own, and the
-# same chains led by `%>%`.
+# A later plain step reading the summary's `pick()` after a dot-pipe verb:
+# the assignment pipe leading the chain, with and without a Grouping helper or
+# a `pick()` of the verb's own, and the same chains led by `%>%`.
 pick_tails <- list(
   helper = quote({
     x <- nested_g
