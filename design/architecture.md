@@ -891,6 +891,19 @@ rejection with evidence. Naming which one is what the disposition does, and a
 comment is not among them: a finding a comment would answer is one of the
 others.
 
+Neither the disposition nor the fix that carries it writes a sentence into a
+comment or a document beyond what the disposition is, unless a repository
+document requires one at that site: a header's precondition or a `# nolint`
+reason under `AGENTS.md`, an ADR amendment the ticket's Decision orders, a
+`NEWS.md` bullet `design/agents/pr.md` requires, or a comment the table in
+`design/agents/code-review.md` routes a disposition to. A required sentence
+carries only what is required of it. A fixer's report names, for each sentence
+its fix adds, the document and heading that require it; where the fixer thinks
+a site needs one that no document requires, the report names the site and the
+fix leaves the sentence out. On #2022, round 9's record ordered a header
+rewritten and its fix wrote comments beside a change to code, and round 10
+found three of those sentences false.
+
 A disposition rests on the finding's premise as measured, not as read. A
 finding that code misbehaves is reproduced at the reviewed SHA before it is
 dispositioned, and a remedy it proposes is a hypothesis like its premise:

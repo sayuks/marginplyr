@@ -50,7 +50,9 @@ The diff also carries generated files â€” `man/`, `NAMESPACE`, and `README.md` â
 
 ## Rounds
 
-Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it.
+Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it. Each reviewer's prompt is [`reviewer-brief.md`](reviewer-brief.md) with its fields filled.
+
+A reviewer whose turn has ended while a command it started is still running is waiting on that command, not stalled. Until its report arrives, the coordinator sends it no message, stops nothing of its and does not collect its result; where it has to ask, it asks for status and not for a stop. On #2022, round 13's Spec reviewer abandoned a run on a message sent while it waited, which #2027 measured.
 
 From the second round on, the call also hands the reviewer the findings earlier rounds settled, each with the evidence its answer landed with. One is raised again only when that evidence measures wrong.
 
