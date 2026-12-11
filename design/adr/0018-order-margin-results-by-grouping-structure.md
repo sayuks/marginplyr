@@ -153,10 +153,8 @@ it.
 ### It costs nothing under `.duplicates = "keep"`
 
 `.sort` neither requires an internal identifier on a native backend nor
-changes which adapter runs. Whether a plan keeping duplicates falls back to
-`UNION ALL` is decided by `native_duplicate_sets` alone, which is why
-PostgreSQL already falls back and DuckDB does not. The combination is
-accepted with no diagnostic, because there is no cost to report.
+changes which adapter runs. The combination is accepted with no diagnostic,
+because there is no cost to report.
 
 ### The default is `"none"`
 
