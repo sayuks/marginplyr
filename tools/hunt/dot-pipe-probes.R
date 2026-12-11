@@ -272,15 +272,19 @@ probes$dtplyr_assigned_chain <- function() {
 }
 
 # A dot-pipe verb first, in the middle, or last in a chain beside a recognized
-# verb or a plain function, under each lead pipe and each pipe into the
-# dot-pipe verb, or out of it where it is first. Each returns the whole value
-# or the whole assigned `x`. In the dot-pipe verb's place, a `written` probe
-# writes `.` but reads no Grouping helper, and a `twin` probe does neither.
+# verb, a plain function, or a plain function reading the summary's `pick()`,
+# under each lead pipe and each of the four pipes into the dot-pipe verb, or
+# out of it where it is first, on a data frame and on dtplyr. Each returns the
+# whole value or the whole assigned `x`. In the dot-pipe verb's place, a
+# `written` probe writes `.` but reads no Grouping helper, and a `twin` probe
+# does neither. `chain_cells` keeps each probe's shape before `IN` is replaced,
+# for a reader comparing the probe with magrittr's own value.
 neighbours <- list(
   mutate = quote(dplyr::mutate(z = 1L)),
   filter = quote(dplyr::filter(g == "y")),
   nrow = quote(nrow()),
-  rev = quote(rev())
+  rev = quote(rev()),
+  pick = quote(head(nrow(dplyr::pick(v))))
 )
 placed <- list(
   dot = quote(dplyr::filter(IN, .preserve = .)),
@@ -300,24 +304,36 @@ chain_of <- function(lead, steps, pipes) {
   }
   call("list", out)
 }
+chain_cells <- list()
 for (lead in c("%<>%", pipes)) {
   for (position in c("first", "middle", "last")) {
     for (neighbour in names(neighbours)) {
-      for (pipe in pipes) {
+      for (pipe in c(pipes, "%<>%")) {
         for (kind in names(placed)) {
-          local({
-            nb <- neighbours[[neighbour]]
-            shape <- switch(position,
-              first = chain_of(lead, list(placed[[kind]], nb), pipe),
-              middle = chain_of(
-                lead, list(nb, placed[[kind]], nb), c(pipe, "%>%")
-              ),
-              last = chain_of(lead, list(nb, placed[[kind]]), pipe)
-            )
-            shape <- substitute_shape(shape, "%>%", input)
-            name <- paste(position, neighbour, lead, pipe, kind)
-            probes[[name]] <<- function() margins(n = !!shape)
-          })
+          for (dt in c(FALSE, TRUE)) {
+            local({
+              nb <- neighbours[[neighbour]]
+              cell <- switch(position,
+                first = chain_of(lead, list(placed[[kind]], nb), pipe),
+                middle = chain_of(
+                  lead, list(nb, placed[[kind]], nb), c(pipe, "%>%")
+                ),
+                last = chain_of(lead, list(nb, placed[[kind]]), pipe)
+              )
+              shape <- substitute_shape(cell, "%>%", input)
+              name <- paste(position, neighbour, lead, pipe, kind)
+              if (dt) {
+                name <- paste("dtplyr", name)
+                probes[[name]] <<- function() {
+                  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |>
+                    as.data.frame()
+                }
+              } else {
+                probes[[name]] <<- function() margins(n = !!shape)
+              }
+              chain_cells[[name]] <<- cell
+            })
+          }
         }
       }
     }
