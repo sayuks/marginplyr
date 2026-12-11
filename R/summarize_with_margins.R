@@ -1087,6 +1087,7 @@ stage_margin_summaries <- function(operation,
   # caller who wrote no `.id` cannot act on.
   set_id_is_internal <- !identical(set_id_name, operation$set_id_name)
 
+  summaries_reported <- FALSE
   result <- tryCatch(
     {
       if (use_native) {
@@ -1094,15 +1095,13 @@ stage_margin_summaries <- function(operation,
         # translating the caller's expressions, and that error alone
         # (ADR 0022).
         summary_select <- translate_native_summaries(
-          operation$data, summaries, plan, operation$call,
-          native = function(select) {
-            length(plan$sets) < 2L ||
-              !sql_has_window(select_sql_fragments(select))
-          }
+          operation$data, summaries, plan, operation$call
         )
         # Evaluated in this frame, so the assignment reaches `cast_dimensions`
         # below.
-        use_native <- !is.null(summary_select)
+        use_native <- length(plan$sets) < 2L ||
+          !sql_has_window(select_sql_fragments(summary_select))
+        summaries_reported <- !use_native
       }
       if (use_native) {
         summarize_margin_native(
@@ -1133,6 +1132,7 @@ stage_margin_summaries <- function(operation,
           set_id_name = set_id_name,
           set_id_is_internal = set_id_is_internal,
           call = operation$call,
+          summaries_reported = summaries_reported,
           input_window_order = input_window_order,
           parent_key_names = parent_key_names,
           sqlite_fragment_words = if (live_sqlite_margin_result(operation)) {

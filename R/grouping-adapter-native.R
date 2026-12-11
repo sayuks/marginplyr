@@ -9,14 +9,9 @@
 # omitted.
 #
 # The select rows it returns are the caller's summaries as dbplyr translated
-# them, or NULL when `native(select)` is FALSE.
-#
-# It reports what the caller's summaries raise only where the native adapter
-# is the one that runs: the portable adapter translates them again and reports
-# them itself (ADR 0021). So the warnings and messages the translation raises
-# are held, then re-signalled in order when `native` holds or the translation
-# fails, and dropped otherwise.
-translate_native_summaries <- function(.data, summaries, plan, call, native) {
+# them, which `stage_margin_summaries()` reads before choosing this adapter and
+# then hands to `summarize_margin_native()`.
+translate_native_summaries <- function(.data, summaries, plan, call) {
   dots <- rewrite_grouping_dots(
     summaries$dots,
     plan = plan,
@@ -27,13 +22,6 @@ translate_native_summaries <- function(.data, summaries, plan, call, native) {
   # will quote.
   restatements <- branch_argument_map(dots, summaries$labels)
 
-  raised <- list()
-  report <- function() {
-    for (cnd in raised) {
-      if (inherits(cnd, "warning")) warning(cnd) else message(cnd)
-    }
-  }
-
   # dbplyr translates the caller's expressions here; the grouped summarize in
   # `summarize_margin_native()` builds only the internal columns. That error
   # is the whole of what ADR 0022 restates in this adapter.
@@ -42,34 +30,14 @@ translate_native_summaries <- function(.data, summaries, plan, call, native) {
   # one Condition context (CONTEXT.md). It is assigned after the restatement
   # rather than inside it, because that function returns the condition
   # untouched when the map is empty, and this half is owed either way.
-  select <- tryCatch(
-    withCallingHandlers(
-      native_summary_select(.data, dots),
-      warning = function(cnd) {
-        # Under `options(warn = 2)` a warning is an error where it is
-        # signalled, which is the error restated below.
-        if (getOption("warn", 0L) < 2L) {
-          raised[[length(raised) + 1L]] <<- cnd
-          rlang::cnd_muffle(cnd)
-        }
-      },
-      message = function(cnd) {
-        raised[[length(raised) + 1L]] <<- cnd
-        rlang::cnd_muffle(cnd)
-      }
-    ),
+  tryCatch(
+    native_summary_select(.data, dots),
     error = function(cnd) {
-      report()
       cnd <- restate_condition_arguments(cnd, restatements)
       cnd$call <- call
       stop(cnd)
     }
   )
-  if (!native(select)) {
-    return(NULL)
-  }
-  report()
-  select
 }
 
 # `summary_select` is what `translate_native_summaries()` returned for the

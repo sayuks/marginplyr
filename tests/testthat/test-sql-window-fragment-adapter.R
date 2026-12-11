@@ -165,3 +165,80 @@ test_that("the native adapter evaluates the caller's summaries once", {
   expect_identical(native(rollup(g)), 1L)
   expect_identical(native(grouping_set(g)), 1L)
 })
+
+test_that("a native call reports its summaries' conditions as they arise", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  call <- function(s, .grouping = rollup(g, h)) {
+    summarize_with_margins(source, s = {{ s }}, .grouping = {{ .grouping }})
+  }
+
+  # The line a message ends with is the caller's: what follows it starts a
+  # line of its own, as it does after `dplyr::summarise()`.
+  informing <- rlang::quo(sum(v) * local({
+    rlang::inform("informed")
+    1
+  }))
+  for (grouping in list(quote(rollup(g, h)), quote(grouping_set(g)))) {
+    printed <- utils::capture.output(type = "message", {
+      call(!!informing, .grouping = !!grouping)
+      message("after")
+    })
+    expect_identical(printed, c("informed", "after"))
+  }
+
+  # A warning raised before an interrupt is still reported (ADR 0035).
+  interrupted <- rlang::quo(sum(v) * local({
+    warning("before the interrupt", call. = FALSE)
+    rlang::interrupt()
+    1
+  }))
+  for (grouping in list(quote(rollup(g, h)), quote(grouping_set(g)))) {
+    warnings <- 0L
+    tryCatch(
+      withCallingHandlers(
+        call(!!interrupted, .grouping = !!grouping),
+        warning = function(cnd) {
+          warnings <<- warnings + 1L
+          invokeRestart("muffleWarning")
+        }
+      ),
+      interrupt = function(cnd) NULL
+    )
+    expect_identical(warnings, 1L)
+  }
+})
+
+test_that("a window reports a summary's message and a once-only warning once", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  held <- dbplyr::sql("COUNT(*) OVER ()")
+  counted <- function(s, class) {
+    raised <- 0L
+    withCallingHandlers(
+      summarize_with_margins(source, s = {{ s }}, n = held,
+                             .grouping = rollup(g)),
+      condition = function(cnd) {
+        if (inherits(cnd, class)) {
+          raised <<- raised + 1L
+          rlang::cnd_muffle(cnd)
+        }
+      }
+    )
+    raised
+  }
+  # Each frequency key is new, so no earlier call has consumed it.
+  key <- paste0("test-sql-window-fragment-", format(Sys.time(), "%OS6"))
+
+  expect_identical(counted(sum(v) * local({
+    message("informed")
+    1
+  }), "message"), 1L)
+  expect_identical(counted(sum(v) * local({
+    rlang::warn("once", .frequency = "once", .frequency_id = key)
+    1
+  }), "warning"), 1L)
+  expect_identical(counted(sum(v) * local({
+    rlang::inform("once", .frequency = "once",
+                  .frequency_id = paste0(key, "-inform"))
+    1
+  }), "message"), 1L)
+})
