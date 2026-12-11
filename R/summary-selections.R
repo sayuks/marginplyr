@@ -2778,10 +2778,10 @@ finish_selection_rewrite <- function(expr,
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  expr <- unshield_written_pipe_input(expr)
-  if (shield_independent_masks &&
-        (any(independent_mask_call_parts(expr)) ||
-           identical(piped_mask_input(expr), "written")) &&
+  if (shield_independent_masks && !is.null(shielded_step_input(expr))) {
+    return(shield_piped_operation(expr))
+  }
+  if (shield_independent_masks && any(independent_mask_call_parts(expr)) &&
         !(exempt_pick_input && independent_mask_reads_pick(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
@@ -2906,27 +2906,46 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# Returns a zero-argument closure for the supplied nested call.
+# Returns a closure for the supplied nested call.
 # Calling the closure forces that promise in the original caller's scope.
 nested_mask_thunk <- function(value) {
-  function() value
+  function(...) value
 }
 
-# `expr` with the shield taken back off the right-hand side of a data pipe
-# whose operation writes `.` itself, where the pipe is the unit shielded
-# instead (ADR 0019, *Amendment: independent data-mask ownership*). The
-# rewrite finishes that side as a bare call before the pipe, so it arrives
-# shielded.
-unshield_written_pipe_input <- function(expr) {
+# How the data pipe `expr` gives the recognized operation on its right its
+# input, where the selection rewrite shields that operation as a step of the
+# pipe: `"inserted"` or `"written"`, as `piped_mask_input()` answers, and
+# `NULL` otherwise. `expr`'s right-hand side may arrive shielded as a bare
+# call, which is read through.
+shielded_step_input <- function(expr) {
   if (is.null(static_spelling_name(expr, "data_pipe"))) {
-    return(expr)
+    return(NULL)
   }
   args <- static_call_args(expr)
-  if (length(args) != 2L || !is_nested_mask_shield(args[[2L]])) {
-    return(expr)
+  if (length(args) != 2L || is_parenthesized(args[[2L]])) {
+    return(NULL)
   }
-  args[[2L]] <- args[[2L]][[1L]][[2L]]
+  args[[2L]] <- unshielded(args[[2L]])
+  piped_mask_input(rebuild_static_call(expr, args))
+}
+
+# `expr`, a data pipe `shielded_step_input()` answers for, with the operation
+# on its right shielded as a call that writes `.` itself, so magrittr inserts
+# nothing into the shield and the pipe stays one step of its chain.
+shield_piped_operation <- function(expr) {
+  input <- shielded_step_input(expr)
+  args <- static_call_args(expr)
+  rhs <- unshielded(args[[2L]])
+  if (identical(input, "inserted")) {
+    rhs <- rebuild_static_call(rhs, c(list(quote(.)), static_call_args(rhs)))
+  }
+  args[[2L]] <- rlang::call2(rlang::call2(nested_mask_thunk, rhs), quote(.))
   rebuild_static_call(expr, args)
+}
+
+# `expr` with a bare-call shield taken off.
+unshielded <- function(expr) {
+  if (is_nested_mask_shield(expr)) expr[[1L]][[2L]] else expr
 }
 
 # Whether `expr` is the call `finish_selection_rewrite()` shields a nested

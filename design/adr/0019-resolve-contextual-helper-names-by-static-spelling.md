@@ -722,11 +722,11 @@ the input and the right expression belongs to that operation (#1827, #1826,
 #1966). The exception is a right-hand call that writes `.` as one of its own
 direct arguments, as in `.preserve = .`: magrittr then inserts nothing, so the
 call is read as it would be written bare, and the argument R matches to the
-operation's input formal is the input, evaluated in the enclosing scope
-(#1989). A `.` nested deeper, as in `identical(., x)`, does not count, and a
-parenthesized right-hand side is applied rather than inserted into, so
-neither is the exception. `%$%` exposes its left side as an environment rather
-than supplying an input, so it is not one. Native pipes already carry the
+operation's input formal is the input (#1989). A `.` nested deeper, as in
+`identical(., x)`, does not count, and a parenthesized right-hand side is
+applied rather than inserted into, so neither is the exception. `%$%` exposes
+its left side as an environment rather than supplying an input, so it is not
+one. Native pipes already carry the
 input argument in R's parsed call.
 
 The shared searches, rewrites, and share dependency walk use one
@@ -736,11 +736,8 @@ check still covers the nested input expression.
 
 dplyr expands `pick()` in call arguments and skips computed call heads. The
 selection rewrite shields the nested operation in such a head, as a promise
-evaluated in the caller's scope. For a data pipe whose right-hand call writes
-`.`, the pipe is what is shielded: a shield around the right-hand call alone
-writes no `.`, so magrittr would insert one into it. A return or assignment in the input then
-affects the caller's frame. Arrow evaluates its own expressions and receives
-the nested call directly, so its translation and refusal follow ADR 0025.
+evaluated in the caller's scope. Arrow evaluates its own expressions and
+receives the nested call directly, so its translation and refusal follow ADR 0025.
 
 dtplyr translates a `pick()` it can see, and the shield hides one in a head it
 cannot, so a nested operation whose input reads the enclosing summary's
@@ -748,6 +745,16 @@ cannot, so a nested operation whose input reads the enclosing summary's
 dplyr expands `pick()`: not into function bodies, formulas or computed heads.
 Every other nested operation on dtplyr keeps the shield, including one whose
 own arguments read the outer `pick()`.
+
+An operation on a data pipe's right, unless parenthesized, is shielded in a
+call that writes `.` itself, with the `.` magrittr would insert written into
+the operation, so magrittr inserts nothing into the shield and the pipe stays
+a step of its chain: an assignment pipe leading the chain assigns the whole
+chain's value (#1989, #2035). The
+left side stays outside the shield, where dtplyr sees its `pick()`. On dtplyr
+the operation is shielded even where its own written input reads the enclosing
+`pick()`, which then fails as a `pick()` outside a data-masking verb: dtplyr's
+translation of the unshielded call fails on its `.`.
 
 ## Amendment: preserve parenthesized across evaluation
 
