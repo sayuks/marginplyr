@@ -552,3 +552,145 @@ for (name in names(assigned_pick_shapes)) {
     }
   })
 }
+
+# The assignment pipe leading a chain with a tee or a second assignment pipe
+# below an eager pipe, with a plain step reading the summary's `pick()` before
+# or after the tee, between two eager pipes, and the lazy and eager pipes
+# switching, on a data frame and on dtplyr.
+tee_eager_shapes <- list(
+  pick_before_tee = quote({
+    x <- nested_g
+    x %<>% head(nrow(dplyr::pick(v))) %T>% nrow() %!>% dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  pick_after_tee = quote({
+    x <- nested_g
+    x %<>% dplyr::filter(aa == 1L) %T>% nrow() %!>% head(nrow(dplyr::pick(v)))
+    list(x)
+  }),
+  between_eager = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa == 1L) %!>%
+      head(nrow(dplyr::pick(v))) %T>%
+      nrow() %!>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  lazy_then_eager = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa == 1L) %>%
+      head(nrow(dplyr::pick(v))) %!>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  eager_tee_then_lazy = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa == 1L) %!>%
+      head(nrow(dplyr::pick(v))) %T>%
+      nrow() %>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  assigned_mid = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(dplyr::pick(v))) %<>%
+      dplyr::filter(aa == 1L) %!>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  no_pick = quote({
+    x <- nested_g
+    x %<>% head(2L) %T>% nrow() %!>% dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  eager_assigned_eager = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(dplyr::pick(v))) %!>%
+      dplyr::filter(aa == 1L) %<>%
+      dplyr::mutate(y = 2L) %!>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  eager_tee_last = quote({
+    x <- nested_g
+    x %<>% head(nrow(dplyr::pick(v))) %!>% dplyr::filter(aa == 1L) %T>% nrow()
+    list(x)
+  }),
+  eager_assigned_last = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(dplyr::pick(v))) %!>%
+      dplyr::filter(aa == 1L) %<>%
+      dplyr::mutate(y = 2L)
+    list(x)
+  }),
+  eager_assigned_lazy = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(dplyr::pick(v))) %!>%
+      dplyr::filter(aa == 1L) %<>%
+      dplyr::mutate(y = 2L) %>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  }),
+  lazy_assigned_eager = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(dplyr::pick(v))) %>%
+      dplyr::filter(aa == 1L) %<>%
+      dplyr::mutate(y = 2L) %!>%
+      dplyr::mutate(z = 1L)
+    list(x)
+  })
+)
+for (name in names(tee_eager_shapes)) {
+  local({
+    shape <- tee_eager_shapes[[name]]
+    probes[[paste("tee_eager", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr tee_eager", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# A `.`-led functional sequence whose later plain step reads the summary's
+# `pick()`, bound to a name, passed to `lapply()`, applied where it is written,
+# and never called, on a data frame and on dtplyr.
+nested_v <- tibble(v = c(1, 5, 9, 7))
+pick_sequence_shapes <- list(
+  bound = quote({
+    f <- . %>% dplyr::filter(v > 1) %>% head(nrow(dplyr::pick(v)))
+    list(f(nested_v))
+  }),
+  bound_absent_column = quote({
+    f <- . %>% dplyr::filter(aa == 1L) %>% head(nrow(dplyr::pick(v)))
+    list(f(nested_g))
+  }),
+  lapply = quote(lapply(
+    list(nested_v), . %>% dplyr::filter(v > 1) %>% head(nrow(dplyr::pick(v)))
+  )),
+  applied = quote(list(
+    (. %>% dplyr::filter(v > 1) %>% head(nrow(dplyr::pick(v))))(nested_v)
+  )),
+  is_function = quote({
+    f <- . %>% dplyr::filter(v > 1) %>% head(nrow(dplyr::pick(v)))
+    is.function(f)
+  }),
+  nrow = quote(nrow(
+    . %>% dplyr::filter(v > 1) %>% head(nrow(dplyr::pick(v)))
+  ))
+)
+for (name in names(pick_sequence_shapes)) {
+  local({
+    shape <- pick_sequence_shapes[[name]]
+    probes[[paste("pick_sequence", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr pick_sequence", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}

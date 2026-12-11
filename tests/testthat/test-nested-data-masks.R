@@ -1717,6 +1717,110 @@ test_that("a `%<>%` chain's later step reads the summary's pick() (#1989)", {
   }
 })
 
+test_that("a `%T>%` or `%<>%` under `%!>%` stays in the `%<>%` chain (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    tee = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>% head(!!picked) %T>% nrow() %!>% dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(!!picked) %<>%
+          dplyr::filter(aa == 1L) %!>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    assigned_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(!!picked) %!>%
+          dplyr::filter(aa == 1L) %<>%
+          dplyr::mutate(y = 2L) %!>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+  # magrittr assigns to the left side of a `%<>%` whose chain ends below it,
+  # here a pipe call, which R refuses.
+  refused <- list(
+    outermost = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %!>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L)
+    ),
+    under_lazy = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %!>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L) %>%
+        dplyr::mutate(z = 1L)
+    )
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(refused)) {
+      expect_error(
+        dot_pipe_value(
+          rlang::expr({
+            x <- nested_g
+            !!refused[[case]]
+            nrow(x)
+          }),
+          lazy = lazy
+        ),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `.`-led sequence reading pick() is a function on dtplyr (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  sequence <- quote(
+    . %>% dplyr::filter(aa == 1L) %>% head(nrow(dplyr::pick(v)))
+  )
+  expect_identical(
+    dot_pipe_value(
+      rlang::expr({
+        f <- !!sequence
+        is.function(f)
+      }),
+      lazy = TRUE
+    ),
+    rep(TRUE, 3L)
+  )
+  expect_error(
+    dot_pipe_value(
+      rlang::expr({
+        f <- !!sequence
+        nrow(f(nested_g))
+      }),
+      lazy = TRUE
+    ),
+    "Must only be used inside data-masking verbs"
+  )
+})
+
 test_that("a dot-pipe input's pick() on dtplyr is dplyr's refusal (#1989)", {
   skip_if_suggest_absent("dtplyr")
   rhs <- quote(dplyr::filter(
