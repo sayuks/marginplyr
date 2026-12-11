@@ -384,7 +384,9 @@ dt_unattached_reads <- list(
   first_dollar = alist(x = first(.data$g)),
   last_index = alist(x = last(.data[["g"]])),
   across_first = alist(across(v, ~ first(g))),
-  across_list_last = alist(across(v, list(a = ~ last(g))))
+  across_list_last = alist(across(v, list(a = ~ last(g)))),
+  first_quo = alist(x = first(!!rlang::quo(g))),
+  first_index_var = alist(x = first(.data[[nm]]))
 )
 for (input in names(dt_unattached_inputs)) {
   for (grouping in names(dt_groupings)) {
@@ -406,7 +408,7 @@ for (input in names(dt_unattached_inputs)) {
               quote(marginplyr::summarize_with_margins), input_expr,
               s = quote(sum(v)), !!!read, !!!args, .sort = sort_arg
             )
-            sorted(eval(call, list(d = d), baseenv()))
+            sorted(eval(call, list(d = d, nm = key_name), baseenv()))
           }
         })
       }

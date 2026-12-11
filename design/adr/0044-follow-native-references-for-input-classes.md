@@ -348,8 +348,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or
   a query over either, and Arrow's own error on a Dataset or a query over one.
-  Inside an aggregate, one whose index Arrow's own mask translates, such as
-  `.data[[as.character(nm)]]`, keeps the refusal it got before this amendment.
+  Inside an aggregate, one whose index Arrow's own mask translates keeps the
+  refusal it got before this amendment.
 
 Any other read of a held key, such as `get("g")`, `.SD$g` or
 `with(.data, paste0(g, "!"))`, is not checked and can return extra rows on
