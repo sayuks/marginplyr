@@ -1,0 +1,180 @@
+# Probes for `regression-sweep.R`: a nested data-mask verb on the right of a
+# magrittr data pipe that writes `.` as an argument of its own, so magrittr
+# inserts nothing and R matches the verb's input among the written arguments
+# (#1989). Each `unpiped` probe writes the same input without a pipe, the
+# reference the piped probe is read against.
+suppressMessages({
+  library(dplyr)
+  library(magrittr)
+})
+
+d <- tibble(g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4))
+nested_g <- tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+
+margins <- function(..., .grouping = rollup(g), .data = d) {
+  as.data.frame(summarize_with_margins(.data, ..., .grouping = .grouping))
+}
+
+input <- quote(nested_g[seq_len(1L + grouping_bit(g)), ])
+pipes <- c("%>%", "%!>%", "%T>%")
+
+# `IN` in a shape is replaced by `input`, and `P` by each pipe.
+substitute_shape <- function(shape, pipe, input) {
+  do.call(substitute, list(shape, list(IN = input, P = as.name(pipe))))
+}
+
+piped <- list(
+  input_first = quote(nrow(P(nested_g, dplyr::filter(IN, .preserve = .)))),
+  input_named = quote(nrow(P(
+    nested_g, dplyr::filter(.preserve = ., .data = IN)
+  ))),
+  input_partial = quote(nrow(P(
+    nested_g, dplyr::filter(.d = IN, .preserve = .)
+  ))),
+  input_bare = quote(nrow(P(nested_g, filter(IN, .preserve = .)))),
+  slice = quote(nrow(P(
+    nested_g, dplyr::slice(IN, dplyr::n(), .preserve = .)
+  ))),
+  dot_input = quote(nrow(P(
+    nested_g, dplyr::filter(.[seq_len(1L + grouping_bit(g)), ], .preserve = .)
+  ))),
+  selection_owned = quote(nrow(P(nested_g, dplyr::filter(
+    IN, dplyr::if_any(dplyr::everything(), ~ .x == "x"), .preserve = .
+  )))),
+  n_input = quote(nrow(P(
+    nested_g, dplyr::filter(nested_g[seq_len(dplyr::n()), ], .preserve = .)
+  ))),
+  pick_input = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
+  )))),
+  across_input = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(ncol(dplyr::across(v))), ], .preserve = .
+  )))),
+  if_any_input = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(sum(dplyr::if_any(v, ~ .x > 1)) + 1L), ], .preserve = .
+  )))),
+  cur_group_id = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(dplyr::cur_group_id()), ], .preserve = .
+  )))),
+  cur_group = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(nrow(cur_group())), ], .preserve = .
+  )))),
+  cur_group_rows = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g[seq_len(length(cur_group_rows())), ], .preserve = .
+  )))),
+  whole_input = quote(nrow(P(nested_g, dplyr::filter(nested_g, .preserve = .)))),
+  nested_dot = quote(nrow(P(nested_g, dplyr::filter(
+    aa == 1L, .preserve = identical(., nested_g)
+  )))),
+  owned_helper = quote(nrow(P(
+    nested_g, dplyr::filter(., aa > grouping_bit(g))
+  ))),
+  owned_helper_named = quote(nrow(P(
+    nested_g, dplyr::filter(.data = ., aa > grouping_bit(g))
+  )))
+)
+
+probes <- list()
+for (pipe in pipes) {
+  for (name in names(piped)) {
+    local({
+      shape <- substitute_shape(piped[[name]], pipe, input)
+      probes[[paste(name, pipe)]] <<- function() margins(n = !!shape)
+    })
+  }
+}
+
+unpiped <- list(
+  input_first = quote(nrow(dplyr::filter(IN, .preserve = FALSE))),
+  slice = quote(nrow(dplyr::slice(IN, dplyr::n(), .preserve = FALSE))),
+  cur_group_id = quote(nrow(dplyr::filter(
+    nested_g[seq_len(dplyr::cur_group_id()), ], .preserve = FALSE
+  )))
+)
+for (name in names(unpiped)) {
+  local({
+    shape <- substitute_shape(unpiped[[name]], "%>%", input)
+    probes[[paste(name, "unpiped")]] <<- function() margins(n = !!shape)
+  })
+}
+
+# `grouping_id()` in the written input, under a Grouping set it can name.
+id_input <- quote(nested_g[seq_len(1L + grouping_id(g, h)), ])
+for (pipe in c(pipes, "unpiped")) {
+  local({
+    shape <- if (identical(pipe, "unpiped")) {
+      substitute_shape(
+        quote(nrow(dplyr::filter(IN, .preserve = FALSE))), "%>%", id_input
+      )
+    } else {
+      substitute_shape(piped$input_first, pipe, id_input)
+    }
+    probes[[paste("grouping_id", pipe)]] <<- function() {
+      margins(n = !!shape, .grouping = rollup(g, h))
+    }
+  })
+}
+
+# The assignment pipe, which needs a binding to assign back to.
+assigned <- list(
+  input_first = quote({
+    x <- nested_g
+    x %<>% dplyr::filter(IN, .preserve = .)
+    nrow(x)
+  }),
+  whole_input = quote({
+    x <- nested_g
+    x %<>% dplyr::filter(nested_g, .preserve = .)
+    nrow(x)
+  }),
+  owned_helper = quote({
+    x <- nested_g
+    x %<>% dplyr::filter(., aa > grouping_bit(g))
+    nrow(x)
+  })
+)
+for (name in names(assigned)) {
+  local({
+    shape <- substitute_shape(assigned[[name]], "%>%", input)
+    probes[[paste(name, "%<>%")]] <<- function() margins(n = !!shape)
+  })
+}
+
+# A dot-pipe verb inside a longer chain, alone and after another verb.
+chains <- list(
+  chain = quote(nested_g %>% dplyr::filter(IN, .preserve = .) %>% nrow()),
+  chain_after_verb = quote(
+    nested_g %>%
+      dplyr::mutate(k = 1L) %>%
+      dplyr::filter(IN, .preserve = .) %>%
+      nrow()
+  ),
+  chain_eager = quote(
+    nested_g %!>% dplyr::filter(IN, .preserve = .) %!>% nrow()
+  )
+)
+for (name in names(chains)) {
+  local({
+    shape <- substitute_shape(chains[[name]], "%>%", input)
+    probes[[name]] <<- function() margins(n = !!shape)
+  })
+}
+
+# An earlier summary's name read in the written input, and a share of it.
+probes$earlier_name <- function() {
+  margins(k = 1L + grouping_bit(g), n = nrow(
+    nested_g %>% dplyr::filter(nested_g[seq_len(k), ], .preserve = .)
+  ))
+}
+probes$share_of_piped <- function() {
+  margins(n = nrow(
+    nested_g %>% dplyr::filter(nested_g[seq_len(1L + grouping_bit(g)), ],
+                               .preserve = .)
+  ), p = share_of_total(n))
+}
+
+# A base data frame as the summary's input.
+probes$data_frame_input <- function() {
+  shape <- substitute_shape(piped$input_first, "%>%", input)
+  margins(n = !!shape, .data = as.data.frame(d))
+}
