@@ -236,14 +236,39 @@ independent_mask_call_parts <- function(expr) {
     owned[] <- TRUE
     input <- input_argument_index(args, formal)
     if (input > 0L) owned[[input]] <- FALSE
-  } else if (!is.null(static_spelling_name(expr, "data_pipe")) &&
-               length(args) == 2L &&
-               !is.null(independent_mask_input(args[[2L]]))) {
+  } else if (identical(piped_mask_input(expr), "inserted")) {
     # A pipe supplies the input implicitly; its RHS arguments belong to the
     # nested operation even when the first written argument is a selection.
     owned[[2L]] <- TRUE
   }
   owned
+}
+
+# How a data pipe gives the recognized operation on its right its input:
+# `"inserted"` where magrittr inserts the left side, `"written"` where the
+# operation writes `.` itself, so nothing is inserted and the operation is read
+# as the bare call it then is (#1989), and `NULL` where `expr` is not a data
+# pipe into a recognized operation. A parenthesized right-hand side is applied
+# rather than inserted into, which ADR 0019 places apart; it stays
+# `"inserted"`.
+piped_mask_input <- function(expr) {
+  if (is.null(static_spelling_name(expr, "data_pipe"))) {
+    return(NULL)
+  }
+  args <- static_call_args(expr)
+  if (length(args) != 2L || is.null(independent_mask_input(args[[2L]]))) {
+    return(NULL)
+  }
+  if (!is_parenthesized(args[[2L]]) && writes_dot_argument(args[[2L]])) {
+    return("written")
+  }
+  "inserted"
+}
+
+# Whether `call`, the right-hand side of a data pipe, writes `.` as a direct
+# argument, which is what stops magrittr inserting its left side.
+writes_dot_argument <- function(call) {
+  any(vapply(static_call_args(call), identical, logical(1), quote(.)))
 }
 
 # The position in `args` of the argument R matches to an operation's input

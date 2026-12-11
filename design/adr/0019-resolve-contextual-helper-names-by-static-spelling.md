@@ -719,7 +719,13 @@ and visibly evaluated language retain the traversal established above.
 For a `%>%` pipe, magrittr's eager `%!>%`, its tee `%T>%` or its assignment
 pipe `%<>%` with a recognized operation on its right, the left expression is
 the input and the right expression belongs to that operation (#1827, #1826,
-#1966). `%$%` exposes its left side as an environment rather
+#1966). The exception is a right-hand call that writes `.` as one of its own
+direct arguments, as in `.preserve = .`: magrittr then inserts nothing, so the
+call is read as it would be written bare, and the argument R matches to the
+operation's input formal is the input, evaluated in the enclosing scope
+(#1989). A `.` nested deeper, as in `identical(., x)`, does not count, and a
+parenthesized right-hand side is applied rather than inserted into, so
+neither is the exception. `%$%` exposes its left side as an environment rather
 than supplying an input, so it is not one. Native pipes already carry the
 input argument in R's parsed call.
 
@@ -730,7 +736,9 @@ check still covers the nested input expression.
 
 dplyr expands `pick()` in call arguments and skips computed call heads. The
 selection rewrite shields the nested operation in such a head, as a promise
-evaluated in the caller's scope. A return or assignment in the input then
+evaluated in the caller's scope. For a data pipe whose right-hand call writes
+`.`, the pipe is what is shielded: a shield around the right-hand call alone
+writes no `.`, so magrittr would insert one into it. A return or assignment in the input then
 affects the caller's frame. Arrow evaluates its own expressions and receives
 the nested call directly, so its translation and refusal follow ADR 0025.
 

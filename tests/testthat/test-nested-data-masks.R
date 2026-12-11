@@ -1270,6 +1270,180 @@ test_that("a verb on the right of %<>% owns its arguments (#1966)", {
 })
 # nolint end
 
+# A verb on a data pipe's right that writes `.` as an argument of its own gets
+# no inserted input, so the argument R matches to its input formal is the
+# summary's (#1989). `.preserve = .` is that `.`; the input's row count follows
+# the Grouping set, so the summary has to rewrite `grouping_bit()` there.
+dot_pipe_input <- function() {
+  quote(nested_g[seq_len(1L + grouping_bit(g)), ])
+}
+
+dot_pipe_value <- function(expr, ..., .grouping = rollup(g)) {
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  nested_g <- tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
+  `%<>%` <- magrittr::`%<>%`
+  summarize_with_margins(input, n = !!expr, ..., .grouping = .grouping)$n
+}
+
+# The piped call `pipe` makes of `nested_g` and `rhs`.
+dot_piped <- function(pipe, rhs) {
+  rlang::call2("nrow", rlang::call2(pipe, quote(nested_g), rhs))
+}
+
+test_that("a dot-pipe verb's written input belongs to the summary (#1989)", {
+  input <- dot_pipe_input()
+  rhs <- list(
+    first = rlang::expr(dplyr::filter(!!input, .preserve = .)),
+    named = rlang::expr(dplyr::filter(.preserve = ., .data = !!input)),
+    partial = rlang::expr(dplyr::filter(.d = !!input, .preserve = .)),
+    dot = quote(
+      dplyr::filter(.[seq_len(1L + grouping_bit(g)), ], .preserve = .)
+    )
+  )
+  for (pipe in c("%>%", "%!>%")) {
+    for (case in names(rhs)) {
+      expect_identical(
+        dot_pipe_value(dot_piped(pipe, rhs[[case]])), c(1L, 1L, 2L),
+        label = paste(pipe, case)
+      )
+    }
+  }
+  expect_identical(
+    dot_pipe_value(dot_piped("%T>%", rhs$first)), c(3L, 3L, 3L)
+  )
+  expect_identical(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% dplyr::filter(!!input, .preserve = .)
+      nrow(x)
+    })),
+    c(1L, 1L, 2L)
+  )
+})
+
+test_that("a dot-pipe verb's input reads as the unpiped call's (#1989)", {
+  input <- dot_pipe_input()
+  unpiped <- dot_pipe_value(rlang::expr(
+    nrow(dplyr::slice(!!input, dplyr::n(), .preserve = FALSE))
+  ))
+  id_input <- quote(nested_g[seq_len(1L + grouping_id(g, h)), ])
+  id_unpiped <- dot_pipe_value(
+    rlang::expr(nrow(dplyr::filter(!!id_input, .preserve = FALSE))),
+    .grouping = rollup(g, h)
+  )
+  for (pipe in c("%>%", "%!>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, rlang::expr(dplyr::slice(!!input, dplyr::n(), .preserve = .))
+      )),
+      unpiped
+    )
+    expect_identical(
+      dot_pipe_value(
+        dot_piped(pipe, rlang::expr(dplyr::filter(!!id_input, .preserve = .))),
+        .grouping = rollup(g, h)
+      ),
+      id_unpiped
+    )
+  }
+  chained <- list(
+    rlang::expr(nested_g %>% dplyr::filter(!!input, .preserve = .) %>% nrow()),
+    rlang::expr(
+      nested_g %>%
+        dplyr::mutate(k = 1L) %>%
+        dplyr::filter(!!input, .preserve = .) %>%
+        nrow()
+    )
+  )
+  for (expr in chained) {
+    expect_identical(dot_pipe_value(expr), c(1L, 1L, 2L))
+  }
+})
+
+test_that("a dot-pipe verb's input refuses reserved spellings (#1989)", {
+  reserved <- quote(nested_g[seq_len(dplyr::cur_group_id()), ])
+  unpiped <- expect_error(
+    dot_pipe_value(rlang::expr(
+      nrow(dplyr::filter(!!reserved, .preserve = FALSE))
+    )),
+    class = "marginplyr_error"
+  )
+  rhs <- rlang::expr(dplyr::filter(!!reserved, .preserve = .))
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    piped <- expect_error(
+      dot_pipe_value(dot_piped(pipe, rhs)), class = "marginplyr_error"
+    )
+    expect_identical(conditionMessage(piped), conditionMessage(unpiped))
+  }
+  assigned <- expect_error(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% !!rhs
+      nrow(x)
+    })),
+    class = "marginplyr_error"
+  )
+  expect_identical(conditionMessage(assigned), conditionMessage(unpiped))
+})
+
+# Where magrittr inserts the left side, or the verb's input is `.` itself, the
+# verb keeps owning its other arguments.
+test_that("a dot-pipe verb still owns its other arguments (#1989)", {
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, quote(dplyr::filter(nested_g, .preserve = .))
+      )),
+      c(3L, 3L, 3L)
+    )
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, quote(dplyr::filter(aa == 1L, .preserve = identical(., nested_g)))
+      )),
+      if (identical(pipe, "%T>%")) c(3L, 3L, 3L) else c(2L, 2L, 2L)
+    )
+  }
+  owned <- list(
+    quote(dplyr::filter(., aa > grouping_bit(g))),
+    quote(dplyr::filter(.data = ., aa > grouping_bit(g)))
+  )
+  for (rhs in owned) {
+    for (pipe in c("%>%", "%!>%", "%T>%")) {
+      expect_error(
+        dot_pipe_value(dot_piped(pipe, rhs)),
+        "can only be used inside `summarize_with_margins()`",
+        fixed = TRUE
+      )
+    }
+    expect_error(
+      dot_pipe_value(rlang::expr({
+        x <- nested_g
+        x %<>% !!rhs
+        nrow(x)
+      })),
+      "can only be used inside `summarize_with_margins()`",
+      fixed = TRUE
+    )
+  }
+  expect_identical(
+    independent_mask_call_parts(
+      quote(x %>% dplyr::filter(y, .preserve = .))
+    ),
+    c(FALSE, FALSE)
+  )
+  expect_identical(
+    independent_mask_call_parts(
+      quote(x %>% dplyr::filter(y, .preserve = identical(., x)))
+    ),
+    c(FALSE, TRUE)
+  )
+})
+
 # Two groups under `aa`, so a grouped nested frame answers differently from
 # the Margin summary's own data.
 expand_frame <- function() {
