@@ -692,3 +692,168 @@ for (name in names(pick_sequence_shapes)) {
     }
   })
 }
+
+qualified_pipe_shapes <- list(
+  inner_assign = quote({
+    x <- nested_g
+    magrittr::`%<>%`(x, head(nrow(dplyr::pick(v)))) %>%
+      dplyr::filter(aa == 1L)
+    paste(dim(x), collapse = "x")
+  }),
+  inner_lazy = quote({
+    x <- nested_g
+    magrittr::`%>%`(
+      x %<>% head(nrow(dplyr::pick(v))), dplyr::filter(aa == 1L)
+    ) %>%
+      dplyr::mutate(z = 1L)
+    paste(dim(x), collapse = "x")
+  }),
+  outer_eager = quote({
+    x <- nested_g
+    magrittr::`%!>%`(
+      x %<>% head(nrow(dplyr::pick(v))) %!>% dplyr::filter(aa == 1L),
+      dplyr::mutate(z = 1L)
+    )
+    paste(dim(x), collapse = "x")
+  }),
+  outer_lazy = quote({
+    x <- nested_g
+    dplyr::`%>%`(
+      x %<>% head(nrow(dplyr::pick(v))) %>% dplyr::filter(aa == 1L),
+      dplyr::mutate(z = 1L)
+    )
+    paste(dim(x), collapse = "x")
+  })
+)
+for (name in names(qualified_pipe_shapes)) {
+  local({
+    shape <- qualified_pipe_shapes[[name]]
+    probes[[paste("qualified_pipe", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr qualified_pipe", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# The summary's mask read by a later plain step of an assignment-led chain,
+# through each reader dtplyr translates, with a bare column and an argument to
+# `row_number()` as controls dtplyr leaves alone, assigned and, for `n()`, as
+# the chain's value, on a data frame and on dtplyr.
+mask_readers <- list(
+  pick = quote(nrow(dplyr::pick(v))),
+  across = quote(nrow(dplyr::across(v))),
+  if_any = quote(sum(dplyr::if_any(v, ~ .x > 0))),
+  if_all = quote(sum(dplyr::if_all(v, ~ .x > 0))),
+  c_across = quote(length(dplyr::c_across(v))),
+  n = quote(dplyr::n()),
+  row_number = quote(max(dplyr::row_number())),
+  data = quote(length(.data$v)),
+  data_index = quote(length(.data[["v"]])),
+  env = quote(nrow(.env$nested_g)),
+  column = quote(length(v)),
+  row_number_arg = quote(max(dplyr::row_number(v)))
+)
+mask_read_shapes <- lapply(mask_readers, function(reader) {
+  bquote({
+    x <- nested_g
+    x %<>% dplyr::filter(aa >= 1L) %>% head(.(reader))
+    list(x)
+  })
+})
+names(mask_read_shapes) <- paste0(names(mask_readers), "_assigned")
+mask_read_shapes$n_value <- quote({
+  x <- nested_g
+  y <- x %<>% dplyr::filter(aa >= 1L) %>% head(dplyr::n())
+  list(y)
+})
+for (name in names(mask_read_shapes)) {
+  local({
+    shape <- mask_read_shapes[[name]]
+    probes[[paste("mask_read", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr mask_read", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# A `.`-led functional sequence whose steps after the verb are tees reading the
+# summary's mask, bound to a name and passed to `lapply()`, with the same
+# sequence ending in `%>%` and applied where it is written as controls, on a
+# data frame and on dtplyr.
+tee_sequence_shapes <- list(
+  pick = quote({
+    f <- . %>% dplyr::filter(aa >= 1L) %T>% head(nrow(dplyr::pick(v)))
+    list(f(nested_g))
+  }),
+  pick_after_tee = quote({
+    f <- . %>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(3L) %T>%
+      head(nrow(dplyr::pick(v)))
+    list(f(nested_g))
+  }),
+  n = quote({
+    f <- . %>% dplyr::filter(aa >= 1L) %T>% head(dplyr::n())
+    list(f(nested_g))
+  }),
+  data = quote({
+    f <- . %>% dplyr::filter(aa >= 1L) %T>% head(length(.data$v))
+    list(f(nested_g))
+  }),
+  lapply = quote(lapply(
+    list(nested_g),
+    . %>% dplyr::filter(aa >= 1L) %T>% head(nrow(dplyr::pick(v)))
+  )),
+  lazy_tail = quote({
+    f <- . %>% dplyr::filter(aa >= 1L) %>% head(nrow(dplyr::pick(v)))
+    list(f(nested_g))
+  }),
+  applied = quote(list(
+    (. %>% dplyr::filter(aa >= 1L) %T>% head(nrow(dplyr::pick(v))))(nested_g)
+  ))
+)
+for (name in names(tee_sequence_shapes)) {
+  local({
+    shape <- tee_sequence_shapes[[name]]
+    probes[[paste("tee_sequence", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr tee_sequence", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# An assignment pipe below the chain's lead, which magrittr assigns to a pipe
+# call and refuses, before a dot-pipe verb that never forces its `.`, with an
+# inserted verb that does as the control, on a data frame and on dtplyr.
+mid_assigned_shapes <- list(
+  helper = quote(list(
+    nested_g %>%
+      dplyr::filter(aa >= 1L) %<>%
+      head(3L) %>%
+      dplyr::filter(IN, .preserve = .)
+  )),
+  written = quote(list(
+    nested_g %>%
+      dplyr::filter(aa >= 1L) %<>%
+      head(3L) %>%
+      dplyr::filter(nested_g, .preserve = .)
+  )),
+  eager_lead = quote(list(
+    nested_g %!>%
+      dplyr::filter(aa >= 1L) %<>%
+      head(3L) %>%
+      dplyr::filter(nested_g, .preserve = .)
+  )),
+  inserted = quote(list(
+    nested_g %>% dplyr::filter(aa >= 1L) %<>% head(3L) %>% dplyr::filter(aa < 2L)
+  ))
+)
+for (name in names(mid_assigned_shapes)) {
+  local({
+    shape <- substitute_shape(mid_assigned_shapes[[name]], "%>%", input)
+    probes[[paste("mid_assigned", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr mid_assigned", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}

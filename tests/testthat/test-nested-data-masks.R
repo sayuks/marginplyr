@@ -1803,6 +1803,170 @@ test_that("a `%<>%` whose chain ends below it is refused (#1989)", {
   }
 })
 
+test_that("a namespaced pipe heads its own magrittr chain (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    inner_assign = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%<>%`(x, head(!!picked)) %>% dplyr::filter(aa == 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    inner_lazy = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%>%`(x %<>% head(!!picked), dplyr::filter(aa == 1L)) %>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    outer_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%!>%`(
+          x %<>% head(!!picked) %!>% dplyr::filter(aa == 1L),
+          dplyr::mutate(z = 1L)
+        )
+        paste(dim(x), collapse = "x")
+      })
+    },
+    outer_lazy = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        dplyr::`%>%`(
+          x %<>% head(!!picked) %>% dplyr::filter(aa == 1L),
+          dplyr::mutate(z = 1L)
+        )
+        paste(dim(x), collapse = "x")
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `%<>%` chain's later step reads the summary's mask (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  readers <- list(
+    pick = quote(nrow(dplyr::pick(v))),
+    across = quote(nrow(dplyr::across(v))),
+    if_any = quote(sum(dplyr::if_any(v, ~ .x > 0))),
+    if_all = quote(sum(dplyr::if_all(v, ~ .x > 0))),
+    n = quote(dplyr::n()),
+    row_number = quote(max(dplyr::row_number())),
+    data = quote(length(.data$v)),
+    data_index = quote(length(.data[["v"]])),
+    column = quote(length(v)),
+    row_number_arg = quote(max(dplyr::row_number(v)))
+  )
+  shapes <- list(
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>% dplyr::filter(aa >= 1L) %>% head(!!picked)
+        nrow(x)
+      })
+    },
+    value = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        y <- x %<>% dplyr::filter(aa >= 1L) %>% head(!!picked)
+        nrow(y)
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      for (reader in names(readers)) {
+        expect_identical(
+          dot_pipe_value(shapes[[case]](NULL, readers[[reader]]), lazy = lazy),
+          dot_pipe_oracle(shapes[[case]]),
+          label = paste(case, reader, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(.env$nested_g))), lazy = lazy
+        ),
+        rep(3L, 3L),
+        label = paste(case, ".env", if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `.`-led sequence's tee reads the summary's mask (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  readers <- list(
+    pick = quote(nrow(dplyr::pick(v))),
+    n = quote(dplyr::n()),
+    data = quote(length(.data$v))
+  )
+  shapes <- list(
+    bound = function(input, picked) {
+      rlang::expr({
+        f <- . %>% dplyr::filter(aa == 1L) %T>% head(!!picked)
+        nrow(f(nested_g))
+      })
+    },
+    after_tee = function(input, picked) {
+      rlang::expr({
+        f <- . %>% dplyr::filter(aa == 1L) %T>% head(3L) %T>% head(!!picked)
+        nrow(f(nested_g))
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      for (reader in names(readers)) {
+        expect_identical(
+          dot_pipe_value(shapes[[case]](NULL, readers[[reader]]), lazy = lazy),
+          dot_pipe_oracle(shapes[[case]]),
+          label = paste(case, reader, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+    }
+  }
+})
+
+test_that("a `%<>%` below a chain's lead is refused as magrittr does (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  refused <- list(
+    lazy_lead = quote(
+      nested_g %>%
+        dplyr::filter(aa >= 1L) %<>%
+        head(3L) %>%
+        dplyr::filter(nested_g, .preserve = .)
+    ),
+    eager_lead = quote(
+      nested_g %!>%
+        dplyr::filter(aa >= 1L) %<>%
+        head(3L) %>%
+        dplyr::filter(nested_g, .preserve = .)
+    )
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(refused)) {
+      expect_error(
+        dot_pipe_value(rlang::call2("list", refused[[case]]), lazy = lazy),
+        ">%<-",
+        fixed = TRUE,
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
 test_that("a `.`-led sequence reading pick() is a function on dtplyr (#1989)", {
   skip_if_suggest_absent("dtplyr")
   sequence <- quote(
