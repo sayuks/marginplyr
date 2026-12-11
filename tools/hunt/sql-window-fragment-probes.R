@@ -7,9 +7,9 @@
 # `dplyr::summarise()` with the same summaries returns at each explicit grain
 # of the plan, the grains combined with `union_all()`, and a `share_of_total()`
 # beside the fragment returns what it returns without it; an agreement
-# therefore shows as a repair or not at all. An `order` probe is the returned rows
-# without the window columns, in the order the call returned them. `rows` is
-# the collected rows in a fixed order, and `render` the rendered query. A
+# therefore shows as a repair or not at all. An `order` probe is the returned
+# rows without the window columns, in the order the call returned them. `rows`
+# is the collected rows in a fixed order, and `render` the rendered query. A
 # `cost` probe is the rows of a call the change is expected to break.
 suppressMessages(library(dplyr))
 
