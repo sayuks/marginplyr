@@ -1,10 +1,9 @@
 # Exercise tools/hunt/regression-sweep.R on a stand-in marginplyr kept in a
 # scratch git repository: a revision installs once per content, so one that
-# changes only what `R CMD INSTALL` does not read shares the install and the
+# changes only an entry `not_installed` names shares the install and the
 # result of the one before it; a result is reused until the probe file, the
 # script, the `MARGINPLYR_*` environment or an installed package changes, or
-# the entry cannot be read; and `run` and `compare` refuse what they cannot
-# read.
+# the entry cannot be read.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -110,8 +109,8 @@ commit_file <- function(path, text) {
   git("rev-parse", "HEAD")
 }
 
-# A revision that changes only an entry `R CMD INSTALL` does not read shares
-# the install and the kept result.
+# A revision that changes only an entry `not_installed` names shares the
+# install and the kept result.
 before <- entries()
 outside <- commit_file("tests/note.txt", "outside")
 shared <- in_repo("run", outside, probes, path("outside.rds"))
@@ -122,8 +121,8 @@ expect(identical(readRDS(path("outside.rds")), whole),
 expect(identical(entries(), before),
   "A revision outside the content added an entry")
 
-# One that changes an entry it reads, under `inst/` or one `not_installed`
-# does not name, installs and runs again.
+# One that changes an entry `not_installed` does not name, under `inst/` or
+# at the top level, installs and runs again.
 for (inside in c("inst/note.txt", "NEWS.md")) {
   revision <- commit_file(inside, "inside")
   own <- in_repo("run", revision, probes, path("inside.rds"))

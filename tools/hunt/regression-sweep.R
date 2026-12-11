@@ -42,11 +42,11 @@ git <- function(...) {
   out
 }
 
-# The top-level entries of this repository that `R CMD INSTALL --no-docs`
-# does not read: a revision installed with them removed gives the library it
-# gives with them. Every other entry, including one added later, is part of a
-# revision's content. A name missing here costs a cache miss; a name wrongly
-# here would reuse the install and results of a package that differs.
+# The top-level entries of this repository without which
+# `R CMD INSTALL --no-docs` gives a revision the library it gives with them.
+# Every other entry, including one added later, is part of a revision's
+# content. A name missing here costs a cache miss; a name wrongly here would
+# reuse the install and results of a package that differs.
 not_installed <- c(
   ".Rbuildignore", ".claude", ".codex", ".github", ".gitignore", ".lintr.R",
   "AGENTS.md", "CLAUDE.md", "CODE_OF_CONDUCT.md", "CONTEXT.md", "README.qmd",

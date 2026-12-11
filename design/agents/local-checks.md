@@ -332,10 +332,9 @@ of reasoning is not assumed. When a transition is observed:
   If the check already completed, preserve its result for that SHA; it does not
   certify the later fix.
 - **Pass:** resolve concrete open concerns, then proceed to the step the
-  invocation precedes: the first review round, or marking the pull request
-  ready. Unfinished broad exploration or unrelated issue preparation does not
-  delay that step once concrete submission concerns are resolved. Failure and
-  NOTE handling remain as defined below.
+  invocation precedes. Unfinished broad exploration or unrelated issue
+  preparation does not delay that step once concrete submission concerns are
+  resolved. Failure and NOTE handling remain as defined below.
 
 Reports focus on useful findings and unresolved concerns with concise evidence.
 
