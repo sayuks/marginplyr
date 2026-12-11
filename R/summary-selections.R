@@ -1413,6 +1413,8 @@ plan_summary_expressions <- function(dots,
   shield_independent_masks <- backend_kind != "arrow"
   # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
   # 0019, *Amendment: independent data-mask ownership*).
+  # It also translates a data pipe's left side, which
+  # `shield_translated_pipe()` shields.
   exempt_pick_input <- identical(backend_kind, "dtplyr")
   has_shares <- any(vapply(
     dots,
@@ -2779,7 +2781,12 @@ finish_selection_rewrite <- function(expr,
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
   if (shield_independent_masks && !is.null(shielded_step_input(expr))) {
-    return(shield_piped_operation(expr))
+    expr <- shield_piped_operation(expr)
+    if (exempt_pick_input) expr <- shield_translated_pipe(expr)
+    return(expr)
+  }
+  if (exempt_pick_input && continues_assigned_chain(expr)) {
+    return(shield_translated_pipe(expr))
   }
   if (shield_independent_masks && any(independent_mask_call_parts(expr)) &&
         !(exempt_pick_input && independent_mask_reads_pick(expr))) {
@@ -2890,9 +2897,7 @@ spelled_head <- function(head) {
 independent_mask_reads_pick <- function(expr) {
   owned <- independent_mask_call_parts(expr)
   inputs <- static_call_args(expr)[!owned]
-  any(vapply(inputs, function(input) {
-    isTRUE(search_language(input, visit_expanded_pick, first = TRUE))
-  }, logical(1)))
+  any(vapply(inputs, reads_expanded_pick, logical(1)))
 }
 
 visit_expanded_pick <- function(expr, state) {
@@ -2907,7 +2912,6 @@ visit_expanded_pick <- function(expr, state) {
 }
 
 # Returns a closure for the supplied nested call.
-# Calling the closure forces that promise in the original caller's scope.
 nested_mask_thunk <- function(value) {
   function(...) value
 }
@@ -2930,8 +2934,8 @@ shielded_step_input <- function(expr) {
 }
 
 # `expr`, a data pipe `shielded_step_input()` answers for, with the operation
-# on its right shielded as a call that writes `.` itself, so magrittr inserts
-# nothing into the shield and the pipe stays one step of its chain.
+# on its right shielded as a call that writes `.` itself, so the pipe stays one
+# step of its chain.
 shield_piped_operation <- function(expr) {
   input <- shielded_step_input(expr)
   args <- static_call_args(expr)
@@ -2941,6 +2945,63 @@ shield_piped_operation <- function(expr) {
   }
   args[[2L]] <- rlang::call2(rlang::call2(nested_mask_thunk, rhs), quote(.))
   rebuild_static_call(expr, args)
+}
+
+# `expr`, a data pipe on a dtplyr input, with what dtplyr's translation would
+# read apart from magrittr also shielded: a `%<>%`-led chain as a whole, since
+# its assignment target has to stay the chain's left operand, and otherwise a
+# left side that is a call, unless `.` leads the chain as a functional
+# sequence's placeholder. Neither is shielded where it reads the summary's
+# `pick()`, which dtplyr has to see.
+shield_translated_pipe <- function(expr) {
+  args <- static_call_args(expr)
+  if (is_assigned_chain_shield(args[[1L]])) {
+    args[[1L]] <- unshielded(args[[1L]])
+    expr <- rebuild_static_call(expr, args)
+  }
+  lead <- chain_lead(expr)
+  if (identical(lead$pipe, "%<>%")) {
+    if (reads_expanded_pick(expr)) {
+      return(expr)
+    }
+    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
+  }
+  lhs <- args[[1L]]
+  if (is.call(lhs) && !identical(lead$input, quote(.)) &&
+        !reads_expanded_pick(lhs)) {
+    args[[1L]] <- rlang::call2(rlang::call2(nested_mask_thunk, lhs))
+    expr <- rebuild_static_call(expr, args)
+  }
+  expr
+}
+
+# Whether `expr` is a data pipe whose left side `shield_translated_pipe()` has
+# shielded as a `%<>%`-led chain, which the pipe continues.
+continues_assigned_chain <- function(expr) {
+  !is.null(static_spelling_name(expr, "data_pipe")) &&
+    length(static_call_args(expr)) == 2L &&
+    is_assigned_chain_shield(static_call_args(expr)[[1L]])
+}
+
+is_assigned_chain_shield <- function(expr) {
+  is_nested_mask_shield(expr) &&
+    identical(chain_lead(unshielded(expr))$pipe, "%<>%")
+}
+
+# The pipe leading the chain of data pipes `expr` ends, `NULL` where `expr` is
+# none, and the input that pipe is given.
+chain_lead <- function(expr) {
+  pipe <- NULL
+  while (!is.null(name <- static_spelling_name(expr, "data_pipe")) &&
+           length(static_call_args(expr)) == 2L) {
+    pipe <- name
+    expr <- static_call_args(expr)[[1L]]
+  }
+  list(pipe = pipe, input = expr)
+}
+
+reads_expanded_pick <- function(expr) {
+  isTRUE(search_language(expr, visit_expanded_pick, first = TRUE))
 }
 
 # `expr` with a bare-call shield taken off.

@@ -425,3 +425,69 @@ for (name in names(pick_tails)) {
     }
   })
 }
+
+# An inserted pipe whose left side dtplyr's translation cannot read, as an
+# empty argument, or reads apart from magrittr, as a plain step writing `.`,
+# on a data frame and on dtplyr. The left sides reading the summary's `pick()`
+# are the controls dtplyr has to see.
+lhs_shapes <- list(
+  subset = quote(nrow(nested_g[1:2, ] %>% dplyr::filter(aa == 1L))),
+  helper = quote(nrow(
+    nested_g[seq_len(1L + grouping_bit(g)), ] %>% dplyr::filter(aa == 1L)
+  )),
+  plain_chain = quote(nrow(
+    nested_g[1:2, ] %>% head(2) %>% dplyr::filter(aa == 1L)
+  )),
+  verb_chain = quote(nrow(
+    nested_g[1:2, ] %>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L)
+  )),
+  bound = quote({
+    x <- nested_g[1:2, ] %>% dplyr::filter(aa == 1L)
+    nrow(x)
+  }),
+  tee = quote(nrow(
+    nested_g[nested_g$aa == 1L, ] %T>% dplyr::filter(aa == 1L)
+  )),
+  eager = quote(nrow(nested_g[1:2, ] %!>% dplyr::filter(aa == 1L))),
+  nested_dot = quote(nrow(nested_g[1:2, ] %>% dplyr::filter(
+    aa == 1L, .preserve = identical(., nested_g)
+  ))),
+  written_input = quote(nrow(
+    nested_g[1:2, ] %>% dplyr::filter(IN, .preserve = .)
+  )),
+  written_whole = quote(nrow(
+    nested_g[1:2, ] %>% dplyr::filter(nested_g, .preserve = .)
+  )),
+  dot_step = quote(nrow(
+    nested_g %>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L)
+  )),
+  dot_step_mutate = quote(nrow(
+    nested_g %>% head(nrow(.) - 1L) %>% dplyr::mutate(k = 1L)
+  )),
+  dot_step_assigned = quote({
+    x <- nested_g
+    x %<>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L)
+    nrow(x)
+  }),
+  subset_assigned = quote({
+    x <- nested_g
+    x[1:2, ] %<>% dplyr::mutate(aa = 5L)
+    sum(x$aa)
+  }),
+  pick = quote(nrow(dplyr::pick(v) %>% dplyr::filter(v > 1))),
+  pick_tee = quote(nrow(dplyr::pick(v) %T>% dplyr::filter(v > 1))),
+  pick_assigned = quote({
+    x <- dplyr::pick(v)
+    x %<>% dplyr::filter(v > 1)
+    nrow(x)
+  })
+)
+for (name in names(lhs_shapes)) {
+  local({
+    shape <- substitute_shape(lhs_shapes[[name]], "%>%", input)
+    probes[[paste("lhs", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr lhs", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}

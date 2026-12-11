@@ -1322,7 +1322,6 @@ dot_pipe_oracle <- function(shape) {
   ))
 }
 
-# The piped call `pipe` makes of `nested_g` and `rhs`.
 dot_piped <- function(pipe, rhs) {
   rlang::call2("nrow", rlang::call2(pipe, quote(nested_g), rhs))
 }
@@ -1597,6 +1596,49 @@ test_that("a dot-pipe chain's later step reads the summary's pick() (#1989)", {
         label = paste(case, if (lazy) "dtplyr" else "data frame")
       )
     }
+  }
+})
+
+test_that("a shielded pipe's left side on dtplyr reads as magrittr's (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    subset = list(
+      quote(nrow(nested_g[1:2, ] %>% dplyr::filter(aa == 1L))), 2L
+    ),
+    tee = list(
+      quote(nrow(nested_g[1:2, ] %T>% dplyr::filter(aa == 1L))), 2L
+    ),
+    written = list(
+      quote(nrow(nested_g[1:2, ] %>% dplyr::filter(nested_g, .preserve = .))),
+      3L
+    ),
+    dot_step = list(
+      quote(nrow(nested_g %>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L))),
+      2L
+    ),
+    dot_step_assigned = list(
+      quote({
+        x <- nested_g
+        x %<>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L)
+        nrow(x)
+      }),
+      2L
+    ),
+    subset_assigned = list(
+      quote({
+        x <- nested_g
+        x[1:2, ] %<>% dplyr::mutate(aa = 5L)
+        sum(x$aa)
+      }),
+      12L
+    )
+  )
+  for (case in names(shapes)) {
+    expect_identical(
+      dot_pipe_value(shapes[[case]][[1L]], lazy = TRUE),
+      rep(shapes[[case]][[2L]], 3L),
+      label = case
+    )
   }
 })
 
