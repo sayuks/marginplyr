@@ -1278,16 +1278,23 @@ dot_pipe_input <- function() {
   quote(nested_g[seq_len(1L + grouping_bit(g)), ])
 }
 
-dot_pipe_value <- function(expr, ..., .grouping = rollup(g)) {
+# The summary's `n` for `expr`, evaluated where `nested_g` and magrittr's four
+# data pipes are bound, under `.grouping`, `rollup(g)` by default.
+dot_pipe_value <- function(expr, .grouping = NULL) {
   input <- tibble::tibble(
     g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
   )
-  nested_g <- tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
-  `%>%` <- magrittr::`%>%`
-  `%!>%` <- magrittr::`%!>%`
-  `%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
-  `%<>%` <- magrittr::`%<>%`
-  summarize_with_margins(input, n = !!expr, ..., .grouping = .grouping)$n
+  env <- rlang::env(
+    nested_g = tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L)),
+    `%>%` = magrittr::`%>%`,
+    `%!>%` = magrittr::`%!>%`,
+    `%T>%` = magrittr::`%T>%`,
+    `%<>%` = magrittr::`%<>%`
+  )
+  if (is.null(.grouping)) .grouping <- rollup(dplyr::all_of("g"))
+  summarize_with_margins(
+    input, n = !!rlang::new_quosure(expr, env), .grouping = .grouping
+  )$n
 }
 
 # The piped call `pipe` makes of `nested_g` and `rhs`.
@@ -1295,6 +1302,9 @@ dot_piped <- function(pipe, rhs) {
   rlang::call2("nrow", rlang::call2(pipe, quote(nested_g), rhs))
 }
 
+# magrittr fixes the pipes' names, and their infix spellings are what is under
+# test.
+# nolint start: pipe_consistency_linter.
 test_that("a dot-pipe verb's written input belongs to the summary (#1989)", {
   input <- dot_pipe_input()
   rhs <- list(
@@ -1443,6 +1453,7 @@ test_that("a dot-pipe verb still owns its other arguments (#1989)", {
     c(FALSE, TRUE)
   )
 })
+# nolint end
 
 # Two groups under `aa`, so a grouped nested frame answers differently from
 # the Margin summary's own data.
