@@ -126,3 +126,36 @@ test_that("a parenthesized case_match() call reads its subject on DuckDB", {
     )
   }
 })
+
+# A helper subject injected as a quosure: directly, through `{{ }}` in a
+# wrapper, and named after the arms.
+test_that("an injected helper subject of case_match() returns its mask value", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, subject_input(), "subjects")
+  summarize_flag <- function(flag, ...) {
+    summarize_with_margins(
+      source, s = sum(v, na.rm = TRUE),
+      wrapped = dplyr::case_match({{ flag }}, 0L ~ "kept", 1L ~ "omitted"),
+      injected = dplyr::case_match(!!rlang::quo(grouping_bit(a)), 0L ~ "kept",
+                                   1L ~ "omitted"),
+      named_last = dplyr::case_match(0L ~ "kept", 1L ~ "omitted",
+                                     .x = !!rlang::quo(grouping_bit(a))),
+      .grouping = rollup(a, b), .margin_label = NULL, ...
+    )
+  }
+
+  for (duplicates in c("drop", "keep")) {
+    result <- subject_rows(summarize_flag(
+      grouping_bit(a), .id = "sid", .duplicates = duplicates
+    ))
+    expect_identical(result$wrapped, expected_subjects$bit, info = duplicates)
+    expect_identical(result$injected, expected_subjects$bit, info = duplicates)
+    expect_identical(result$named_last, expected_subjects$bit,
+                     info = duplicates)
+  }
+  result <- subject_rows(summarize_flag(grouping_bit(a)))
+  expect_identical(result$wrapped, expected_subjects$bit)
+  expect_identical(result$injected, expected_subjects$bit)
+})

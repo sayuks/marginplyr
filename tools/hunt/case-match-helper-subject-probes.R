@@ -103,7 +103,27 @@ cases <- rlang::exprs(
                                         .default = "o")),
   literal_subject = case_match(1L, 1L ~ "one", .default = "other"),
   literal_subject_beside = case_match(1L, 1L ~ "one", .default = "other") ==
-    as.character(grouping_bit(a))
+    as.character(grouping_bit(a)),
+  # The subject injected as a quosure: positional, named first and after the
+  # arms, inside an outer pair, and a quosure carrying a quosure; the controls
+  # inject a helper under another call, a call that holds no helper, and a
+  # literal.
+  injected = case_match(!!rlang::quo(grouping_bit(a)), 0L ~ "kept",
+                        1L ~ "omitted"),
+  injected_named = case_match(.x = !!rlang::quo(grouping_bit(b)), 0L ~ "kept",
+                              1L ~ "omitted"),
+  injected_named_last = case_match(0L ~ "kept", 1L ~ "omitted",
+                                   .x = !!rlang::quo(grouping_bit(b))),
+  outer_injected = (case_match(!!rlang::quo(grouping_bit(a)), 0L ~ "kept",
+                               1L ~ "omitted")),
+  injected_nested = case_match(!!rlang::quo(!!rlang::quo(grouping_id(a, b))),
+                               3L ~ "none", .default = "some"),
+  injected_wrapped = case_match(!!rlang::quo(as.integer(grouping_bit(a))),
+                                0L ~ "kept", 1L ~ "omitted"),
+  injected_no_helper = case_match(!!rlang::quo(max(v)), 4 ~ "four",
+                                  .default = "other"),
+  injected_literal = case_match(!!rlang::quo(1L), 1L ~ "one",
+                                .default = "other")
 )
 
 margin <- function(input, case, mode) {

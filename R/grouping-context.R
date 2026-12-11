@@ -292,8 +292,12 @@ parenthesize_helper_subject <- function(expr, rewritten) {
     return(rewritten)
   }
   # `is.call()` answers `FALSE` for an empty argument rather than evaluating it.
-  if (!is.call(static_call_args(expr)[[subject]]) ||
-        is.null(grouping_helper_name(static_call_args(expr)[[subject]]))) {
+  if (
+    !is.call(unwrap_injected_quosure(static_call_args(expr)[[subject]])) ||
+      is.null(grouping_helper_name(
+        unwrap_injected_quosure(static_call_args(expr)[[subject]])
+      ))
+  ) {
     return(rewritten)
   }
   map_call_parts(rewritten, function(part, index) {
