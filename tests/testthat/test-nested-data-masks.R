@@ -1760,8 +1760,12 @@ test_that("a `%T>%` or `%<>%` under `%!>%` stays in the `%<>%` chain (#1989)", {
       )
     }
   }
-  # magrittr assigns to the left side of a `%<>%` whose chain ends below it,
-  # here a pipe call, which R refuses.
+})
+
+# magrittr assigns to the left side of a `%<>%` whose chain ends below it,
+# here a pipe call, which R refuses.
+test_that("a `%<>%` whose chain ends below it is refused (#1989)", {
+  skip_if_suggest_absent("dtplyr")
   refused <- list(
     outermost = quote(
       x %<>%
@@ -1774,6 +1778,13 @@ test_that("a `%T>%` or `%<>%` under `%!>%` stays in the `%<>%` chain (#1989)", {
         head(nrow(dplyr::pick(v))) %!>%
         dplyr::filter(aa == 1L) %<>%
         dplyr::mutate(y = 2L) %>%
+        dplyr::mutate(z = 1L)
+    ),
+    over_lazy = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L) %!>%
         dplyr::mutate(z = 1L)
     )
   )
