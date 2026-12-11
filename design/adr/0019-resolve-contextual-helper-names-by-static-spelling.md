@@ -864,8 +864,7 @@ names" holds for those four.
 owned by `dplyr`, so a recognized head is rebuilt as `dplyr::c_across` on a
 local and on a lazy input alike. A caller binding `c_across` therefore cannot
 capture it anywhere a Margin verb reads it. That is the same qualification the
-decision applies to the other four, and `stats::c_across()` is refused as any
-foreign qualifier is.
+decision applies to the other four.
 
 **Where `c_across` differs from the four.** dbplyr's `partial_eval()` matches
 `across`, `if_any`, `if_all` and `pick`, and does not match `c_across`. The
