@@ -11,11 +11,10 @@
 # `probes`, a named list of functions of no arguments, and saves each one's
 # value, or its error's class and first line, to the RDS file OUT. BUILD is a
 # private library holding marginplyr, or a git revision of this repository,
-# which `run` installs into the cache below once per content: its top-level
-# entries outside `not_installed`, so two revisions that differ only in
-# entries `not_installed` names share one install. A probe collects what it
-# returns: `run` stops on a `tbl_lazy` or a `dtplyr_step`, whose fields
-# differ between two runs of one build.
+# which `run` installs into the cache below once per content: its entries in
+# `package_paths`, so two revisions that differ only outside them share one
+# install. A probe collects what it returns: `run` stops on a `tbl_lazy` or a
+# `dtplyr_step`, whose fields differ between two runs of one build.
 #
 # For a revision, `run` also keeps its result in that cache, keyed by that
 # content, the probe file's content, this script's content, R's version and
@@ -42,44 +41,33 @@ git <- function(...) {
   out
 }
 
-# The top-level entries of this repository without which
-# `R CMD INSTALL --no-docs` gives a revision the library it gives with them.
-# Every other entry, including one added later, is part of a revision's
-# content. A name missing here costs a cache miss; a name wrongly here would
-# reuse the install and results of a package that differs.
-not_installed <- c(
-  ".Rbuildignore", ".claude", ".codex", ".github", ".gitignore", ".lintr.R",
-  "AGENTS.md", "CLAUDE.md", "CODE_OF_CONDUCT.md", "CONTEXT.md", "README.qmd",
-  "altdoc", "codecov.yml", "cran-comments.md", "data-raw", "design", "dev",
-  "investigation", "jarl.toml", "marginplyr.Rproj", "tests", "tools",
-  "vignettes"
-)
+# The top-level entries a revision is keyed and installed by; one a revision
+# lacks is skipped. A probe that reads anything else, such as the help or
+# `NEWS.md`, gets one result for two revisions that differ only there.
+package_paths <- c("DESCRIPTION", "NAMESPACE", "R", "data", "inst", "po",
+                   "src")
 
-# A key for the content of revision `sha`: its `git ls-tree` lines for the
-# top-level entries outside `not_installed`, which name each entry's object,
-# so two revisions get one key exactly when those entries are equal.
-content_key <- function(sha) {
+# The `git ls-tree` lines of revision `sha`'s entries in `package_paths`. Each
+# names its entry's object, so two revisions with equal lines hold equal
+# content there.
+package_entries <- function(sha) {
   entries <- git("ls-tree", sha)
-  entries <- entries[!sub("^[^\t]*\t", "", entries) %in% not_installed]
-  key_file <- tempfile()
-  writeLines(entries, key_file)
-  unname(tools::md5sum(key_file))
+  entries[sub("^[^\t]*\t", "", entries) %in% package_paths]
 }
 
-# Installs revision `sha` into `library`, from its entries outside
-# `not_installed` alone, so the install reads only what its key covers. Runs
+# Installs the entries `entries` of revision `sha` into `library`. Runs
 # started together race here, so each installs into its own staging directory
 # and moves it into place; a run that loses the race keeps the winner's copy
 # of the same content.
-install_revision <- function(sha, library) {
+install_revision <- function(sha, entries, library) {
   dir.create(dirname(library), recursive = TRUE, showWarnings = FALSE)
   staging <- tempfile("install-", tmpdir = dirname(library))
   dir.create(file.path(staging, "lib"), recursive = TRUE)
   on.exit(unlink(staging, recursive = TRUE), add = TRUE)
   source <- file.path(staging, "source")
-  git("archive", "--output", file.path(staging, "source.tar"), sha)
+  git("archive", "--output", file.path(staging, "source.tar"), sha, "--",
+      sub("^[^\t]*\t", "", entries))
   utils::untar(file.path(staging, "source.tar"), exdir = source)
-  unlink(file.path(source, not_installed), recursive = TRUE)
   status <- system2(file.path(R.home("bin"), "R"),
                     c("CMD", "INSTALL", "--no-docs", "--no-multiarch",
                       "--no-test-load", "-l", file.path(staging, "lib"),
@@ -100,10 +88,13 @@ resolve_build <- function(build) {
     return(list(library = build, key = NULL))
   }
   sha <- git("rev-parse", "--verify", paste0(build, "^{commit}"))
-  key <- content_key(sha)
+  entries <- package_entries(sha)
+  key_file <- tempfile()
+  writeLines(entries, key_file)
+  key <- unname(tools::md5sum(key_file))
   library <- file.path(cache_root, "lib", key)
   if (!dir.exists(file.path(library, "marginplyr"))) {
-    install_revision(sha, library)
+    install_revision(sha, entries, library)
   }
   list(library = library, key = key)
 }

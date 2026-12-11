@@ -1,6 +1,6 @@
 # Exercise tools/hunt/regression-sweep.R on a stand-in marginplyr kept in a
 # scratch git repository: a revision installs once per content, so one that
-# changes only an entry `not_installed` names shares the install and the
+# changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
 # script, the `MARGINPLYR_*` environment or an installed package changes, or
 # the entry cannot be read.
@@ -109,10 +109,10 @@ commit_file <- function(path, text) {
   git("rev-parse", "HEAD")
 }
 
-# A revision that changes only an entry `not_installed` names shares the
+# A revision that changes only an entry outside `package_paths` shares the
 # install and the kept result.
 before <- entries()
-outside <- commit_file("tests/note.txt", "outside")
+outside <- commit_file("NEWS.md", "outside")
 shared <- in_repo("run", outside, probes, path("outside.rds"))
 expect(shared$status == 0L && grepl("(cached)", shared$output, fixed = TRUE) &&
   !grepl(installing, shared$output, fixed = TRUE), shared$output)
@@ -121,16 +121,13 @@ expect(identical(readRDS(path("outside.rds")), whole),
 expect(identical(entries(), before),
   "A revision outside the content added an entry")
 
-# One that changes an entry `not_installed` does not name, under `inst/` or
-# at the top level, installs and runs again.
-for (inside in c("inst/note.txt", "NEWS.md")) {
-  revision <- commit_file(inside, "inside")
-  own <- in_repo("run", revision, probes, path("inside.rds"))
-  fresh(own)
-  expect(grepl(installing, own$output, fixed = TRUE), own$output)
-}
-expect(identical(entries(), before + 2L),
-  "Revisions inside the content did not keep entries of their own")
+# One that changes an entry in `package_paths` installs and runs again.
+inside <- commit_file("inst/note.txt", "inside")
+own <- in_repo("run", inside, probes, path("inside.rds"))
+fresh(own)
+expect(grepl(installing, own$output, fixed = TRUE), own$output)
+expect(identical(entries(), before + 1L),
+  "A revision inside the content did not keep entries of its own")
 
 # A changed probe file or script, a package installed or reinstalled since,
 # a `MARGINPLYR_*` variable, or an unreadable entry runs again.
