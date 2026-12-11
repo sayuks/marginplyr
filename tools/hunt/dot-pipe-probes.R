@@ -736,9 +736,7 @@ for (name in names(qualified_pipe_shapes)) {
 }
 
 # The summary's mask read by a later plain step of an assignment-led chain,
-# through each reader dtplyr translates, with a bare column and an argument to
-# `row_number()` as controls dtplyr leaves alone, assigned and, for `n()`, as
-# the chain's value, on a data frame and on dtplyr.
+# assigned and, for `n()`, as the chain's value, on a data frame and on dtplyr.
 mask_readers <- list(
   pick = quote(nrow(dplyr::pick(v))),
   across = quote(nrow(dplyr::across(v))),
