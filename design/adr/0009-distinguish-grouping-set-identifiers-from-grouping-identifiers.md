@@ -188,7 +188,10 @@ quote, are not modelled.
 What it costs: such a summary reads its input once per grouping set, and a
 caller-written `OVER (PARTITION BY GROUPING(g))`, which the native statement
 answers per set, becomes the database's error, as it already is wherever the
-portable adapter runs. Routing every `sql()` fragment to the portable adapter
+portable adapter runs. What dbplyr evaluates in R, such as `local()`, runs
+once more than there are grouping sets, the translation that decides being the
+extra run, and its conditions are reported as ADR 0021's #1976 amendment
+states. Routing every `sql()` fragment to the portable adapter
 was rejected because it breaks a grouping-key read such as `sql("k || '!'")`
 under `.by = k`, which is correct natively. Documenting the split alone was
 rejected because

@@ -321,8 +321,10 @@ conditions otherwise. Which grouping set produced an occurrence is never part of
 that identity, since it is the part that necessarily differs, and neither is a
 rewrite that differs between grouping sets because the occurrences sit in
 different ones. A Margin verb reports a Repeated
-condition once, and says how many further grouping sets raised it. It answers
-only for the occurrences raised while it runs: what a backend raises when the
-caller later collects the result is the collecting call's to report, and ADR
-0021 records which inputs run the caller's function at which of the two.
+condition once, and says how many further grouping sets raised it, except where
+a translation's report stands for the sets (ADR 0021's #1976 amendment). It
+answers only for the occurrences raised while it runs: what a backend raises
+when the caller later collects the result is the collecting call's to report,
+and ADR 0021 records which inputs run the caller's function at which of the
+two.
 _Avoid_: Duplicate warning, redundant condition, repeated diagnostic

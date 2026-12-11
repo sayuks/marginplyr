@@ -57,6 +57,12 @@
 #' it raises no R warning, and collecting fails where the database has no
 #' function of that name.
 #'
+#' One case reports less. When a `sql()` fragment holds a window clause and
+#' there are two or more grouping sets, code dbplyr runs in R while it
+#' translates, such as `local()`, runs once more than there are grouping sets.
+#' A warning that extra run raises is reported once, without saying how many
+#' grouping sets raised it, and a message prints once per grouping set.
+#'
 #' @section Interrupts and earlier errors:
 #' When marginplyr catches competing conditions, successful cleanup is followed
 #' by the first interrupt, retaining any earlier execution error. An enriched
