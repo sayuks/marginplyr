@@ -188,9 +188,10 @@ quote, are not modelled.
 What it costs: such a summary reads its input once per grouping set, and a
 caller-written `OVER (PARTITION BY GROUPING(g))`, which the native statement
 answers per set, becomes the database's error, as it already is wherever the
-portable adapter runs. Routing every `sql()` fragment to the portable adapter was rejected because it
-breaks a grouping-key read such as `sql("k || '!'")` under `.by = k`, which is
-correct natively. Documenting the split alone was rejected because
+portable adapter runs. Routing every `sql()` fragment to the portable adapter
+was rejected because it breaks a grouping-key read such as `sql("k || '!'")`
+under `.by = k`, which is correct natively. Documenting the split alone was
+rejected because
 `?margin_verbs` promises the same result from both adapters and the split is
 silent.
 
