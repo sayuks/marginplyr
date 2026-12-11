@@ -22,8 +22,20 @@ mechanism several backends share. Every other ticket is local.
   probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
   Each runs before the lane's first change and again at the head it reports,
   and the lane commits a sweep or a probe file under `tools/hunt/` first when
-  none covers the ticket. A probe a review round measures a behaviour finding
-  with joins that file in the fix.
+  none covers the ticket.
+- A probe a review round measures a behaviour finding with joins that file in
+  the fix. It reaches the fixer as a diff against the probe file at the
+  reviewed SHA, its entries written as that file's own blocks write theirs,
+  with every binding their evaluation needs, and the fixer applies the diff.
+  The diff holds each case the finding's statement rests on, those its report
+  lists as wrong and those it lists as controls, and nothing the reviewer
+  only explored. Before it reports, the reviewer runs
+  `tools/hunt/regression-sweep.R` over its copy of the file, and its report
+  gives the diff's path and how many of the new probes miss at the reviewed
+  SHA and how many with its remedy applied. The record names the entries as
+  the fix commit holds them, not that path. On #2022, rounds 9, 10 and 12
+  each raised a probe an earlier round had measured with and its fix had left
+  out of the file.
 - Where an Acceptance item lets a change to inputs that return on `main` stand
   once the shapes it reaches are named, name them by the rule that decides
   them: the predicate or function whose answer differs from `main`'s, with the
@@ -124,5 +136,6 @@ again. The run
 behind #2004 to #2012 left 80 worktrees for its end.
 
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
-reviewer has run against the ticket's sweeps, and the fixer's report carries
+reviewer has run against the ticket's sweeps and with its probes as
+*Reference tickets* gives them, and the fixer's report carries
 the sweeps rerun at its own head, the same gate as the lane's report.

@@ -1,0 +1,83 @@
+# Reviewer brief
+
+<!-- The coordinator copies this file once for each axis of a round, replaces
+every <UPPER-CASE> field, keeps the section for that axis and deletes the
+other, and deletes a line whose field has nothing to hold.
+`design/agents/code-review.md` is the procedure it belongs to. -->
+
+You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
+(branch `<BRANCH>`). The reviewed SHA is <SHA>. It is a <KIND> pull request.
+
+## Constraints
+
+- You are read-only on the repository: no commit, no push, no edit to a
+  tracked file.
+- Check out the reviewed SHA:
+  `git fetch origin <BRANCH> main && git checkout --detach <SHA>`.
+- Put experiments in a copy under
+  `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>.XXXXXX"`. Never use
+  `git checkout <ref> -- <path>`.
+- Run one test file at a time.
+- Run each command in the foreground with a timeout you set for it, and read
+  its result before the next step.
+- A command you expect to pass the foreground limit, or one the harness moves
+  to the background, is one background execution. Keep that execution, start
+  no polling loop and no `&` beside it, and read its terminal result.
+- Send your report only after every command you started has returned and you
+  have read its result.
+- Do not run <SWEEPS-NOT-TO-RUN>.
+
+## What to review
+
+The whole diff: `git diff <BASE-SHA>...<SHA>`. <BASE-SHA> is the merge-base
+with `origin/main`.
+
+## Settled, with its evidence
+
+Raise one of these again only if its evidence measures wrong.
+
+- Round <N>: `gh api repos/sayuks/marginplyr/issues/comments/<COMMENT-ID> --jq .body`
+- <SETTLED-DECISIONS>
+
+## What <FIX-SHA> answers
+
+- <ANSWERS>
+
+What was measured:
+
+- <MEASURED>
+
+## What counts as a finding
+
+- What a finding may be, and what may answer one, is *Answering a review* in
+  `design/architecture.md`. A missing comment is a finding only where a
+  repository document requires one at that site.
+- Severity is *Rounds* in `design/agents/code-review.md`.
+- A "not covered" claim needs a mutant and its measured result.
+- A behaviour finding needs a remedy you ran on a copy, with its measured
+  result. On a reference pull request it also needs its probes, as
+  *Reference tickets* in `design/agents/implement-spec.md` gives them. Report
+  the diff's path and both miss counts; the path does not count towards the
+  word limit.
+
+## Standards
+
+- The standards sources: <STANDARDS-SOURCES>.
+- Report per file or hunk, documented-standard violations first, then
+  baseline smells.
+- Mark each finding hard or judgement, and Important or Nit.
+
+## Spec
+
+- The spec is issue #<SPEC>, including its comments:
+  `gh issue view <SPEC> --json body,comments`.
+- Check in particular: <CHECKS>.
+- Report requirements missing or partial, behaviour nobody requested, and
+  requirements implemented wrongly. Quote the spec line and give Important or
+  Nit for each.
+- Measure with `pkgload::load_all()`.
+
+## Report
+
+Stay under 400 words. End with STOP when you raise no Important finding,
+otherwise CONTINUE.
