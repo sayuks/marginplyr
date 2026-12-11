@@ -1100,8 +1100,12 @@ stage_margin_summaries <- function(operation,
           translate_native_summaries(
             operation$data, summaries, plan, operation$call
           ),
-          warning = function(cnd) raised[[length(raised) + 1L]] <<- cnd,
-          message = function(cnd) raised[[length(raised) + 1L]] <<- cnd
+          warning = function(cnd) {
+            raised[[length(raised) + 1L]] <<- cnd
+          },
+          message = function(cnd) {
+            raised[[length(raised) + 1L]] <<- cnd
+          }
         )
         # Evaluated in this frame, so the assignment reaches `cast_dimensions`
         # below.
