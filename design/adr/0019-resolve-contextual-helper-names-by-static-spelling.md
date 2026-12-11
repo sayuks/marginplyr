@@ -60,7 +60,7 @@ recorded with the name.
 | `cur_group`, `cur_group_id`, `cur_group_rows`, `cur_data`, `cur_data_all` | Contextual helper — refused |
 | `group_indices` with no written argument | Contextual helper — refused |
 | `group_indices` with any argument | ordinary lookup |
-| `across`, `if_any`, `if_all`, `pick` | Contextual helper |
+| `across`, `if_any`, `if_all`, `pick`, `c_across` | Contextual helper; `c_across` joined the family later, as the amendment on it below records |
 | `where` | Contextual helper |
 | `grouping_set`, `grouping_sets`, `rollup`, `cube`, `grouping_spec` | ordinary lookup; the spelling gates *evaluation only*, in a Nested specification position |
 | `n`, and every other name | ordinary lookup |
@@ -850,3 +850,30 @@ know the backend, and the pair is the caller's own spelling, which every
 consumer already receives from the same expression in a native summary.
 Parenthesizing every infix operand dbplyr renders is rejected because it
 changes text that native dbplyr renders for the same expression.
+
+## Amendment: `c_across` is a selection helper, qualified on every input
+
+The decision above names four selection helpers: `across`, `if_any`, `if_all`
+and `pick`. #1599 added a fifth, `c_across`, after this decision was written,
+and the resolution table lists it with them. The *Analysis and execution must
+agree* argument and *Recorded behaviour changes* above record what was decided
+on their date and are not rewritten; each statement in them about "these four
+names" holds for those four.
+
+**What #1599 decided.** `c_across` is registered in the `selection` family and
+owned by `dplyr`, so a recognized head is rebuilt as `dplyr::c_across` on a
+local and on a lazy input alike. A caller binding `c_across` therefore cannot
+capture it anywhere a Margin verb reads it. That is the same qualification the
+decision applies to the other four, and `stats::c_across()` is refused as any
+foreign qualifier is.
+
+**Where `c_across` differs from the four.** dbplyr's `partial_eval()` matches
+`across`, `if_any`, `if_all` and `pick`, and does not match `c_across`. The
+decision's claim that qualification leaves a dbplyr input unaffected is
+therefore true of those four and not of `c_across`: dbplyr passes an
+unqualified `c_across(x)` through to SQL as a function of that name, while a
+qualified `dplyr::c_across(x)` is refused at render with `No known SQL
+translation`. On a dbplyr input, #1599's qualification replaces the
+pass-through with that refusal, so a lazy `c_across` follows native qualified
+`dplyr::c_across` and not native unqualified `c_across`. The statement is about
+dbplyr's SQL translation only.
