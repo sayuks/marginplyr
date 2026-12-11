@@ -124,4 +124,24 @@ test_that("a summary's warning is reported once when a window picks portable", {
   expect_identical(
     raised(s = !!coerced, n = held, .grouping = grouping_set(g)), 1L
   )
+
+  # A translation error after the warning still reports the warning once, and
+  # the error with the caller's argument (ADR 0022).
+  warnings <- 0L
+  failure <- tryCatch(
+    withCallingHandlers(
+      summarize_with_margins(
+        source, s = !!coerced, t = sum(v) + grouping_bit(g) + no_such_column,
+        n = held, .grouping = rollup(g)
+      ),
+      warning = function(cnd) {
+        warnings <<- warnings + 1L
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = identity
+  )
+  expect_identical(warnings, 1L)
+  expect_match(conditionMessage(failure),
+               "t = sum(v) + grouping_bit(g) + no_such_column", fixed = TRUE)
 })
