@@ -47,26 +47,27 @@ git <- function(...) {
 package_paths <- c("DESCRIPTION", "NAMESPACE", "R", "data", "inst", "po",
                    "src")
 
-# The `git ls-tree` lines of revision `sha`'s entries in `package_paths`. Each
-# names its entry's object, so two revisions with equal lines hold equal
-# content there.
+# The `git ls-tree` lines of revision `sha`'s entries in `package_paths`,
+# named by their paths. Each names its entry's object, so two revisions with
+# equal lines hold equal content there.
 package_entries <- function(sha) {
   entries <- git("ls-tree", sha)
-  entries[sub("^[^\t]*\t", "", entries) %in% package_paths]
+  names(entries) <- sub("^[^\t]*\t", "", entries)
+  entries[names(entries) %in% package_paths]
 }
 
-# Installs the entries `entries` of revision `sha` into `library`. Runs
+# Installs the top-level `paths` of revision `sha` into `library`. Runs
 # started together race here, so each installs into its own staging directory
 # and moves it into place; a run that loses the race keeps the winner's copy
 # of the same content.
-install_revision <- function(sha, entries, library) {
+install_revision <- function(sha, paths, library) {
   dir.create(dirname(library), recursive = TRUE, showWarnings = FALSE)
   staging <- tempfile("install-", tmpdir = dirname(library))
   dir.create(file.path(staging, "lib"), recursive = TRUE)
   on.exit(unlink(staging, recursive = TRUE), add = TRUE)
   source <- file.path(staging, "source")
   git("archive", "--output", file.path(staging, "source.tar"), sha, "--",
-      sub("^[^\t]*\t", "", entries))
+      paths)
   utils::untar(file.path(staging, "source.tar"), exdir = source)
   status <- system2(file.path(R.home("bin"), "R"),
                     c("CMD", "INSTALL", "--no-docs", "--no-multiarch",
@@ -94,7 +95,7 @@ resolve_build <- function(build) {
   key <- unname(tools::md5sum(key_file))
   library <- file.path(cache_root, "lib", key)
   if (!dir.exists(file.path(library, "marginplyr"))) {
-    install_revision(sha, entries, library)
+    install_revision(sha, names(entries), library)
   }
   list(library = library, key = key)
 }

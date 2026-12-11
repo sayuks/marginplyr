@@ -95,7 +95,7 @@ expect(identical(whole$a, 2) && inherits(whole$b, "sweep_error"),
 
 installed <- file.path(cache, "R", "marginplyr", "regression-sweep", "lib")
 results <- file.path(cache, "R", "marginplyr", "regression-sweep", "results")
-entries <- function() {
+cache_counts <- function() {
   c(lib = length(list.files(installed)), results = length(list.files(results)))
 }
 # Commits `path` in the scratch repository holding `text`.
@@ -111,14 +111,14 @@ commit_file <- function(path, text) {
 
 # A revision that changes only an entry outside `package_paths` shares the
 # install and the kept result.
-before <- entries()
+before <- cache_counts()
 outside <- commit_file("NEWS.md", "outside")
 shared <- in_repo("run", outside, probes, path("outside.rds"))
 expect(shared$status == 0L && grepl("(cached)", shared$output, fixed = TRUE) &&
   !grepl(installing, shared$output, fixed = TRUE), shared$output)
 expect(identical(readRDS(path("outside.rds")), whole),
   "The shared result differs")
-expect(identical(entries(), before),
+expect(identical(cache_counts(), before),
   "A revision outside the content added an entry")
 
 # One that changes an entry in `package_paths` installs and runs again.
@@ -126,8 +126,11 @@ inside <- commit_file("inst/note.txt", "inside")
 own <- in_repo("run", inside, probes, path("inside.rds"))
 fresh(own)
 expect(grepl(installing, own$output, fixed = TRUE), own$output)
-expect(identical(entries(), before + 1L),
+expect(identical(cache_counts(), before + 1L),
   "A revision inside the content did not keep entries of its own")
+expect(!any(file.exists(file.path(list.files(installed, full.names = TRUE),
+  "marginplyr", "NEWS.md"))),
+  "An install read an entry outside `package_paths`")
 
 # A changed probe file or script, a package installed or reinstalled since,
 # a `MARGINPLYR_*` variable, or an unreadable entry runs again.
@@ -183,8 +186,8 @@ writeLines("probes <- list(a = function() 1, a = function() 2)",
 refused(in_repo("run", first, duplicated_names, path("bad.rds")),
   "Every probe needs a name of its own.")
 third <- commit_package(4L)
-installs <- entries()[["lib"]]
+installs <- cache_counts()[["lib"]]
 refused(in_repo("run", third, probes, path("bad.rds"), "extra"),
   "`run` takes BUILD, PROBES and OUT, and nothing else.")
-expect(entries()[["lib"]] == installs, "A refused run installed its revision")
+expect(cache_counts()[["lib"]] == installs, "A refused run installed its revision")
 cat("Regression sweep command fixtures passed.\n")
