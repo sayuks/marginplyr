@@ -1,9 +1,10 @@
 # Exercise tools/hunt/regression-sweep.R on a stand-in marginplyr kept in a
-# scratch git repository: a revision installs once and its result is reused
-# until the probe file, the script, the `MARGINPLYR_*` environment or an
-# installed package changes, or the entry cannot be read; shards merge into
-# the unsharded result, and `merge`, `run` and `compare` refuse what is not
-# one sweep.
+# scratch git repository: a revision installs once per content, so one that
+# changes only what `R CMD INSTALL` does not read shares the install and the
+# result of the one before it; a result is reused until the probe file, the
+# script, the `MARGINPLYR_*` environment or an installed package changes, or
+# the entry cannot be read; and `run` and `compare` refuse what they cannot
+# read.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -59,7 +60,6 @@ fresh <- function(result) {
     fixed = TRUE), result$output)
 }
 installing <- "* installing *source* package"
-not_one_sweep <- "shards of one build's run of one probe file"
 r_cmd_install <- function(library, source) {
   expect(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "-l",
     library, source), stdout = FALSE, stderr = FALSE) == 0L,
@@ -94,14 +94,44 @@ expect(identical(whole, readRDS(path("again.rds"))), "The cached run differs")
 expect(identical(whole$a, 2) && inherits(whole$b, "sweep_error"),
   "The run did not record values and errors")
 
-# Two shards merge into the unsharded run, without installing again.
-shard_run <- in_repo("run", first, probes, path("s1.rds"), "--shard=1/2")
-expect(shard_run$status == 0L &&
-  !grepl(installing, shard_run$output, fixed = TRUE), shard_run$output)
-succeeds(in_repo("run", first, probes, path("s2.rds"), "--shard=2/2"))
-succeeds(in_repo("merge", path("merged.rds"), path("s2.rds"), path("s1.rds")))
-expect(identical(readRDS(path("merged.rds")), whole),
-  "Merged shards differ from the unsharded run")
+installed <- file.path(cache, "R", "marginplyr", "regression-sweep", "lib")
+results <- file.path(cache, "R", "marginplyr", "regression-sweep", "results")
+entries <- function() {
+  c(lib = length(list.files(installed)), results = length(list.files(results)))
+}
+# Commits `path` in the scratch repository holding `text`.
+commit_file <- function(path, text) {
+  dir.create(dirname(file.path(repo, path)), recursive = TRUE,
+    showWarnings = FALSE)
+  writeLines(text, file.path(repo, path))
+  git("add", "-A")
+  git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+    "commit", "-q", "-m", path)
+  git("rev-parse", "HEAD")
+}
+
+# A revision that changes only an entry `R CMD INSTALL` does not read shares
+# the install and the kept result.
+before <- entries()
+outside <- commit_file("tests/note.txt", "outside")
+shared <- in_repo("run", outside, probes, path("outside.rds"))
+expect(shared$status == 0L && grepl("(cached)", shared$output, fixed = TRUE) &&
+  !grepl(installing, shared$output, fixed = TRUE), shared$output)
+expect(identical(readRDS(path("outside.rds")), whole),
+  "The shared result differs")
+expect(identical(entries(), before),
+  "A revision outside the content added an entry")
+
+# One that changes an entry it reads, under `inst/` or one `not_installed`
+# does not name, installs and runs again.
+for (inside in c("inst/note.txt", "NEWS.md")) {
+  revision <- commit_file(inside, "inside")
+  own <- in_repo("run", revision, probes, path("inside.rds"))
+  fresh(own)
+  expect(grepl(installing, own$output, fixed = TRUE), own$output)
+}
+expect(identical(entries(), before + 2L),
+  "Revisions inside the content did not keep entries of their own")
 
 # A changed probe file or script, a package installed or reinstalled since,
 # a `MARGINPLYR_*` variable, or an unreadable entry runs again.
@@ -130,7 +160,6 @@ fresh(in_repo("run", first, probes, path("after-reinstall.rds")))
 Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
 fresh(in_repo("run", first, probes, path("with-env.rds")))
 Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
-results <- file.path(cache, "R", "marginplyr", "regression-sweep", "results")
 for (entry in list.files(results, full.names = TRUE)) writeLines("not rds", entry)
 fresh(in_repo("run", first, probes, path("unreadable.rds")))
 
@@ -139,57 +168,29 @@ library <- path("lib")
 dir.create(library)
 r_cmd_install(library, repo)
 succeeds(in_repo("run", library, probes, path("library.rds")))
-expect(identical(unclass(readRDS(path("library.rds")))[names(whole)],
-  unclass(whole)[names(whole)]), "The library run differs")
+expect(identical(readRDS(path("library.rds")), whole),
+  "The library run differs")
 
-# A shard whose probe reinstalls the library is named by the build it started
-# with, so it does not merge with a shard of the reinstalled one.
-reinstalling <- path("reinstalling.R")
-writeLines(c("probes <- list(",
-  "  reinstall = function() {",
-  "    Sys.sleep(1.1)",
-  sprintf("    system2(%s, c(\"CMD\", \"INSTALL\", \"-l\", %s, %s),",
-    deparse(file.path(R.home("bin"), "R")), deparse(library), deparse(repo)),
-  "      stdout = FALSE, stderr = FALSE)",
-  "  },",
-  "  other = function() twice(1)", ")"), reinstalling)
-succeeds(in_repo("run", library, reinstalling, path("r1.rds"), "--shard=1/2"))
-succeeds(in_repo("run", library, reinstalling, path("r2.rds"), "--shard=2/2"))
-refused(in_repo("merge", path("bad.rds"), path("r1.rds"), path("r2.rds")),
-  not_one_sweep)
-
-# Shards of two revisions, or of two probe files, are not one sweep.
 second <- commit_package(3L)
-succeeds(in_repo("run", second, probes, path("other-s2.rds"), "--shard=2/2"))
-refused(in_repo("merge", path("bad.rds"), path("s1.rds"),
-  path("other-s2.rds")), not_one_sweep)
-succeeds(in_repo("run", first, edited, path("edited-s2.rds"), "--shard=2/2"))
-refused(in_repo("merge", path("bad.rds"), path("s1.rds"),
-  path("edited-s2.rds")), not_one_sweep)
-refused(in_repo("merge", path("bad.rds"), path("s1.rds")),
-  not_one_sweep)
 
-# compare reads whole sweeps and counts each changed value as a miss.
-refused(in_repo("compare", path("s1.rds"), path("whole.rds")),
-  "`merge` the shards first")
+# compare counts each changed value as a miss.
 succeeds(in_repo("run", second, probes, path("second.rds")))
 compared <- in_repo("compare", path("whole.rds"), path("second.rds"))
 expect(compared$status == 0L && grepl("5 probes, 4 misses, 0 repairs",
   compared$output, fixed = TRUE), compared$output)
 
-# A repeated name, and a shard out of range, are refused; the second before
-# the revision is installed.
+# A repeated name is refused, and so are `--shard` and `merge`, the first
+# before the revision is installed.
 duplicated_names <- path("duplicated.R")
 writeLines("probes <- list(a = function() 1, a = function() 2)",
   duplicated_names)
 refused(in_repo("run", first, duplicated_names, path("bad.rds")),
   "Every probe needs a name of its own.")
 third <- commit_package(4L)
-refused(in_repo("run", third, probes, path("bad.rds"), "--shard=3/2"),
-  "needs 1 <= I <= N")
-installed <- file.path(cache, "R", "marginplyr", "regression-sweep", "lib")
-expect(dir.exists(file.path(installed, first)),
-  "The fixture does not know where revisions are installed")
-expect(!dir.exists(file.path(installed, third)),
-  "A refused shard installed its revision")
+installs <- entries()[["lib"]]
+refused(in_repo("run", third, probes, path("bad.rds"), "--shard=1/2"),
+  "`run` takes BUILD, PROBES and OUT, and nothing else.")
+expect(entries()[["lib"]] == installs, "A refused run installed its revision")
+refused(in_repo("merge", path("bad.rds"), path("whole.rds")),
+  "The first argument is `run` or `compare`.")
 cat("Regression sweep command fixtures passed.\n")
