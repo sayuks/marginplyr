@@ -527,7 +527,11 @@ column has several values there. A read inside an aggregate the dialect
 translates, as in `sum(revenue * year)`, keeps the source column on both
 queries. An omitted Margin dimension read inside a call the dialect does not
 translate, and any grouping column read inside `sql()`, are left to the
-database.
+database. On SQLite, a `sql()` fragment that names any other column called
+`TRUE` or `FALSE`, in any case, is refused instead: SQLite reads that name
+above the summary's derived table as a Boolean literal or a string, not as the
+column. Read such a column outside `sql()`, as in `.data[["TRUE"]]`, or rename
+it before the Margin verb.
 
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,

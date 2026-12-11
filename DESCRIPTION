@@ -475,7 +475,8 @@ Config/testthat/start-first:
     upstream-verbs-ledger,
     parenthesized-call-head,
     arrow-key-reads,
-    dtplyr-key-reads
+    dtplyr-key-reads,
+    boolean-word-sql-fragments
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

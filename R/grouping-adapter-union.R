@@ -1769,7 +1769,8 @@ summarize_margin_union <- function(.data,
                                    set_id_is_internal = FALSE,
                                    call = NULL,
                                    input_window_order = list(),
-                                   parent_key_names = character()) {
+                                   parent_key_names = character(),
+                                   sqlite_fragment_words = character()) {
   if (identical(backend$kind, "arrow") &&
         inherits(.data, "arrow_dplyr_query") &&
         length(.data$arrange_vars) > 0L) {
@@ -1995,6 +1996,13 @@ summarize_margin_union <- function(.data,
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)
         )
+
+        if (length(sqlite_fragment_words) > 0L) {
+          check_sqlite_boolean_fragments(
+            result$lazy_query$select, sqlite_fragment_words,
+            skip = c(unname(key_names), placeholder)
+          )
+        }
 
         if (backend$is_sql && length(group_vars) > 0L) {
           result$lazy_query$select <- resolve_sql_key_reads(
