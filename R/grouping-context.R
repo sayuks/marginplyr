@@ -291,16 +291,14 @@ parenthesize_helper_subject <- function(expr, rewritten) {
   if (length(subject) == 0L || is.na(subject)) {
     return(rewritten)
   }
-  # A call's arguments follow its head, so the subject's position in the call
-  # is one past its position among the arguments. `is.call()` answers `FALSE`
-  # for an empty argument rather than evaluating it.
-  position <- subject + 1L
-  if (!is.call(expr[[position]]) ||
-        is.null(grouping_helper_name(expr[[position]]))) {
+  # `is.call()` answers `FALSE` for an empty argument rather than evaluating it.
+  if (!is.call(static_call_args(expr)[[subject]]) ||
+        is.null(grouping_helper_name(static_call_args(expr)[[subject]]))) {
     return(rewritten)
   }
-  rewritten[[position]] <- rlang::call2("(", rewritten[[position]])
-  rewritten
+  map_call_parts(rewritten, function(part, index) {
+    if (identical(index, subject)) rlang::call2("(", part) else part
+  })
 }
 
 # The constant or SQL a call to the Grouping helper `helper` compiles to in
