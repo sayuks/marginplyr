@@ -28,15 +28,6 @@ translate_native_summaries <- function(.data, summaries, plan, call, native) {
   restatements <- branch_argument_map(dots, summaries$labels)
 
   raised <- list()
-  hold <- function(cnd) {
-    # Under `options(warn = 2)` a warning is an error where it is signalled,
-    # which is the error restated below.
-    if (inherits(cnd, "warning") && getOption("warn", 0L) >= 2L) {
-      return(invisible(NULL))
-    }
-    raised[[length(raised) + 1L]] <<- cnd
-    rlang::cnd_muffle(cnd)
-  }
   report <- function() {
     for (cnd in raised) {
       if (inherits(cnd, "warning")) warning(cnd) else message(cnd)
@@ -54,8 +45,18 @@ translate_native_summaries <- function(.data, summaries, plan, call, native) {
   select <- tryCatch(
     withCallingHandlers(
       native_summary_select(.data, dots),
-      warning = hold,
-      message = hold
+      warning = function(cnd) {
+        # Under `options(warn = 2)` a warning is an error where it is
+        # signalled, which is the error restated below.
+        if (getOption("warn", 0L) < 2L) {
+          raised[[length(raised) + 1L]] <<- cnd
+          rlang::cnd_muffle(cnd)
+        }
+      },
+      message = function(cnd) {
+        raised[[length(raised) + 1L]] <<- cnd
+        rlang::cnd_muffle(cnd)
+      }
     ),
     error = function(cnd) {
       report()
