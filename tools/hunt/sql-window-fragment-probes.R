@@ -39,8 +39,7 @@ share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
 
 # Each shape: the summaries, the Margin verb's other arguments, and the plan's
 # sets written out, which the reference summarises one at a time. `dims` are
-# the Margin dimensions a set may omit, and `backends` those whose dialect
-# parses the fragment.
+# the Margin dimensions a set may omit.
 shape <- function(dots, args, sets, by = character(), dims = c("g", "h"),
                   table = "facts_1976", backends = names(connect)) {
   list(dots = dots, args = args, sets = sets, by = by, dims = dims,
