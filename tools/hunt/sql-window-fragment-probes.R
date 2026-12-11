@@ -1,0 +1,259 @@
+# Probes for `regression-sweep.R`: a summary's `sql()` fragment holding a
+# window clause, on DuckDB, PostgreSQL and SQLite (#1976). PostgreSQL connects
+# through the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`,
+# `PGDATABASE`).
+#
+# A `ref` probe stops unless the Margin verb's rows equal what
+# `dplyr::summarise()` with the same summaries returns at each explicit grain
+# of the plan, the grains combined with `union_all()`, and a `share_of_total()`
+# beside the fragment returns what it returns without it; an agreement
+# therefore shows as a repair or not at all. An `order` probe is the returned rows
+# without the window columns, in the order the call returned them. `rows` is
+# the collected rows in a fixed order, and `render` the rendered query.
+suppressMessages(library(dplyr))
+
+facts <- data.frame(g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"),
+                    v = c(1L, 2L, 4L, 8L))
+connect <- list(
+  duckdb = function() DBI::dbConnect(duckdb::duckdb()),
+  postgres = function() DBI::dbConnect(RPostgres::Postgres()),
+  sqlite = function() DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+)
+cons <- list()
+for (backend in names(connect)) {
+  con <- tryCatch(connect[[backend]](), error = function(cnd) NULL)
+  if (is.null(con)) next
+  if (backend == "postgres") {
+    DBI::dbExecute(con, "SET client_min_messages = warning")
+  }
+  DBI::dbWriteTable(con, "facts_1976", facts, temporary = TRUE,
+                    overwrite = TRUE)
+  DBI::dbWriteTable(con, "over_1976",
+                    data.frame(g = facts$g, OVER = facts$v), temporary = TRUE,
+                    overwrite = TRUE)
+  cons[[backend]] <- con
+}
+
+share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
+
+# Each shape: the summaries, the Margin verb's other arguments, and the plan's
+# sets written out, which the reference summarises one at a time. `dims` are
+# the Margin dimensions a set may omit.
+shape <- function(dots, args, sets, by = character(), dims = c("g", "h"),
+                  table = "facts_1976") {
+  list(dots = dots, args = args, sets = sets, by = by, dims = dims,
+       table = table)
+}
+windows <- list(
+  share_var = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_inline = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_lower = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("sum(v) * 1.0 / sum(sum(v)) over ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_nested = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sum(v, na.rm = TRUE) / sql("SUM(SUM(v) * 1.0) OVER ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  count_rollup = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g, h))),
+    list(c("g", "h"), "g", character())
+  ),
+  count_cube = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(cube(g, h))),
+    list(c("g", "h"), "g", "h", character())
+  ),
+  rank_sets = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                r = sql("RANK() OVER (ORDER BY SUM(v))")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(h),
+                                         grouping_set()))),
+    list("g", "h", character())
+  ),
+  share_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.by = quote(h), .grouping = quote(rollup(g))),
+    list("g", character()), by = "h", dims = "g"
+  ),
+  share_sort_last = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g, h)), .sort = "last"),
+    list(c("g", "h"), "g", character())
+  ),
+  share_sort_first = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(cube(g, h)), .sort = "first"),
+    list(c("g", "h"), "g", "h", character())
+  ),
+  share_id = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g)), .id = "sid"),
+    list("g", character()), dims = "g"
+  ),
+  share_beside = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share,
+                q = share_of_total(s)),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_beside_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share,
+                q = share_of_total(s)),
+    list(.by = quote(h), .grouping = quote(rollup(g))),
+    list("g", character()), by = "h", dims = "g"
+  )
+)
+controls <- list(
+  no_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = sql("SUM(v) * 2")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  key_read = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), k = sql("MIN(h || '!')"),
+                b = sql("h || '!'")),
+    list(.by = quote(h), .grouping = quote(rollup(g))), NULL
+  ),
+  over_literal = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                t = sql("CAST(COUNT(*) AS VARCHAR(20)) || ' game OVER '")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  over_comment = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                t = sql("/* OVER () */ SUM(v) * 3")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  over_identifier = shape(
+    rlang::quos(s = sql('SUM("OVER")')),
+    list(.grouping = quote(rollup(g))), NULL, table = "over_1976"
+  ),
+  single_set = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(grouping_set(g))), NULL
+  ),
+  single_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.by = quote(g)), NULL
+  ),
+  keep_id = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  ),
+  share_alone = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), q = share_of_total(s)),
+    list(.grouping = quote(rollup(g, h))), NULL
+  )
+)
+
+# `do.call()` inlines each quoted `.by` and `.grouping` into the call, where
+# the verb captures it as the caller's code.
+build <- function(con, spec) {
+  call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
+  do.call(summarize_with_margins, call_args)
+}
+
+# Every column as text in a fixed row order, so an integer64 sum and a double
+# one, or two orders of the same rows, compare equal.
+normal <- function(rows, order = TRUE) {
+  rows <- as.data.frame(rows)
+  for (name in names(rows)) {
+    value <- rows[[name]]
+    if (inherits(value, "integer64") || is.numeric(value)) {
+      value <- format(signif(as.numeric(value), 12L), scientific = FALSE,
+                      trim = TRUE)
+    }
+    rows[[name]] <- as.character(value)
+  }
+  if (order) {
+    rows <- rows[do.call(base::order, unname(as.list(rows))), , drop = FALSE]
+  }
+  rownames(rows) <- NULL
+  rows
+}
+
+reference <- function(con, spec) {
+  dots <- spec$dots[!vapply(spec$dots, function(quo) {
+    rlang::is_call(rlang::quo_get_expr(quo), "share_of_total")
+  }, NA)]
+  parts <- lapply(spec$sets, function(set) {
+    grain <- summarise(group_by(tbl(con, spec$table),
+                                across(all_of(c(spec$by, set)))),
+                       !!!dots, .groups = "drop")
+    for (dim in setdiff(spec$dims, set)) {
+      grain <- mutate(grain, !!dim := "Total")
+    }
+    select(grain, all_of(c(spec$by, spec$dims, names(dots))))
+  })
+  collect(Reduce(union_all, parts))
+}
+
+window_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    ref = function() {
+      rows <- collect(build(con, spec))
+      expected <- reference(con, spec)
+      if ("q" %in% names(rows)) {
+        alone <- spec
+        alone$dots <- spec$dots[c("s", "q")]
+        alone <- collect(build(con, alone))
+        if (!identical(normal(rows[names(alone)]), normal(alone))) {
+          stop("the share beside differs from the share alone", call. = FALSE)
+        }
+      }
+      if (!identical(normal(rows[names(expected)]), normal(expected))) {
+        stop("differs from summarise() at each grain", call. = FALSE)
+      }
+      TRUE
+    },
+    order = function() {
+      rows <- collect(build(con, spec))
+      normal(rows[intersect(names(rows), c(spec$by, spec$dims, "s"))],
+             order = FALSE)
+    }
+  )
+}
+
+control_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    rows = function() normal(collect(build(con, spec))),
+    render = function() as.character(dbplyr::sql_render(build(con, spec)))
+  )
+}
+
+probes <- list()
+for (backend in names(cons)) {
+  con <- cons[[backend]]
+  for (name in names(windows)) {
+    outputs <- "ref"
+    if (!is.null(windows[[name]]$args$.sort)) outputs <- c(outputs, "order")
+    for (output in outputs) {
+      probes[[paste(backend, "window", name, output, sep = "|")]] <-
+        window_probe(con, windows[[name]], output)
+    }
+  }
+  for (name in names(controls)) {
+    for (output in c("rows", "render")) {
+      probes[[paste(backend, "control", name, output, sep = "|")]] <-
+        control_probe(con, controls[[name]], output)
+    }
+  }
+}
