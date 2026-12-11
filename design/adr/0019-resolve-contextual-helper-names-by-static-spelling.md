@@ -753,11 +753,10 @@ chain's value (#1989, #2035). dtplyr's translation fails on an empty argument
 and reads `.` as the group's data, so on dtplyr a left side that is a call is
 shielded as well, unless `.` leads the chain, and the chain then ends at that
 pipe. A chain `%<>%` leads is shielded whole instead, because its assignment
-target has to stay the chain's left operand. Neither is shielded
-where it reads the enclosing `pick()`, which dtplyr has to see. On dtplyr
-the operation is shielded even where its own written input reads the enclosing
-`pick()`, which then fails as a `pick()` outside a data-masking verb: dtplyr's
-translation of the unshielded call fails on its `.`.
+target has to stay the chain's left operand. On dtplyr the operation is
+shielded even where its own written input reads the enclosing `pick()`, which
+then fails as a `pick()` outside a data-masking verb: dtplyr's translation of
+the unshielded call fails on its `.`.
 
 ## Amendment: preserve parenthesized across evaluation
 

@@ -1413,8 +1413,6 @@ plan_summary_expressions <- function(dots,
   shield_independent_masks <- backend_kind != "arrow"
   # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
   # 0019, *Amendment: independent data-mask ownership*).
-  # It also translates a data pipe's left side, which
-  # `shield_translated_pipe()` shields.
   exempt_pick_input <- identical(backend_kind, "dtplyr")
   has_shares <- any(vapply(
     dots,
@@ -2951,8 +2949,7 @@ shield_piped_operation <- function(expr) {
 # read apart from magrittr also shielded: a `%<>%`-led chain as a whole, since
 # its assignment target has to stay the chain's left operand, and otherwise a
 # left side that is a call, unless `.` leads the chain as a functional
-# sequence's placeholder. Neither is shielded where it reads the summary's
-# `pick()`, which dtplyr has to see.
+# sequence's placeholder.
 shield_translated_pipe <- function(expr) {
   args <- static_call_args(expr)
   if (is_assigned_chain_shield(args[[1L]])) {
@@ -2966,10 +2963,9 @@ shield_translated_pipe <- function(expr) {
     }
     return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
   }
-  lhs <- args[[1L]]
-  if (is.call(lhs) && !identical(lead$input, quote(.)) &&
-        !reads_expanded_pick(lhs)) {
-    args[[1L]] <- rlang::call2(rlang::call2(nested_mask_thunk, lhs))
+  if (is.call(args[[1L]]) && !identical(lead$input, quote(.)) &&
+        !reads_expanded_pick(args[[1L]])) {
+    args[[1L]] <- rlang::call2(rlang::call2(nested_mask_thunk, args[[1L]]))
     expr <- rebuild_static_call(expr, args)
   }
   expr
@@ -2990,16 +2986,12 @@ is_assigned_chain_shield <- function(expr) {
 
 # The pipe leading the chain of data pipes `expr` ends, `NULL` where `expr` is
 # none, and the input that pipe is given.
-chain_lead <- function(expr) {
-  pipe <- NULL
-  repeat {
-    name <- static_spelling_name(expr, "data_pipe")
-    if (is.null(name) || length(static_call_args(expr)) != 2L) {
-      return(list(pipe = pipe, input = expr))
-    }
-    pipe <- name
-    expr <- static_call_args(expr)[[1L]]
+chain_lead <- function(expr, pipe = NULL) {
+  name <- static_spelling_name(expr, "data_pipe")
+  if (is.null(name) || length(static_call_args(expr)) != 2L) {
+    return(list(pipe = pipe, input = expr))
   }
+  chain_lead(static_call_args(expr)[[1L]], name)
 }
 
 reads_expanded_pick <- function(expr) {
@@ -3011,8 +3003,6 @@ unshielded <- function(expr) {
   if (is_nested_mask_shield(expr)) expr[[1L]][[2L]] else expr
 }
 
-# Whether `expr` is the call `finish_selection_rewrite()` shields a bare
-# nested operation in.
 is_nested_mask_shield <- function(expr) {
   is.call(expr) && length(expr) == 1L && is.call(expr[[1L]]) &&
     length(expr[[1L]]) == 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)

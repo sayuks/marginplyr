@@ -426,10 +426,8 @@ for (name in names(pick_tails)) {
   })
 }
 
-# An inserted pipe whose left side dtplyr's translation cannot read, as an
-# empty argument, or reads apart from magrittr, as a plain step writing `.`,
-# on a data frame and on dtplyr. The left sides reading the summary's `pick()`
-# are the controls dtplyr has to see.
+# The left sides reading the summary's `pick()` are the controls dtplyr has to
+# see.
 lhs_shapes <- list(
   subset = quote(nrow(nested_g[1:2, ] %>% dplyr::filter(aa == 1L))),
   helper = quote(nrow(
