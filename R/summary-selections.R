@@ -2781,11 +2781,11 @@ finish_selection_rewrite <- function(expr,
   expr <- unshield_written_pipe_input(expr)
   if (shield_independent_masks &&
         (any(independent_mask_call_parts(expr)) ||
-           identical(piped_mask_input(expr), "written")) &&
+           chain_holds_written_pipe(expr)) &&
         !(exempt_pick_input && independent_mask_reads_pick(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
-    if (identical(piped_mask_input(expr), "written")) {
+    if (chain_holds_written_pipe(expr)) {
       expr <- unshield_chained_pipe(expr)
     }
     return(rlang::call2(rlang::call2(
@@ -2944,6 +2944,21 @@ unshield_chained_pipe <- function(expr) {
   }
   args[[1L]] <- lhs
   rebuild_static_call(expr, args)
+}
+
+# `expr`'s parts are already rewritten.
+chain_holds_written_pipe <- function(expr) {
+  if (is_nested_mask_shield(expr)) {
+    expr <- expr[[1L]][[2L]]
+  }
+  if (identical(piped_mask_input(expr), "written")) {
+    return(TRUE)
+  }
+  if (is.null(static_spelling_name(expr, "data_pipe"))) {
+    return(FALSE)
+  }
+  args <- static_call_args(expr)
+  length(args) == 2L && chain_holds_written_pipe(args[[1L]])
 }
 
 # Whether `expr` is the call `finish_selection_rewrite()` shields a nested

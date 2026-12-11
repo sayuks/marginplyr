@@ -1523,6 +1523,42 @@ test_that("a dot-pipe verb after other steps reads as the chain's (#1989)", {
     }
   }
 })
+
+test_that("a `%<>%` chain with a dot-pipe verb assigns its value (#1989)", {
+  chains <- list(
+    quote(x %<>% RHS %>% dplyr::mutate(z = 1L)),
+    quote(x %<>% RHS %!>% nrow()),
+    quote(x %<>% RHS %>% rev()),
+    quote(x %<>% rev() %>% RHS %>% dplyr::filter(g == "y")),
+    quote(x %<>% dplyr::mutate(z = 1L) %>% RHS %>% nrow())
+  )
+  block <- function(chain, input) {
+    rhs <- rlang::expr(dplyr::filter(!!input, .preserve = .))
+    rlang::expr({
+      x <- nested_g
+      !!do.call(substitute, list(chain, list(RHS = rhs)))
+      list(x)
+    })
+  }
+  env <- rlang::env(
+    asNamespace("magrittr"),
+    nested_g = tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
+  )
+  for (chain in chains) {
+    expected <- lapply(c(1L, 1L, 2L), function(k) {
+      eval(block(chain, rlang::expr(nested_g[seq_len(!!k), ])), env)[[1L]]
+    })
+    expect_identical(
+      dot_pipe_value(block(chain, dot_pipe_input())), expected,
+      label = rlang::expr_deparse(chain)
+    )
+    whole <- eval(block(chain, quote(nested_g)), env)[[1L]]
+    expect_identical(
+      dot_pipe_value(block(chain, quote(nested_g))), rep(list(whole), 3L),
+      label = paste(rlang::expr_deparse(chain), "with the whole input")
+    )
+  }
+})
 # nolint end
 
 # Two groups under `aa`, so a grouped nested frame answers differently from

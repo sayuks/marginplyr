@@ -270,3 +270,86 @@ probes$dtplyr_assigned_chain <- function() {
   shape <- substitute_shape(assigned_chains$dot_after_verb, "%>%", input)
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
+
+# A dot-pipe verb first, in the middle, or last in a chain beside a recognized
+# verb or a plain function, under each lead pipe and each pipe into the
+# dot-pipe verb, or out of it where it is first. Each returns the whole value
+# or the whole assigned `x`. In the dot-pipe verb's place, a `written` probe
+# writes `.` but reads no Grouping helper, and a `twin` probe does neither.
+neighbours <- list(
+  mutate = quote(dplyr::mutate(z = 1L)),
+  filter = quote(dplyr::filter(g == "y")),
+  nrow = quote(nrow()),
+  rev = quote(rev())
+)
+placed <- list(
+  dot = quote(dplyr::filter(IN, .preserve = .)),
+  written = quote(dplyr::filter(nested_g, .preserve = .)),
+  twin = quote(dplyr::filter(aa < 2L))
+)
+chain_of <- function(lead, steps, pipes) {
+  lhs <- if (identical(lead, "%<>%")) quote(x) else quote(nested_g)
+  out <- call(lead, lhs, steps[[1L]])
+  for (i in seq_along(pipes)) out <- call(pipes[[i]], out, steps[[i + 1L]])
+  if (identical(lead, "%<>%")) {
+    return(bquote({
+      x <- nested_g
+      .(out)
+      list(x)
+    }))
+  }
+  call("list", out)
+}
+for (lead in c("%<>%", pipes)) {
+  for (position in c("first", "middle", "last")) {
+    for (neighbour in names(neighbours)) {
+      for (pipe in pipes) {
+        for (kind in names(placed)) {
+          local({
+            nb <- neighbours[[neighbour]]
+            shape <- switch(position,
+              first = chain_of(lead, list(placed[[kind]], nb), pipe),
+              middle = chain_of(
+                lead, list(nb, placed[[kind]], nb), c(pipe, "%>%")
+              ),
+              last = chain_of(lead, list(nb, placed[[kind]]), pipe)
+            )
+            shape <- substitute_shape(shape, "%>%", input)
+            name <- paste(position, neighbour, lead, pipe, kind)
+            probes[[name]] <<- function() margins(n = !!shape)
+          })
+        }
+      }
+    }
+  }
+}
+
+# The assignment pipe leading a chain that ends in a plain function, and
+# #2035's chain, which writes no `.`.
+probes$`dot_then_nrow %<>% chain` <- function() {
+  shape <- substitute_shape(quote({
+    x <- nested_g
+    x %<>% dplyr::filter(IN, .preserve = .) %>% nrow()
+    x
+  }), "%>%", input)
+  margins(n = !!shape)
+}
+probes$`inserted_then_filter %<>% chain` <- function() {
+  margins(n = list({
+    x <- nested_g
+    x %<>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L)
+    x
+  }))
+}
+
+# dtplyr exempts an input reading `pick()` from the shield, here inside a
+# chain the dot-pipe verb leads.
+probes$dtplyr_pick_chain <- function() {
+  shape <- substitute_shape(
+    quote(nested_g %>% dplyr::filter(
+      nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
+    ) %>% nrow()),
+    "%>%", input
+  )
+  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+}
