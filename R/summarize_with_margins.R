@@ -1040,8 +1040,8 @@ stage_margin_summaries <- function(operation,
   # to be a literal, and of a window clause in a `sql()` fragment that has to
   # run within one grouping set (ADR 0009). The last is read from dbplyr's
   # translation, inside the `tryCatch()` below. A Margin order needs Grouping
-  # bits rather than occurrences, so the identifier it may add below is
-  # allocated after this decision and never changes it.
+  # bits rather than occurrences, so the identifier it may add below never
+  # changes it.
   use_native <- supports_grouping_sets(
     operation$data,
     plan,
@@ -1097,8 +1097,7 @@ stage_margin_summaries <- function(operation,
           operation$data, summaries, plan, operation$call
         )
         # Evaluated in this frame, so the assignment reaches `cast_dimensions`
-        # below. One grouping set gives a window the rows `summarise()` gives
-        # it, so it stays native.
+        # below.
         use_native <- length(plan$sets) < 2L ||
           !sql_has_window(select_sql_fragments(summary_select))
       }
