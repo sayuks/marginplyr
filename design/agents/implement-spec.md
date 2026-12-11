@@ -31,8 +31,8 @@ mechanism several backends share. Every other ticket is local.
   lists as wrong and those it lists as controls, and nothing the reviewer
   only explored. Before it reports, the reviewer runs
   `tools/hunt/regression-sweep.R` over its copy of the file, and its report
-  gives the diff's path and how many of the new probes miss at the reviewed
-  SHA and how many with its remedy applied. The record names the entries as
+  gives the diff's path and, for the new probes, the misses and repairs the
+  sweep counts from the reviewed SHA to its remedy. The record names the entries as
   the fix commit holds them, not that path. On #2022, rounds 9, 10 and 12
   each raised a probe an earlier round had measured with and its fix had left
   out of the file.
