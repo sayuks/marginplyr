@@ -1285,6 +1285,9 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
 }
 
 reads_dtplyr_key <- function(expr, keys, env) {
+  if (rlang::is_call(expr, c("first", "last"), n = 1L)) {
+    return(FALSE)
+  }
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
   )
@@ -1307,12 +1310,10 @@ reads_dtplyr_key <- function(expr, keys, env) {
   reads(rewritten)
 }
 
-# Wrap each dtplyr summary `reads_dtplyr_key()` accepts for a key `held` names
-# in a check that it is one value per group (#1969). `held` spells each key as
-# the branch's summaries read it, so a special key is its read alias. `labels`
-# holds the caller's spelling of each dot. dtplyr expands only an unwrapped
-# top-level `across()`, so there `wrap_dtplyr_across_key_reads()` wraps lambda
-# bodies instead.
+# `held` spells each key as the branch's summaries read it, so a special key is
+# its read alias. `labels` holds the caller's spelling of each dot. dtplyr
+# expands only an unwrapped top-level `across()`, so there
+# `wrap_dtplyr_across_key_reads()` wraps lambda bodies instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1336,10 +1337,6 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
     if (rlang::is_call(expr) && any(vapply(
       validators, identical, logical(1), y = expr[[1L]]
     ))) {
-      next
-    }
-    if (rlang::is_call(expr, c("first", "last"), n = 1L) &&
-          is_name_part(expr[[2L]])) {
       next
     }
     if (!reads_dtplyr_key(expr, held, rlang::quo_get_env(dot))) {

@@ -193,23 +193,32 @@ test_that("dtplyr keeps a key read that is one value per group", {
   user_env <- new.env(
     parent = as.environment(match("package:marginplyr", search()) + 1L)
   )
-  for (read in list(quote(first(g)), quote(last(g)))) {
-    qualified <- rlang::call2(
-      rlang::call2("::", quote(dplyr), read[[1L]]), quote(g)
+  for (pair in list(
+    list(quote(first(g)), quote(dplyr::first(g))),
+    list(quote(last(g)), quote(dplyr::last(g))),
+    list(quote(first(.data$g)), quote(dplyr::first(.data$g))),
+    list(quote(last(.data[["g"]])), quote(dplyr::last(.data[["g"]]))),
+    list(quote(across(v, ~ first(g))), quote(across(v, ~ dplyr::first(g)))),
+    list(
+      quote(across(v, list(a = ~ last(g)))),
+      quote(across(v, list(a = ~ dplyr::last(g))))
     )
+  )) {
     for (grouping in list(
       list(.by = quote(g)),
       list(.by = quote(g), .grouping = quote(marginplyr::rollup(h)))
     )) {
       summarise_dt <- function(x) {
+        dot <- if (rlang::is_call(x, "across")) list(x) else list(x = x)
         call <- rlang::call2(
           quote(marginplyr::summarize_with_margins),
-          quote(dtplyr::lazy_dt(data)), s = quote(sum(v)), x = x, !!!grouping
+          quote(dtplyr::lazy_dt(data)), s = quote(sum(v)), !!!dot, !!!grouping
         )
         as.data.frame(dplyr::collect(eval(call, list(data = data), user_env)))
       }
       expect_equal(
-        summarise_dt(read), summarise_dt(qualified), info = deparse(read)
+        summarise_dt(pair[[1L]]), summarise_dt(pair[[2L]]),
+        info = deparse(pair[[1L]])
       )
     }
   }

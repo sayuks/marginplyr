@@ -378,9 +378,17 @@ qualified_grouping <- function(args) {
     arg
   })
 }
+dt_unattached_reads <- list(
+  first = alist(x = first(g)),
+  last = alist(x = last(g)),
+  first_dollar = alist(x = first(.data$g)),
+  last_index = alist(x = last(.data[["g"]])),
+  across_first = alist(across(v, ~ first(g))),
+  across_list_last = alist(across(v, list(a = ~ last(g))))
+)
 for (input in names(dt_unattached_inputs)) {
   for (grouping in names(dt_groupings)) {
-    for (summary in c("first", "last")) {
+    for (summary in names(dt_unattached_reads)) {
       for (sort in c("none", "first")) {
         if ((input == "grouped") != startsWith(grouping, "group")) {
           next
@@ -388,7 +396,7 @@ for (input in names(dt_unattached_inputs)) {
         local({
           input_expr <- dt_unattached_inputs[[input]]
           args <- qualified_grouping(dt_groupings[[grouping]])
-          read <- rlang::call2(summary, quote(g))
+          read <- dt_unattached_reads[[summary]]
           sort_arg <- sort
           probes[[paste(
             "dtplyr", input, grouping, paste0(summary, "_unattached"), sort,
@@ -396,7 +404,7 @@ for (input in names(dt_unattached_inputs)) {
           )]] <<- function() {
             call <- rlang::call2(
               quote(marginplyr::summarize_with_margins), input_expr,
-              s = quote(sum(v)), x = read, !!!args, .sort = sort_arg
+              s = quote(sum(v)), !!!read, !!!args, .sort = sort_arg
             )
             sorted(eval(call, list(d = d), baseenv()))
           }
