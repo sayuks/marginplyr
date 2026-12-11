@@ -9,8 +9,14 @@
 # omitted.
 #
 # The select rows it returns are the caller's summaries as dbplyr translated
-# them.
-translate_native_summaries <- function(.data, summaries, plan, call) {
+# them, or NULL when `native(select)` is FALSE.
+#
+# It reports what the caller's summaries raise only where the native adapter
+# is the one that runs: the portable adapter translates them again and reports
+# them itself (ADR 0021). So the warnings and messages the translation raises
+# are held, then re-signalled in order when `native` holds or the translation
+# fails, and dropped otherwise.
+translate_native_summaries <- function(.data, summaries, plan, call, native) {
   dots <- rewrite_grouping_dots(
     summaries$dots,
     plan = plan,
@@ -21,6 +27,22 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
   # will quote.
   restatements <- branch_argument_map(dots, summaries$labels)
 
+  raised <- list()
+  hold <- function(cnd) {
+    # Under `options(warn = 2)` a warning is an error where it is signalled,
+    # which is the error restated below.
+    if (inherits(cnd, "warning") && getOption("warn", 0L) >= 2L) {
+      return(invisible(NULL))
+    }
+    raised[[length(raised) + 1L]] <<- cnd
+    rlang::cnd_muffle(cnd)
+  }
+  report <- function() {
+    for (cnd in raised) {
+      if (inherits(cnd, "warning")) warning(cnd) else message(cnd)
+    }
+  }
+
   # dbplyr translates the caller's expressions here; the grouped summarize in
   # `summarize_margin_native()` builds only the internal columns. That error
   # is the whole of what ADR 0022 restates in this adapter.
@@ -29,43 +51,24 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
   # one Condition context (CONTEXT.md). It is assigned after the restatement
   # rather than inside it, because that function returns the condition
   # untouched when the map is empty, and this half is owed either way.
-  tryCatch(
-    native_summary_select(.data, dots),
+  select <- tryCatch(
+    withCallingHandlers(
+      native_summary_select(.data, dots),
+      warning = hold,
+      message = hold
+    ),
     error = function(cnd) {
+      report()
       cnd <- restate_condition_arguments(cnd, restatements)
       cnd$call <- call
       stop(cnd)
     }
   )
-}
-
-# Whether the caller's summaries, as `translate_native_summaries()` translates
-# them, hold a window clause in a `sql()` fragment (ADR 0009). The translation
-# that runs afterwards, in either adapter, is the one that reports what the
-# summaries raise (ADR 0021), so this one reports nothing: its warnings and
-# messages are muffled, and the quiet options keep it from consuming rlang's
-# or lifecycle's once-per-session state, as `render_sent_query_sql()` does for
-# the audit render. A translation that fails reads as FALSE, so that the native
-# translation raises the error after the conditions that preceded it.
-#
-# The options are restored by an exit action on a frame entered under
-# suspended interrupts, and the translation alone is interruptible
-# (`design/architecture.md`, *Exit actions and interrupt suspension*).
-native_summaries_hold_window <- function(.data, summaries, plan, call) {
-  translate <- function() {
-    old <- options(
-      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
-      rlib_message_verbosity = "quiet"
-    )
-    on.exit(options(old), add = TRUE)
-    allowInterrupts(suppressMessages(suppressWarnings(
-      translate_native_summaries(.data, summaries, plan, call)
-    )))
+  if (!native(select)) {
+    return(NULL)
   }
-  tryCatch(
-    sql_has_window(select_sql_fragments(suspendInterrupts(translate()))),
-    error = function(cnd) unless_time_limit(cnd, FALSE)
-  )
+  report()
+  select
 }
 
 # `summary_select` is what `translate_native_summaries()` returned for the

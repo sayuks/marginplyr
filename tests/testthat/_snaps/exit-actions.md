@@ -9,7 +9,6 @@
       duckdb_stored_macros: on.exit
       expand_with_margins: suspendInterrupts
       inspect_grouping: suspendInterrupts
-      native_summaries_hold_window: allowInterrupts, on.exit, suspendInterrupts
       nest_by_with_margins: suspendInterrupts
       nest_with_margins: suspendInterrupts
       observe_sent_query_resumption: base::on.exit

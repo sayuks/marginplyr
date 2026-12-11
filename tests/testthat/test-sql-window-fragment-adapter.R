@@ -145,3 +145,23 @@ test_that("a summary's warning is reported once when a window picks portable", {
   expect_match(conditionMessage(failure),
                "t = sum(v) + grouping_bit(g) + no_such_column", fixed = TRUE)
 })
+
+test_that("the native adapter evaluates the caller's summaries once", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  evaluated <- 0L
+  count <- function() {
+    evaluated <<- evaluated + 1L
+    2
+  }
+  native <- function(.grouping) {
+    evaluated <<- 0L
+    summarize_with_margins(
+      source, s = sum(v, na.rm = TRUE) * local(count()),
+      .grouping = {{ .grouping }}
+    )
+    evaluated
+  }
+
+  expect_identical(native(rollup(g)), 1L)
+  expect_identical(native(grouping_set(g)), 1L)
+})
