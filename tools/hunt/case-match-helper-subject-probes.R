@@ -105,7 +105,7 @@ cases <- rlang::exprs(
   literal_subject_beside = case_match(1L, 1L ~ "one", .default = "other") ==
     as.character(grouping_bit(a)),
   # The subject injected as a quosure: positional, named first and after the
-  # arms, inside an outer pair, and a quosure carrying a quosure; the controls
+  # arms, and inside an outer pair; the controls
   # inject a helper under another call, a call that holds no helper, and a
   # literal.
   injected = case_match(!!rlang::quo(grouping_bit(a)), 0L ~ "kept",
