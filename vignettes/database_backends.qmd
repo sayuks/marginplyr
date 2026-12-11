@@ -540,7 +540,7 @@ the call when it is collected if the grouping set holds the column, unless the
 summary returns one value per group. A set that omits the column reads it as an
 ordinary column, and that read is not checked: a summary that does not reduce
 it returns one row per input row of the group, as any summary that is not one
-value per group does on dtplyr. That set gets neither SQL's missing value nor
+value per group does on dtplyr. That set gets neither the missing value a SQL backend gives nor
 the local data frame's refusal, so `label = paste0(region, "!")` under
 `rollup(region)` collects the rows of every set holding `region` and one row
 per input row for the Grand total. On Arrow a recognized read, such as
