@@ -774,10 +774,9 @@ for (name in names(mask_read_shapes)) {
   })
 }
 
-# A `.`-led functional sequence whose steps after the verb are tees reading the
-# summary's mask, bound to a name and passed to `lapply()`, with the same
-# sequence ending in `%>%` and applied where it is written as controls, on a
-# data frame and on dtplyr.
+# A `.`-led functional sequence whose steps after the verb are tees, bound to a
+# name and passed to `lapply()`, with the same sequence ending in `%>%` and
+# applied where it is written as controls, on a data frame and on dtplyr.
 tee_sequence_shapes <- list(
   pick = quote({
     f <- . %>% dplyr::filter(aa >= 1L) %T>% head(nrow(dplyr::pick(v)))
