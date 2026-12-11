@@ -298,10 +298,9 @@ Three consequences are worth recording.
 *The native summary gains one internal column* when `.sort` is not `"none"`
 and `.id` does not already name one; it is dropped from the result. What that
 criterion was protecting still holds: `GROUP BY GROUPING SETS` is unchanged,
-and which adapter runs is decided by `native_duplicate_sets` and `.id`, so a
-Margin order still never costs the native plan and still adds no fallback. A
-sort-only identifier does not have to number occurrences, which is why it does
-not force the `UNION ALL` fallback that `.id` forces under
+so a Margin order still never costs the native plan and still adds no
+fallback. A sort-only identifier does not have to number occurrences, which is
+why it does not force the `UNION ALL` fallback that `.id` forces under
 `.duplicates = "keep"`.
 
 *The key really is the result's own leading grouping columns*, which the
