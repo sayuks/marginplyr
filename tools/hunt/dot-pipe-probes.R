@@ -178,3 +178,31 @@ probes$data_frame_input <- function() {
   shape <- substitute_shape(piped$input_first, "%>%", input)
   margins(n = !!shape, .data = as.data.frame(d))
 }
+
+# A parenthesized right-hand side, which magrittr applies rather than inserts
+# into; ADR 0019 places it apart from the rule above.
+probes$parenthesized_rhs <- function() {
+  shape <- substitute_shape(
+    quote(nrow(nested_g %>% (dplyr::filter(IN, .preserve = .)))), "%>%", input
+  )
+  margins(n = !!shape)
+}
+
+# The backends whose shield differs: dtplyr exempts an input reading `pick()`,
+# and arrow receives the nested call unshielded.
+probes$dtplyr_input <- function() {
+  shape <- substitute_shape(piped$input_first, "%>%", input)
+  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+}
+probes$dtplyr_pick_input <- function() {
+  shape <- substitute_shape(piped$pick_input, "%>%", input)
+  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+}
+probes$arrow_input <- function() {
+  shape <- substitute_shape(piped$input_first, "%>%", input)
+  margins(n = !!shape, .data = arrow::arrow_table(d))
+}
+probes$dtplyr_whole_input <- function() {
+  shape <- substitute_shape(piped$whole_input, "%>%", input)
+  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+}
