@@ -246,5 +246,6 @@ path the code runs once more than there are grouping sets, and that first
 evaluation's conditions reach the caller as it raises them. Its report of a
 warning stands for every set that raises the same one, with no count line, so
 deduplication there is not observable. A warning it did not raise is reported
-as above, and a message prints once per grouping set, the first evaluation's
-standing for one of them.
+as above. A message it printed is withheld from the first set that prints the
+same one, so a message that differs between evaluations prints once per
+evaluation.

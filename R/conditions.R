@@ -225,8 +225,7 @@ coalesce_margin_interrupts <- function(expr, conditions) {
 # CONTEXT.md's.
 #
 # `translated` lists the warnings and messages that a translation of the same
-# summaries has already reported, which no branch reports again (ADR 0021's
-# amendment for #1976).
+# summaries has already reported (ADR 0021's amendment for #1976).
 new_branch_conditions <- function(keys, call = NULL, translated = list()) {
   stopifnot(
     is.character(keys),
@@ -262,7 +261,7 @@ new_branch_conditions <- function(keys, call = NULL, translated = list()) {
 # The identities this branch has raised are kept in a field of an environment
 # local to the call and handed to `buffer_branch_warning()`, which counts the
 # branch once. A message the translation reported is withheld the first time a
-# branch raises it, which leaves one per grouping set.
+# branch raises it.
 with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
@@ -286,7 +285,7 @@ with_branch_conditions <- function(expr,
         at <- match(message_identity(cnd), reported)
         if (!is.na(at)) {
           conditions$reported_messages <- reported[-at]
-          invokeRestart("muffleMessage")
+          tryInvokeRestart("muffleMessage")
         }
       }
     ),

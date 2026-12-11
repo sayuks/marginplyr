@@ -68,7 +68,8 @@ One case reports less. When a \code{sql()} fragment holds a window clause and
 there are two or more grouping sets, code dbplyr runs in R while it
 translates, such as \code{local()}, runs once more than there are grouping sets.
 A warning that extra run raises is reported once, without saying how many
-grouping sets raised it, and a message prints once per grouping set.
+grouping sets raised it, and a message it prints stands for the same
+message from one grouping set.
 }
 
 \section{Interrupts and earlier errors}{
