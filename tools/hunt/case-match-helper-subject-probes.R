@@ -50,7 +50,10 @@ cases <- rlang::exprs(
   id_ab = case_match(grouping_id(a, b), 0L ~ "both", 1L ~ "a",
                      3L ~ "none"),
   parenthesized = case_match((grouping_bit(a)), 0L ~ "kept", 1L ~ "omitted"),
-  doubled = case_match(((grouping_id(a, b))), 3L ~ "none", .default = "some"),
+  doubled = case_match(
+    # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
+    ((grouping_id(a, b))), 3L ~ "none", .default = "some"
+  ),
   named_parenthesized = case_match(.x = (grouping_bit(b)), 0L ~ "kept",
                                    1L ~ "omitted"),
   qualified = dplyr::case_match(marginplyr::grouping_bit(a), 0L ~ "kept",
