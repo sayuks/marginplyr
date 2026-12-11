@@ -536,8 +536,14 @@ it before the Margin verb.
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,
 `.data[["year"]]` or `across(revenue, paste0, region)`, a dtplyr step refuses
-the call when it is collected, unless the summary returns one value per group.
-On Arrow a recognized read, such as
+the call when it is collected if the grouping set holds the column, unless the
+summary returns one value per group. A set that omits the column reads it as an
+ordinary column, and that read is not checked: a summary that does not reduce
+it returns one row per input row of the group, as any summary that is not one
+value per group does on dtplyr. That set gets neither SQL's missing value nor
+the local data frame's refusal, so `label = paste0(region, "!")` under
+`rollup(region)` collects the rows of every set holding `region` and one row
+per input row for the Grand total. On Arrow a recognized read, such as
 `.data[["year"]]`, gets what the bare column gets: Arrow cannot evaluate it,
 so marginplyr refuses the call on an in-memory table and Arrow refuses it on a
 Dataset. Any other read of a grouping column, such as `get("region")` or
