@@ -2785,6 +2785,9 @@ finish_selection_rewrite <- function(expr,
         !(exempt_pick_input && independent_mask_reads_pick(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
+    if (identical(piped_mask_input(expr), "written")) {
+      expr <- unshield_chained_pipe(expr)
+    }
     return(rlang::call2(rlang::call2(
       nested_mask_thunk, expr
     )))
@@ -2914,9 +2917,7 @@ nested_mask_thunk <- function(value) {
 
 # `expr` with the shield taken back off the right-hand side of a data pipe
 # whose operation writes `.` itself, where the pipe is the unit shielded
-# instead (ADR 0019, *Amendment: independent data-mask ownership*). The
-# rewrite finishes that side as a bare call before the pipe, so it arrives
-# shielded.
+# instead (ADR 0019, *Amendment: independent data-mask ownership*).
 unshield_written_pipe_input <- function(expr) {
   if (is.null(static_spelling_name(expr, "data_pipe"))) {
     return(expr)
@@ -2926,6 +2927,22 @@ unshield_written_pipe_input <- function(expr) {
     return(expr)
   }
   args[[2L]] <- args[[2L]][[1L]][[2L]]
+  rebuild_static_call(expr, args)
+}
+
+# `expr` is a data pipe of two arguments whose parts are already rewritten.
+unshield_chained_pipe <- function(expr) {
+  args <- static_call_args(expr)
+  lhs <- args[[1L]]
+  if (is_nested_mask_shield(lhs) &&
+        !is.null(static_spelling_name(lhs[[1L]][[2L]], "data_pipe"))) {
+    lhs <- lhs[[1L]][[2L]]
+  }
+  if (!is.null(static_spelling_name(lhs, "data_pipe")) &&
+        length(static_call_args(lhs)) == 2L) {
+    lhs <- unshield_chained_pipe(lhs)
+  }
+  args[[1L]] <- lhs
   rebuild_static_call(expr, args)
 }
 

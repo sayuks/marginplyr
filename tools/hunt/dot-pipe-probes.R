@@ -217,3 +217,56 @@ probes$dtplyr_whole_input <- function() {
   shape <- substitute_shape(piped$whole_input, "%>%", input)
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
+
+# The assignment pipe at the head of a chain, which magrittr assigns the whole
+# chain's value to: a later verb that writes `.`, after one or more steps, and
+# an inserted chain.
+assigned_chains <- list(
+  dot_after_verb = quote({
+    x <- nested_g
+    x %<>% dplyr::mutate(k = 1L) %>% dplyr::filter(IN, .preserve = .)
+    nrow(x)
+  }),
+  dot_after_two_verbs = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::mutate(k = 1L) %>%
+      dplyr::mutate(j = 2L) %>%
+      dplyr::filter(IN, .preserve = .)
+    nrow(x)
+  }),
+  dot_after_head = quote({
+    x <- nested_g
+    x %<>% dplyr::mutate(k = 1L) %>% head(3) %>% dplyr::filter(IN, .preserve = .)
+    nrow(x)
+  }),
+  dot_after_pick = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa < max(dplyr::pick(aa)$aa)) %>%
+      dplyr::filter(IN, .preserve = .)
+    nrow(x)
+  }),
+  pick_before_dot = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::mutate(k = nrow(dplyr::pick(aa))) %>%
+      dplyr::filter(., .preserve = .)
+    sum(x$k)
+  }),
+  inserted_after_verb = quote({
+    x <- nested_g
+    x %<>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L)
+    nrow(x)
+  })
+)
+for (name in names(assigned_chains)) {
+  local({
+    shape <- substitute_shape(assigned_chains[[name]], "%>%", input)
+    probes[[paste(name, "%<>% chain")]] <<- function() margins(n = !!shape)
+  })
+}
+probes$dtplyr_assigned_chain <- function() {
+  shape <- substitute_shape(assigned_chains$dot_after_verb, "%>%", input)
+  margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+}

@@ -722,7 +722,7 @@ the input and the right expression belongs to that operation (#1827, #1826,
 #1966). The exception is a right-hand call that writes `.` as one of its own
 direct arguments, as in `.preserve = .`: magrittr then inserts nothing, so the
 call is read as it would be written bare, and the argument R matches to the
-operation's input formal is the input, evaluated in the enclosing scope
+operation's input formal is the input
 (#1989). A `.` nested deeper, as in `identical(., x)`, does not count, and a
 parenthesized right-hand side is applied rather than inserted into, so
 neither is the exception. `%$%` exposes its left side as an environment rather
@@ -738,8 +738,8 @@ dplyr expands `pick()` in call arguments and skips computed call heads. The
 selection rewrite shields the nested operation in such a head, as a promise
 evaluated in the caller's scope. For a data pipe whose right-hand call writes
 `.`, the pipe is what is shielded: a shield around the right-hand call alone
-writes no `.`, so magrittr would insert one into it. A return or assignment in the input then
-affects the caller's frame. Arrow evaluates its own expressions and receives
+writes no `.`, so magrittr would insert one into it.
+Arrow evaluates its own expressions and receives
 the nested call directly, so its translation and refusal follow ADR 0025.
 
 dtplyr translates a `pick()` it can see, and the shield hides one in a head it

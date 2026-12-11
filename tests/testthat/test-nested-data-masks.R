@@ -1478,6 +1478,51 @@ test_that("a dot-pipe verb's own pick() reads as the unpiped call's (#1989)", {
     unpiped
   )
 })
+
+test_that("a dot-pipe verb after other steps reads as the chain's (#1989)", {
+  rhs <- rlang::expr(dplyr::filter(!!dot_pipe_input(), .preserve = .))
+  steps <- list(
+    one_verb = quote(dplyr::mutate(k = 1L)),
+    two_verbs = quote(dplyr::mutate(k = 1L) %>% dplyr::mutate(j = 2L)),
+    head_between = quote(dplyr::mutate(k = 1L) %>% head(3))
+  )
+  chain <- function(lhs, step) {
+    if (rlang::is_call(step, "%>%")) {
+      return(rlang::call2("%>%", chain(lhs, step[[2L]]), step[[3L]]))
+    }
+    rlang::call2(lhs[[1L]], lhs[[2L]], step)
+  }
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    expected <- if (identical(pipe, "%T>%")) c(3L, 3L, 3L) else c(1L, 1L, 2L)
+    for (case in names(steps)) {
+      assigned <- rlang::call2(
+        pipe, chain(quote(x %<>% NULL), steps[[case]]), rhs
+      )
+      assigned_expected <- if (identical(pipe, "%!>%") &&
+                                 !identical(case, "one_verb")) {
+        c(3L, 3L, 3L)
+      } else {
+        expected
+      }
+      expect_identical(
+        dot_pipe_value(rlang::expr({
+          x <- nested_g
+          !!assigned
+          nrow(x)
+        })),
+        assigned_expected,
+        label = paste("%<>%", case, pipe)
+      )
+      led <- rlang::call2(
+        pipe, chain(quote(nested_g %>% NULL), steps[[case]]), rhs
+      )
+      expect_identical(
+        dot_pipe_value(rlang::call2("nrow", led)), expected,
+        label = paste("%>%", case, pipe)
+      )
+    }
+  }
+})
 # nolint end
 
 # Two groups under `aa`, so a grouped nested frame answers differently from
