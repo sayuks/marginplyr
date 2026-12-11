@@ -2975,8 +2975,8 @@ shield_translated_pipe <- function(expr) {
   expr
 }
 
-# Whether `expr` is a data pipe whose left side `shield_translated_pipe()` has
-# shielded as a `%<>%`-led chain, which the pipe continues.
+# Whether `expr` is a data pipe whose left side is a `%<>%`-led chain shielded
+# whole, which the pipe continues.
 continues_assigned_chain <- function(expr) {
   !is.null(static_spelling_name(expr, "data_pipe")) &&
     length(static_call_args(expr)) == 2L &&

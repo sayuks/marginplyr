@@ -1616,6 +1616,12 @@ test_that("a shielded pipe's left side on dtplyr reads as magrittr's (#1989)", {
       quote(nrow(nested_g %>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L))),
       2L
     ),
+    sequence = list(
+      quote(nrow(
+        (. %>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L))(nested_g)
+      )),
+      2L
+    ),
     dot_step_assigned = list(
       quote({
         x <- nested_g
