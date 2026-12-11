@@ -1314,7 +1314,10 @@ dot_pipe_value <- function(expr, .grouping = NULL, lazy = FALSE) {
 dot_pipe_oracle <- function(shape) {
   unlist(Map(
     function(k, picked) {
-      eval(shape(rlang::expr(nested_g[seq_len(!!k), ]), picked), dot_pipe_env())
+      input <- do.call(substitute, list(
+        quote(nested_g[seq_len(k), ]), list(k = k)
+      ))
+      eval(shape(input, picked), dot_pipe_env())
     },
     c(1L, 1L, 2L), c(2L, 1L, 3L)
   ))
@@ -1514,7 +1517,9 @@ test_that("a `%<>%` chain holding a dot-pipe verb assigns its value (#1989)", {
       )
     },
     before_verb = function(rhs, pipe) {
-      rlang::call2(pipe, rlang::expr(x %<>% !!rhs), quote(dplyr::mutate(z = 1L)))
+      rlang::call2(
+        pipe, rlang::expr(x %<>% !!rhs), quote(dplyr::mutate(z = 1L))
+      )
     },
     between = function(rhs, pipe) {
       rlang::call2(
@@ -1598,7 +1603,7 @@ test_that("a dot-pipe chain's later step reads the summary's pick() (#1989)", {
   }
 })
 
-test_that("a dot-pipe verb's pick() input on dtplyr is dplyr's refusal (#1989)", {
+test_that("a dot-pipe input's pick() on dtplyr is dplyr's refusal (#1989)", {
   skip_if_suggest_absent("dtplyr")
   rhs <- quote(dplyr::filter(
     nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
