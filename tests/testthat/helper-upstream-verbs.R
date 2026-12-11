@@ -66,8 +66,8 @@
 #
 # A cell is held to the local result, or, as a `names` cell, to the set of
 # column names alone, with the reason beside it. `names` is for two things and
-# nothing else: a verb whose lazy and local
-# methods differ on the source table alone, and a verb whose result depends on
+# nothing else: a verb whose family's method differs from the local method its
+# reference runs, on the source table alone, and a verb whose result depends on
 # row order or tie-breaking the lazy backend does not fix. A probe whose verb
 # depends on row order calls `arrange()` first, and is `local` only where that
 # order is total on what the probe receives. In direction A the probe receives
@@ -1029,9 +1029,10 @@ upstream_verb_spec <- function() {
 }
 
 # The cells held to column names alone, which is for two things and nothing
-# else (see "What agreeing means"): a verb whose lazy and local methods differ
-# on the source table, and a verb whose rows depend on an order or a tie-break
-# the lazy backend does not fix. One row is one family and one direction.
+# else (see "What agreeing means"): a verb whose family's method differs from
+# the local method its reference runs, on the source table alone, and a verb
+# whose rows depend on an order or a tie-break the lazy backend does not fix.
+# One row is one family and one direction.
 upstream_verb_names_cells <- function() {
   ordered <- c(
     "head", "tail", "slice", "slice_head", "slice_tail", "slice_min",

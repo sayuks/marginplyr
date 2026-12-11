@@ -523,9 +523,10 @@ test_that("a caller binding never changes a helper on a lazy input", {
   # dtplyr rather than a database, because several probes wrap their result in
   # `ncol()`, which SQL cannot translate. What the lazy half proves is that the
   # rewrite survives a backend that re-reads the expression: dtplyr and dbplyr
-  # both re-analyze the call, and dbplyr's `partial_eval()` matches these names
-  # without examining the qualifier at all, so a qualified head reaches the
-  # translation an unqualified one did.
+  # both re-analyze the call, and dbplyr's `partial_eval()` matches `across`,
+  # `if_any`, `if_all` and `pick` without examining the qualifier at all, so a
+  # qualified head reaches the translation an unqualified one did. It does not
+  # match `c_across`, which ADR 0019's `c_across` amendment records.
   skip_if_suggest_absent("dtplyr")
   data <- contextual_probe_data()
   probes <- contextual_probes()
