@@ -749,11 +749,8 @@ An operation on a data pipe's right, unless parenthesized, is shielded in a
 call that writes `.` itself, with the `.` magrittr would insert written into
 the operation, so the pipe stays
 a step of its chain: an assignment pipe leading the chain assigns the whole
-chain's value (#1989, #2035). dtplyr's translation fails on an empty argument
-and reads `.` as the group's data, so on dtplyr a left side that is a call is
-shielded as well, unless `.` leads the chain, and the chain then ends at that
-pipe. A chain `%<>%` leads is shielded whole instead, because its assignment
-target has to stay the chain's left operand. On dtplyr the operation is
+chain's value (#1989, #2035).
+On dtplyr the operation is
 shielded even where its own written input reads the enclosing `pick()`, which
 then fails as a `pick()` outside a data-masking verb: dtplyr's translation of
 the unshielded call fails on its `.`.

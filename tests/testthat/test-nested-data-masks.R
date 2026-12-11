@@ -1648,6 +1648,75 @@ test_that("a shielded pipe's left side on dtplyr reads as magrittr's (#1989)", {
   }
 })
 
+test_that("a functional sequence bound to a name reads as magrittr's (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  rhs <- list(
+    inserted = quote(dplyr::filter(aa == 1L)),
+    written = quote(dplyr::filter(nested_g, .preserve = .))
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (pipe in c("%>%", "%!>%", "%T>%")) {
+      for (case in names(rhs)) {
+        shape <- function(input, picked) {
+          rlang::expr({
+            f <- !!rlang::call2(pipe, quote(.), rhs[[case]])
+            nrow(f(nested_g))
+          })
+        }
+        expect_identical(
+          dot_pipe_value(shape(), lazy = lazy),
+          dot_pipe_oracle(shape),
+          label = paste(case, pipe, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+    }
+  }
+})
+
+test_that("a `%<>%` chain's later step reads the summary's pick() (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    subset = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x[1:2, ] %<>% dplyr::filter(aa == 1L) %>% head(!!picked)
+        paste(x$g, collapse = "")
+      })
+    },
+    dot_step = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(nrow(.) - 1L) %>%
+          dplyr::filter(aa == 1L) %>%
+          head(!!picked)
+        nrow(x)
+      })
+    },
+    dot_step_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(nrow(.) - 1L) %!>%
+          dplyr::filter(aa == 1L) %>%
+          head(!!picked)
+        nrow(x)
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
 test_that("a dot-pipe input's pick() on dtplyr is dplyr's refusal (#1989)", {
   skip_if_suggest_absent("dtplyr")
   rhs <- quote(dplyr::filter(

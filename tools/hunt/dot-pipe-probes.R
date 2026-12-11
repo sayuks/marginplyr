@@ -489,3 +489,66 @@ for (name in names(lhs_shapes)) {
     }
   })
 }
+
+# A `.`-led functional sequence bound to a name rather than applied where it
+# is written, and the same sequence applied where it is written, under each
+# pipe, on a data frame and on dtplyr.
+sequence_shapes <- list(
+  bound = quote({
+    f <- P(., dplyr::filter(aa == 1L))
+    list(f(nested_g))
+  }),
+  bound_written = quote({
+    f <- P(., dplyr::filter(nested_g, .preserve = .))
+    list(f(nested_g))
+  }),
+  applied = quote(list((P(., dplyr::filter(aa == 1L)))(nested_g)))
+)
+for (pipe in pipes) {
+  for (name in names(sequence_shapes)) {
+    local({
+      shape <- substitute_shape(sequence_shapes[[name]], pipe, input)
+      probes[[paste("sequence", name, pipe)]] <<- function() margins(n = !!shape)
+      probes[[paste("dtplyr sequence", name, pipe)]] <<- function() {
+        margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+      }
+    })
+  }
+}
+
+# The assignment pipe leading a chain whose later plain step reads the
+# summary's `pick()`, with a left side dtplyr's translation cannot read or a
+# step before the verb that writes `.`, and that step joined by the eager pipe,
+# on a data frame and on dtplyr.
+assigned_pick_shapes <- list(
+  subset = quote({
+    x <- nested_g
+    x[1:2, ] %<>% dplyr::filter(aa == 1L) %>% head(nrow(dplyr::pick(v)))
+    list(x)
+  }),
+  dot_step = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(.) - 1L) %>%
+      dplyr::filter(aa == 1L) %>%
+      head(nrow(dplyr::pick(v)))
+    list(x)
+  }),
+  dot_step_eager = quote({
+    x <- nested_g
+    x %<>%
+      head(nrow(.) - 1L) %!>%
+      dplyr::filter(aa == 1L) %>%
+      head(nrow(dplyr::pick(v)))
+    list(x)
+  })
+)
+for (name in names(assigned_pick_shapes)) {
+  local({
+    shape <- assigned_pick_shapes[[name]]
+    probes[[paste("assigned_pick", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr assigned_pick", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}

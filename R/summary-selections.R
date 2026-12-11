@@ -2783,7 +2783,7 @@ finish_selection_rewrite <- function(expr,
     if (exempt_pick_input) expr <- shield_translated_pipe(expr)
     return(expr)
   }
-  if (exempt_pick_input && continues_assigned_chain(expr)) {
+  if (exempt_pick_input && continues_shielded_chain(expr)) {
     return(shield_translated_pipe(expr))
   }
   if (shield_independent_masks && any(independent_mask_call_parts(expr)) &&
@@ -2946,42 +2946,162 @@ shield_piped_operation <- function(expr) {
 }
 
 # `expr`, a data pipe on a dtplyr input, with what dtplyr's translation would
-# read apart from magrittr also shielded: a `%<>%`-led chain as a whole, since
-# its assignment target has to stay the chain's left operand, and otherwise a
-# left side that is a call, unless `.` leads the chain as a functional
-# sequence's placeholder.
+# read apart from magrittr also shielded.
 shield_translated_pipe <- function(expr) {
   args <- static_call_args(expr)
-  if (is_assigned_chain_shield(args[[1L]])) {
-    args[[1L]] <- unshielded(args[[1L]])
+  if (is_shielded_chain(args[[1L]])) {
+    args[[1L]] <- shielded_chain(args[[1L]])
     expr <- rebuild_static_call(expr, args)
   }
   lead <- chain_lead(expr)
-  if (identical(lead$pipe, "%<>%")) {
-    if (reads_expanded_pick(expr)) {
-      return(expr)
+  if (identical(lead$pipe, "%<>%") || identical(lead$input, quote(.))) {
+    if (!reads_expanded_pick(expr)) {
+      return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
     }
-    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
+    if (identical(lead$pipe, "%<>%") && !reads_expanded_pick(lead$input)) {
+      return(split_assigned_chain(expr))
+    }
+    return(expr)
   }
-  if (is.call(args[[1L]]) && !identical(lead$input, quote(.)) &&
-        !reads_expanded_pick(args[[1L]])) {
+  if (is.call(args[[1L]]) && !reads_expanded_pick(args[[1L]])) {
     args[[1L]] <- rlang::call2(rlang::call2(nested_mask_thunk, args[[1L]]))
     expr <- rebuild_static_call(expr, args)
   }
   expr
 }
 
-# Whether `expr` is a data pipe whose left side is a `%<>%`-led chain shielded
-# whole, which the pipe continues.
-continues_assigned_chain <- function(expr) {
+# Whether `expr` is a data pipe whose left side is a chain
+# `shield_translated_pipe()` shielded, which the pipe continues.
+continues_shielded_chain <- function(expr) {
   !is.null(static_spelling_name(expr, "data_pipe")) &&
     length(static_call_args(expr)) == 2L &&
-    is_assigned_chain_shield(static_call_args(expr)[[1L]])
+    is_shielded_chain(static_call_args(expr)[[1L]])
 }
 
-is_assigned_chain_shield <- function(expr) {
-  is_nested_mask_shield(expr) &&
-    identical(chain_lead(unshielded(expr))$pipe, "%<>%")
+is_shielded_chain <- function(expr) {
+  if (is_split_assignment(expr)) {
+    return(TRUE)
+  }
+  if (!is_nested_mask_shield(expr)) {
+    return(FALSE)
+  }
+  lead <- chain_lead(unshielded(expr))
+  identical(lead$pipe, "%<>%") ||
+    (!is.null(lead$pipe) && identical(lead$input, quote(.)))
+}
+
+# The chain `expr`, a shield `is_shielded_chain()` answers for, was made from.
+shielded_chain <- function(expr) {
+  if (is_split_assignment(expr)) expr[[1L]][[3L]] else unshielded(expr)
+}
+
+# `expr` is a `%<>%`-led chain reading `pick()` where its left operand does
+# not. The steps before the first to read `pick()` are shielded as one call.
+split_assigned_chain <- function(expr) {
+  part <- assigned_chain_part(expr)
+  if (identical(part$kind, "closed")) {
+    return(part$call)
+  }
+  rlang::call2(
+    rlang::call2(nested_mask_assignment, chain_lead(expr)$input, expr),
+    part$call
+  )
+}
+
+# The chain of data pipes `expr` ends, rebuilt for `split_assigned_chain()`:
+# `kind` is `"assigned"` while every pipe from the leading `%<>%` up is one
+# magrittr assigns the value of, with `call` that value's steps, `%<>%` read
+# as `%>%`, and `"closed"` above the first that is not, with `call` the whole
+# rebuilt chain.
+assigned_chain_part <- function(expr) {
+  name <- static_spelling_name(expr, "data_pipe")
+  if (is.null(name) || length(static_call_args(expr)) != 2L) {
+    return(list(kind = "input"))
+  }
+  inner <- assigned_chain_part(static_call_args(expr)[[1L]])
+  picks <- reads_expanded_pick(static_call_args(expr)[[2L]])
+  if (identical(inner$kind, "input") && identical(name, "%<>%")) {
+    lhs <- if (picks && is.call(static_call_args(expr)[[1L]])) {
+      rlang::call2(rlang::call2(
+        nested_mask_thunk, static_call_args(expr)[[1L]]
+      ))
+    } else {
+      static_call_args(expr)[[1L]]
+    }
+    return(list(
+      kind = "assigned", family = NA_character_, picked = picks,
+      call = rebuild_static_call(
+        expr, list(lhs, static_call_args(expr)[[2L]]),
+        head = quote(dplyr::`%>%`)
+      )
+    ))
+  }
+  if (identical(inner$kind, "assigned") &&
+        (is.na(inner$family) || identical(inner$family, pipe_family(name)))) {
+    lhs <- if (picks && !inner$picked) {
+      rlang::call2(rlang::call2(nested_mask_thunk, inner$call))
+    } else {
+      inner$call
+    }
+    head <- if (identical(name, "%<>%")) {
+      quote(dplyr::`%>%`)
+    } else {
+      static_call_head(expr)
+    }
+    return(list(
+      kind = "assigned", family = pipe_family(name),
+      picked = inner$picked || picks,
+      call = rebuild_static_call(
+        expr, list(lhs, static_call_args(expr)[[2L]]), head = head
+      )
+    ))
+  }
+  lhs <- switch(inner$kind,
+    input = static_call_args(expr)[[1L]],
+    closed = inner$call,
+    assigned = if (inner$picked) {
+      rlang::call2(
+        rlang::call2(
+          nested_mask_assignment,
+          chain_lead(static_call_args(expr)[[1L]])$input,
+          static_call_args(expr)[[1L]]
+        ),
+        inner$call
+      )
+    } else {
+      rlang::call2(rlang::call2(
+        nested_mask_thunk, static_call_args(expr)[[1L]]
+      ))
+    }
+  )
+  list(
+    kind = "closed",
+    call = rebuild_static_call(expr, list(lhs, static_call_args(expr)[[2L]]))
+  )
+}
+
+# magrittr joins a pipe into the chain below it only where both are eager or
+# both lazy; a leading `%<>%` joins either.
+pipe_family <- function(name) {
+  if (identical(name, "%!>%")) "eager" else "lazy"
+}
+
+# Returns a closure assigning its argument to `target` where the closure is
+# made, as `%<>%` assigns. `chain`, never evaluated, is the chain the
+# assignment was split from, which `shielded_chain()` reads back.
+nested_mask_assignment <- function(target, chain) {
+  target <- substitute(target)
+  env <- parent.frame()
+  function(value) {
+    eval(call("<-", target, value), env)
+    invisible(value)
+  }
+}
+
+is_split_assignment <- function(expr) {
+  is.call(expr) && length(expr) == 2L && is.call(expr[[1L]]) &&
+    length(expr[[1L]]) == 3L &&
+    identical(expr[[1L]][[1L]], nested_mask_assignment)
 }
 
 # The pipe leading the chain of data pipes `expr` ends, `NULL` where `expr` is
