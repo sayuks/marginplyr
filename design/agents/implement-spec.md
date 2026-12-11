@@ -112,8 +112,8 @@ lane also at *Reference tickets*.
 Before step 7's first round, the integration branch has the `source`
 invocation [*Boundary and scope*](local-checks.md#boundary-and-scope) puts
 before review, and the round waits for neither a `full` nor the pull-request
-tier. Its Review-ready, the `full` a package-affecting change requires, runs
-on the head step 8 marks ready.
+tier. The branch's Review-ready follows *Boundary and scope* before step 8
+marks the pull request ready.
 
 Push a round's fixes together, once: each push starts the pull-request tier
 and cancels the run before it. Before each push, read the last pushed SHA's

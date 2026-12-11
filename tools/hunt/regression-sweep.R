@@ -11,9 +11,9 @@
 # `probes`, a named list of functions of no arguments, and saves each one's
 # value, or its error's class and first line, to the RDS file OUT. BUILD is a
 # private library holding marginplyr, or a git revision of this repository,
-# which `run` installs into the cache below once per content: what
-# `R CMD INSTALL --no-docs` reads from the revision, so two revisions that
-# differ only outside that share one install. A probe collects what it
+# which `run` installs into the cache below once per content: its top-level
+# entries outside `not_installed`, so two revisions that differ only in
+# entries `not_installed` names share one install. A probe collects what it
 # returns: `run` stops on a `tbl_lazy` or a `dtplyr_step`, whose fields
 # differ between two runs of one build.
 #

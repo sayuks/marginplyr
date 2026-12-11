@@ -19,9 +19,8 @@ to draft before pushing, and check before making it ready again.
 A draft's review rounds do not wait for that boundary. Open the pull request
 as a draft and, before its first round, give the branch a `source` invocation,
 whatever its changes; the rounds wait for neither a `full` nor the
-pull-request tier of CI. The `full` a package-affecting change requires is the
-invocation at the boundary, on the head marked ready or pushed to a pull
-request already ready.
+pull-request tier of CI. The `full` a package-affecting change requires is an
+invocation at the boundary, so the rounds come before it.
 
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any
@@ -333,10 +332,10 @@ of reasoning is not assumed. When a transition is observed:
   If the check already completed, preserve its result for that SHA; it does not
   certify the later fix.
 - **Pass:** resolve concrete open concerns, then proceed to the step the
-  invocation precedes: the first review round after `source`, or marking the
-  pull request ready after `full`. Unfinished broad exploration or unrelated
-  issue preparation does not delay that step once concrete submission
-  concerns are resolved. Failure and NOTE handling remain as defined below.
+  invocation precedes: the first review round, or marking the pull request
+  ready. Unfinished broad exploration or unrelated issue preparation does not
+  delay that step once concrete submission concerns are resolved. Failure and
+  NOTE handling remain as defined below.
 
 Reports focus on useful findings and unresolved concerns with concise evidence.
 

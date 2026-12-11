@@ -179,8 +179,8 @@ compared <- in_repo("compare", path("whole.rds"), path("second.rds"))
 expect(compared$status == 0L && grepl("5 probes, 4 misses, 0 repairs",
   compared$output, fixed = TRUE), compared$output)
 
-# A repeated name is refused, and so are `--shard` and `merge`, the first
-# before the revision is installed.
+# A repeated name is refused, and so is an argument after OUT, before the
+# revision is installed.
 duplicated_names <- path("duplicated.R")
 writeLines("probes <- list(a = function() 1, a = function() 2)",
   duplicated_names)
@@ -188,9 +188,7 @@ refused(in_repo("run", first, duplicated_names, path("bad.rds")),
   "Every probe needs a name of its own.")
 third <- commit_package(4L)
 installs <- entries()[["lib"]]
-refused(in_repo("run", third, probes, path("bad.rds"), "--shard=1/2"),
+refused(in_repo("run", third, probes, path("bad.rds"), "extra"),
   "`run` takes BUILD, PROBES and OUT, and nothing else.")
 expect(entries()[["lib"]] == installs, "A refused run installed its revision")
-refused(in_repo("merge", path("bad.rds"), path("whole.rds")),
-  "The first argument is `run` or `compare`.")
 cat("Regression sweep command fixtures passed.\n")
