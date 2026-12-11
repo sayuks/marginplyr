@@ -204,12 +204,54 @@ costs <- list(
 # A warning the caller's summary raises while dbplyr translates it, which
 # `dplyr::summarise()` raises once at one grain. A `once` probe stops unless
 # the Margin verb reports it once; a `count` probe is how many it reports.
+# `warn_once()` and `deprecated_once()` raise a warning once per
+# `frequency_id` in a session, so each probe takes a fresh one, and
+# `warn_interrupted()` raises a warning and then an interrupt.
 coerce_text <- "a"
+frequency_id <- "unset"
+frequency_count <- 0L
+warn_once <- function() {
+  rlang::warn("a once-per-session warning", .frequency = "once",
+              .frequency_id = frequency_id)
+  1
+}
+deprecated_once <- function() {
+  lifecycle::deprecate_warn("1.0.0", "deprecated_once()", id = frequency_id)
+  1
+}
+warn_interrupted <- function() {
+  warning("a warning before an interrupt", call. = FALSE)
+  rlang::interrupt()
+  1
+}
 warned <- list(
   window = shape(
     rlang::quos(s = sum(v, na.rm = TRUE) * local(as.numeric(coerce_text)),
                 n = sql("COUNT(*) OVER ()")),
     list(.grouping = quote(rollup(g))), NULL
+  ),
+  window_once = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_once()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  window_deprecated = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(deprecated_once()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_no_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted())),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_single_set = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted())),
+    list(.grouping = quote(grouping_set(g))), NULL
   )
 )
 warned_controls <- list(
@@ -223,8 +265,70 @@ warned_controls <- list(
   ),
   single_set = shape(
     warned$window$dots, list(.grouping = quote(grouping_set(g))), NULL
+  ),
+  once_no_window = shape(
+    warned$window_once$dots["s"], list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_keep_id = shape(
+    warned$interrupt_no_window$dots,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
   )
 )
+
+# A message the caller's summary raises while dbplyr translates it, as the
+# lines the session prints. A `lines` probe stops unless the Margin verb prints
+# what `dplyr::summarise()` prints at one grain; a `text` probe is what it
+# prints.
+informing <- rlang::quos(
+  s = sum(v, na.rm = TRUE) *
+    local({
+      rlang::inform("one")
+      rlang::inform("two")
+      1
+    })
+)
+informed <- list(
+  rollup = shape(informing, list(.grouping = quote(rollup(g, h))), NULL,
+                 backends = c("duckdb", "postgres")),
+  single_set = shape(informing, list(.grouping = quote(grouping_set(g))), NULL,
+                     backends = c("duckdb", "postgres")),
+  by_only = shape(informing, list(.by = quote(g)), NULL,
+                  backends = c("duckdb", "postgres"))
+)
+informed_controls <- list(
+  keep_id = shape(
+    informing,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  )
+)
+
+# A warning a session shows once, and a deprecation, raised while dbplyr
+# translates a summary beside a window; each takes its frequency key from
+# `id`, so that no probe consumes another's.
+once_warning <- function(id) {
+  rlang::warn("shown once", .frequency = "once", .frequency_id = id)
+  1
+}
+deprecated_call <- function(id) {
+  lifecycle::deprecate_warn("1.0.0", paste0(id, "()"))
+  1
+}
+frequency_dots <- function(helper, id, window = TRUE) {
+  dots <- rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)(!!id)))
+  if (window) dots <- c(dots, rlang::quos(n = sql("COUNT(*) OVER ()")))
+  dots
+}
+frequency_shapes <- list(
+  window = list(args = list(.grouping = quote(rollup(g))), window = TRUE),
+  keep_id = list(args = list(.grouping = quote(rollup(g)),
+                             .duplicates = "keep", .id = "sid"),
+                 window = TRUE),
+  no_window = list(args = list(.grouping = quote(rollup(g))), window = FALSE)
+)
+frequency_helpers <- list(once = quote(once_warning),
+                          deprecated = quote(deprecated_call))
 
 build <- function(con, spec) {
   call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
@@ -309,10 +413,15 @@ control_probe <- function(con, spec, output) {
 
 warnings_raised <- function(expr) {
   raised <- 0L
-  withCallingHandlers(expr, warning = function(cnd) {
-    raised <<- raised + 1L
-    invokeRestart("muffleWarning")
-  })
+  frequency_count <<- frequency_count + 1L
+  frequency_id <<- paste0("sql-window-fragment-probes-", frequency_count)
+  tryCatch(
+    withCallingHandlers(expr, warning = function(cnd) {
+      raised <<- raised + 1L
+      invokeRestart("muffleWarning")
+    }),
+    interrupt = function(cnd) NULL
+  )
   raised
 }
 
@@ -330,6 +439,30 @@ warning_probe <- function(con, spec, output) {
       TRUE
     },
     count = function() warnings_raised(build(con, spec))
+  )
+}
+
+printed_messages <- function(expr) {
+  utils::capture.output(expr, type = "message")
+}
+
+message_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    lines = function() {
+      printed <- printed_messages(build(con, spec))
+      expected <- printed_messages(
+        summarise(group_by(tbl(con, spec$table), g), !!!spec$dots)
+      )
+      if (!identical(printed, expected)) {
+        stop("prints ", paste(printed, collapse = " | "), call. = FALSE)
+      }
+      TRUE
+    },
+    text = function() printed_messages(build(con, spec))
   )
 }
 
@@ -362,5 +495,28 @@ for (backend in names(cons)) {
   for (name in names(warned_controls)) {
     probes[[paste(backend, "warning", name, "count", sep = "|")]] <-
       warning_probe(con, warned_controls[[name]], "count")
+  }
+  for (name in names(informed)) {
+    if (!backend %in% informed[[name]]$backends) next
+    probes[[paste(backend, "message", name, "lines", sep = "|")]] <-
+      message_probe(con, informed[[name]], "lines")
+  }
+  for (name in names(informed_controls)) {
+    probes[[paste(backend, "message", name, "text", sep = "|")]] <-
+      message_probe(con, informed_controls[[name]], "text")
+  }
+  for (helper in names(frequency_helpers)) {
+    for (name in names(frequency_shapes)) {
+      frequency <- frequency_shapes[[name]]
+      spec <- shape(
+        frequency_dots(frequency_helpers[[helper]],
+                       paste("probe_1976", backend, helper, name, sep = "_"),
+                       window = frequency$window),
+        frequency$args, NULL
+      )
+      output <- if (name == "window") "once" else "count"
+      probes[[paste(backend, helper, name, output, sep = "|")]] <-
+        warning_probe(con, spec, output)
+    }
   }
 }
