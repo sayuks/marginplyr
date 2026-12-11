@@ -1816,7 +1816,10 @@ test_that("a namespaced pipe heads its own magrittr chain (#1989)", {
     inner_lazy = function(input, picked) {
       rlang::expr({
         x <- nested_g
-        magrittr::`%>%`(x %<>% head(!!picked), dplyr::filter(aa == 1L)) %>%
+        magrittr::`%>%`(
+          x %<>% head(!!picked),
+          dplyr::filter(aa == 1L)
+        ) %>%
           dplyr::mutate(z = 1L)
         paste(dim(x), collapse = "x")
       })
