@@ -201,6 +201,31 @@ costs <- list(
   )
 )
 
+# A warning the caller's summary raises while dbplyr translates it, which
+# `dplyr::summarise()` raises once at one grain. A `once` probe stops unless
+# the Margin verb reports it once; a `count` probe is how many it reports.
+coerce_text <- "a"
+warned <- list(
+  window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(as.numeric(coerce_text)),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  )
+)
+warned_controls <- list(
+  keep_id = shape(
+    warned$window$dots,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  ),
+  no_window = shape(
+    warned$window$dots["s"], list(.grouping = quote(rollup(g))), NULL
+  ),
+  single_set = shape(
+    warned$window$dots, list(.grouping = quote(grouping_set(g))), NULL
+  )
+)
+
 build <- function(con, spec) {
   call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
   do.call(summarize_with_margins, call_args)
@@ -282,6 +307,32 @@ control_probe <- function(con, spec, output) {
   )
 }
 
+warnings_raised <- function(expr) {
+  raised <- 0L
+  withCallingHandlers(expr, warning = function(cnd) {
+    raised <<- raised + 1L
+    invokeRestart("muffleWarning")
+  })
+  raised
+}
+
+warning_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    once = function() {
+      raised <- warnings_raised(build(con, spec))
+      if (raised != 1L) {
+        stop("reports the warning ", raised, " times", call. = FALSE)
+      }
+      TRUE
+    },
+    count = function() warnings_raised(build(con, spec))
+  )
+}
+
 probes <- list()
 for (backend in names(cons)) {
   con <- cons[[backend]]
@@ -303,5 +354,13 @@ for (backend in names(cons)) {
   for (name in names(costs)) {
     probes[[paste(backend, "cost", name, "rows", sep = "|")]] <-
       control_probe(con, costs[[name]], "rows")
+  }
+  for (name in names(warned)) {
+    probes[[paste(backend, "warning", name, "once", sep = "|")]] <-
+      warning_probe(con, warned[[name]], "once")
+  }
+  for (name in names(warned_controls)) {
+    probes[[paste(backend, "warning", name, "count", sep = "|")]] <-
+      warning_probe(con, warned_controls[[name]], "count")
   }
 }

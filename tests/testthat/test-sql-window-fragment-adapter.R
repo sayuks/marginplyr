@@ -99,3 +99,29 @@ test_that("each grouping set is its own window frame under every option", {
   expect_equal(sorted$p, c(0.2, 0.8, 1))
   expect_equal(sorted$sid, c(1L, 1L, 2L))
 })
+
+test_that("a summary's warning is reported once when a window picks portable", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  text <- "a"
+  raised <- function(...) {
+    warnings <- 0L
+    withCallingHandlers(
+      summarize_with_margins(source, ...),
+      warning = function(cnd) {
+        warnings <<- warnings + 1L
+        invokeRestart("muffleWarning")
+      }
+    )
+    warnings
+  }
+  coerced <- rlang::quo(sum(v, na.rm = TRUE) * local(as.numeric(text)))
+  held <- dbplyr::sql("COUNT(*) OVER ()")
+
+  # `dplyr::summarise()` raises the coercion warning once at one grain
+  # (ADR 0021).
+  expect_identical(raised(s = !!coerced, n = held, .grouping = rollup(g)), 1L)
+  expect_identical(raised(s = !!coerced, .grouping = rollup(g)), 1L)
+  expect_identical(
+    raised(s = !!coerced, n = held, .grouping = grouping_set(g)), 1L
+  )
+})

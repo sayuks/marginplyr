@@ -9,8 +9,7 @@
 # omitted.
 #
 # The select rows it returns are the caller's summaries as dbplyr translated
-# them, which `stage_margin_summaries()` reads before choosing this adapter and
-# then hands to `summarize_margin_native()`.
+# them.
 translate_native_summaries <- function(.data, summaries, plan, call) {
   dots <- rewrite_grouping_dots(
     summaries$dots,
@@ -37,6 +36,35 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
       cnd$call <- call
       stop(cnd)
     }
+  )
+}
+
+# Whether the caller's summaries, as `translate_native_summaries()` translates
+# them, hold a window clause in a `sql()` fragment (ADR 0009). The translation
+# that runs afterwards, in either adapter, is the one that reports what the
+# summaries raise (ADR 0021), so this one reports nothing: its warnings and
+# messages are muffled, and the quiet options keep it from consuming rlang's
+# or lifecycle's once-per-session state, as `render_sent_query_sql()` does for
+# the audit render. A translation that fails reads as FALSE, so that the native
+# translation raises the error after the conditions that preceded it.
+#
+# The options are restored by an exit action on a frame entered under
+# suspended interrupts, and the translation alone is interruptible
+# (`design/architecture.md`, *Exit actions and interrupt suspension*).
+native_summaries_hold_window <- function(.data, summaries, plan, call) {
+  translate <- function() {
+    old <- options(
+      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
+      rlib_message_verbosity = "quiet"
+    )
+    on.exit(options(old), add = TRUE)
+    allowInterrupts(suppressMessages(suppressWarnings(
+      translate_native_summaries(.data, summaries, plan, call)
+    )))
+  }
+  tryCatch(
+    sql_has_window(select_sql_fragments(suspendInterrupts(translate()))),
+    error = function(cnd) unless_time_limit(cnd, FALSE)
   )
 }
 

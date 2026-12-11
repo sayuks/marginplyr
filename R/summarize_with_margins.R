@@ -1089,6 +1089,13 @@ stage_margin_summaries <- function(operation,
 
   result <- tryCatch(
     {
+      if (use_native && length(plan$sets) >= 2L) {
+        # Evaluated in this frame, so the assignment reaches `cast_dimensions`
+        # below.
+        use_native <- !native_summaries_hold_window(
+          operation$data, summaries, plan, operation$call
+        )
+      }
       if (use_native) {
         # What this adapter restates is the one error dbplyr raises
         # translating the caller's expressions, and that error alone
@@ -1096,12 +1103,6 @@ stage_margin_summaries <- function(operation,
         summary_select <- translate_native_summaries(
           operation$data, summaries, plan, operation$call
         )
-        # Evaluated in this frame, so the assignment reaches `cast_dimensions`
-        # below.
-        use_native <- length(plan$sets) < 2L ||
-          !sql_has_window(select_sql_fragments(summary_select))
-      }
-      if (use_native) {
         summarize_margin_native(
           operation$data,
           summaries = summaries,
