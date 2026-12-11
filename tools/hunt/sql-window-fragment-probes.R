@@ -296,6 +296,17 @@ informed <- list(
   by_only = shape(informing, list(.by = quote(g)), NULL,
                   backends = c("duckdb", "postgres"))
 )
+# A `grains` probe stops unless the Margin verb prints what
+# `dplyr::summarise()` prints at each grain of the plan.
+informed_windows <- list(
+  rollup = shape(c(informing, rlang::quos(n = sql("COUNT(*) OVER ()"))),
+                 list(.grouping = quote(rollup(g))), list("g", character()),
+                 backends = c("duckdb", "postgres")),
+  cube = shape(c(informing, rlang::quos(n = sql("COUNT(*) OVER ()"))),
+               list(.grouping = quote(cube(g, h))),
+               list(c("g", "h"), "g", "h", character()),
+               backends = c("duckdb", "postgres"))
+)
 informed_controls <- list(
   keep_id = shape(
     informing,
@@ -329,6 +340,42 @@ frequency_shapes <- list(
 )
 frequency_helpers <- list(once = quote(once_warning),
                           deprecated = quote(deprecated_call))
+
+# A summary that raises a different warning, or prints a message, each time it
+# is evaluated, beside a window, beside a Grouping helper inside an aggregate,
+# which takes the portable adapter too, and alone, which stays native. An
+# `each` probe stops unless the Margin verb reports as many as were raised; a
+# `text` probe is the warnings it reports for one raised by every grouping set.
+evaluations <- 0L
+warn_each <- function() {
+  evaluations <<- evaluations + 1L
+  warning(paste("evaluation", evaluations), call. = FALSE)
+  1
+}
+inform_each <- function() {
+  evaluations <<- evaluations + 1L
+  message("evaluation ", evaluations)
+  1
+}
+warn_every_set <- function() {
+  warning("raised by every grouping set", call. = FALSE)
+  1
+}
+beside <- list(
+  window = rlang::quos(n = sql("COUNT(*) OVER ()")),
+  helper = rlang::quos(b = sum(grouping_bit(g) * v, na.rm = TRUE)),
+  native = rlang::quos()
+)
+evaluated_shape <- function(helper, route) {
+  shape(
+    c(rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)())),
+      beside[[route]]),
+    list(.grouping = quote(rollup(g, h))), NULL,
+    backends = c("duckdb", "postgres")
+  )
+}
+evaluated_helpers <- list(warning = quote(warn_each),
+                          message = quote(inform_each))
 
 build <- function(con, spec) {
   call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
@@ -442,6 +489,49 @@ warning_probe <- function(con, spec, output) {
   )
 }
 
+each_probe <- function(con, spec, kind) {
+  force(con)
+  force(spec)
+  force(kind)
+  function() {
+    evaluations <<- 0L
+    reported <- 0L
+    withCallingHandlers(
+      build(con, spec),
+      warning = function(cnd) {
+        if (kind == "warning") {
+          reported <<- reported + 1L
+          invokeRestart("muffleWarning")
+        }
+      },
+      message = function(cnd) {
+        if (kind == "message") {
+          reported <<- reported + 1L
+          invokeRestart("muffleMessage")
+        }
+      }
+    )
+    if (reported != evaluations) {
+      stop("reports ", reported, " of ", evaluations, " ", kind, "s",
+           call. = FALSE)
+    }
+    TRUE
+  }
+}
+
+warning_text_probe <- function(con, spec) {
+  force(con)
+  force(spec)
+  function() {
+    reported <- character()
+    withCallingHandlers(build(con, spec), warning = function(cnd) {
+      reported <<- c(reported, conditionMessage(cnd))
+      invokeRestart("muffleWarning")
+    })
+    reported
+  }
+}
+
 printed_messages <- function(expr) {
   utils::capture.output(expr, type = "message")
 }
@@ -462,7 +552,20 @@ message_probe <- function(con, spec, output) {
       }
       TRUE
     },
-    text = function() printed_messages(build(con, spec))
+    text = function() printed_messages(build(con, spec)),
+    grains = function() {
+      printed <- printed_messages(build(con, spec))
+      expected <- unlist(lapply(spec$sets, function(set) {
+        printed_messages(summarise(group_by(tbl(con, spec$table),
+                                            across(all_of(set))),
+                                   !!!spec$dots, .groups = "drop"))
+      }))
+      if (!identical(printed, expected)) {
+        stop("prints ", length(printed), " lines where summarise() at ",
+             "each grain prints ", length(expected), call. = FALSE)
+      }
+      TRUE
+    }
   )
 }
 
@@ -501,9 +604,28 @@ for (backend in names(cons)) {
     probes[[paste(backend, "message", name, "lines", sep = "|")]] <-
       message_probe(con, informed[[name]], "lines")
   }
+  for (name in names(informed_windows)) {
+    if (!backend %in% informed_windows[[name]]$backends) next
+    probes[[paste(backend, "message", name, "grains", sep = "|")]] <-
+      message_probe(con, informed_windows[[name]], "grains")
+  }
   for (name in names(informed_controls)) {
     probes[[paste(backend, "message", name, "text", sep = "|")]] <-
       message_probe(con, informed_controls[[name]], "text")
+  }
+  for (kind in names(evaluated_helpers)) {
+    for (route in names(beside)) {
+      spec <- evaluated_shape(evaluated_helpers[[kind]], route)
+      if (!backend %in% spec$backends) next
+      probes[[paste(backend, kind, paste0("each_", route), "each",
+                    sep = "|")]] <- each_probe(con, spec, kind)
+    }
+  }
+  for (route in c("window", "helper")) {
+    spec <- evaluated_shape(quote(warn_every_set), route)
+    if (!backend %in% spec$backends) next
+    probes[[paste(backend, "warning", paste0("every_set_", route), "text",
+                  sep = "|")]] <- warning_text_probe(con, spec)
   }
   for (helper in names(frequency_helpers)) {
     for (name in names(frequency_shapes)) {
