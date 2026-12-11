@@ -276,3 +276,58 @@ sqlite_boolean_source_in_place <- function(data, aliases, backend) {
 sqlite_bare_table <- function(query) {
   inherits(query, "lazy_base_remote_query") && !inherits(query$x, "sql")
 }
+
+# Refuse a summary whose `sql()` text names one of `words` (ADR 0031, #1971).
+# The caller holds one live SQLite branch's summary select list, before the
+# adapter adds SQL of its own; `words` are the input's Boolean-word columns no
+# grouping set holds, and `skip` names the rows the adapter owns.
+check_sqlite_boolean_fragments <- function(select, words, skip = character()) {
+  fragments <- character()
+  find_sql <- function(expr) {
+    if (inherits(expr, "sql")) {
+      fragments <<- c(fragments, as.character(expr))
+    } else if (is.call(expr)) {
+      for (part in as.list(expr)) find_sql(part)
+    }
+  }
+  for (index in which(!select$name %in% skip)) {
+    find_sql(select$expr[[index]])
+  }
+  tokens <- unlist(lapply(fragments, sql_identifier_tokens), use.names = FALSE)
+  named <- words[sql_ascii_lower(words) %in% sql_ascii_lower(tokens)]
+  if (length(named) == 0L) {
+    return(invisible(NULL))
+  }
+  abort_marginplyr(c(
+    paste0(
+      "A {.fn sql} fragment in a summary names {.var {(named)}}, a SQLite ",
+      "column the summary reads through a derived table."
+    ),
+    i = paste0(
+      "There SQLite reads the name as a Boolean literal or a string, not as ",
+      "the column."
+    ),
+    i = paste0(
+      "Read the column outside {.fn sql}, as in ",
+      "{.code .data[[\"{named[[1L]]}\"]]}, or rename it before the Margin ",
+      "verb."
+    )
+  ), class = "marginplyr_sqlite_boolean_fragment")
+}
+
+# The identifiers in SQL text `sql`: each bare word, and each double-quoted,
+# backquoted or bracketed identifier without its quotes. Single-quoted
+# literals and comments name nothing. An unterminated quote leaves the words
+# after it bare, so they still count.
+sql_identifier_tokens <- function(sql) {
+  pattern <- paste0(
+    "'(?:[^']|'')*'|--[^\\n]*|/\\*[\\s\\S]*?\\*/|",
+    "\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|\\[[^\\]]*\\]|",
+    "[[:alpha:]_][[:alnum:]_$]*"
+  )
+  tokens <- regmatches(sql, gregexpr(pattern, sql, perl = TRUE))[[1L]]
+  tokens <- tokens[!grepl("^('|--|/\\*)", tokens)]
+  quoted <- grepl("^[\"`[]", tokens)
+  tokens[quoted] <- substr(tokens[quoted], 2L, nchar(tokens[quoted]) - 1L)
+  tokens
+}

@@ -1120,7 +1120,13 @@ stage_margin_summaries <- function(operation,
           set_id_is_internal = set_id_is_internal,
           call = operation$call,
           input_window_order = input_window_order,
-          parent_key_names = parent_key_names
+          parent_key_names = parent_key_names,
+          sqlite_fragment_words = if (live_sqlite_margin_result(operation)) {
+            setdiff(sqlite_boolean_columns(operation$data_vars),
+                    c(plan$by, plan$dimensions))
+          } else {
+            character()
+          }
         )
       }
     },

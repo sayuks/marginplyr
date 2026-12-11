@@ -313,6 +313,24 @@ before the insert and is renamed and indexed afterwards. All these writes
 remain inside the existing owned savepoint and introduce no construction-time
 query or source-data read under ADR 0020.
 
+### `sql()` fragments naming a Boolean-word column (#1971)
+
+The alias rewrite reaches column references and not the text of a caller's
+`sql()` fragment, which stays opaque. SQLite carries no Boolean-word name
+through a derived relation, and the portable summary reads its input through
+one, so a fragment naming such a column reads the Boolean literal or a string
+above it. On a live SQLite input with a Boolean-word column no grouping set
+holds, a summary whose `sql()` text names that word as an identifier, in any
+ASCII case and outside a single-quoted literal, is refused at construction
+with a Package condition. A grouping column read inside `sql()` stays left to
+the database.
+
+Rewriting identifiers inside the fragment was rejected: it makes the package a
+parser of caller SQL, and an unquoted `TRUE` cannot be told from the Boolean
+literal. On such an input a fragment that uses the literal itself is refused
+too. Documenting the behaviour alone was rejected because the wrong value is
+silent.
+
 ## Public composition and direct CTE execution (#1179, #1180)
 
 `collapse()` consumes the public lazy graph, rather than the direct companion's
