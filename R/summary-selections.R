@@ -2992,12 +2992,14 @@ is_assigned_chain_shield <- function(expr) {
 # none, and the input that pipe is given.
 chain_lead <- function(expr) {
   pipe <- NULL
-  while (!is.null(name <- static_spelling_name(expr, "data_pipe")) &&
-           length(static_call_args(expr)) == 2L) {
+  repeat {
+    name <- static_spelling_name(expr, "data_pipe")
+    if (is.null(name) || length(static_call_args(expr)) != 2L) {
+      return(list(pipe = pipe, input = expr))
+    }
     pipe <- name
     expr <- static_call_args(expr)[[1L]]
   }
-  list(pipe = pipe, input = expr)
 }
 
 reads_expanded_pick <- function(expr) {
