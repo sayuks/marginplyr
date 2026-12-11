@@ -1,0 +1,101 @@
+# A window clause in a summary's `sql()` fragment runs within each grouping
+# set, as `dplyr::summarise()` runs it at each grain, so a native summary
+# holding one on two or more sets takes the portable adapter (ADR 0009,
+# #1976). Expected values are written out from the data: the sums of `v` are
+# 1 + 2 = 3 for `a`, 4 + 8 = 12 for `b`, and 15 in total.
+
+window_input <- function() {
+  data.frame(g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"),
+             v = c(1L, 2L, 4L, 8L))
+}
+
+window_rows <- function(query, keys = "g") {
+  result <- as.data.frame(dplyr::collect(query))
+  result <- result[do.call(order, unname(result[keys])), , drop = FALSE]
+  rownames(result) <- NULL
+  result
+}
+
+test_that("a window in sql() runs within each grouping set on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, window_input(), "window_share")
+
+  share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
+  result <- window_rows(summarize_with_margins(
+    source, s = sum(v, na.rm = TRUE), p = share, .grouping = rollup(g)
+  ))
+  expect_equal(result$g, c("Total", "a", "b"))
+  expect_equal(result$p, c(1, 0.2, 0.8))
+})
+
+test_that("rendered PostgreSQL SQL is portable only for a window in sql()", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  rendered <- function(..., .grouping = rollup(g, h), .by = NULL) {
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      source, ..., .by = {{ .by }}, .grouping = {{ .grouping }}
+    )))
+  }
+  held <- dbplyr::sql("COUNT(*) OVER ()")
+  portable <- list(
+    held = rendered(n = held),
+    inline = rendered(p = sum(v) / dbplyr::sql("SUM(SUM(v)) OVER ()")),
+    lower = rendered(r = dbplyr::sql("rank() over (order by sum(v))")),
+    bracket = rendered(p = dbplyr::sql("(ARRAY[COUNT(*) OVER ()])[1]")),
+    by = rendered(n = held, .by = h, .grouping = rollup(g))
+  )
+  for (sql in portable) {
+    expect_match(sql, "UNION ALL", fixed = TRUE)
+    expect_no_match(sql, "GROUPING SETS", fixed = TRUE)
+  }
+
+  native <- list(
+    no_window = rendered(p = dbplyr::sql("SUM(v) * 2")),
+    key_read = rendered(k = dbplyr::sql("h || '!'"), .by = h,
+                        .grouping = rollup(g)),
+    literal = rendered(t = dbplyr::sql("MIN('game OVER ')")),
+    comment = rendered(t = dbplyr::sql("/* OVER () */ SUM(v)")),
+    identifier = rendered(t = dbplyr::sql('SUM("OVER")')),
+    one_set = rendered(n = held, .grouping = grouping_set(g))
+  )
+  for (sql in native) {
+    expect_match(sql, "GROUPING SETS", fixed = TRUE)
+    expect_no_match(sql, "UNION ALL", fixed = TRUE)
+  }
+})
+
+test_that("each grouping set is its own window frame under every option", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, window_input(), "window_options")
+  share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
+
+  # rollup(g, h) has four (g, h) rows, two (g) rows and one () row.
+  counted <- window_rows(summarize_with_margins(
+    source, n = dbplyr::sql("COUNT(*) OVER ()"), .grouping = rollup(g, h)
+  ), c("g", "h"))
+  expect_equal(counted$n, c(1, 2, 4, 4, 2, 4, 4))
+
+  # Under `.by = h` the grains are (h, g) and (h), each totalling 15.
+  by_h <- window_rows(summarize_with_margins(
+    source, p = share, .by = h, .grouping = rollup(g)
+  ), c("h", "g"))
+  expect_equal(by_h$g, c("Total", "a", "b", "Total", "a", "b"))
+  expect_equal(by_h$p * 15, c(5, 1, 4, 10, 2, 8))
+
+  beside <- window_rows(summarize_with_margins(
+    source, s = sum(v, na.rm = TRUE), p = share, q = share_of_total(s),
+    .grouping = rollup(g)
+  ))
+  expect_equal(beside$p, c(1, 0.2, 0.8))
+  expect_equal(beside$q, c(1, 0.2, 0.8))
+
+  sorted <- as.data.frame(dplyr::collect(summarize_with_margins(
+    source, p = share, .grouping = rollup(g), .id = "sid", .sort = "last"
+  )))
+  expect_equal(sorted$g, c("a", "b", "Total"))
+  expect_equal(sorted$p, c(0.2, 0.8, 1))
+  expect_equal(sorted$sid, c(1L, 1L, 2L))
+})

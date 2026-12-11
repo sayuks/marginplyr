@@ -166,6 +166,37 @@ emits `GROUPING()` on the native path, with the numeric type and the
 parenthesization it has today, and a Grouping identifier is still the same
 value on every adapter.
 
+The same switch takes a summary whose `sql()` fragment holds a window clause,
+once the plan has two or more grouping sets (#1976). On the native statement
+a window runs over the rows of every grouping set at once, so
+`SUM(v) / SUM(SUM(v)) OVER ()` divided each grain by the sum over all of them,
+while the portable adapter, and `dplyr::summarise()` at each grain, run it
+within the grain. The per-grain value is the reference: it is what
+`summarise()` returns, and the only value both adapters produce without
+parsing the caller's SQL. A single grouping set stays native, its window
+spanning that set's rows either way.
+
+The check reads the `sql` leaves of dbplyr's translation of the summaries
+rather than the dots, because a fragment held in a variable is a bare symbol
+in the caller's code. A fragment holds a window when the word `OVER` appears
+in it, in any ASCII case, outside a single-quoted literal, a comment and a
+double-quoted identifier. Brackets hide nothing, since DuckDB and PostgreSQL
+read them as list literals and subscripts. Literal forms other than the plain
+single-quoted one, such as PostgreSQL's `E'...'` with a backslash-escaped
+quote, are not modelled.
+
+What it costs: such a summary reads its input once per grouping set, and a
+caller-written `OVER (PARTITION BY GROUPING(g))`, which the native statement
+answers per set, becomes the database's error, as it already is wherever the
+portable adapter runs. A `PARTITION BY` naming a grouping column goes from a
+silent cross-set value to the database's `GROUP BY` error, the grouping column
+read inside `sql()` that the database backends guide leaves to the database.
+Routing every `sql()` fragment to the portable adapter was rejected because it
+breaks a grouping-key read such as `sql("k || '!'")` under `.by = k`, which is
+correct natively. Documenting the split alone was rejected because
+`?margin_verbs` promises the same result from both adapters and the split is
+silent.
+
 ## Amendment: an aggregate over a helper alone aggregates a constant
 
 The promise that a helper returns the same value on every backend covers the

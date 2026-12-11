@@ -514,6 +514,10 @@ a portable query that joins one branch per grouping set with `UNION ALL`:
 - a summary that places a Grouping helper inside an aggregate, such as
   `sum(grouping_bit(region) * revenue)`, or inside a function dbplyr passes
   to the database untranslated;
+- a summary over two or more grouping sets whose `sql()` fragment holds a
+  window clause, as in `sql("SUM(revenue) / SUM(SUM(revenue)) OVER ()")`,
+  so the window runs within each grouping set as `summarise()` runs it at
+  each grain;
 - every `expand_with_margins()` call, DuckDB and PostgreSQL included.
 
 A summary that reads a grouping column outside an aggregate, such as
@@ -527,11 +531,15 @@ column has several values there. A read inside an aggregate the dialect
 translates, as in `sum(revenue * year)`, keeps the source column on both
 queries. An omitted Margin dimension read inside a call the dialect does not
 translate, and any grouping column read inside `sql()`, are left to the
-database. On SQLite, a `sql()` fragment that names any other column called
-`TRUE` or `FALSE`, in any case, is refused instead: SQLite reads that name
-above the summary's derived table as a Boolean literal or a string, not as the
-column. Read such a column outside `sql()`, as in `.data[["TRUE"]]`, or rename
-it before the Margin verb.
+database. A window in `sql()` is recognized by the word `OVER` outside a
+single-quoted literal, a comment or a double-quoted identifier. On the portable
+query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)` in it,
+as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
+fragment that names any other column called `TRUE` or `FALSE`, in any case,
+is refused instead: SQLite reads that name above the summary's derived table
+as a Boolean literal or a string, not as the column. Read such a column
+outside `sql()`, as in `.data[["TRUE"]]`, or rename it before the Margin
+verb.
 
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,

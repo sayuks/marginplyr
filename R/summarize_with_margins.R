@@ -1036,10 +1036,12 @@ stage_margin_summaries <- function(operation,
   }
 
   # Which adapter runs stays a function of the duplicate policy, of an
-  # identifier that has to number occurrences, and of a Grouping helper that
-  # has to be a literal (ADR 0009). A Margin order needs Grouping bits rather
-  # than occurrences, so the identifier it may add below is allocated after
-  # this decision and never changes it.
+  # identifier that has to number occurrences, of a Grouping helper that has
+  # to be a literal, and of a window clause in a `sql()` fragment that has to
+  # run within one grouping set (ADR 0009). The last is read from dbplyr's
+  # translation, inside the `tryCatch()` below. A Margin order needs Grouping
+  # bits rather than occurrences, so the identifier it may add below is
+  # allocated after this decision and never changes it.
   use_native <- supports_grouping_sets(
     operation$data,
     plan,
@@ -1091,13 +1093,23 @@ stage_margin_summaries <- function(operation,
         # What this adapter restates is the one error dbplyr raises
         # translating the caller's expressions, and that error alone
         # (ADR 0022).
+        summary_select <- translate_native_summaries(
+          operation$data, summaries, plan, operation$call
+        )
+        # Evaluated in this frame, so the assignment reaches `cast_dimensions`
+        # below. One grouping set gives a window the rows `summarise()` gives
+        # it, so it stays native.
+        use_native <- length(plan$sets) < 2L ||
+          !sql_has_window(select_sql_fragments(summary_select))
+      }
+      if (use_native) {
         summarize_margin_native(
           operation$data,
           summaries = summaries,
+          summary_select = summary_select,
           plan = plan,
           margin_labels = operation$margin_labels,
           reserved_names = reserved_names,
-          call = operation$call,
           set_id_name = set_id_name,
           set_id_is_internal = set_id_is_internal,
           parent_key_names = parent_key_names

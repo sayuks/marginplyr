@@ -476,7 +476,8 @@ Config/testthat/start-first:
     parenthesized-call-head,
     arrow-key-reads,
     dtplyr-key-reads,
-    boolean-word-sql-fragments
+    boolean-word-sql-fragments,
+    sql-window-fragment-adapter
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
