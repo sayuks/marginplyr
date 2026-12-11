@@ -1453,6 +1453,33 @@ test_that("a dot-pipe verb still owns its other arguments (#1989)", {
     c(FALSE, TRUE)
   )
 })
+
+# The pipe is what the summary shields from dplyr's `pick()` expansion, so a
+# `pick()` in an argument the verb owns selects from the verb's input.
+test_that("a dot-pipe verb's own pick() reads as the unpiped call's (#1989)", {
+  rhs <- quote(
+    dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .)
+  )
+  unpiped <- dot_pipe_value(quote(nrow(
+    dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = FALSE)
+  )))
+  for (pipe in c("%>%", "%!>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(pipe, rhs)), unpiped, label = pipe
+    )
+  }
+  expect_identical(
+    dot_pipe_value(dot_piped("%T>%", rhs)), c(3L, 3L, 3L)
+  )
+  expect_identical(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% !!rhs
+      nrow(x)
+    })),
+    unpiped
+  )
+})
 # nolint end
 
 # Two groups under `aa`, so a grouped nested frame answers differently from

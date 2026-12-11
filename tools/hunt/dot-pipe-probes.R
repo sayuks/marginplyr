@@ -63,6 +63,9 @@ piped <- list(
     nested_g[seq_len(length(cur_group_rows())), ], .preserve = .
   )))),
   whole_input = quote(nrow(P(nested_g, dplyr::filter(nested_g, .preserve = .)))),
+  pick_owned = quote(nrow(P(nested_g, dplyr::filter(
+    nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .
+  )))),
   nested_dot = quote(nrow(P(nested_g, dplyr::filter(
     aa == 1L, .preserve = identical(., nested_g)
   )))),
@@ -87,6 +90,9 @@ for (pipe in pipes) {
 unpiped <- list(
   input_first = quote(nrow(dplyr::filter(IN, .preserve = FALSE))),
   slice = quote(nrow(dplyr::slice(IN, dplyr::n(), .preserve = FALSE))),
+  pick_owned = quote(nrow(dplyr::filter(
+    nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = FALSE
+  ))),
   cur_group_id = quote(nrow(dplyr::filter(
     nested_g[seq_len(dplyr::cur_group_id()), ], .preserve = FALSE
   )))
@@ -125,6 +131,11 @@ assigned <- list(
   whole_input = quote({
     x <- nested_g
     x %<>% dplyr::filter(nested_g, .preserve = .)
+    nrow(x)
+  }),
+  pick_owned = quote({
+    x <- nested_g
+    x %<>% dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .)
     nrow(x)
   }),
   owned_helper = quote({
