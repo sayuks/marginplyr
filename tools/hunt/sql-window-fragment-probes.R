@@ -121,7 +121,6 @@ windows <- list(
     list(.grouping = quote(rollup(g))), list("g", character()), dims = "g",
     backends = "postgres"
   ),
-  # Two occurrences of one grain, which DuckDB keeps in one native statement.
   duplicate_keep = shape(
     rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
     list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(g))),
