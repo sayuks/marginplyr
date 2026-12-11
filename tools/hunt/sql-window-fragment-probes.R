@@ -9,7 +9,8 @@
 # beside the fragment returns what it returns without it; an agreement
 # therefore shows as a repair or not at all. An `order` probe is the returned rows
 # without the window columns, in the order the call returned them. `rows` is
-# the collected rows in a fixed order, and `render` the rendered query.
+# the collected rows in a fixed order, and `render` the rendered query. A
+# `cost` probe is the rows of a call the change is expected to break.
 suppressMessages(library(dplyr))
 
 facts <- data.frame(g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"),
@@ -38,11 +39,12 @@ share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
 
 # Each shape: the summaries, the Margin verb's other arguments, and the plan's
 # sets written out, which the reference summarises one at a time. `dims` are
-# the Margin dimensions a set may omit.
+# the Margin dimensions a set may omit, and `backends` those whose dialect
+# parses the fragment.
 shape <- function(dots, args, sets, by = character(), dims = c("g", "h"),
-                  table = "facts_1976") {
+                  table = "facts_1976", backends = names(connect)) {
   list(dots = dots, args = args, sets = sets, by = by, dims = dims,
-       table = table)
+       table = table, backends = backends)
 }
 windows <- list(
   share_var = shape(
@@ -106,6 +108,26 @@ windows <- list(
                 q = share_of_total(s)),
     list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
   ),
+  # A window inside a list literal or an array subscript.
+  bracket_duckdb = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("[SUM(v) * 1.0 / SUM(SUM(v)) OVER ()][1]")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g",
+    backends = "duckdb"
+  ),
+  bracket_postgres = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("(ARRAY[SUM(v) * 1.0 / SUM(SUM(v)) OVER ()])[1]")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g",
+    backends = "postgres"
+  ),
+  # Two occurrences of one grain, which DuckDB keeps in one native statement.
+  duplicate_keep = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(g))),
+         .duplicates = "keep"),
+    list("g", "g"), dims = "g"
+  ),
   share_beside_by = shape(
     rlang::quos(s = sum(v, na.rm = TRUE), p = share,
                 q = share_of_total(s)),
@@ -150,6 +172,12 @@ controls <- list(
     list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
     NULL
   ),
+  duplicate_drop = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(g))),
+         .duplicates = "drop"),
+    NULL
+  ),
   share_alone = shape(
     rlang::quos(s = sum(v, na.rm = TRUE), q = share_of_total(s)),
     list(.grouping = quote(rollup(g, h))), NULL
@@ -158,6 +186,22 @@ controls <- list(
 
 # `do.call()` inlines each quoted `.by` and `.grouping` into the call, where
 # the verb captures it as the caller's code.
+# The two calls the #1976 decision gives up, each partitioning a window by what
+# only the native statement can name: each returns natively and is the
+# database's error on the portable adapter.
+costs <- list(
+  partition_grouping = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                n = sql("COUNT(*) OVER (PARTITION BY GROUPING(g))")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  partition_by_key = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                n = sql("SUM(SUM(v)) OVER (PARTITION BY h)")),
+    list(.by = quote(h), .grouping = quote(rollup(g))), NULL
+  )
+)
+
 build <- function(con, spec) {
   call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
   do.call(summarize_with_margins, call_args)
@@ -243,6 +287,7 @@ probes <- list()
 for (backend in names(cons)) {
   con <- cons[[backend]]
   for (name in names(windows)) {
+    if (!backend %in% windows[[name]]$backends) next
     outputs <- "ref"
     if (!is.null(windows[[name]]$args$.sort)) outputs <- c(outputs, "order")
     for (output in outputs) {
@@ -255,5 +300,9 @@ for (backend in names(cons)) {
       probes[[paste(backend, "control", name, output, sep = "|")]] <-
         control_probe(con, controls[[name]], output)
     }
+  }
+  for (name in names(costs)) {
+    probes[[paste(backend, "cost", name, "rows", sep = "|")]] <-
+      control_probe(con, costs[[name]], "rows")
   }
 }
