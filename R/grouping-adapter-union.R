@@ -1759,9 +1759,8 @@ case_match_subject_index <- function(expr) {
 # leaves the blamed call alone -- and `new_summary_arguments()` without labels
 # is the same statement about the argument spelling.
 #
-# `summaries_reported` is TRUE where the native adapter's translation of the
-# same summaries has already run and reported its warnings and messages before
-# a window sent the call here (ADR 0009), so no branch reports them again.
+# `translated` lists the warnings and messages the native adapter's translation
+# of the same summaries reported before a window sent the call here (ADR 0009).
 summarize_margin_union <- function(.data,
                                    summaries,
                                    plan,
@@ -1772,7 +1771,7 @@ summarize_margin_union <- function(.data,
                                    set_id_name = NULL,
                                    set_id_is_internal = FALSE,
                                    call = NULL,
-                                   summaries_reported = FALSE,
+                                   translated = list(),
                                    input_window_order = list(),
                                    parent_key_names = character(),
                                    sqlite_fragment_words = character()) {
@@ -1871,7 +1870,8 @@ summarize_margin_union <- function(.data,
 
   conditions <- new_branch_conditions(
     keys = rlang::set_names(names(key_names), unname(key_names)),
-    call = call
+    call = call,
+    translated = translated
   )
   # On exit rather than after the loop, so that the branches that ran before an
   # error still report what they raised.
@@ -1989,22 +1989,14 @@ summarize_margin_union <- function(.data,
           summaries$prepare_first_across(grouping_set, set_id, conditions)
         }
         result <- with_branch_conditions(
-          withCallingHandlers(
-            summarize_margin_branch(
-              .data = .data,
-              !!!branch_dots,
-              .by = unname(key_names[grouping_set]),
-              caller_labels = summaries$labels,
-              placeholder_name = placeholder,
-              native_share_outputs = summaries$native_share_outputs,
-              assign_after = assign_after
-            ),
-            warning = function(cnd) {
-              if (summaries_reported) rlang::cnd_muffle(cnd)
-            },
-            message = function(cnd) {
-              if (summaries_reported) rlang::cnd_muffle(cnd)
-            }
+          summarize_margin_branch(
+            .data = .data,
+            !!!branch_dots,
+            .by = unname(key_names[grouping_set]),
+            caller_labels = summaries$labels,
+            placeholder_name = placeholder,
+            native_share_outputs = summaries$native_share_outputs,
+            assign_after = assign_after
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)

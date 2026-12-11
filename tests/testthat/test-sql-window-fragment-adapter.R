@@ -146,6 +146,48 @@ test_that("a summary's warning is reported once when a window picks portable", {
                "t = sum(v) + grouping_bit(g) + no_such_column", fixed = TRUE)
 })
 
+test_that("a window reports each distinct warning the evaluations raise", {
+  source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
+  held <- dbplyr::sql("COUNT(*) OVER ()")
+  evaluated <- 0L
+  warn_each <- function() {
+    evaluated <<- evaluated + 1L
+    warning("evaluation ", evaluated, call. = FALSE)
+    1
+  }
+  warn_every <- function() {
+    warning("raised by every evaluation", call. = FALSE)
+    1
+  }
+  reported <- function(s) {
+    evaluated <<- 0L
+    messages <- character()
+    withCallingHandlers(
+      summarize_with_margins(source, s = {{ s }}, n = held,
+                             .grouping = rollup(g)),
+      warning = function(cnd) {
+        messages <<- c(messages, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }
+    )
+    messages
+  }
+
+  # The translation that picks the adapter evaluates the summary once, and
+  # each of rollup(g)'s two sets once more (ADR 0021).
+  expect_identical(
+    reported(sum(v) * local(warn_each())),
+    paste("evaluation", 1:3)
+  )
+  expect_identical(evaluated, 3L)
+
+  # The translation's report stands for the sets, without a count line.
+  expect_identical(
+    reported(sum(v) * local(warn_every())),
+    "raised by every evaluation"
+  )
+})
+
 test_that("the native adapter evaluates the caller's summaries once", {
   source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
   evaluated <- 0L
@@ -208,14 +250,14 @@ test_that("a native call reports its summaries' conditions as they arise", {
   }
 })
 
-test_that("a window reports a summary's message and a once-only warning once", {
+test_that("a window prints a message per set and a once-only condition once", {
   source <- dbplyr::tbl_lazy(window_input(), con = dbplyr::simulate_postgres())
   held <- dbplyr::sql("COUNT(*) OVER ()")
-  counted <- function(s, class) {
+  counted <- function(s, class, .grouping = rollup(g)) {
     raised <- 0L
     withCallingHandlers(
       summarize_with_margins(source, s = {{ s }}, n = held,
-                             .grouping = rollup(g)),
+                             .grouping = {{ .grouping }}),
       condition = function(cnd) {
         if (inherits(cnd, class)) {
           raised <<- raised + 1L
@@ -228,10 +270,14 @@ test_that("a window reports a summary's message and a once-only warning once", {
   # Each frequency key is new, so no earlier call has consumed it.
   key <- paste0("test-sql-window-fragment-", format(Sys.time(), "%OS6"))
 
-  expect_identical(counted(sum(v) * local({
+  # As many as `dplyr::summarise()` prints at each grain: rollup(g) has two
+  # sets and cube(g, h) four.
+  informing <- rlang::quo(sum(v) * local({
     message("informed")
     1
-  }), "message"), 1L)
+  }))
+  expect_identical(counted(!!informing, "message"), 2L)
+  expect_identical(counted(!!informing, "message", cube(g, h)), 4L)
   expect_identical(counted(sum(v) * local({
     rlang::warn("once", .frequency = "once", .frequency_id = key)
     1

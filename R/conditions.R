@@ -223,7 +223,11 @@ coalesce_margin_interrupts <- function(expr, conditions) {
 # design/adr/0021-report-a-repeated-execution-condition-once.md, and the terms
 # it is stated in -- *Condition context* and *Repeated condition* -- are
 # CONTEXT.md's.
-new_branch_conditions <- function(keys, call = NULL) {
+#
+# `translated` lists the warnings and messages that a translation of the same
+# summaries has already reported, which no branch reports again (ADR 0021's
+# amendment for #1976).
+new_branch_conditions <- function(keys, call = NULL, translated = list()) {
   stopifnot(
     is.character(keys),
     length(keys) == 0L || !is.null(names(keys))
@@ -232,6 +236,13 @@ new_branch_conditions <- function(keys, call = NULL) {
   conditions$keys <- keys
   conditions$call <- call
   conditions$warnings <- list()
+  is_warning <- vapply(translated, inherits, logical(1), "warning")
+  conditions$reported_warnings <- vapply(
+    translated[is_warning], branch_warning_identity, character(1)
+  )
+  conditions$reported_messages <- vapply(
+    translated[!is_warning], message_identity, character(1)
+  )
   conditions$error <- NULL
   conditions$interrupt <- NULL
   conditions$replay_error <- NULL
@@ -250,7 +261,8 @@ new_branch_conditions <- function(keys, call = NULL) {
 #
 # The identities this branch has raised are kept in a field of an environment
 # local to the call and handed to `buffer_branch_warning()`, which counts the
-# branch once.
+# branch once. A message the translation reported is withheld the first time a
+# branch raises it, which leaves one per grouping set.
 with_branch_conditions <- function(expr,
                                    conditions,
                                    restatements = character()) {
@@ -265,6 +277,17 @@ with_branch_conditions <- function(expr,
       warning = function(cnd) {
         buffer_branch_warning(cnd, conditions, restatements, branch_seen)
         invokeRestart("muffleWarning")
+      },
+      message = function(cnd) {
+        reported <- conditions$reported_messages
+        if (length(reported) == 0L) {
+          return()
+        }
+        at <- match(message_identity(cnd), reported)
+        if (!is.na(at)) {
+          conditions$reported_messages <- reported[-at]
+          invokeRestart("muffleMessage")
+        }
       }
     ),
     error = function(cnd) {
@@ -585,6 +608,12 @@ branch_warning_identity <- function(cnd) {
   )
 }
 
+# dplyr attaches no context to a message, so its class and its text are the
+# whole of what tells two apart.
+message_identity <- function(cnd) {
+  paste(c(class(cnd), conditionMessage(cnd)), collapse = "\n")
+}
+
 # The message as the lines it was written as, each one the indices of the lines
 # cli rendered it onto: a line it cannot fit is wrapped onto continuations it
 # indents by two spaces. Reading a part off the rendered lines instead would
@@ -647,10 +676,13 @@ written_message_lines <- function(lines, runs) {
 # so the `i` has to be rendered here.
 #
 # ADR 0021's contract is untouched. The warning's identity is computed when a
-# branch buffers it, before this line exists.
+# branch buffers it, before this line exists. A warning whose identity the
+# translation reported is not reported again.
 report_branch_warnings <- function(conditions) {
   tryCatch({
-    for (entry in conditions$warnings) {
+    for (key in names(conditions$warnings)) {
+      if (key %in% conditions$reported_warnings) next
+      entry <- conditions$warnings[[key]]
       cnd <- entry$condition
       if (entry$count > 1L) {
         cnd$message <- paste0(

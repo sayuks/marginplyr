@@ -1087,21 +1087,27 @@ stage_margin_summaries <- function(operation,
   # caller who wrote no `.id` cannot act on.
   set_id_is_internal <- !identical(set_id_name, operation$set_id_name)
 
-  summaries_reported <- FALSE
+  translated <- list()
   result <- tryCatch(
     {
       if (use_native) {
         # What this adapter restates is the one error dbplyr raises
         # translating the caller's expressions, and that error alone
-        # (ADR 0022).
-        summary_select <- translate_native_summaries(
-          operation$data, summaries, plan, operation$call
+        # (ADR 0022). The handlers only record, so every condition reaches the
+        # caller as it is raised.
+        raised <- list()
+        summary_select <- withCallingHandlers(
+          translate_native_summaries(
+            operation$data, summaries, plan, operation$call
+          ),
+          warning = function(cnd) raised[[length(raised) + 1L]] <<- cnd,
+          message = function(cnd) raised[[length(raised) + 1L]] <<- cnd
         )
         # Evaluated in this frame, so the assignment reaches `cast_dimensions`
         # below.
         use_native <- length(plan$sets) < 2L ||
           !sql_has_window(select_sql_fragments(summary_select))
-        summaries_reported <- !use_native
+        if (!use_native) translated <- raised
       }
       if (use_native) {
         summarize_margin_native(
@@ -1132,7 +1138,7 @@ stage_margin_summaries <- function(operation,
           set_id_name = set_id_name,
           set_id_is_internal = set_id_is_internal,
           call = operation$call,
-          summaries_reported = summaries_reported,
+          translated = translated,
           input_window_order = input_window_order,
           parent_key_names = parent_key_names,
           sqlite_fragment_words = if (live_sqlite_margin_result(operation)) {
