@@ -4,7 +4,7 @@
 #
 # A `native` probe is plain dplyr's `summarise(.by = )` of the same
 # expression, the reference the marginplyr probe is read against; it is the
-# same on both builds.
+# same on both builds. `S` in a call is replaced by the shape.
 suppressMessages({
   library(dplyr)
   library(magrittr)
@@ -17,7 +17,6 @@ my_mutate <- function(df, ...) mutate(df, ...)
 inputs <- list(tbl = d, df = as.data.frame(d))
 groupings <- list(g = "g", gh = c("g", "h"))
 
-# `S` in a call below is replaced by the shape.
 shapes <- list(
   if_any = quote(if_any(where(is.character), ~ .x == "x")),
   if_all = quote(if_all(where(is.character), ~ .x == "x")),
@@ -262,7 +261,6 @@ local({
   }))
 })
 
-# Lazy inputs: the issue's shape, on its data, and the two rewrites.
 lazy_d <- d[c("g", "v")]
 lazy <- list(
   dtplyr = function() dtplyr::lazy_dt(lazy_d),

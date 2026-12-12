@@ -36,6 +36,15 @@ mechanism several backends share. Every other ticket is local.
   the fix commit holds them, not that path. On #2022, rounds 9, 10 and 12
   each raised a probe an earlier round had measured with and its fix had left
   out of the file.
+- A probe list in a `tools/hunt/*-probes.R` file is named by its variable and
+  carries no header describing its shapes: nothing requires one, and a header
+  is a claim about every shape in the list, which the next shape added can
+  make false (#2032, rounds 6 to 9). A probe file may carry the file's own
+  header at its top, saying what it probes, the issue it was written for and
+  any mechanism the whole file relies on, such as a substitution or which list
+  another is read against; a header above a helper function, as *Code
+  comments* in `AGENTS.md` has it for `R/`; and a comment beside one entry
+  stating what only that entry needs, such as why it creates a binding.
 - Where an Acceptance item lets a change to inputs that return on `main` stand
   once the shapes it reaches are named, name them by the rule that decides
   them: the predicate or function whose answer differs from `main`'s, with the

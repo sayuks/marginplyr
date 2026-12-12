@@ -184,11 +184,6 @@ controls <- list(
   )
 )
 
-# `do.call()` inlines each quoted `.by` and `.grouping` into the call, where
-# the verb captures it as the caller's code.
-# The two calls the #1976 decision gives up, each partitioning a window by what
-# only the native statement can name: each returns natively and is the
-# database's error on the portable adapter.
 costs <- list(
   partition_grouping = shape(
     rlang::quos(s = sum(v, na.rm = TRUE),
@@ -202,9 +197,8 @@ costs <- list(
   )
 )
 
-# A warning the caller's summary raises while dbplyr translates it, which
-# `dplyr::summarise()` raises once at one grain. A `once` probe stops unless
-# the Margin verb reports it once; a `count` probe is how many it reports.
+# A `once` probe stops unless the Margin verb reports the warning once; a
+# `count` probe is how many it reports.
 # `warn_once()` and `deprecated_once()` raise a warning once per
 # `frequency_id` in a session, so each probe takes a fresh one, and
 # `warn_interrupted()` raises a warning and then an interrupt.
@@ -277,10 +271,10 @@ warned_controls <- list(
   )
 )
 
-# A message the caller's summary raises while dbplyr translates it, as the
-# lines the session prints. A `lines` probe stops unless the Margin verb prints
-# what `dplyr::summarise()` prints at one grain; a `text` probe is what it
-# prints.
+# A `lines` probe stops unless the Margin verb prints what
+# `dplyr::summarise()` prints at one grain; a `text` probe is what it prints. A
+# `grains` probe stops unless the Margin verb prints what
+# `dplyr::summarise()` prints at each grain of the plan.
 informing <- rlang::quos(
   s = sum(v, na.rm = TRUE) *
     local({
@@ -297,8 +291,6 @@ informed <- list(
   by_only = shape(informing, list(.by = quote(g)), NULL,
                   backends = c("duckdb", "postgres"))
 )
-# A `grains` probe stops unless the Margin verb prints what
-# `dplyr::summarise()` prints at each grain of the plan.
 informed_windows <- list(
   rollup = shape(c(informing, rlang::quos(n = sql("COUNT(*) OVER ()"))),
                  list(.grouping = quote(rollup(g))), list("g", character()),
@@ -342,10 +334,7 @@ frequency_shapes <- list(
 frequency_helpers <- list(once = quote(once_warning),
                           deprecated = quote(deprecated_call))
 
-# A summary that raises a different warning, or prints a message, each time it
-# is evaluated, beside a window, beside a Grouping helper inside an aggregate,
-# which takes the portable adapter too, and alone, which stays native. An
-# `each` probe stops unless the Margin verb reports as many as were raised; a
+# An `each` probe stops unless the Margin verb reports as many as were raised; a
 # `text` probe is the warnings it reports for one raised by every grouping set.
 evaluations <- 0L
 warn_each <- function() {
@@ -380,6 +369,8 @@ evaluated_helpers <- list(warning = quote(warn_each),
 
 build <- function(con, spec) {
   call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
+  # `do.call()` inlines each quoted `.by` and `.grouping` into the call, where
+  # the verb captures it as the caller's code.
   do.call(summarize_with_margins, call_args)
 }
 
