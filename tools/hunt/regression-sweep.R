@@ -100,6 +100,33 @@ resolve_build <- function(build) {
   list(library = library, key = key)
 }
 
+# libpq reads the `PG*` variables, so a probe that reaches PostgreSQL does so
+# through environment the key must see: a result kept without a server is not
+# the result with one (#2040).
+pg_variables <- c("PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
+  "PGPASSWORD", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS",
+  "PGAPPNAME", "PGCONNECT_TIMEOUT", "PGCLIENTENCODING", "PGSSLMODE",
+  "PGREQUIRESSL", "PGSSLROOTCERT", "PGSSLCRL", "PGSSLCERT", "PGSSLKEY",
+  "PGTARGETSESSIONATTRS", "PGREQUIREPEER", "PGGSSENCMODE", "PGKRBSRVNAME")
+
+# The `PG*` lines of a result key. A password or a key path is kept as its
+# hash: the key has to change with it, not record it.
+pg_environment <- function() {
+  values <- Sys.getenv(pg_variables, unset = NA_character_)
+  lines <- paste0(names(values), "=",
+                  ifelse(is.na(values), "<unset>", values))
+  for (name in c("PGPASSWORD", "PGPASSFILE", "PGSSLKEY")) {
+    value <- values[[name]]
+    if (!is.na(value)) {
+      scratch <- tempfile()
+      writeLines(value, scratch)
+      lines[[name]] <- paste0(name, "=md5:", unname(tools::md5sum(scratch)))
+      unlink(scratch)
+    }
+  }
+  lines
+}
+
 result_path <- function(key, probes) {
   env <- Sys.getenv()
   env <- env[startsWith(names(env), "MARGINPLYR_")]
@@ -108,7 +135,8 @@ result_path <- function(key, probes) {
   # Rscript writes each space in the path as `~+~`.
   script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
   writeLines(c(key, unname(tools::md5sum(c(probes, script))),
-               R.version.string, paste0(names(env), "=", env)),
+               R.version.string, paste0(names(env), "=", env),
+               pg_environment()),
              key_file)
   file.path(cache_root, "results",
             paste0(unname(tools::md5sum(key_file)), ".rds"))

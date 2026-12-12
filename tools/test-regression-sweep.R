@@ -2,8 +2,8 @@
 # scratch git repository: a revision installs once per content, so one that
 # changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
-# script, the `MARGINPLYR_*` environment or an installed package changes, or
-# the entry cannot be read.
+# script, the `MARGINPLYR_*` or `PG*` environment or an installed package
+# changes, or the entry cannot be read.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -40,19 +40,19 @@ commit_package <- function(factor) {
 
 # Runs the sweep, or the copy `script`, from the scratch repository with the
 # fixture's cache and an extra library on the path.
-run <- function(..., script = sweep) {
+run <- function(..., script = sweep, env = character()) {
   output <- suppressWarnings(system2(rscript, c(shQuote(script), ...),
     stdout = TRUE,
     stderr = TRUE, env = c(paste0("R_USER_CACHE_DIR=", cache),
-      paste0("R_LIBS=", extra))))
+      paste0("R_LIBS=", extra), env)))
   status <- attr(output, "status")
   list(status = if (is.null(status)) 0L else status,
     output = paste(output, collapse = "\n"))
 }
-in_repo <- function(...) {
+in_repo <- function(..., script = sweep, env = character()) {
   previous <- setwd(repo)
   on.exit(setwd(previous), add = TRUE)
-  run(...)
+  run(..., script = script, env = env)
 }
 fresh <- function(result) {
   expect(result$status == 0L && !grepl("(cached)", result$output,
@@ -159,6 +159,15 @@ fresh(in_repo("run", first, probes, path("after-reinstall.rds")))
 Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
 fresh(in_repo("run", first, probes, path("with-env.rds")))
 Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
+# A probe reaches PostgreSQL through libpq's `PG*` variables, so one of them
+# belongs in the key too: a result kept without a server is not the result
+# with one (#2040).
+fresh(in_repo("run", first, probes, path("with-pghost.rds"),
+  env = c("PGHOST=127.0.0.1")))
+fresh(in_repo("run", first, probes, path("without-pghost.rds"),
+  env = c("PGHOST=")))
+fresh(in_repo("run", first, probes, path("with-pgpassword.rds"),
+  env = c("PGHOST=127.0.0.1", "PGPASSWORD=fixture-secret")))
 for (entry in list.files(results, full.names = TRUE)) writeLines("not rds", entry)
 fresh(in_repo("run", first, probes, path("unreadable.rds")))
 
