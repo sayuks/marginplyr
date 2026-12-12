@@ -271,10 +271,37 @@ rewrite_grouping_expr <- function(expr,
     # produce and not the object the caller wrote (#179).
     list(
       map = function(rewrite) {
-        rewrite_evaluated_call_parts(expr, function(part) rewrite(part))
+        parenthesize_helper_subject(
+          expr, rewrite_evaluated_call_parts(expr, function(part) rewrite(part))
+        )
       },
       finish = identity
     )
+  })
+}
+
+# `rewritten`, the rewrite of `expr`, with the compiled helper parenthesized
+# where `expr` is a `case_match()` whose subject is a Grouping helper call.
+# dbplyr's translation refuses a subject that is neither a name nor a call, and
+# the helper compiles to neither, though the caller wrote a call (#1973). Only
+# a helper the caller wrote is wrapped: a literal subject stays refused, as
+# dbplyr refuses it.
+parenthesize_helper_subject <- function(expr, rewritten) {
+  subject <- case_match_subject_index(expr)
+  if (length(subject) == 0L || is.na(subject)) {
+    return(rewritten)
+  }
+  # `is.call()` answers `FALSE` for an empty argument rather than evaluating it.
+  if (
+    !is.call(unwrap_injected_quosure(static_call_args(expr)[[subject]])) ||
+      is.null(grouping_helper_name(
+        unwrap_injected_quosure(static_call_args(expr)[[subject]])
+      ))
+  ) {
+    return(rewritten)
+  }
+  map_call_parts(rewritten, function(part, index) {
+    if (identical(index, subject)) rlang::call2("(", part) else part
   })
 }
 
