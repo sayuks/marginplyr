@@ -646,7 +646,7 @@ review_ready_record_checks <- c(
   "jarl check .",
   "Package-aware lintr after pkgload::load_all()"
 )
-review_ready_record_contract <- "Repository contract consistency (workflow and review dependencies)"
+review_ready_record_contract <- "Repository contract consistency (workflow, review dependencies and patch leftovers)"
 review_ready_record_agent <- c(
   `Comparison baseline/target SHAs and basis` = "<immutable cumulative range>",
   `Consumers/effects and change-specific checks` = "<evidence and results>",

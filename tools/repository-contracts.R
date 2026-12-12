@@ -3,7 +3,36 @@
 validate_repository_contracts <- function(root = ".") {
   validate_workflow_contracts(root)
   validate_review_dependency_contract(root)
+  validate_patch_leftover_contract(root)
   invisible(TRUE)
+}
+
+# Fail when the revision at `root` carries a patch tool's leftover. A `.git`
+# entry (a directory in a checkout, a file in a worktree) means `root` is a
+# repository and its index is the revision; without one, `root` is the tree
+# `git archive` extracted under the enclosing repository's ignored
+# `.review-ready/`, where `git ls-files` resolves that repository instead and
+# lists nothing, so the files themselves are listed.
+validate_patch_leftover_contract <- function(root = ".") {
+  paths <- if (file.exists(file.path(root, ".git"))) {
+    listing <- tempfile("ls-files-")
+    on.exit(unlink(listing), add = TRUE)
+    status <- system2("git", c("-C", shQuote(root), "ls-files", "-z"), stdout = listing)
+    if (!identical(status, 0L)) {
+      stop("Patch leftover contract input invalid: git ls-files failed in ", root, ".", call. = FALSE)
+    }
+    bytes <- readBin(listing, "raw", file.size(listing))
+    bytes[bytes == as.raw(0L)] <- as.raw(10L)
+    strsplit(rawToChar(bytes), "\n", fixed = TRUE)[[1L]]
+  } else {
+    list.files(root, recursive = TRUE, all.files = TRUE, include.dirs = FALSE, no.. = TRUE)
+  }
+  found <- sort(paths[grepl("[.](orig|rej)$", paths)])
+  if (length(found)) {
+    stop("Patch leftover contract: remove the patch tool's leftovers, which the revision carries: ",
+      paste(found, collapse = ", "), ".", call. = FALSE)
+  }
+  cat("Repository contract consistency passed: no patch leftovers\n")
 }
 
 # Preserve the independently maintained review-tool package sequence. Version

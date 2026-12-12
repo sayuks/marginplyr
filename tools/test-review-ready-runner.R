@@ -218,12 +218,14 @@ local({
   result_record <- function(output) readRDS(file.path(artifact_directory(output), "result.rds"))
   source("tools/fixtures/workflow-contract-cases.R", local = TRUE)
   source("tools/fixtures/review-dependency-contract-cases.R", local = TRUE)
+  source("tools/fixtures/patch-leftover-cases.R", local = TRUE)
   cases <- if ("--dependency-contracts-only" %in% commandArgs(trailingOnly = TRUE)) {
     review_dependency_contract_cases()
   } else if ("--workflow-contracts-only" %in% commandArgs(trailingOnly = TRUE)) {
     workflow_contract_cases()
   } else c(stats::setNames(workflow_contract_cases(), paste0("workflow-", names(workflow_contract_cases()))),
-    stats::setNames(review_dependency_contract_cases(), paste0("dependency-", names(review_dependency_contract_cases()))))
+    stats::setNames(review_dependency_contract_cases(), paste0("dependency-", names(review_dependency_contract_cases()))),
+    stats::setNames(patch_leftover_cases(), paste0("leftover-", names(patch_leftover_cases()))))
   for (name in names(cases)) {
     contracts <- make_repo(paste0("contract-", name))
     cases[[name]]$edit(contracts)
@@ -247,6 +249,8 @@ local({
       if (status != 0L) expect(grepl(diagnostic, output, fixed = TRUE) &&
         !grepl("Waiting for heavy|Build source tarball|Source-tarball R CMD check|fixture roxygen executed|fixture spelling executed", output),
         paste("contract drift fails before package work or heavy admission:", name, scope))
+      for (leftover in cases[[name]]$names) expect(grepl(leftover, output, fixed = TRUE),
+        paste("the contract failure names", leftover))
       if (status == 0L) expect(identical(record$heavy_check, "omitted") &&
         grepl("Package build/check, the complete suite and snapshots omitted", output, fixed = TRUE),
         "legal source controls explicitly record heavy omissions")
@@ -374,7 +378,7 @@ local({
   check_labels <- c("Test dependency-declaration scan", "Required optional test Suggests presence/version",
     "Roxygen regeneration and committed-source consistency", "Package spelling", "jarl check .",
     "Package-aware lintr after pkgload::load_all()")
-  contract_label <- "Repository contract consistency (workflow and review dependencies)"
+  contract_label <- "Repository contract consistency (workflow, review dependencies and patch leftovers)"
   source_omission <- "package build/check, complete suite and snapshots omitted"
   expect_outcomes <- function(lines, contract, checks, label) {
     expect(identical(record_value(lines, contract_label), contract) &&
