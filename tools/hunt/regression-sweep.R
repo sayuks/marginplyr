@@ -17,16 +17,34 @@
 # `dtplyr_step`, whose fields differ between two runs of one build.
 #
 # For a revision, `run` also keeps its result in that cache, keyed by that
-# content, the probe file's content, this script's content, R's version and
-# the `MARGINPLYR_*` environment, and reuses it while every package on the
-# library path is installed at the version and build it was when the result
-# was kept. A probe that depends on anything else, such as the clock, defeats
-# the cache; give BUILD as a library to run it afresh.
+# content, the probe file's content, this script's content, R's version, the
+# `MARGINPLYR_*` environment and the probe file's `context`, and reuses it
+# while every package on the library path is installed at the version and
+# build it was when the result was kept. A probe that depends on anything
+# else, such as the clock, defeats the cache; give BUILD as a library to run
+# it afresh.
+#
+# `context` is an optional atomic vector the probe file leaves beside
+# `probes`, naming everything outside the build that its results depend on,
+# such as whether a server its probes connect to answered. `run` sources the
+# file before the cache lookup and keys on `as.character(context)`; a file
+# without `context` keys as before. The file owns what it reaches, so it
+# attempts any connection when sourced, not inside a probe.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
 # returns is a repair, listed and counted apart, for the reader to match
 # against the change's Acceptance.
+#
+# `run` also records, per probe, the `grouping_backend()` kinds the probe
+# reached, and `compare` prints how many probes reached each kind (a probe is
+# counted in a kind when either side reached it), which kinds none reached, and
+# how many reached no kind: a probe refused before inspection, or failing in
+# its own setup, reaches none. The kinds `grouping_backend()` can return are
+# read from the `enabled` table of `backend_capabilities()` in the build. An
+# output from a build that lacks `grouping_backend()`, or one written before
+# the recording existed, compares as before and `compare` says the kinds were
+# not recorded.
 args <- commandArgs(trailingOnly = TRUE)
 
 cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
@@ -100,7 +118,8 @@ resolve_build <- function(build) {
   list(library = library, key = key)
 }
 
-result_path <- function(key, probes) {
+# `context` is the probe file's `context`, NULL when it leaves none.
+result_path <- function(key, probes, context) {
   env <- Sys.getenv()
   env <- env[startsWith(names(env), "MARGINPLYR_")]
   key_file <- tempfile()
@@ -108,7 +127,8 @@ result_path <- function(key, probes) {
   # Rscript writes each space in the path as `~+~`.
   script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
   writeLines(c(key, unname(tools::md5sum(c(probes, script))),
-               R.version.string, paste0(names(env), "=", env)),
+               R.version.string, paste0(names(env), "=", env), "context:",
+               as.character(context)),
              key_file)
   file.path(cache_root, "results",
             paste0(unname(tools::md5sum(key_file)), ".rds"))
@@ -127,9 +147,53 @@ installed_versions <- function() {
   versions[order(names(versions), method = "radix")]
 }
 
-# The caller has put BUILD's library first on .libPaths(). Runs every probe
-# of the probe file `probes`.
-run_probes <- function(probes) {
+# The kinds `backend_capabilities()` names in its `enabled` table, which is
+# where the build under test lists every kind `grouping_backend()` can return;
+# NULL when the build holds no such table.
+backend_kind_values <- function(namespace) {
+  capabilities <- get0("backend_capabilities", namespace, inherits = FALSE)
+  if (!is.function(capabilities)) {
+    return(NULL)
+  }
+  for (statement in as.list(body(capabilities))) {
+    if (is.call(statement) && identical(statement[[1L]], as.name("<-")) &&
+          identical(statement[[2L]], as.name("enabled")) &&
+          is.call(statement[[3L]]) &&
+          identical(statement[[3L]][[1L]], as.name("list"))) {
+      return(setdiff(names(statement[[3L]]), ""))
+    }
+  }
+  NULL
+}
+
+# Replaces `grouping_backend()` in the namespace with a function that records
+# each kind it returns into the environment this returns, or returns NULL when
+# the build has none. Internal callers look the name up in the namespace, so
+# they reach the replacement; it passes its arguments through, and a caller's
+# environment seen from inside the original is the replacement's, which only
+# changes the call an error names.
+record_backend_kinds <- function(namespace) {
+  original <- get0("grouping_backend", namespace, inherits = FALSE)
+  if (!is.function(original)) {
+    return(NULL)
+  }
+  recorder <- new.env()
+  recorder$reached <- character()
+  recording <- function(...) {
+    backend <- original(...)
+    recorder$reached <- c(recorder$reached, backend$kind)
+    backend
+  }
+  unlockBinding("grouping_backend", namespace)
+  assign("grouping_backend", recording, envir = namespace)
+  lockBinding("grouping_backend", namespace)
+  recorder
+}
+
+# The caller has put BUILD's library first on .libPaths(). Loads marginplyr and
+# sources the probe file `probes` into an environment of its own, which holds
+# `probes` and any `context`.
+load_probes <- function(probes) {
   options(duckdb.home = file.path(tempdir(), "duckdb"))
   Sys.setenv(LANGUAGE = "en")
   suppressMessages(library(marginplyr))
@@ -137,24 +201,51 @@ run_probes <- function(probes) {
   # its own.
   probe_env <- new.env()
   source(probes, local = probe_env)
+  if (!is.null(probe_env$context) && !is.atomic(probe_env$context)) {
+    stop("`context` must be an atomic vector.", call. = FALSE)
+  }
+  probe_env
+}
+
+# Runs every probe in `probe_env`, as `load_probes()` returns it. The result
+# carries a `backend_kinds` attribute when the build has `grouping_backend()`:
+# `reached`, each probe's sorted kinds, and `values`, the kinds the build can
+# return.
+run_probes <- function(probe_env) {
   all_names <- names(probe_env$probes)
   if (is.null(all_names) || !all(nzchar(all_names)) ||
         anyDuplicated(all_names)) {
     stop("Every probe needs a name of its own.", call. = FALSE)
   }
-  outcomes <- lapply(probe_env$probes, function(probe) {
-    tryCatch(suppressWarnings(probe()), error = function(cnd) {
+  namespace <- asNamespace("marginplyr")
+  values <- backend_kind_values(namespace)
+  recorder <- record_backend_kinds(namespace)
+  reached <- list()
+  outcomes <- lapply(names(probe_env$probes), function(name) {
+    if (!is.null(recorder)) {
+      recorder$reached <- character()
+    }
+    outcome <- tryCatch(suppressWarnings(probe_env$probes[[name]]()),
+                        error = function(cnd) {
       structure(
         list(class = class(cnd),
              message = sub("\n.*", "", conditionMessage(cnd))),
         class = "sweep_error"
       )
     })
+    if (!is.null(recorder)) {
+      reached[[name]] <<- sort(unique(recorder$reached))
+    }
+    outcome
   })
+  names(outcomes) <- all_names
   lazy <- vapply(outcomes, inherits, NA, c("tbl_lazy", "dtplyr_step"))
   if (any(lazy)) {
     stop("These probes return a lazy value; collect it in the probe: ",
          paste(names(outcomes)[lazy], collapse = ", "), call. = FALSE)
+  }
+  if (!is.null(recorder)) {
+    attr(outcomes, "backend_kinds") <- list(reached = reached, values = values)
   }
   outcomes
 }
@@ -175,7 +266,10 @@ if (identical(args[[1L]], "run")) {
   out <- args[[4L]]
   .libPaths(c(build$library, .libPaths()))
   versions <- installed_versions()
-  cached <- if (!is.null(build$key)) result_path(build$key, probes)
+  probe_env <- load_probes(probes)
+  cached <- if (!is.null(build$key)) {
+    result_path(build$key, probes, probe_env$context)
+  }
   entry <- if (!is.null(cached) && file.exists(cached)) {
     tryCatch(readRDS(cached), error = function(cnd) NULL)
   }
@@ -184,7 +278,7 @@ if (identical(args[[1L]], "run")) {
     report(entry$outcomes, " (cached)")
     quit(save = "no")
   }
-  outcomes <- run_probes(probes)
+  outcomes <- run_probes(probe_env)
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
     # Written whole and then moved, so a reader never sees half an entry.
@@ -219,6 +313,36 @@ if (identical(args[[1L]], "run")) {
     }
   }
   cat(length(base), "probes,", misses, "misses,", repairs, "repairs\n")
+  base_kinds <- attr(base, "backend_kinds")
+  head_kinds <- attr(head, "backend_kinds")
+  if (is.null(base_kinds) || is.null(head_kinds)) {
+    cat("backend kinds: not recorded\n")
+  } else {
+    reached <- lapply(names(base), function(name) {
+      union(base_kinds$reached[[name]], head_kinds$reached[[name]])
+    })
+    values <- union(head_kinds$values, base_kinds$values)
+    counted <- sort(unique(unlist(reached)))
+    cat("backend kinds reached (", length(base), " probes, ",
+        "either side counted):\n", sep = "")
+    for (kind in counted) {
+      n <- sum(vapply(reached, function(r) kind %in% r, NA))
+      cat(sprintf("  %s: %d probe%s\n", kind, n, if (n == 1L) "" else "s"))
+    }
+    none <- sum(lengths(reached) == 0L)
+    cat(sprintf("  reached no kind: %d probe%s\n", none,
+                if (none == 1L) "" else "s"))
+    if (is.null(values)) {
+      cat("  reached by none: the kinds the build can return are not known\n")
+    } else {
+      unreached <- setdiff(values, counted)
+      cat("  reached by none: ", if (length(unreached) > 0L) {
+        paste(unreached, collapse = ", ")
+      } else {
+        "(every kind was reached)"
+      }, "\n", sep = "")
+    }
+  }
 } else {
   stop("The first argument is `run` or `compare`.", call. = FALSE)
 }
