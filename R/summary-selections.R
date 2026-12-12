@@ -456,8 +456,7 @@ find_refusing_calls <- function(expr, rules) {
     }
     # A data pipe passes its input as one more positional argument, unless the
     # call writes `.` as an argument of its own.
-    inserted <- piped &&
-      !any(vapply(static_call_args(call), identical, logical(1), quote(.)))
+    inserted <- piped && !writes_dot_argument(call)
     for (family in names(rules)) {
       verb <- static_spelling_name(call, family)
       if (!is.null(verb)) {
@@ -1411,7 +1410,11 @@ plan_summary_expressions <- function(dots,
   original_dots <- dots
   defer_local <- identical(backend_kind, "local")
   # Arrow owns expression translation and does not run dplyr's pick expansion.
-  shield_independent_masks <- backend_kind != "arrow"
+  shield_independent_masks <- switch(backend_kind,
+    arrow = FALSE,
+    local = TRUE,
+    "pipe"
+  )
   # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
   # 0019, *Amendment: independent data-mask ownership*).
   exempt_pick_input <- identical(backend_kind, "dtplyr")
@@ -2779,7 +2782,22 @@ finish_selection_rewrite <- function(expr,
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  if (shield_independent_masks && any(independent_mask_call_parts(expr)) &&
+  if (identical(shield_independent_masks, "pipe") &&
+        !is.null(shielded_step_input(expr)) &&
+        !(exempt_pick_input &&
+            reads_expanded_pick(static_call_args(expr)[[1L]]))) {
+    args <- static_call_args(expr)
+    args[[2L]] <- unshielded(args[[2L]])
+    return(rlang::call2(rlang::call2(
+      nested_mask_thunk, rebuild_static_call(expr, args)
+    )))
+  }
+  if (isTRUE(shield_independent_masks) &&
+        !is.null(shielded_step_input(expr))) {
+    return(shield_piped_operation(expr))
+  }
+  if (!isFALSE(shield_independent_masks) &&
+        any(independent_mask_call_parts(expr)) &&
         !(exempt_pick_input && independent_mask_reads_pick(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
@@ -2888,9 +2906,7 @@ spelled_head <- function(head) {
 independent_mask_reads_pick <- function(expr) {
   owned <- independent_mask_call_parts(expr)
   inputs <- static_call_args(expr)[!owned]
-  any(vapply(inputs, function(input) {
-    isTRUE(search_language(input, visit_expanded_pick, first = TRUE))
-  }, logical(1)))
+  any(vapply(inputs, reads_expanded_pick, logical(1)))
 }
 
 visit_expanded_pick <- function(expr, state) {
@@ -2904,10 +2920,49 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# Returns a zero-argument closure for the supplied nested call.
-# Calling the closure forces that promise in the original caller's scope.
+# Returns a closure for the supplied nested call.
 nested_mask_thunk <- function(value) {
-  function() value
+  function(...) value
+}
+
+shielded_step_input <- function(expr) {
+  if (is.null(static_spelling_name(expr, "data_pipe"))) {
+    return(NULL)
+  }
+  args <- static_call_args(expr)
+  if (length(args) != 2L || is_parenthesized(args[[2L]])) {
+    return(NULL)
+  }
+  args[[2L]] <- unshielded(args[[2L]])
+  piped_mask_input(rebuild_static_call(expr, args))
+}
+
+# `expr`, a data pipe `shielded_step_input()` answers for, with the operation
+# on its right shielded as a call that writes `.` itself, so the pipe stays one
+# step of its chain.
+shield_piped_operation <- function(expr) {
+  input <- shielded_step_input(expr)
+  args <- static_call_args(expr)
+  rhs <- unshielded(args[[2L]])
+  if (identical(input, "inserted")) {
+    rhs <- rebuild_static_call(rhs, c(list(quote(.)), static_call_args(rhs)))
+  }
+  args[[2L]] <- rlang::call2(rlang::call2(nested_mask_thunk, rhs), quote(.))
+  rebuild_static_call(expr, args)
+}
+
+reads_expanded_pick <- function(expr) {
+  isTRUE(search_language(expr, visit_expanded_pick, first = TRUE))
+}
+
+# `expr` with a bare-call shield taken off.
+unshielded <- function(expr) {
+  if (is_nested_mask_shield(expr)) expr[[1L]][[2L]] else expr
+}
+
+is_nested_mask_shield <- function(expr) {
+  is.call(expr) && length(expr) == 1L && is.call(expr[[1L]]) &&
+    length(expr[[1L]]) == 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)
 }
 
 # Builds a selection in dplyr's active selection scope, retaining an explicitly

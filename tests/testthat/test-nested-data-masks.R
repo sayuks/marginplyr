@@ -1270,6 +1270,1111 @@ test_that("a verb on the right of %<>% owns its arguments (#1966)", {
 })
 # nolint end
 
+# A verb on a data pipe's right that writes `.` as an argument of its own gets
+# no inserted input, so the argument R matches to its input formal is the
+# summary's (#1989). `.preserve = .` is that `.`; the input's row count follows
+# the Grouping set, so the summary has to rewrite `grouping_bit()` there.
+dot_pipe_input <- function() {
+  quote(nested_g[seq_len(1L + grouping_bit(g)), ])
+}
+
+# Where `nested_g` and magrittr's four data pipes are bound.
+dot_pipe_env <- function() {
+  rlang::env(
+    nested_g = tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L)),
+    `%>%` = magrittr::`%>%`,
+    `%!>%` = magrittr::`%!>%`,
+    `%T>%` = magrittr::`%T>%`,
+    `%<>%` = magrittr::`%<>%`
+  )
+}
+
+# The summary's `n` for `expr`, evaluated in `dot_pipe_env()`, under
+# `.grouping`, `rollup(g)` by default, over a data frame or, with `lazy`, the
+# same rows on dtplyr. dtplyr evaluates its translation in the environment
+# `lazy_dt()` was called from rather than the quosure's.
+dot_pipe_value <- function(expr, .grouping = NULL, lazy = FALSE) {
+  input <- tibble::tibble(
+    g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4)
+  )
+  env <- dot_pipe_env()
+  if (lazy) input <- eval(rlang::expr(dtplyr::lazy_dt(!!input)), env)
+  if (is.null(.grouping)) .grouping <- rollup(dplyr::all_of("g"))
+  out <- summarize_with_margins(
+    input, n = !!rlang::new_quosure(expr, env), .grouping = .grouping
+  )
+  as.data.frame(out)$n
+}
+
+# magrittr's own value of `shape(input, picked)` at each row of the summary
+# `dot_pipe_value()` makes under `rollup(g)`: `input` the rows
+# `dot_pipe_input()` selects there and `picked` the row count
+# `nrow(dplyr::pick(v))` reads there.
+dot_pipe_oracle <- function(shape) {
+  unlist(Map(
+    function(k, picked) {
+      input <- do.call(substitute, list(
+        quote(nested_g[seq_len(k), ]), list(k = k)
+      ))
+      eval(shape(input, picked), dot_pipe_env())
+    },
+    c(1L, 1L, 2L), c(2L, 1L, 3L)
+  ))
+}
+
+dot_piped <- function(pipe, rhs) {
+  rlang::call2("nrow", rlang::call2(pipe, quote(nested_g), rhs))
+}
+
+# magrittr fixes the pipes' names, and their infix spellings are what is under
+# test.
+# nolint start: pipe_consistency_linter.
+test_that("a dot-pipe verb's written input belongs to the summary (#1989)", {
+  input <- dot_pipe_input()
+  rhs <- list(
+    first = rlang::expr(dplyr::filter(!!input, .preserve = .)),
+    named = rlang::expr(dplyr::filter(.preserve = ., .data = !!input)),
+    partial = rlang::expr(dplyr::filter(.d = !!input, .preserve = .)),
+    dot = quote(
+      dplyr::filter(.[seq_len(1L + grouping_bit(g)), ], .preserve = .)
+    )
+  )
+  for (pipe in c("%>%", "%!>%")) {
+    for (case in names(rhs)) {
+      expect_identical(
+        dot_pipe_value(dot_piped(pipe, rhs[[case]])), c(1L, 1L, 2L),
+        label = paste(pipe, case)
+      )
+    }
+  }
+  expect_identical(
+    dot_pipe_value(dot_piped("%T>%", rhs$first)), c(3L, 3L, 3L)
+  )
+  expect_identical(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% dplyr::filter(!!input, .preserve = .)
+      nrow(x)
+    })),
+    c(1L, 1L, 2L)
+  )
+})
+
+test_that("a dot-pipe verb's input reads as the unpiped call's (#1989)", {
+  input <- dot_pipe_input()
+  unpiped <- dot_pipe_value(rlang::expr(
+    nrow(dplyr::slice(!!input, dplyr::n(), .preserve = FALSE))
+  ))
+  id_input <- quote(nested_g[seq_len(1L + grouping_id(g, h)), ])
+  id_unpiped <- dot_pipe_value(
+    rlang::expr(nrow(dplyr::filter(!!id_input, .preserve = FALSE))),
+    .grouping = rollup(g, h)
+  )
+  for (pipe in c("%>%", "%!>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, rlang::expr(dplyr::slice(!!input, dplyr::n(), .preserve = .))
+      )),
+      unpiped
+    )
+    expect_identical(
+      dot_pipe_value(
+        dot_piped(pipe, rlang::expr(dplyr::filter(!!id_input, .preserve = .))),
+        .grouping = rollup(g, h)
+      ),
+      id_unpiped
+    )
+  }
+  chained <- list(
+    rlang::expr(nested_g %>% dplyr::filter(!!input, .preserve = .) %>% nrow()),
+    rlang::expr(
+      nested_g %>%
+        dplyr::mutate(k = 1L) %>%
+        dplyr::filter(!!input, .preserve = .) %>%
+        nrow()
+    )
+  )
+  for (expr in chained) {
+    expect_identical(dot_pipe_value(expr), c(1L, 1L, 2L))
+  }
+})
+
+test_that("a dot-pipe verb's input refuses reserved spellings (#1989)", {
+  reserved <- quote(nested_g[seq_len(dplyr::cur_group_id()), ])
+  unpiped <- expect_error(
+    dot_pipe_value(rlang::expr(
+      nrow(dplyr::filter(!!reserved, .preserve = FALSE))
+    )),
+    class = "marginplyr_error"
+  )
+  rhs <- rlang::expr(dplyr::filter(!!reserved, .preserve = .))
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    piped <- expect_error(
+      dot_pipe_value(dot_piped(pipe, rhs)), class = "marginplyr_error"
+    )
+    expect_identical(conditionMessage(piped), conditionMessage(unpiped))
+  }
+  assigned <- expect_error(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% !!rhs
+      nrow(x)
+    })),
+    class = "marginplyr_error"
+  )
+  expect_identical(conditionMessage(assigned), conditionMessage(unpiped))
+})
+
+# Where magrittr inserts the left side, or the verb's input is `.` itself, the
+# verb keeps owning its other arguments.
+test_that("a dot-pipe verb still owns its other arguments (#1989)", {
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, quote(dplyr::filter(nested_g, .preserve = .))
+      )),
+      c(3L, 3L, 3L)
+    )
+    expect_identical(
+      dot_pipe_value(dot_piped(
+        pipe, quote(dplyr::filter(aa == 1L, .preserve = identical(., nested_g)))
+      )),
+      if (identical(pipe, "%T>%")) c(3L, 3L, 3L) else c(2L, 2L, 2L)
+    )
+  }
+  owned <- list(
+    quote(dplyr::filter(., aa > grouping_bit(g))),
+    quote(dplyr::filter(.data = ., aa > grouping_bit(g)))
+  )
+  for (rhs in owned) {
+    for (pipe in c("%>%", "%!>%", "%T>%")) {
+      expect_error(
+        dot_pipe_value(dot_piped(pipe, rhs)),
+        "can only be used inside `summarize_with_margins()`",
+        fixed = TRUE
+      )
+    }
+    expect_error(
+      dot_pipe_value(rlang::expr({
+        x <- nested_g
+        x %<>% !!rhs
+        nrow(x)
+      })),
+      "can only be used inside `summarize_with_margins()`",
+      fixed = TRUE
+    )
+  }
+  expect_identical(
+    independent_mask_call_parts(
+      quote(x %>% dplyr::filter(y, .preserve = .))
+    ),
+    c(FALSE, FALSE)
+  )
+  expect_identical(
+    independent_mask_call_parts(
+      quote(x %>% dplyr::filter(y, .preserve = identical(., x)))
+    ),
+    c(FALSE, TRUE)
+  )
+})
+
+test_that("a dot-pipe verb reads on dtplyr as on a data frame (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  input <- dot_pipe_input()
+  id_input <- quote(nested_g[seq_len(1L + grouping_id(g, h)), ])
+  values <- list(
+    first = list(
+      rlang::expr(dplyr::filter(!!input, .preserve = .)), c(1L, 1L, 2L)
+    ),
+    named = list(
+      rlang::expr(dplyr::filter(.preserve = ., .data = !!input)), c(1L, 1L, 2L)
+    ),
+    partial = list(
+      rlang::expr(dplyr::filter(.d = !!input, .preserve = .)), c(1L, 1L, 2L)
+    ),
+    dot = list(
+      quote(dplyr::filter(.[seq_len(1L + grouping_bit(g)), ], .preserve = .)),
+      c(1L, 1L, 2L)
+    ),
+    slice = list(
+      rlang::expr(dplyr::slice(!!input, dplyr::n(), .preserve = .)),
+      dot_pipe_value(
+        rlang::expr(nrow(dplyr::slice(!!input, dplyr::n(), .preserve = FALSE))),
+        lazy = TRUE
+      )
+    ),
+    whole = list(quote(dplyr::filter(nested_g, .preserve = .)), rep(3L, 3L)),
+    nested_dot = list(
+      quote(dplyr::filter(aa == 1L, .preserve = identical(., nested_g))),
+      rep(2L, 3L)
+    )
+  )
+  for (pipe in c("%>%", "%!>%")) {
+    for (case in names(values)) {
+      expect_identical(
+        dot_pipe_value(dot_piped(pipe, values[[case]][[1L]]), lazy = TRUE),
+        values[[case]][[2L]],
+        label = paste(pipe, case)
+      )
+    }
+    expect_identical(
+      dot_pipe_value(
+        dot_piped(pipe, rlang::expr(dplyr::filter(!!id_input, .preserve = .))),
+        .grouping = rollup(g, h),
+        lazy = TRUE
+      ),
+      dot_pipe_value(
+        rlang::expr(nrow(dplyr::filter(!!id_input, .preserve = FALSE))),
+        .grouping = rollup(g, h),
+        lazy = TRUE
+      )
+    )
+    for (rhs in list(
+      quote(dplyr::filter(., aa > grouping_bit(g))),
+      quote(dplyr::filter(.data = ., aa > grouping_bit(g)))
+    )) {
+      expect_error(
+        dot_pipe_value(dot_piped(pipe, rhs), lazy = TRUE),
+        "can only be used inside `summarize_with_margins()`",
+        fixed = TRUE
+      )
+    }
+  }
+  expect_identical(
+    dot_pipe_value(dot_piped("%T>%", values$first[[1L]]), lazy = TRUE),
+    rep(3L, 3L)
+  )
+  chained <- list(
+    assigned = rlang::expr({
+      x <- nested_g
+      x %<>% dplyr::filter(!!input, .preserve = .)
+      nrow(x)
+    }),
+    led = rlang::expr(
+      nested_g %>% dplyr::filter(!!input, .preserve = .) %>% nrow()
+    ),
+    after_verb = rlang::expr(
+      nested_g %>%
+        dplyr::mutate(k = 1L) %>%
+        dplyr::filter(!!input, .preserve = .) %>%
+        nrow()
+    )
+  )
+  for (case in names(chained)) {
+    expect_identical(
+      dot_pipe_value(chained[[case]], lazy = TRUE), c(1L, 1L, 2L), label = case
+    )
+  }
+  reserved <- quote(nested_g[seq_len(dplyr::cur_group_id()), ])
+  unpiped <- expect_error(
+    dot_pipe_value(
+      rlang::expr(nrow(dplyr::filter(!!reserved, .preserve = FALSE))),
+      lazy = TRUE
+    ),
+    class = "marginplyr_error"
+  )
+  piped <- expect_error(
+    dot_pipe_value(
+      dot_piped("%>%", rlang::expr(dplyr::filter(!!reserved, .preserve = .))),
+      lazy = TRUE
+    ),
+    class = "marginplyr_error"
+  )
+  expect_identical(conditionMessage(piped), conditionMessage(unpiped))
+})
+
+test_that("a dot-pipe verb's own pick() reads as the unpiped call's (#1989)", {
+  rhs <- quote(
+    dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .)
+  )
+  unpiped <- dot_pipe_value(quote(nrow(
+    dplyr::filter(nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = FALSE)
+  )))
+  for (pipe in c("%>%", "%!>%")) {
+    expect_identical(
+      dot_pipe_value(dot_piped(pipe, rhs)), unpiped, label = pipe
+    )
+  }
+  expect_identical(
+    dot_pipe_value(dot_piped("%T>%", rhs)), c(3L, 3L, 3L)
+  )
+  expect_identical(
+    dot_pipe_value(rlang::expr({
+      x <- nested_g
+      x %<>% !!rhs
+      nrow(x)
+    })),
+    unpiped
+  )
+})
+
+test_that("a `%<>%` chain holding a dot-pipe verb assigns its value (#1989)", {
+  steps <- list(
+    alone = function(rhs, pipe) rlang::expr(x %<>% !!rhs),
+    after_verb = function(rhs, pipe) {
+      rlang::call2(pipe, quote(x %<>% dplyr::mutate(k = 1L)), rhs)
+    },
+    after_two_verbs = function(rhs, pipe) {
+      rlang::call2(
+        pipe, quote(x %<>% dplyr::mutate(k = 1L) %>% head(3)), rhs
+      )
+    },
+    before_verb = function(rhs, pipe) {
+      rlang::call2(
+        pipe, rlang::expr(x %<>% !!rhs), quote(dplyr::mutate(z = 1L))
+      )
+    },
+    between = function(rhs, pipe) {
+      rlang::call2(
+        "%>%",
+        rlang::call2(pipe, quote(x %<>% rev()), rhs),
+        quote(dplyr::filter(g == "y"))
+      )
+    }
+  )
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    for (case in names(steps)) {
+      shape <- function(input, picked) {
+        rlang::expr({
+          x <- nested_g
+          !!steps[[case]](
+            rlang::expr(dplyr::filter(!!input, .preserve = .)), pipe
+          )
+          nrow(x)
+        })
+      }
+      expect_identical(
+        dot_pipe_value(shape(dot_pipe_input())),
+        dot_pipe_oracle(shape),
+        label = paste(case, pipe)
+      )
+    }
+  }
+})
+
+test_that("a `%<>%` chain assigns its whole value (#2035)", {
+  expect_identical(
+    dot_pipe_value(quote({
+      x <- nested_g
+      x %<>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L)
+      nrow(x)
+    })),
+    c(2L, 2L, 2L)
+  )
+})
+
+test_that("a dot-pipe chain's later step reads the summary's pick() (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  chain_of <- function(lead, lhs, input, picked) {
+    rlang::call2(
+      "%>%",
+      rlang::call2(
+        "%>%",
+        rlang::call2(
+          lead, lhs, rlang::expr(dplyr::filter(!!input, .preserve = .))
+        ),
+        quote(nrow())
+      ),
+      rlang::call2(quote(magrittr::add), picked)
+    )
+  }
+  shapes <- list(
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        !!chain_of("%<>%", quote(x), input, picked)
+        x
+      })
+    },
+    led = function(input, picked) {
+      chain_of("%>%", quote(nested_g), input, picked)
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      if (lazy && identical(case, "assigned")) next
+      expect_equal(
+        dot_pipe_value(
+          shapes[[case]](dot_pipe_input(), quote(nrow(dplyr::pick(v)))),
+          lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a shielded pipe's left side on dtplyr reads as magrittr's (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    subset = list(
+      quote(nrow(nested_g[1:2, ] %>% dplyr::filter(aa == 1L))), 2L
+    ),
+    tee = list(
+      quote(nrow(nested_g[1:2, ] %T>% dplyr::filter(aa == 1L))), 2L
+    ),
+    written = list(
+      quote(nrow(nested_g[1:2, ] %>% dplyr::filter(nested_g, .preserve = .))),
+      3L
+    ),
+    dot_step = list(
+      quote(nrow(nested_g %>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L))),
+      2L
+    ),
+    dot_step_assigned = list(
+      quote({
+        x <- nested_g
+        x %<>% head(nrow(.) - 1L) %>% dplyr::filter(aa == 1L)
+        nrow(x)
+      }),
+      2L
+    ),
+    subset_assigned = list(
+      quote({
+        x <- nested_g
+        x[1:2, ] %<>% dplyr::mutate(aa = 5L)
+        sum(x$aa)
+      }),
+      12L
+    )
+  )
+  for (case in names(shapes)) {
+    expect_identical(
+      dot_pipe_value(shapes[[case]][[1L]], lazy = TRUE),
+      rep(shapes[[case]][[2L]], 3L),
+      label = case
+    )
+  }
+})
+
+test_that("a functional sequence bound to a name reads as magrittr's (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  rhs <- list(
+    inserted = quote(dplyr::filter(aa == 1L)),
+    written = quote(dplyr::filter(nested_g, .preserve = .))
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (pipe in c("%>%", "%!>%", "%T>%")) {
+      for (case in names(rhs)) {
+        shape <- function(input, picked) {
+          rlang::expr({
+            f <- !!rlang::call2(pipe, quote(.), rhs[[case]])
+            nrow(f(nested_g))
+          })
+        }
+        expect_identical(
+          dot_pipe_value(shape(), lazy = lazy),
+          dot_pipe_oracle(shape),
+          label = paste(case, pipe, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+    }
+  }
+})
+
+test_that("a `%<>%` chain's later step reads the summary's pick() (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    subset = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x[1:2, ] %<>% dplyr::filter(aa == 1L) %>% head(!!picked)
+        paste(x$g, collapse = "")
+      })
+    },
+    dot_step = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(nrow(.) - 1L) %>%
+          dplyr::filter(aa == 1L) %>%
+          head(!!picked)
+        nrow(x)
+      })
+    },
+    dot_step_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(nrow(.) - 1L) %!>%
+          dplyr::filter(aa == 1L) %>%
+          head(!!picked)
+        nrow(x)
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      if (lazy && case %in% c("subset", "dot_step")) next
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `%T>%` or `%<>%` under `%!>%` stays in the `%<>%` chain (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    tee = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>% head(!!picked) %T>% nrow() %!>% dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(!!picked) %<>%
+          dplyr::filter(aa == 1L) %!>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    assigned_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(!!picked) %!>%
+          dplyr::filter(aa == 1L) %<>%
+          dplyr::mutate(y = 2L) %!>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `%<>%` whose chain ends below it is refused (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  refused <- list(
+    outermost = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %!>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L)
+    ),
+    under_lazy = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %!>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L) %>%
+        dplyr::mutate(z = 1L)
+    ),
+    over_lazy = quote(
+      x %<>%
+        head(nrow(dplyr::pick(v))) %>%
+        dplyr::filter(aa == 1L) %<>%
+        dplyr::mutate(y = 2L) %!>%
+        dplyr::mutate(z = 1L)
+    )
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(refused)) {
+      expect_error(
+        dot_pipe_value(
+          rlang::expr({
+            x <- nested_g
+            !!refused[[case]]
+            nrow(x)
+          }),
+          lazy = lazy
+        ),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a namespaced pipe heads its own magrittr chain (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  shapes <- list(
+    inner_assign = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%<>%`(x, head(!!picked)) %>% dplyr::filter(aa == 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    inner_lazy = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%>%`(
+          x %<>% head(!!picked),
+          dplyr::filter(aa == 1L)
+        ) %>%
+          dplyr::mutate(z = 1L)
+        paste(dim(x), collapse = "x")
+      })
+    },
+    outer_eager = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        magrittr::`%!>%`(
+          x %<>% head(!!picked) %!>% dplyr::filter(aa == 1L),
+          dplyr::mutate(z = 1L)
+        )
+        paste(dim(x), collapse = "x")
+      })
+    },
+    outer_lazy = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        dplyr::`%>%`(
+          x %<>% head(!!picked) %>% dplyr::filter(aa == 1L),
+          dplyr::mutate(z = 1L)
+        )
+        paste(dim(x), collapse = "x")
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(dplyr::pick(v)))), lazy = lazy
+        ),
+        dot_pipe_oracle(shapes[[case]]),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `%<>%` chain's later step reads the summary's mask (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  readers <- list(
+    pick = quote(nrow(dplyr::pick(v))),
+    across = quote(nrow(dplyr::across(v))),
+    if_any = quote(sum(dplyr::if_any(v, ~ .x > 0))),
+    if_all = quote(sum(dplyr::if_all(v, ~ .x > 0))),
+    n = quote(dplyr::n()),
+    row_number = quote(max(dplyr::row_number())),
+    data = quote(length(.data$v)),
+    data_index = quote(length(.data[["v"]])),
+    column = quote(length(v)),
+    row_number_arg = quote(max(dplyr::row_number(v)))
+  )
+  shapes <- list(
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>% dplyr::filter(aa >= 1L) %>% head(!!picked)
+        nrow(x)
+      })
+    },
+    value = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        y <- x %<>% dplyr::filter(aa >= 1L) %>% head(!!picked)
+        nrow(y)
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      if (lazy && identical(case, "assigned")) next
+      for (reader in names(readers)) {
+        expect_identical(
+          dot_pipe_value(shapes[[case]](NULL, readers[[reader]]), lazy = lazy),
+          dot_pipe_oracle(shapes[[case]]),
+          label = paste(case, reader, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+      expect_identical(
+        dot_pipe_value(
+          shapes[[case]](NULL, quote(nrow(.env$nested_g))), lazy = lazy
+        ),
+        rep(3L, 3L),
+        label = paste(case, ".env", if (lazy) "dtplyr" else "data frame")
+      )
+    }
+  }
+})
+
+test_that("a `.`-led sequence's tee reads the summary's mask (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  readers <- list(
+    pick = quote(nrow(dplyr::pick(v))),
+    n = quote(dplyr::n()),
+    data = quote(length(.data$v))
+  )
+  shapes <- list(
+    bound = function(input, picked) {
+      rlang::expr({
+        f <- . %>% dplyr::filter(aa == 1L) %T>% head(!!picked)
+        nrow(f(nested_g))
+      })
+    },
+    after_tee = function(input, picked) {
+      rlang::expr({
+        f <- . %>% dplyr::filter(aa == 1L) %T>% head(3L) %T>% head(!!picked)
+        nrow(f(nested_g))
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      for (reader in names(readers)) {
+        expect_identical(
+          dot_pipe_value(shapes[[case]](NULL, readers[[reader]]), lazy = lazy),
+          dot_pipe_oracle(shapes[[case]]),
+          label = paste(case, reader, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+    }
+  }
+})
+
+test_that("a `%<>%` below a chain's lead is refused as magrittr does (#1989)", {
+  refused <- list(
+    lazy_lead = quote(
+      nested_g %>%
+        dplyr::filter(aa >= 1L) %<>%
+        head(3L) %>%
+        dplyr::filter(nested_g, .preserve = .)
+    ),
+    eager_lead = quote(
+      nested_g %!>%
+        dplyr::filter(aa >= 1L) %<>%
+        head(3L) %>%
+        dplyr::filter(nested_g, .preserve = .)
+    )
+  )
+  for (case in names(refused)) {
+    expect_error(
+      dot_pipe_value(rlang::call2("list", refused[[case]])),
+      ">%<-",
+      fixed = TRUE,
+      label = case
+    )
+  }
+})
+
+test_that("a `.`-led sequence with pick() is no function on dtplyr (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  sequence <- quote(
+    . %>% dplyr::filter(aa == 1L) %>% head(nrow(dplyr::pick(v)))
+  )
+  expect_identical(
+    dot_pipe_value(
+      rlang::expr({
+        f <- !!sequence
+        is.function(f)
+      }),
+      lazy = TRUE
+    ),
+    rep(FALSE, 3L)
+  )
+  expect_error(
+    dot_pipe_value(
+      rlang::expr({
+        f <- !!sequence
+        nrow(f(nested_g))
+      }),
+      lazy = TRUE
+    ),
+    "could not find function \"f\"",
+    fixed = TRUE
+  )
+})
+
+test_that("a data pipe on dtplyr gives its merge-base outcome (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  picked <- quote(nrow(dplyr::pick(v)))
+  values <- list(
+    subset = list(
+      rlang::expr({
+        x <- nested_g
+        x[1:2, ] %<>% dplyr::filter(aa == 1L) %>% head(!!picked)
+        paste(x$g, collapse = "")
+      }),
+      "xyz"
+    ),
+    dot_step = list(
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          head(nrow(.) - 1L) %>%
+          dplyr::filter(aa == 1L) %>%
+          head(!!picked)
+        nrow(x)
+      }),
+      2L
+    )
+  )
+  readers <- list(
+    pick = picked,
+    across = quote(nrow(dplyr::across(v))),
+    n = quote(dplyr::n()),
+    data = quote(length(.data$v)),
+    column = quote(length(v)),
+    body = quote(vapply(1L, function(i) dplyr::n(), 1L))
+  )
+  for (reader in names(readers)) {
+    values[[paste("assigned", reader)]] <- list(
+      rlang::expr({
+        x <- nested_g
+        x %<>% dplyr::filter(aa >= 1L) %>% head(!!readers[[reader]])
+        nrow(x)
+      }),
+      3L
+    )
+  }
+  for (case in names(values)) {
+    expect_identical(
+      dot_pipe_value(values[[case]][[1L]], lazy = TRUE),
+      rep(values[[case]][[2L]], 3L),
+      label = case
+    )
+  }
+  errors <- list(
+    written_assigned = list(
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          dplyr::filter(!!dot_pipe_input(), .preserve = .) %>%
+          nrow() %>%
+          magrittr::add(!!picked)
+        x
+      }),
+      "should be atomic vector or list"
+    ),
+    sequence = list(
+      quote(nrow(
+        (. %>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L))(nested_g)
+      )),
+      "no applicable method for 'filter'"
+    ),
+    assigned_below_lead = list(
+      quote(list(
+        nested_g %>%
+          dplyr::filter(aa >= 1L) %<>%
+          head(3L) %>%
+          dplyr::filter(nested_g, .preserve = .)
+      )),
+      "invalid (NULL) left side of assignment"
+    )
+  )
+  for (case in names(errors)) {
+    expect_error(
+      dot_pipe_value(errors[[case]][[1L]], lazy = TRUE),
+      errors[[case]][[2L]],
+      fixed = TRUE,
+      label = case
+    )
+  }
+})
+
+test_that("a dot-pipe input's pick() on dtplyr is dplyr's refusal (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  rhs <- quote(dplyr::filter(
+    nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
+  ))
+  for (pipe in c("%>%", "%!>%", "%T>%")) {
+    expect_error(
+      dot_pipe_value(dot_piped(pipe, rhs), lazy = TRUE),
+      "Must only be used inside data-masking verbs",
+      label = pipe
+    )
+  }
+})
+
+test_that("a `%$%` stays in the magrittr chain it is written in (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  sequences <- list(
+    lead = quote(. %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)),
+    eager = quote(. %$% data.frame(g, aa) %!>% dplyr::filter(aa == 1L)),
+    tee = quote(. %$% data.frame(g, aa) %T>% dplyr::filter(aa == 1L)),
+    mid = quote(
+      . %>% head(3L) %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)
+    )
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(sequences)) {
+      shape <- function(input, picked) {
+        rlang::expr({
+          `%$%` <- magrittr::`%$%`
+          f <- !!sequences[[case]]
+          nrow(f(nested_g))
+        })
+      }
+      expect_identical(
+        dot_pipe_value(shape(), lazy = lazy),
+        dot_pipe_oracle(shape),
+        label = paste(case, if (lazy) "dtplyr" else "data frame")
+      )
+    }
+    qualified <- function(input, picked) {
+      quote({
+        x <- nested_g
+        magrittr::`%$%`(
+          x %<>% dplyr::filter(aa >= 1L) %>% dplyr::mutate(y = 2L),
+          data.frame(g, aa)
+        )
+        ncol(x)
+      })
+    }
+    expect_identical(
+      dot_pipe_value(qualified(), lazy = lazy),
+      dot_pipe_oracle(qualified),
+      label = paste("qualified", if (lazy) "dtplyr" else "data frame")
+    )
+  }
+})
+
+test_that("a later step's function body reads the summary's mask (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  readers <- list(
+    pick = quote(nrow(dplyr::pick(v))),
+    n = quote(dplyr::n()),
+    row_number = quote(max(dplyr::row_number())),
+    data = quote(length(.data$v))
+  )
+  shapes <- list(
+    assigned = function(input, picked) {
+      rlang::expr({
+        x <- nested_g
+        x %<>%
+          dplyr::filter(aa >= 1L) %>%
+          head(vapply(1L, function(i) !!picked, 1L))
+        nrow(x)
+      })
+    },
+    tee = function(input, picked) {
+      rlang::expr({
+        f <- . %>%
+          dplyr::filter(aa >= 1L) %T>%
+          head(vapply(1L, function(i) !!picked, 1L))
+        nrow(f(nested_g))
+      })
+    }
+  )
+  for (lazy in c(FALSE, TRUE)) {
+    for (case in names(shapes)) {
+      if (lazy && identical(case, "assigned")) next
+      for (reader in names(readers)) {
+        expect_identical(
+          dot_pipe_value(shapes[[case]](NULL, readers[[reader]]), lazy = lazy),
+          dot_pipe_oracle(shapes[[case]]),
+          label = paste(case, reader, if (lazy) "dtplyr" else "data frame")
+        )
+      }
+    }
+  }
+})
+
+test_that("a `%<>%` target reading the mask keeps its refusal (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  readers <- list(
+    n = list(quote(dplyr::n()), "Must only be used inside data-masking verbs"),
+    data = list(quote(length(.data$v)), "'.data'")
+  )
+  for (reader in names(readers)) {
+    expect_error(
+      dot_pipe_value(
+        rlang::expr({
+          x <- nested_g
+          x[seq_len(!!readers[[reader]][[1L]]), ] %<>%
+            dplyr::filter(aa >= 1L) %>%
+            head(3L)
+          nrow(x)
+        }),
+        lazy = TRUE
+      ),
+      readers[[reader]][[2L]],
+      fixed = TRUE,
+      label = reader
+    )
+  }
+})
+
+test_that("a `%<>%` assigning to a pipe keeps a reader's refusal (#1989)", {
+  skip_if_suggest_absent("dtplyr")
+  expect_error(
+    dot_pipe_value(
+      quote(list(
+        nested_g %<>%
+          head(dplyr::n()) %!>%
+          dplyr::mutate(y = 2L) %<>%
+          head(3L)
+      )),
+      lazy = TRUE
+    ),
+    "Must only be used inside data-masking verbs",
+    fixed = TRUE
+  )
+})
+
+sql_pipe_value <- function(source, expr) {
+  out <- summarize_with_margins(
+    source, n = !!rlang::new_quosure(expr, dot_pipe_env()),
+    .grouping = rollup(dplyr::all_of("g"))
+  )
+  out <- dplyr::collect(out)
+  out$n[order(out$g)]
+}
+
+expect_sql_pipe_readings <- function(source) {
+  expect_error(
+    sql_pipe_value(
+      source, quote(nrow(nested_g %>% dplyr::filter(., aa > grouping_bit(g))))
+    ),
+    "`grouping_bit()` can only be used inside",
+    fixed = TRUE
+  )
+  expect_error(
+    sql_pipe_value(source, quote(nrow(nested_g %>% dplyr::filter(aa == 1L)))),
+    "local(df$x)",
+    fixed = TRUE
+  )
+  expect_equal(
+    sql_pipe_value(
+      source, quote(local(nrow(nested_g %>% dplyr::filter(aa == 1L))))
+    ),
+    rep(2L, 3L)
+  )
+}
+
+test_that("a data pipe on a DuckDB input reads as dbplyr's (#1989)", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  expect_sql_pipe_readings(dplyr::copy_to(
+    con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)), "facts"
+  ))
+})
+
+test_that("a data pipe on a SQLite input reads as dbplyr's (#1989)", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  expect_sql_pipe_readings(dplyr::copy_to(
+    con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)), "facts"
+  ))
+})
+# nolint end
+
 # Two groups under `aa`, so a grouped nested frame answers differently from
 # the Margin summary's own data.
 expand_frame <- function() {
