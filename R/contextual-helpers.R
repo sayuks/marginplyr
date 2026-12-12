@@ -124,13 +124,6 @@ static_spelling_rules <- function() {
         names = c("%>%", "%!>%", "%T>%", "%<>%")
       )
     },
-    exposition_pipe = function() {
-      list(
-        namespaces = "magrittr",
-        contextual = FALSE,
-        names = "%$%"
-      )
-    },
     # The dplyr verbs ADR 0019's *Amendment: independent data-mask ownership*
     # selects, each with its input formal. `test-nested-data-masks.R` holds this
     # list and `tidyr_mask`: against written sets in "the nested-verb registry

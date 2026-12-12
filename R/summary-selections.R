@@ -1412,8 +1412,7 @@ plan_summary_expressions <- function(dots,
   # Arrow owns expression translation and does not run dplyr's pick expansion.
   shield_independent_masks <- switch(backend_kind,
     arrow = FALSE,
-    local = ,
-    dtplyr = TRUE,
+    local = TRUE,
     "pipe"
   )
   # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
@@ -2784,7 +2783,9 @@ finish_selection_rewrite <- function(expr,
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
   if (identical(shield_independent_masks, "pipe") &&
-        !is.null(shielded_step_input(expr))) {
+        !is.null(shielded_step_input(expr)) &&
+        !(exempt_pick_input &&
+            reads_expanded_pick(static_call_args(expr)[[1L]]))) {
     args <- static_call_args(expr)
     args[[2L]] <- unshielded(args[[2L]])
     return(rlang::call2(rlang::call2(
@@ -2793,12 +2794,7 @@ finish_selection_rewrite <- function(expr,
   }
   if (isTRUE(shield_independent_masks) &&
         !is.null(shielded_step_input(expr))) {
-    expr <- shield_piped_operation(expr)
-    if (exempt_pick_input) expr <- shield_translated_pipe(expr)
-    return(expr)
-  }
-  if (exempt_pick_input && continues_shielded_chain(expr)) {
-    return(shield_translated_pipe(expr))
+    return(shield_piped_operation(expr))
   }
   if (!isFALSE(shield_independent_masks) &&
         any(independent_mask_call_parts(expr)) &&
@@ -2953,208 +2949,6 @@ shield_piped_operation <- function(expr) {
   }
   args[[2L]] <- rlang::call2(rlang::call2(nested_mask_thunk, rhs), quote(.))
   rebuild_static_call(expr, args)
-}
-
-# `expr`, a data pipe or `%$%` on a dtplyr input, with what dtplyr's
-# translation would read apart from magrittr also shielded.
-shield_translated_pipe <- function(expr) {
-  args <- static_call_args(expr)
-  if (is_shielded_chain(args[[1L]])) {
-    args[[1L]] <- shielded_chain(args[[1L]])
-    expr <- rebuild_static_call(expr, args)
-  }
-  lead <- chain_lead(expr)
-  if (!is.null(lead$pipe) && identical(lead$input, quote(.))) {
-    return(shield_dot_led_chain(expr))
-  }
-  if (identical(lead$pipe, "%<>%")) {
-    if (reads_translated_mask(expr) && !reads_translated_mask(lead$input)) {
-      return(split_assigned_chain(expr))
-    }
-    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
-  }
-  if (holds_assignment_pipe(expr)) {
-    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
-  }
-  if (is.call(args[[1L]]) && !reads_expanded_pick(args[[1L]])) {
-    args[[1L]] <- rlang::call2(rlang::call2(nested_mask_thunk, args[[1L]]))
-    expr <- rebuild_static_call(expr, args)
-  }
-  expr
-}
-
-continues_shielded_chain <- function(expr) {
-  !is.null(chain_pipe_name(expr)) &&
-    length(static_call_args(expr)) == 2L &&
-    is_shielded_chain(static_call_args(expr)[[1L]])
-}
-
-is_shielded_chain <- function(expr) {
-  if (is_split_chain(expr)) {
-    return(TRUE)
-  }
-  if (!is_nested_mask_shield(expr)) {
-    return(FALSE)
-  }
-  lead <- chain_lead(unshielded(expr))
-  identical(lead$pipe, "%<>%") ||
-    (!is.null(lead$pipe) && identical(lead$input, quote(.))) ||
-    holds_assignment_pipe(unshielded(expr))
-}
-
-# The chain `expr`, a shield `is_shielded_chain()` answers for, was made from.
-shielded_chain <- function(expr) {
-  if (is_split_chain(expr)) {
-    expr[[1L]][[length(expr[[1L]])]]
-  } else {
-    unshielded(expr)
-  }
-}
-
-# `expr` is a `%<>%`-led chain reading the summary's mask where its left
-# operand does not.
-split_assigned_chain <- function(expr) {
-  part <- assigned_chain_part(expr)
-  if (part$refused) {
-    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
-  }
-  if (identical(part$kind, "closed")) {
-    return(rlang::call2(rlang::call2(nested_mask_chain, expr), part$call))
-  }
-  rlang::call2(
-    rlang::call2(nested_mask_assignment, chain_lead(expr)$input, expr),
-    part$call
-  )
-}
-
-# The chain of pipes `expr` ends, rebuilt for `split_assigned_chain()`:
-# `kind` is `"assigned"` with `call` the steps assigned, `%<>%` read as `%>%`,
-# and `"closed"` above them, with `call` the whole rebuilt chain. `root` is
-# the `chain_root()` of the magrittr chain the pipe above `expr` belongs to,
-# `NULL` where there is none.
-assigned_chain_part <- function(expr, root = NULL) {
-  name <- chain_pipe_name(expr)
-  if (is.null(name) || length(static_call_args(expr)) != 2L) {
-    return(list(kind = "input", refused = FALSE))
-  }
-  # magrittr reads a chain down from its outermost pipe.
-  joined <- !is.null(root) && is.null(static_call_ns(expr)) &&
-    (name %in% c("%T>%", "%<>%", "%$%") ||
-       identical(pipe_family(name), root))
-  inner <- assigned_chain_part(
-    static_call_args(expr)[[1L]], if (joined) root else chain_root(expr)
-  )
-  picks <- reads_translated_mask(static_call_args(expr)[[2L]])
-  if (identical(inner$kind, "input") && identical(name, "%<>%")) {
-    lhs <- if (picks && is.call(static_call_args(expr)[[1L]])) {
-      rlang::call2(rlang::call2(
-        nested_mask_thunk, static_call_args(expr)[[1L]]
-      ))
-    } else {
-      static_call_args(expr)[[1L]]
-    }
-    return(list(
-      kind = "assigned", joined = joined, picked = picks, refused = FALSE,
-      call = rebuild_static_call(
-        expr, list(lhs, static_call_args(expr)[[2L]]),
-        head = quote(dplyr::`%>%`)
-      )
-    ))
-  }
-  if (identical(inner$kind, "assigned") && inner$joined) {
-    lhs <- if (picks && !inner$picked) {
-      rlang::call2(rlang::call2(nested_mask_thunk, inner$call))
-    } else {
-      inner$call
-    }
-    head <- if (identical(name, "%<>%")) {
-      quote(dplyr::`%>%`)
-    } else {
-      static_call_head(expr)
-    }
-    return(list(
-      kind = "assigned", joined = joined,
-      picked = inner$picked || picks, refused = inner$refused,
-      call = rebuild_static_call(
-        expr, list(lhs, static_call_args(expr)[[2L]]), head = head
-      )
-    ))
-  }
-  lhs <- switch(inner$kind,
-    input = static_call_args(expr)[[1L]],
-    closed = inner$call,
-    assigned = if (inner$picked) {
-      rlang::call2(
-        rlang::call2(
-          nested_mask_assignment,
-          chain_lead(static_call_args(expr)[[1L]])$input,
-          static_call_args(expr)[[1L]]
-        ),
-        inner$call
-      )
-    } else {
-      rlang::call2(rlang::call2(
-        nested_mask_thunk, static_call_args(expr)[[1L]]
-      ))
-    }
-  )
-  list(
-    kind = "closed",
-    refused = inner$refused || identical(name, "%<>%"),
-    call = rebuild_static_call(expr, list(lhs, static_call_args(expr)[[2L]]))
-  )
-}
-
-pipe_family <- function(name) {
-  if (identical(name, "%!>%")) "eager" else "lazy"
-}
-
-chain_root <- function(expr) {
-  if (identical(static_spelling_name(expr, "data_pipe"), "%!>%") &&
-        !is.null(static_call_ns(expr))) {
-    return("qualified")
-  }
-  pipe_family(static_spelling_name(expr, "data_pipe"))
-}
-
-# Returns a closure assigning its argument to `target` where the closure is
-# made, as `%<>%` assigns. `chain`, never evaluated, is the chain the
-# assignment was split from, which `shielded_chain()` reads back.
-nested_mask_assignment <- function(target, chain) {
-  target <- substitute(target)
-  env <- parent.frame()
-  function(value) {
-    eval(call("<-", target, value), env)
-    invisible(value)
-  }
-}
-
-# Returns the identity function. `chain`, never evaluated, is the chain its
-# argument was rebuilt from, which `shielded_chain()` reads back.
-nested_mask_chain <- function(chain) {
-  function(value) value
-}
-
-is_split_chain <- function(expr) {
-  is.call(expr) && length(expr) == 2L && is.call(expr[[1L]]) && (
-    (length(expr[[1L]]) == 3L &&
-       identical(expr[[1L]][[1L]], nested_mask_assignment)) ||
-      (length(expr[[1L]]) == 2L &&
-         identical(expr[[1L]][[1L]], nested_mask_chain))
-  )
-}
-
-chain_lead <- function(expr, pipe = NULL) {
-  name <- chain_pipe_name(expr)
-  if (is.null(name) || length(static_call_args(expr)) != 2L) {
-    return(list(pipe = pipe, input = expr))
-  }
-  chain_lead(static_call_args(expr)[[1L]], name)
-}
-
-chain_pipe_name <- function(expr) {
-  static_spelling_name(expr, "data_pipe") %||%
-    static_spelling_name(expr, "exposition_pipe")
 }
 
 reads_expanded_pick <- function(expr) {
@@ -4515,71 +4309,4 @@ parse_across_arguments <- function(expr) {
     additional = additional_names,
     additional_args = call_args[additional]
   )
-}
-
-reads_translated_mask <- function(expr) {
-  isTRUE(search_language(expr, visit_translated_mask, first = TRUE))
-}
-
-visit_translated_mask <- function(expr, state) {
-  if (!rlang::is_call(expr)) {
-    return(NULL)
-  }
-  if (!is.null(static_spelling_name(expr, "selection")) ||
-        is_translated_context_call(expr) ||
-        (isTRUE(static_call_name(expr) %in% c("$", "[[")) &&
-           length(expr) == 3L &&
-           rlang::is_symbol(expr[[2L]], c(".data", ".env")))) {
-    return(list(value = TRUE))
-  }
-  list(parts = evaluated_call_args(expr))
-}
-
-is_translated_context_call <- function(expr) {
-  ns <- static_call_ns(expr)
-  isTRUE(static_call_name(expr) %in% c("n", "row_number")) &&
-    length(static_call_args(expr)) == 0L &&
-    (is.null(ns) || identical(ns, "dplyr"))
-}
-
-shield_dot_led_chain <- function(expr) {
-  depth <- lowest_mask_reading_tee(expr)
-  if (is.na(depth) || depth == 0L) {
-    return(rlang::call2(rlang::call2(nested_mask_thunk, expr)))
-  }
-  rlang::call2(
-    rlang::call2(nested_mask_chain, expr), shield_tee_input(expr, depth)
-  )
-}
-
-lowest_mask_reading_tee <- function(expr, depth = 1L) {
-  if (!identical(static_spelling_name(expr, "data_pipe"), "%T>%") ||
-        length(static_call_args(expr)) != 2L) {
-    return(0L)
-  }
-  below <- lowest_mask_reading_tee(static_call_args(expr)[[1L]], depth + 1L)
-  if (is.na(below) || below > 0L ||
-        !reads_translated_mask(static_call_args(expr)[[2L]])) {
-    return(below)
-  }
-  if (identical(static_call_args(expr)[[1L]], quote(.))) NA_integer_ else depth
-}
-
-shield_tee_input <- function(expr, depth) {
-  args <- static_call_args(expr)
-  args[[1L]] <- if (depth == 1L) {
-    rlang::call2(rlang::call2(nested_mask_thunk, args[[1L]]))
-  } else {
-    shield_tee_input(args[[1L]], depth - 1L)
-  }
-  rebuild_static_call(expr, args)
-}
-
-holds_assignment_pipe <- function(expr) {
-  name <- chain_pipe_name(expr)
-  if (is.null(name) || length(static_call_args(expr)) != 2L) {
-    return(FALSE)
-  }
-  identical(name, "%<>%") ||
-    holds_assignment_pipe(static_call_args(expr)[[1L]])
 }

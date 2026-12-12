@@ -1002,3 +1002,66 @@ for (name in names(exposition_led_shapes)) {
     }
   })
 }
+
+# A plain step holding `.` below its own arguments after a dot-pipe verb or a
+# step reading the summary's mask, and a mask reader inside `quote()`, on a
+# data frame and on dtplyr. `plain` reaches no nested verb.
+nested_dot_step_shapes <- list(
+  written = quote(nrow(
+    nested_g %>%
+      dplyr::filter(IN, .preserve = .) %>%
+      head(nrow(.) - 1L)
+  )),
+  twin = quote(nrow(
+    nested_g %>%
+      dplyr::filter(nested_g[seq_len(1L), ], .preserve = .) %>%
+      head(nrow(.) - 1L)
+  )),
+  written_reader = quote(nrow(
+    nested_g %>%
+      dplyr::filter(IN, .preserve = .) %>%
+      head(dplyr::n() + 1L) %>%
+      head(nrow(.) - 1L)
+  )),
+  assigned_reader = quote({
+    x <- nested_g
+    y <- x %<>%
+      dplyr::filter(aa >= 1L) %>%
+      head(dplyr::n() + 1L) %>%
+      head(nrow(.) - 1L)
+    list(c(nrow(x), nrow(y)))
+  }),
+  assigned_tee = quote({
+    x <- nested_g
+    y <- x %<>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(dplyr::n()) %>%
+      head(nrow(.) - 1L)
+    list(c(nrow(x), nrow(y)))
+  }),
+  quoted_tee = quote({
+    f <- . %>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(eval(quote(dplyr::n()))) %T>%
+      head(3L)
+    nrow(f(nested_g))
+  }),
+  quoted_assigned = quote({
+    x <- nested_g
+    y <- x %<>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(eval(quote(dplyr::n()))) %>%
+      head(3L)
+    list(c(nrow(x), nrow(y)))
+  }),
+  plain = quote(nrow(nested_g %>% head(nrow(.) - 1L)))
+)
+for (name in names(nested_dot_step_shapes)) {
+  local({
+    shape <- substitute_shape(nested_dot_step_shapes[[name]], "%>%", input)
+    probes[[paste("nested_dot_step", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr nested_dot_step", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
