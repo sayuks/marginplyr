@@ -5,6 +5,8 @@
 # PostgreSQL is reached through the libpq environment variables (`PGHOST`,
 # `PGPORT`, `PGUSER`, `PGDATABASE`); without a server its probes fail alike
 # in both builds.
+# `context` reports whether that connection succeeded, so a kept result is
+# reused only for a run that did the same.
 #
 # `rows` is the collected Margin rows of one adapter over `rollup(a, b)`:
 # `native` is the default adapter, `portable` the same call with `.id` and
@@ -25,6 +27,7 @@ pg <- tryCatch({
   DBI::dbWriteTable(con, "case_match_helper_d", data, temporary = TRUE)
   con
 }, error = function(cnd) cnd)
+context <- c(postgres = !inherits(pg, "error"))
 
 inputs <- list(
   duckdb = function() tbl(duck, "d"),

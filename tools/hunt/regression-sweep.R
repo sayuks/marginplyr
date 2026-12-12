@@ -17,11 +17,19 @@
 # `dtplyr_step`, whose fields differ between two runs of one build.
 #
 # For a revision, `run` also keeps its result in that cache, keyed by that
-# content, the probe file's content, this script's content, R's version and
-# the `MARGINPLYR_*` environment, and reuses it while every package on the
-# library path is installed at the version and build it was when the result
-# was kept. A probe that depends on anything else, such as the clock, defeats
-# the cache; give BUILD as a library to run it afresh.
+# content, the probe file's content, this script's content, R's version, the
+# `MARGINPLYR_*` environment and the probe file's `context`, and reuses it
+# while every package on the library path is installed at the version and
+# build it was when the result was kept. A probe that depends on anything
+# else, such as the clock, defeats the cache; give BUILD as a library to run
+# it afresh.
+#
+# `context` is an optional atomic vector the probe file leaves beside
+# `probes`, naming everything outside the build that its results depend on,
+# such as whether a server its probes connect to answered. `run` sources the
+# file before the cache lookup and keys on `as.character(context)`; a file
+# without `context` keys as before. The file owns what it reaches, so it
+# attempts any connection when sourced, not inside a probe.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
@@ -110,7 +118,8 @@ resolve_build <- function(build) {
   list(library = library, key = key)
 }
 
-result_path <- function(key, probes) {
+# `context` is the probe file's `context`, NULL when it leaves none.
+result_path <- function(key, probes, context) {
   env <- Sys.getenv()
   env <- env[startsWith(names(env), "MARGINPLYR_")]
   key_file <- tempfile()
@@ -118,7 +127,8 @@ result_path <- function(key, probes) {
   # Rscript writes each space in the path as `~+~`.
   script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
   writeLines(c(key, unname(tools::md5sum(c(probes, script))),
-               R.version.string, paste0(names(env), "=", env)),
+               R.version.string, paste0(names(env), "=", env), "context:",
+               as.character(context)),
              key_file)
   file.path(cache_root, "results",
             paste0(unname(tools::md5sum(key_file)), ".rds"))
@@ -180,11 +190,10 @@ record_backend_kinds <- function(namespace) {
   recorder
 }
 
-# The caller has put BUILD's library first on .libPaths(). Runs every probe
-# of the probe file `probes`. The result carries a `backend_kinds` attribute
-# when the build has `grouping_backend()`: `reached`, each probe's sorted
-# kinds, and `values`, the kinds the build can return.
-run_probes <- function(probes) {
+# The caller has put BUILD's library first on .libPaths(). Loads marginplyr and
+# sources the probe file `probes` into an environment of its own, which holds
+# `probes` and any `context`.
+load_probes <- function(probes) {
   options(duckdb.home = file.path(tempdir(), "duckdb"))
   Sys.setenv(LANGUAGE = "en")
   suppressMessages(library(marginplyr))
@@ -192,6 +201,17 @@ run_probes <- function(probes) {
   # its own.
   probe_env <- new.env()
   source(probes, local = probe_env)
+  if (!is.null(probe_env$context) && !is.atomic(probe_env$context)) {
+    stop("`context` must be an atomic vector.", call. = FALSE)
+  }
+  probe_env
+}
+
+# Runs every probe in `probe_env`, as `load_probes()` returns it. The result
+# carries a `backend_kinds` attribute when the build has `grouping_backend()`:
+# `reached`, each probe's sorted kinds, and `values`, the kinds the build can
+# return.
+run_probes <- function(probe_env) {
   all_names <- names(probe_env$probes)
   if (is.null(all_names) || !all(nzchar(all_names)) ||
         anyDuplicated(all_names)) {
@@ -246,7 +266,10 @@ if (identical(args[[1L]], "run")) {
   out <- args[[4L]]
   .libPaths(c(build$library, .libPaths()))
   versions <- installed_versions()
-  cached <- if (!is.null(build$key)) result_path(build$key, probes)
+  probe_env <- load_probes(probes)
+  cached <- if (!is.null(build$key)) {
+    result_path(build$key, probes, probe_env$context)
+  }
   entry <- if (!is.null(cached) && file.exists(cached)) {
     tryCatch(readRDS(cached), error = function(cnd) NULL)
   }
@@ -255,7 +278,7 @@ if (identical(args[[1L]], "run")) {
     report(entry$outcomes, " (cached)")
     quit(save = "no")
   }
-  outcomes <- run_probes(probes)
+  outcomes <- run_probes(probe_env)
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
     # Written whole and then moved, so a reader never sees half an entry.
