@@ -148,7 +148,12 @@ repository contract consistency stage, then the six checks in order:
 
 The contract stage uses `tools/repository-contracts.R` to compare workflow
 inventory/full executable YAML against `tools/ci-workflow-contracts.json` and
-`Config/Needs/review` against an independently maintained package sequence.
+`Config/Needs/review` against an independently maintained package sequence, and
+fails when the revision carries a `.orig` or `.rej` path. That check lists the
+files under the extracted tree, which has no `.git`, and `git ls-files` where
+the root has one, so CI's checkout does not fail on an untracked leftover. The
+extracted tree leaves out `investigation/`, so a leftover there fails CI but
+not Review-ready.
 The dependency comparison preserves sequence and duplicates, validates
 constraint syntax without pinning version values, and shares its base-R
 implementation with the CI preflight verifier. Workflow comparison shares the

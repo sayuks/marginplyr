@@ -1,7 +1,8 @@
 # Probes for `regression-sweep.R`: a summary's `sql()` fragment holding a
 # window clause, on DuckDB, PostgreSQL and SQLite (#1976). PostgreSQL connects
 # through the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`,
-# `PGDATABASE`).
+# `PGDATABASE`). `context` reports whether that connection succeeded, so a
+# kept result is reused only for a run that did the same.
 #
 # A `ref` probe stops unless the Margin verb's rows equal what
 # `dplyr::summarise()` with the same summaries returns at each explicit grain
@@ -34,6 +35,7 @@ for (backend in names(connect)) {
                     overwrite = TRUE)
   cons[[backend]] <- con
 }
+context <- c(postgres = "postgres" %in% names(cons))
 
 share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
 

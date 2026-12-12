@@ -351,7 +351,7 @@ cancellation and retention. Progress fixtures exercise real workers, passing
 and failing packages, and startup/exit/teardown diagnostics. Fixture results
 are separate from real package-check and rollout evidence. Workflow contracts,
 CI artifact syntax/wiring checks and the release matrix retain their independent
-roles. Static workflow and review dependency comparison is mandatory in both
+roles. Static workflow, review dependency and patch leftover comparison is mandatory in both
 local scopes; it is distinct from the excluded infrastructure suites. Changes to these tools
 require their relevant command/process fixtures as development verification.
 Scope follows cumulative package effects under local checks, including its

@@ -106,7 +106,7 @@ Scope: <source or full>
 Reason: <concrete reason for this scope from the diff and its effects>
 Comparison baseline/target SHAs and basis: <immutable cumulative range>
 Consumers/effects and change-specific checks: <evidence and results>
-Repository contract consistency (workflow and review dependencies): <outcome>
+Repository contract consistency (workflow, review dependencies and patch leftovers): <outcome>
 Test dependency-declaration scan: <outcome>
 Required optional test Suggests presence/version: <outcome>
 Roxygen regeneration and committed-source consistency: <outcome>
