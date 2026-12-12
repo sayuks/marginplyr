@@ -141,6 +141,11 @@ round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
 
+Briefs: each reviewer of a round starts from
+[`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
+[`fixer-brief.md`](fixer-brief.md). The coordinator fills each from the round's
+record and the dispositioned findings, so no earlier round's transcript is read.
+
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
 `t3_thread_read` reports for its child thread, one
