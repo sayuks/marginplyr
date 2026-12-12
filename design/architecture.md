@@ -538,9 +538,10 @@ one grouping-set branch raises. `with_branch_conditions()` restates the
 grouping values dplyr reports under the branch's internal key columns, and the
 blamed call, in the names the caller wrote; it withholds a branch warning as it
 is raised so that `report_branch_warnings()` can report a Repeated condition
-once, with a count of the further grouping sets that raised it. Only the
-portable adapter uses it, because it is the only path that evaluates a caller's
-summary expression more than once. See
+once, with a count of the further grouping sets that raised it, or not at all
+where ADR 0021's #1976 amendment has a translation's report stand for it. Only
+the portable adapter uses it, because it is the only path that evaluates a
+caller's summary expression more than once. See
 [ADR 0021](adr/0021-report-a-repeated-execution-condition-once.md).
 
 ### Native adapter (`R/grouping-adapter-native.R`)

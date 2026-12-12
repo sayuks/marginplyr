@@ -477,7 +477,8 @@ Config/testthat/start-first:
     boolean-word-sql-fragments,
     upstream-verbs-ledger,
     parenthesized-call-head,
-    grouping-helper-case-match-subject
+    grouping-helper-case-match-subject,
+    sql-window-fragment-adapter
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

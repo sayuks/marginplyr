@@ -1,0 +1,643 @@
+# Probes for `regression-sweep.R`: a summary's `sql()` fragment holding a
+# window clause, on DuckDB, PostgreSQL and SQLite (#1976). PostgreSQL connects
+# through the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`,
+# `PGDATABASE`).
+#
+# A `ref` probe stops unless the Margin verb's rows equal what
+# `dplyr::summarise()` with the same summaries returns at each explicit grain
+# of the plan, the grains combined with `union_all()`, and a `share_of_total()`
+# beside the fragment returns what it returns without it; an agreement
+# therefore shows as a repair or not at all. An `order` probe is the returned
+# rows without the window columns, in the order the call returned them. `rows`
+# is the collected rows in a fixed order, and `render` the rendered query. A
+# `cost` probe is the rows of a call the change is expected to break.
+suppressMessages(library(dplyr))
+
+facts <- data.frame(g = c("a", "a", "b", "b"), h = c("x", "y", "x", "y"),
+                    v = c(1L, 2L, 4L, 8L))
+connect <- list(
+  duckdb = function() DBI::dbConnect(duckdb::duckdb()),
+  postgres = function() DBI::dbConnect(RPostgres::Postgres()),
+  sqlite = function() DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+)
+cons <- list()
+for (backend in names(connect)) {
+  con <- tryCatch(connect[[backend]](), error = function(cnd) NULL)
+  if (is.null(con)) next
+  if (backend == "postgres") {
+    DBI::dbExecute(con, "SET client_min_messages = warning")
+  }
+  DBI::dbWriteTable(con, "facts_1976", facts, temporary = TRUE,
+                    overwrite = TRUE)
+  DBI::dbWriteTable(con, "over_1976",
+                    data.frame(g = facts$g, OVER = facts$v), temporary = TRUE,
+                    overwrite = TRUE)
+  cons[[backend]] <- con
+}
+
+share <- dbplyr::sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")
+
+# Each shape: the summaries, the Margin verb's other arguments, and the plan's
+# sets written out, which the reference summarises one at a time. `dims` are
+# the Margin dimensions a set may omit.
+shape <- function(dots, args, sets, by = character(), dims = c("g", "h"),
+                  table = "facts_1976", backends = names(connect)) {
+  list(dots = dots, args = args, sets = sets, by = by, dims = dims,
+       table = table, backends = backends)
+}
+windows <- list(
+  share_var = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_inline = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("SUM(v) * 1.0 / SUM(SUM(v)) OVER ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_lower = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("sum(v) * 1.0 / sum(sum(v)) over ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  share_nested = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sum(v, na.rm = TRUE) / sql("SUM(SUM(v) * 1.0) OVER ()")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  count_rollup = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g, h))),
+    list(c("g", "h"), "g", character())
+  ),
+  count_cube = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(cube(g, h))),
+    list(c("g", "h"), "g", "h", character())
+  ),
+  rank_sets = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                r = sql("RANK() OVER (ORDER BY SUM(v))")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(h),
+                                         grouping_set()))),
+    list("g", "h", character())
+  ),
+  share_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.by = quote(h), .grouping = quote(rollup(g))),
+    list("g", character()), by = "h", dims = "g"
+  ),
+  share_sort_last = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g, h)), .sort = "last"),
+    list(c("g", "h"), "g", character())
+  ),
+  share_sort_first = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(cube(g, h)), .sort = "first"),
+    list(c("g", "h"), "g", "h", character())
+  ),
+  share_id = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g)), .id = "sid"),
+    list("g", character()), dims = "g"
+  ),
+  share_beside = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share,
+                q = share_of_total(s)),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
+  ),
+  # A window inside a list literal or an array subscript.
+  bracket_duckdb = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("[SUM(v) * 1.0 / SUM(SUM(v)) OVER ()][1]")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g",
+    backends = "duckdb"
+  ),
+  bracket_postgres = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                p = sql("(ARRAY[SUM(v) * 1.0 / SUM(SUM(v)) OVER ()])[1]")),
+    list(.grouping = quote(rollup(g))), list("g", character()), dims = "g",
+    backends = "postgres"
+  ),
+  duplicate_keep = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(g))),
+         .duplicates = "keep"),
+    list("g", "g"), dims = "g"
+  ),
+  share_beside_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share,
+                q = share_of_total(s)),
+    list(.by = quote(h), .grouping = quote(rollup(g))),
+    list("g", character()), by = "h", dims = "g"
+  )
+)
+controls <- list(
+  no_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = sql("SUM(v) * 2")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  key_read = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), k = sql("MIN(h || '!')"),
+                b = sql("h || '!'")),
+    list(.by = quote(h), .grouping = quote(rollup(g))), NULL
+  ),
+  over_literal = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                t = sql("CAST(COUNT(*) AS VARCHAR(20)) || ' game OVER '")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  over_comment = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                t = sql("/* OVER () */ SUM(v) * 3")),
+    list(.grouping = quote(rollup(g, h))), NULL
+  ),
+  over_identifier = shape(
+    rlang::quos(s = sql('SUM("OVER")')),
+    list(.grouping = quote(rollup(g))), NULL, table = "over_1976"
+  ),
+  single_set = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(grouping_set(g))), NULL
+  ),
+  single_by = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.by = quote(g)), NULL
+  ),
+  keep_id = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), p = share),
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  ),
+  duplicate_drop = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(grouping_sets(grouping_set(g), grouping_set(g))),
+         .duplicates = "drop"),
+    NULL
+  ),
+  share_alone = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE), q = share_of_total(s)),
+    list(.grouping = quote(rollup(g, h))), NULL
+  )
+)
+
+# `do.call()` inlines each quoted `.by` and `.grouping` into the call, where
+# the verb captures it as the caller's code.
+# The two calls the #1976 decision gives up, each partitioning a window by what
+# only the native statement can name: each returns natively and is the
+# database's error on the portable adapter.
+costs <- list(
+  partition_grouping = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                n = sql("COUNT(*) OVER (PARTITION BY GROUPING(g))")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  partition_by_key = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE),
+                n = sql("SUM(SUM(v)) OVER (PARTITION BY h)")),
+    list(.by = quote(h), .grouping = quote(rollup(g))), NULL
+  )
+)
+
+# A warning the caller's summary raises while dbplyr translates it, which
+# `dplyr::summarise()` raises once at one grain. A `once` probe stops unless
+# the Margin verb reports it once; a `count` probe is how many it reports.
+# `warn_once()` and `deprecated_once()` raise a warning once per
+# `frequency_id` in a session, so each probe takes a fresh one, and
+# `warn_interrupted()` raises a warning and then an interrupt.
+coerce_text <- "a"
+frequency_id <- "unset"
+frequency_count <- 0L
+warn_once <- function() {
+  rlang::warn("a once-per-session warning", .frequency = "once",
+              .frequency_id = frequency_id)
+  1
+}
+deprecated_once <- function() {
+  lifecycle::deprecate_warn("1.0.0", "deprecated_once()", id = frequency_id)
+  1
+}
+warn_interrupted <- function() {
+  warning("a warning before an interrupt", call. = FALSE)
+  rlang::interrupt()
+  1
+}
+warned <- list(
+  window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(as.numeric(coerce_text)),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  window_once = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_once()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  window_deprecated = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(deprecated_once()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted()),
+                n = sql("COUNT(*) OVER ()")),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_no_window = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted())),
+    list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_single_set = shape(
+    rlang::quos(s = sum(v, na.rm = TRUE) * local(warn_interrupted())),
+    list(.grouping = quote(grouping_set(g))), NULL
+  )
+)
+warned_controls <- list(
+  keep_id = shape(
+    warned$window$dots,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  ),
+  no_window = shape(
+    warned$window$dots["s"], list(.grouping = quote(rollup(g))), NULL
+  ),
+  single_set = shape(
+    warned$window$dots, list(.grouping = quote(grouping_set(g))), NULL
+  ),
+  once_no_window = shape(
+    warned$window_once$dots["s"], list(.grouping = quote(rollup(g))), NULL
+  ),
+  interrupt_keep_id = shape(
+    warned$interrupt_no_window$dots,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  )
+)
+
+# A message the caller's summary raises while dbplyr translates it, as the
+# lines the session prints. A `lines` probe stops unless the Margin verb prints
+# what `dplyr::summarise()` prints at one grain; a `text` probe is what it
+# prints.
+informing <- rlang::quos(
+  s = sum(v, na.rm = TRUE) *
+    local({
+      rlang::inform("one")
+      rlang::inform("two")
+      1
+    })
+)
+informed <- list(
+  rollup = shape(informing, list(.grouping = quote(rollup(g, h))), NULL,
+                 backends = c("duckdb", "postgres")),
+  single_set = shape(informing, list(.grouping = quote(grouping_set(g))), NULL,
+                     backends = c("duckdb", "postgres")),
+  by_only = shape(informing, list(.by = quote(g)), NULL,
+                  backends = c("duckdb", "postgres"))
+)
+# A `grains` probe stops unless the Margin verb prints what
+# `dplyr::summarise()` prints at each grain of the plan.
+informed_windows <- list(
+  rollup = shape(c(informing, rlang::quos(n = sql("COUNT(*) OVER ()"))),
+                 list(.grouping = quote(rollup(g))), list("g", character()),
+                 backends = c("duckdb", "postgres")),
+  cube = shape(c(informing, rlang::quos(n = sql("COUNT(*) OVER ()"))),
+               list(.grouping = quote(cube(g, h))),
+               list(c("g", "h"), "g", "h", character()),
+               backends = c("duckdb", "postgres"))
+)
+informed_controls <- list(
+  keep_id = shape(
+    informing,
+    list(.grouping = quote(rollup(g)), .duplicates = "keep", .id = "sid"),
+    NULL
+  )
+)
+
+# A warning a session shows once, and a deprecation, raised while dbplyr
+# translates a summary beside a window; each takes its frequency key from
+# `id`, so that no probe consumes another's.
+once_warning <- function(id) {
+  rlang::warn("shown once", .frequency = "once", .frequency_id = id)
+  1
+}
+deprecated_call <- function(id) {
+  lifecycle::deprecate_warn("1.0.0", paste0(id, "()"))
+  1
+}
+frequency_dots <- function(helper, id, window = TRUE) {
+  dots <- rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)(!!id)))
+  if (window) dots <- c(dots, rlang::quos(n = sql("COUNT(*) OVER ()")))
+  dots
+}
+frequency_shapes <- list(
+  window = list(args = list(.grouping = quote(rollup(g))), window = TRUE),
+  keep_id = list(args = list(.grouping = quote(rollup(g)),
+                             .duplicates = "keep", .id = "sid"),
+                 window = TRUE),
+  no_window = list(args = list(.grouping = quote(rollup(g))), window = FALSE)
+)
+frequency_helpers <- list(once = quote(once_warning),
+                          deprecated = quote(deprecated_call))
+
+# A summary that raises a different warning, or prints a message, each time it
+# is evaluated, beside a window, beside a Grouping helper inside an aggregate,
+# which takes the portable adapter too, and alone, which stays native. An
+# `each` probe stops unless the Margin verb reports as many as were raised; a
+# `text` probe is the warnings it reports for one raised by every grouping set.
+evaluations <- 0L
+warn_each <- function() {
+  evaluations <<- evaluations + 1L
+  warning(paste("evaluation", evaluations), call. = FALSE)
+  1
+}
+inform_each <- function() {
+  evaluations <<- evaluations + 1L
+  message("evaluation ", evaluations)
+  1
+}
+warn_every_set <- function() {
+  warning("raised by every grouping set", call. = FALSE)
+  1
+}
+beside <- list(
+  window = rlang::quos(n = sql("COUNT(*) OVER ()")),
+  helper = rlang::quos(b = sum(grouping_bit(g) * v, na.rm = TRUE)),
+  native = rlang::quos()
+)
+evaluated_shape <- function(helper, route) {
+  shape(
+    c(rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)())),
+      beside[[route]]),
+    list(.grouping = quote(rollup(g, h))), NULL,
+    backends = c("duckdb", "postgres")
+  )
+}
+evaluated_helpers <- list(warning = quote(warn_each),
+                          message = quote(inform_each))
+
+build <- function(con, spec) {
+  call_args <- c(list(tbl(con, spec$table)), spec$dots, spec$args)
+  do.call(summarize_with_margins, call_args)
+}
+
+# Every column as text in a fixed row order, so an integer64 sum and a double
+# one, or two orders of the same rows, compare equal.
+normal <- function(rows, order = TRUE) {
+  rows <- as.data.frame(rows)
+  for (name in names(rows)) {
+    value <- rows[[name]]
+    if (inherits(value, "integer64") || is.numeric(value)) {
+      value <- format(signif(as.numeric(value), 12L), scientific = FALSE,
+                      trim = TRUE)
+    }
+    rows[[name]] <- as.character(value)
+  }
+  if (order) {
+    rows <- rows[do.call(base::order, unname(as.list(rows))), , drop = FALSE]
+  }
+  rownames(rows) <- NULL
+  rows
+}
+
+reference <- function(con, spec) {
+  dots <- spec$dots[!vapply(spec$dots, function(quo) {
+    rlang::is_call(rlang::quo_get_expr(quo), "share_of_total")
+  }, NA)]
+  parts <- lapply(spec$sets, function(set) {
+    grain <- summarise(group_by(tbl(con, spec$table),
+                                across(all_of(c(spec$by, set)))),
+                       !!!dots, .groups = "drop")
+    for (dim in setdiff(spec$dims, set)) {
+      grain <- mutate(grain, !!dim := "Total")
+    }
+    select(grain, all_of(c(spec$by, spec$dims, names(dots))))
+  })
+  collect(Reduce(union_all, parts))
+}
+
+window_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    ref = function() {
+      rows <- collect(build(con, spec))
+      expected <- reference(con, spec)
+      if ("q" %in% names(rows)) {
+        alone <- spec
+        alone$dots <- spec$dots[c("s", "q")]
+        alone <- collect(build(con, alone))
+        if (!identical(normal(rows[names(alone)]), normal(alone))) {
+          stop("the share beside differs from the share alone", call. = FALSE)
+        }
+      }
+      if (!identical(normal(rows[names(expected)]), normal(expected))) {
+        stop("differs from summarise() at each grain", call. = FALSE)
+      }
+      TRUE
+    },
+    order = function() {
+      rows <- collect(build(con, spec))
+      normal(rows[intersect(names(rows), c(spec$by, spec$dims, "s"))],
+             order = FALSE)
+    }
+  )
+}
+
+control_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    rows = function() normal(collect(build(con, spec))),
+    render = function() as.character(dbplyr::sql_render(build(con, spec)))
+  )
+}
+
+warnings_raised <- function(expr) {
+  raised <- 0L
+  frequency_count <<- frequency_count + 1L
+  frequency_id <<- paste0("sql-window-fragment-probes-", frequency_count)
+  tryCatch(
+    withCallingHandlers(expr, warning = function(cnd) {
+      raised <<- raised + 1L
+      invokeRestart("muffleWarning")
+    }),
+    interrupt = function(cnd) NULL
+  )
+  raised
+}
+
+warning_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    once = function() {
+      raised <- warnings_raised(build(con, spec))
+      if (raised != 1L) {
+        stop("reports the warning ", raised, " times", call. = FALSE)
+      }
+      TRUE
+    },
+    count = function() warnings_raised(build(con, spec))
+  )
+}
+
+each_probe <- function(con, spec, kind) {
+  force(con)
+  force(spec)
+  force(kind)
+  function() {
+    evaluations <<- 0L
+    reported <- 0L
+    withCallingHandlers(
+      build(con, spec),
+      warning = function(cnd) {
+        if (kind == "warning") {
+          reported <<- reported + 1L
+          invokeRestart("muffleWarning")
+        }
+      },
+      message = function(cnd) {
+        if (kind == "message") {
+          reported <<- reported + 1L
+          invokeRestart("muffleMessage")
+        }
+      }
+    )
+    if (reported != evaluations) {
+      stop("reports ", reported, " of ", evaluations, " ", kind, "s",
+           call. = FALSE)
+    }
+    TRUE
+  }
+}
+
+warning_text_probe <- function(con, spec) {
+  force(con)
+  force(spec)
+  function() {
+    reported <- character()
+    withCallingHandlers(build(con, spec), warning = function(cnd) {
+      reported <<- c(reported, conditionMessage(cnd))
+      invokeRestart("muffleWarning")
+    })
+    reported
+  }
+}
+
+printed_messages <- function(expr) {
+  utils::capture.output(expr, type = "message")
+}
+
+message_probe <- function(con, spec, output) {
+  force(con)
+  force(spec)
+  force(output)
+  switch(
+    output,
+    lines = function() {
+      printed <- printed_messages(build(con, spec))
+      expected <- printed_messages(
+        summarise(group_by(tbl(con, spec$table), g), !!!spec$dots)
+      )
+      if (!identical(printed, expected)) {
+        stop("prints ", paste(printed, collapse = " | "), call. = FALSE)
+      }
+      TRUE
+    },
+    text = function() printed_messages(build(con, spec)),
+    grains = function() {
+      printed <- printed_messages(build(con, spec))
+      expected <- unlist(lapply(spec$sets, function(set) {
+        printed_messages(summarise(group_by(tbl(con, spec$table),
+                                            across(all_of(set))),
+                                   !!!spec$dots, .groups = "drop"))
+      }))
+      if (!identical(printed, expected)) {
+        stop("prints ", length(printed), " lines where summarise() at ",
+             "each grain prints ", length(expected), call. = FALSE)
+      }
+      TRUE
+    }
+  )
+}
+
+probes <- list()
+for (backend in names(cons)) {
+  con <- cons[[backend]]
+  for (name in names(windows)) {
+    if (!backend %in% windows[[name]]$backends) next
+    outputs <- "ref"
+    if (!is.null(windows[[name]]$args$.sort)) outputs <- c(outputs, "order")
+    for (output in outputs) {
+      probes[[paste(backend, "window", name, output, sep = "|")]] <-
+        window_probe(con, windows[[name]], output)
+    }
+  }
+  for (name in names(controls)) {
+    for (output in c("rows", "render")) {
+      probes[[paste(backend, "control", name, output, sep = "|")]] <-
+        control_probe(con, controls[[name]], output)
+    }
+  }
+  for (name in names(costs)) {
+    probes[[paste(backend, "cost", name, "rows", sep = "|")]] <-
+      control_probe(con, costs[[name]], "rows")
+  }
+  for (name in names(warned)) {
+    probes[[paste(backend, "warning", name, "once", sep = "|")]] <-
+      warning_probe(con, warned[[name]], "once")
+  }
+  for (name in names(warned_controls)) {
+    probes[[paste(backend, "warning", name, "count", sep = "|")]] <-
+      warning_probe(con, warned_controls[[name]], "count")
+  }
+  for (name in names(informed)) {
+    if (!backend %in% informed[[name]]$backends) next
+    probes[[paste(backend, "message", name, "lines", sep = "|")]] <-
+      message_probe(con, informed[[name]], "lines")
+  }
+  for (name in names(informed_windows)) {
+    if (!backend %in% informed_windows[[name]]$backends) next
+    probes[[paste(backend, "message", name, "grains", sep = "|")]] <-
+      message_probe(con, informed_windows[[name]], "grains")
+  }
+  for (name in names(informed_controls)) {
+    probes[[paste(backend, "message", name, "text", sep = "|")]] <-
+      message_probe(con, informed_controls[[name]], "text")
+  }
+  for (kind in names(evaluated_helpers)) {
+    for (route in names(beside)) {
+      spec <- evaluated_shape(evaluated_helpers[[kind]], route)
+      if (!backend %in% spec$backends) next
+      probes[[paste(backend, kind, paste0("each_", route), "each",
+                    sep = "|")]] <- each_probe(con, spec, kind)
+    }
+  }
+  for (route in c("window", "helper")) {
+    spec <- evaluated_shape(quote(warn_every_set), route)
+    if (!backend %in% spec$backends) next
+    probes[[paste(backend, "warning", paste0("every_set_", route), "text",
+                  sep = "|")]] <- warning_text_probe(con, spec)
+  }
+  for (helper in names(frequency_helpers)) {
+    for (name in names(frequency_shapes)) {
+      frequency <- frequency_shapes[[name]]
+      spec <- shape(
+        frequency_dots(frequency_helpers[[helper]],
+                       paste("probe_1976", backend, helper, name, sep = "_"),
+                       window = frequency$window),
+        frequency$args, NULL
+      )
+      output <- if (name == "window") "once" else "count"
+      probes[[paste(backend, helper, name, output, sep = "|")]] <-
+        warning_probe(con, spec, output)
+    }
+  }
+}
