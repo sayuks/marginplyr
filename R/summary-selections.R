@@ -2929,11 +2929,6 @@ nested_mask_thunk <- function(value) {
   function(...) value
 }
 
-# How the data pipe `expr` gives the recognized operation on its right its
-# input, where the selection rewrite shields that operation as a step of the
-# pipe: `"inserted"` or `"written"`, as `piped_mask_input()` answers, and
-# `NULL` otherwise. `expr`'s right-hand side may arrive shielded as a bare
-# call, which is read through.
 shielded_step_input <- function(expr) {
   if (is.null(static_spelling_name(expr, "data_pipe"))) {
     return(NULL)

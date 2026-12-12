@@ -855,9 +855,8 @@ for (name in names(mid_assigned_shapes)) {
   })
 }
 
-# The summary's mask read inside a function body in a later step of an
-# assignment-led chain and of a `.`-led sequence's tee, on a data frame and on
-# dtplyr.
+# The summary's mask read in a later step of an assignment-led chain and of a
+# `.`-led sequence's tee, on a data frame and on dtplyr.
 body_read_shapes <- list(
   n_value = quote(list(
     nested_g %<>%
