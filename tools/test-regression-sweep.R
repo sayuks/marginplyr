@@ -2,8 +2,8 @@
 # scratch git repository: a revision installs once per content, so one that
 # changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
-# script, the `MARGINPLYR_*` environment or an installed package changes, or
-# the entry cannot be read.
+# script, the `MARGINPLYR_*` environment, the probe file's `context` or an
+# installed package changes, or the entry cannot be read.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -161,6 +161,36 @@ fresh(in_repo("run", first, probes, path("with-env.rds")))
 Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
 for (entry in list.files(results, full.names = TRUE)) writeLines("not rds", entry)
 fresh(in_repo("run", first, probes, path("unreadable.rds")))
+
+# A probe file's `context` is part of the key: a result kept under one value is
+# not reused under another and is reused when the value returns, whether or not
+# any server answers. The stand-in's `context` reads a variable the fixture sets,
+# which is not a `MARGINPLYR_*` one, so only `context` can separate the runs.
+context_probes <- path("context-probes.R")
+writeLines(c("context <- c(server = Sys.getenv(\"SWEEP_FIXTURE_CONTEXT\"))",
+  "probes <- list(a = function() twice(1), b = function() stop(\"boom\"))"),
+  context_probes)
+with_context <- function(value) {
+  Sys.setenv(SWEEP_FIXTURE_CONTEXT = value)
+  on.exit(Sys.unsetenv("SWEEP_FIXTURE_CONTEXT"), add = TRUE)
+  in_repo("run", first, context_probes, path("context.rds"))
+}
+cached <- function(result) {
+  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
+    result$output)
+}
+fresh(with_context("up"))
+fresh(with_context("down"))
+cached(with_context("up"))
+cached(with_context("down"))
+# A file without `context` keys as it did before, and one that gives something
+# other than an atomic vector is refused.
+cached(in_repo("run", first, probes, path("no-context.rds")))
+bad_context <- path("bad-context.R")
+writeLines(c("context <- list(1)", "probes <- list(a = function() 1)"),
+  bad_context)
+refused(in_repo("run", first, bad_context, path("bad.rds")),
+  "`context` must be an atomic vector.")
 
 # A library BUILD gives the revision's values.
 library <- path("lib")
