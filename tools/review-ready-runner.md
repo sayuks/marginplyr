@@ -252,8 +252,8 @@ apply equally to newly registered files. The report also compares the selected
 order with the measured invocation's native dispatch.
 
 After the task's first successful full result, inspect `explanation.md` and
-`proposal.rds` before review or reporting completion. Account for the measured
-durations, current order, optional reordering and all
+`proposal.rds` before marking the pull request ready or reporting completion.
+Account for the measured durations, current order, optional reordering and all
 four schedule estimates (`native`, `current`, `candidate`, `selected`).
 Proposal generation alone does not complete this step.
 

@@ -261,6 +261,25 @@ test_that("dtplyr keeps a key read of single-row groups", {
   expect_equal(as.data.frame(observed), as.data.frame(expected))
 })
 
+test_that("dtplyr reads a key as an ordinary column in a set that omits it", {
+  skip_if_suggest_absent("dtplyr")
+  # Every group of the set holding `g` is one row, so that set's check passes;
+  # the Grand total set omits `g`, and its read is not checked (#2023).
+  data <- data.frame(g = c("a", "b"), v = c(1, 2))
+  # `expect_no_condition()` would also catch an internal tidyselect condition.
+  expect_no_warning(expect_no_message(
+    observed <- dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data), x = paste0(g, "!"), .grouping = rollup(g)
+    ))
+  ))
+  expect_identical(nrow(observed), 4L)
+  # The native summary of the ungrouped Grand total set returns the same rows.
+  native <- dplyr::collect(
+    dplyr::summarise(dtplyr::lazy_dt(data), x = paste0(g, "!"))
+  )
+  expect_identical(nrow(native), 2L)
+})
+
 test_that("dtplyr checks no summary that reads no held key", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()
