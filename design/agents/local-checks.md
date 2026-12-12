@@ -1,8 +1,9 @@
 # Local Review-ready checks
 
-This is the operational authority before publishing a marginplyr commit for
-review. The [runner guide](../../tools/review-ready-runner.md) owns setup,
-artifacts and cancellation; the [specification](../specs/review-ready-repository-runner.md)
+This is the operational authority for checking a marginplyr commit before
+review and before its pull request is marked ready. The
+[runner guide](../../tools/review-ready-runner.md) owns setup, artifacts and
+cancellation; the [specification](../specs/review-ready-repository-runner.md)
 and [ADR 0039](../adr/0039-run-review-ready-from-the-target-worktree.md) own the
 accepted design. CI remains the cross-platform and release-matrix authority;
 [Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter) says
@@ -14,6 +15,12 @@ Run one invocation against a clean committed `HEAD` before opening a non-draft
 pull request, marking a draft ready or requesting review, or pushing to a
 pull request already ready for review. Alternatively return the pull request
 to draft before pushing, and check before making it ready again.
+
+A draft's review rounds do not wait for that boundary. Open the pull request
+as a draft and, before its first round, give the branch a `source` invocation,
+whatever its changes; the rounds wait for neither a `full` nor the
+pull-request tier of CI. The `full` a package-affecting change requires is an
+invocation at the boundary, so the rounds come before it.
 
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any
@@ -32,7 +39,7 @@ builds and checks the source tarball. The AI makes this judgment; the runner
 does not infer scope from paths or reuse a previous result.
 
 Except for the evidence-backed cases below, package-affecting changes require
-`full`: changes to package code, tests,
+`full` at the boundary: changes to package code, tests,
 examples, vignettes, data, installed files, dependencies, generated
 package documentation, generation sources, build exclusions, or tooling whose
 effects change a package-check result. A package-tests-only change is
@@ -198,8 +205,8 @@ coordination.
 
 After a successful full result, complete the runner guide's
 [timing-proposal disposition](../../tools/review-ready-runner.md#priority-proposals-and-explicit-adoption)
-before review or reporting completion. Inspect the measured durations,
-current order and modeled scheduling gains, apply an eligible change
+before marking the pull request ready or reporting completion. Inspect the
+measured durations, current order and modeled scheduling gains, apply an eligible change
 in this task, and verify the adopted SHA. An otherwise finished implementation
 is still eligible for that follow-up commit. The guide defines stale-evidence
 handling and where adoption stops after validation.
@@ -302,8 +309,9 @@ settled hypothesis when new evidence warrants it, rather than repeating a pass.
 Reading, searching, small reproductions, and explicitly selected focused tests
 are allowed. Full-suite runs, successive files reconstructing a suite, builds,
 rendering, and continuously adding agents are outside this workflow. The same
-agent owns the loop; it is separate from `mattpocock-skills:code-review`, which
-follows a successful Review-ready check. Exploration is not another gate.
+agent owns the loop; it is separate from `mattpocock-skills:code-review`, whose
+first round follows the branch's `source` invocation. Exploration is not
+another gate.
 
 Observe the original invocation at natural work boundaries through
 *Observing one invocation*. Admission is automatic: continue the bounded work
@@ -323,10 +331,10 @@ of reasoning is not assumed. When a transition is observed:
   *Separate defects*. Neither cancels this request.
   If the check already completed, preserve its result for that SHA; it does not
   certify the later fix.
-- **Pass:** resolve concrete open concerns, then proceed to formal review.
-  Unfinished broad exploration or unrelated issue preparation does not delay
-  review once concrete submission concerns are resolved. Failure and NOTE
-  handling remain as defined below.
+- **Pass:** resolve concrete open concerns, then proceed to the step the
+  invocation precedes. Unfinished broad exploration or unrelated issue
+  preparation does not delay that step once concrete submission concerns are
+  resolved. Failure and NOTE handling remain as defined below.
 
 Reports focus on useful findings and unresolved concerns with concise evidence.
 
@@ -349,7 +357,7 @@ new one. Keep unconfirmed hypotheses, unavailable main/duplicate checks, and
 failed publications as pending notes with the evidence and next action outside
 the submitting worktree. Keep repairs as separate tasks. If the original check
 finishes during this preparation, checkpoint it and prioritize that outcome;
-resume publication separately without holding up formal review.
+resume publication separately without holding up that step.
 
 #### Focused-test recipe
 
