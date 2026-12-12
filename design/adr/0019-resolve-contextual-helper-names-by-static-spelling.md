@@ -745,9 +745,6 @@ dplyr expands `pick()`: not into function bodies, formulas or computed heads.
 Every other nested operation on dtplyr keeps the shield, including one whose
 own arguments read the outer `pick()`.
 
-An operation on a data pipe's right, unless parenthesized, is shielded in a
-call that writes `.` itself, with the `.` magrittr would insert written into
-the operation, so the pipe stays a step of its chain (#1989, #2035).
 On dtplyr the operation is shielded even where its own written input reads the
 enclosing `pick()`, which then fails as a `pick()` outside a data-masking verb:
 dtplyr's translation of the unshielded call fails on its `.`.

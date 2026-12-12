@@ -854,3 +854,152 @@ for (name in names(mid_assigned_shapes)) {
     }
   })
 }
+
+# The summary's mask read inside a function body in a later step of an
+# assignment-led chain and of a `.`-led sequence's tee, on a data frame and on
+# dtplyr.
+body_read_shapes <- list(
+  n_value = quote(list(
+    nested_g %<>%
+      dplyr::filter(aa >= 1L) %>%
+      head(vapply(1L, function(i) dplyr::n(), 1L))
+  )),
+  n_assigned = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa >= 1L) %>%
+      head(vapply(1L, function(i) dplyr::n(), 1L))
+    list(x)
+  }),
+  pick_value = quote(list(
+    nested_g %<>%
+      dplyr::filter(aa >= 1L) %>%
+      head(vapply(1L, function(i) nrow(dplyr::pick(v)), 1L))
+  )),
+  n_tee = quote({
+    f <- . %>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(vapply(1L, function(i) dplyr::n(), 1L))
+    list(f(nested_g))
+  }),
+  data_tee = quote({
+    f <- . %>%
+      dplyr::filter(aa >= 1L) %T>%
+      head(vapply(1L, function(i) length(.data$v), 1L))
+    list(f(nested_g))
+  }),
+  direct_value = quote(list(
+    nested_g %<>% dplyr::filter(aa >= 1L) %>% head(dplyr::n())
+  )),
+  direct_tee = quote({
+    f <- . %>% dplyr::filter(aa >= 1L) %T>% head(dplyr::n())
+    list(f(nested_g))
+  })
+)
+for (name in names(body_read_shapes)) {
+  local({
+    shape <- body_read_shapes[[name]]
+    probes[[paste("body_read", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr body_read", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# A data pipe into a recognized verb on a SQL input, on duckdb.
+sql_pipe_shapes <- list(
+  inserted = quote(nrow(nested_g %>% dplyr::filter(aa == 1L))),
+  written = quote(nrow(nested_g %>% dplyr::filter(IN, .preserve = .))),
+  owned_helper = quote(nrow(
+    nested_g %>% dplyr::filter(., aa > grouping_bit(g))
+  )),
+  local_inserted = quote(local(nrow(nested_g %>% dplyr::filter(aa == 1L)))),
+  local_written = quote(local(nrow(
+    nested_g %>% dplyr::filter(IN, .preserve = .)
+  )))
+)
+for (name in names(sql_pipe_shapes)) {
+  local({
+    shape <- substitute_shape(sql_pipe_shapes[[name]], "%>%", input)
+    probes[[paste("duckdb sql_pipe", name)]] <<- function() {
+      con <- DBI::dbConnect(duckdb::duckdb())
+      on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+      DBI::dbWriteTable(con, "d", as.data.frame(d))
+      out <- margins(n = !!shape, .data = dplyr::tbl(con, "d"))
+      out <- out[order(out$g), , drop = FALSE]
+      rownames(out) <- NULL
+      out
+    }
+  })
+}
+
+# An assignment pipe whose target reads the summary's mask, before a verb, on
+# a data frame and on dtplyr.
+target_read_shapes <- list(
+  n = quote({
+    x <- nested_g
+    x[seq_len(dplyr::n()), ] %<>% dplyr::filter(aa >= 1L) %>% head(3L)
+    list(x)
+  }),
+  data = quote({
+    x <- nested_g
+    x[seq_len(length(.data$v)), ] %<>% dplyr::filter(aa >= 1L) %>% head(3L)
+    list(x)
+  })
+)
+for (name in names(target_read_shapes)) {
+  local({
+    shape <- target_read_shapes[[name]]
+    probes[[paste("target_read", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr target_read", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
+
+# A `.`-led functional sequence holding a `%$%`, which magrittr joins into the
+# chain, before a verb under `%>%`, `%!>%` or `%T>%`, bound to a name or passed
+# to `lapply()`, and, as a control, an assignment-led chain holding a `%$%`, on
+# a data frame and on dtplyr.
+exposition_led_shapes <- list(
+  bound = quote({
+    f <- . %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)
+    nrow(f(nested_g))
+  }),
+  lapply = quote(nrow(lapply(
+    list(nested_g), . %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)
+  )[[1L]])),
+  eager = quote({
+    f <- . %$% data.frame(g, aa) %!>% dplyr::filter(aa == 1L)
+    nrow(f(nested_g))
+  }),
+  tee = quote({
+    f <- . %$% data.frame(g, aa) %T>% dplyr::filter(aa == 1L)
+    nrow(f(nested_g))
+  }),
+  mid = quote({
+    f <- . %>% head(3L) %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)
+    nrow(f(nested_g))
+  }),
+  mid_tee = quote({
+    f <- . %>% head(3L) %$% data.frame(g, aa) %T>% dplyr::filter(aa == 1L)
+    nrow(f(nested_g))
+  }),
+  assigned = quote({
+    x <- nested_g
+    x %<>%
+      dplyr::filter(aa >= 1L) %$%
+      data.frame(g, aa) %>%
+      dplyr::filter(aa == 1L)
+    nrow(x)
+  })
+)
+for (name in names(exposition_led_shapes)) {
+  local({
+    shape <- exposition_led_shapes[[name]]
+    probes[[paste("exposition_led", name)]] <<- function() margins(n = !!shape)
+    probes[[paste("dtplyr exposition_led", name)]] <<- function() {
+      margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
+    }
+  })
+}
