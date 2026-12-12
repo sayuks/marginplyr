@@ -123,7 +123,6 @@ for (pipe in c(pipes, "unpiped")) {
 
 assigned <- list(
   input_first = quote({
-    # `%<>%` assigns back to `x`, so the entry binds it first.
     x <- nested_g
     x %<>% dplyr::filter(IN, .preserve = .)
     nrow(x)
