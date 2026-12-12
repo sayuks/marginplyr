@@ -17,6 +17,7 @@ d0 <- sf::st_sf(
   )
 )
 tbl <- sf::st_as_sf(as_tibble(d0))
+# Adds a second geometry, for a geometry `.by`.
 with_pt <- function(data) {
   data$pt <- sf::st_set_crs(
     points(c(9, 9), c(9, 9), c(8, 8), c(8, 8)), 3857
@@ -123,15 +124,14 @@ for (shape in names(shapes)) {
   }
 }
 
-# A grouping key named by the dot-dot name: a copy of `g` added under it, the
-# grouping reaching it through `all_of()`. `pt` is a second geometry for a
-# geometry `.by`; the `agr` inputs give the key a relation of its own.
 key_inputs <- list(
   key_df = with_pt(d0), key_tbl = with_pt(tbl),
   key_agr_df = with_pt(d0), key_agr_tbl = with_pt(tbl),
   key_grouped = group_by(with_pt(tbl), h),
   key_zero_df = with_pt(d0)[0, ], key_zero_tbl = with_pt(tbl)[0, ]
 )
+# Adds a copy of `g` under the key's name; with `agr`, gives the key a relation
+# of its own.
 keyed <- function(data, agr = FALSE) {
   force(data)
   function(key) {

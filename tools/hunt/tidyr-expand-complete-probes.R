@@ -4,7 +4,7 @@
 #
 # A `native` probe is plain dplyr's `summarise(.by = )` of the same
 # expression, the reference the marginplyr probe is read against; it is the
-# same on both builds.
+# same on both builds. `S` in a call is replaced by the shape.
 suppressMessages({
   library(dplyr)
   library(tidyr)
@@ -24,7 +24,6 @@ inputs <- list(
 )
 groupings <- list(g = "g", gh = c("g", "h"))
 
-# `S` in a call below is replaced by the shape.
 shapes <- list(
   if_any = quote(if_any(where(is.character), ~ .x == "x")),
   if_all = quote(if_all(where(is.character), ~ .x == "x")),
@@ -144,9 +143,6 @@ add("input:mutate_paste", quote(nrow(tidyr::expand(
          k = paste(g, if_any(where(is.character), ~ .x == "x"))),
   k
 ))))
-# A pipe into a call that names its input: R matches the written `data`, or a
-# prefix of it, to the input, and the pipe's left side goes to `...`.
-# magrittr's argument insertion is what these probe, so they keep its pipes.
 piped_named_inputs <- list(
   magrittr = quote(tibble(z = 1) %>% tidyr::expand(data = I, g)),
   eager = quote(tibble(z = 1) %!>% tidyr::expand(data = I, g)),

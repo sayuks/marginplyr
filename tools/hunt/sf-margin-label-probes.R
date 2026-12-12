@@ -18,7 +18,6 @@ inputs <- list(
   sf = d0, sf_tbl = sf::st_as_sf(as_tibble(d0)),
   df = as.data.frame(d0), tbl = as_tibble(d0)
 )
-# Each grouping's columns, which a per-dimension label names.
 groupings <- list(
   held = list(quote(grouping_sets(c(pt, g), c(pt))), c("pt", "g")),
   omitted = list(quote(rollup(g, pt)), c("g", "pt")),
@@ -171,9 +170,6 @@ for (input in names(dtplyr_inputs)) {
   }
 }
 
-# The remedies a geometry refusal names, over dtplyr: a text column built
-# before `lazy_dt()` in place of the geometry, and `.by` or a grouped input
-# for a geometry every set holds.
 d_text <- as.data.frame(d1)
 d_text$pt_text <- sf::st_as_text(d_text$pt)
 remedies <- list(
