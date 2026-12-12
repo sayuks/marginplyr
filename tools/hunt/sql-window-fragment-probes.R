@@ -109,7 +109,6 @@ windows <- list(
                 q = share_of_total(s)),
     list(.grouping = quote(rollup(g))), list("g", character()), dims = "g"
   ),
-  # A window inside a list literal or an array subscript.
   bracket_duckdb = shape(
     rlang::quos(s = sum(v, na.rm = TRUE),
                 p = sql("[SUM(v) * 1.0 / SUM(SUM(v)) OVER ()][1]")),

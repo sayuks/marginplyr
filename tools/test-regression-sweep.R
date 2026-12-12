@@ -183,9 +183,9 @@ fresh(with_context("up"))
 fresh(with_context("down"))
 cached(with_context("up"))
 cached(with_context("down"))
+cached(in_repo("run", first, probes, path("no-context.rds")))
 # A file that gives something other than an atomic vector as `context` is
 # refused.
-cached(in_repo("run", first, probes, path("no-context.rds")))
 bad_context <- path("bad-context.R")
 writeLines(c("context <- list(1)", "probes <- list(a = function() 1)"),
   bad_context)

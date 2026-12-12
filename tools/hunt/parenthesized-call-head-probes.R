@@ -32,7 +32,6 @@ case <- function(..., native = TRUE) {
   list(dots = rlang::quos(...), native = native)
 }
 cases <- list(
-  # The candidate shapes: a parenthesized qualified head (#1970).
   as_integer = case(s = sum(v, na.rm = TRUE) + (base::as.integer)(2.7)),
   round = case(s = sum(v, na.rm = TRUE) + (base::round)(2.5)),
   max = case(s = sum(v, na.rm = TRUE) + (base::max)(1, 2)),
@@ -45,7 +44,6 @@ cases <- list(
   ),
   sum_head = case(s = (base::sum)(v, na.rm = TRUE)),
   n_head = case(s = (dplyr::n)()),
-  # Controls: a bare head keeps its pair, and the unparenthesized spelling.
   bare_round = case(s = sum(v, na.rm = TRUE) + (round)(2.5)),
   unparenthesized = case(s = sum(v, na.rm = TRUE) + base::as.integer(2.7)),
   literal_head = case(s = (function(x) sum(x, na.rm = TRUE))(v)),
@@ -61,7 +59,6 @@ cases <- list(
   across_lambda_head = case(across(
     c(v, w), ~ sum(.x, na.rm = TRUE) + (base::as.integer)(2.7)
   )),
-  # Recognized helpers under a parenthesized qualified head.
   grouping_id_head = case(
     s = sum(v, na.rm = TRUE) + (marginplyr::grouping_id)(), native = FALSE
   ),
@@ -70,13 +67,10 @@ cases <- list(
     native = FALSE
   ),
   pick_head = case(s = nrow((dplyr::pick)(v))),
-  # dplyr heads dtplyr may translate by name.
   n_distinct_head = case(s = (dplyr::n_distinct)(v)),
   first_head = case(s = (dplyr::first)(v)),
   cur_group_id_head = case(s = (dplyr::cur_group_id)()),
   row_number_head = case(s = max((dplyr::row_number)())),
-  # A candidate head inside a share, beside a Grouping helper, and beside a
-  # key read outside an aggregate.
   inline_share = case(
     sh = share_of_total(sum(v, na.rm = TRUE) + (base::as.integer)(2.7)),
     native = FALSE

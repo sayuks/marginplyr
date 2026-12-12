@@ -276,9 +276,7 @@ neighbours <- list(
 )
 placed <- list(
   dot = quote(dplyr::filter(IN, .preserve = .)),
-  # Writes `.` but reads no Grouping helper.
   written = quote(dplyr::filter(nested_g, .preserve = .)),
-  # Neither writes `.` nor reads a Grouping helper.
   twin = quote(dplyr::filter(aa < 2L))
 )
 chain_of <- function(lead, steps, pipes) {

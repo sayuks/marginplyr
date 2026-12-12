@@ -57,7 +57,6 @@ joins <- list(
   mutate_above = function(x) mutate(left_join(x, o(), by = "g"), u = v * 2L),
   select_above = function(x) select(left_join(x, o(), by = "g"), g, h, v),
   mutate_below = function(x) left_join(mutate(x, u = v * 2L), o(), by = "g"),
-  # Out of scope: native fails on each of these too.
   right_side = function(x) left_join(o(), x, by = "g"),
   right = function(x) right_join(x, o(), by = "g"),
   full = function(x) full_join(x, o(), by = "g")
@@ -214,9 +213,6 @@ extras <- list(
   rename_word_above_join = function() {
     rename(left_join(union_of("facts_word"), o(), by = "g"), `TRUE` = word)
   },
-  # A layer dbplyr cannot fold into the join creates the word over a
-  # Boolean-free source; one it folds (`rename()`, a bare `mutate()`) lands in
-  # the join's own select list instead.
   mutate_word_below_join = function() {
     left_join(mutate(union_of("facts_word"), `TRUE` = word * 2L), o(),
               by = "g")
@@ -682,7 +678,6 @@ plain_sources <- list(
   left = function(t) left_join(t, o(), by = "g")
 )
 plain_shapes <- list(
-  # A plain table on a join's left, with a layer or join above (#1948).
   filter_left = function(t) left_join(filter(t, v > 0L), o(), by = "g"),
   filter_inner = function(t) inner_join(filter(t, v > 0L), o(), by = "g"),
   filter_semi = function(t) semi_join(filter(t, v > 0L), o(), by = "g"),
