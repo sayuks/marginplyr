@@ -41,6 +41,18 @@ mechanism several backends share. Every other ticket is local.
   them: the predicate or function whose answer differs from `main`'s, with the
   sweep's measured families as examples. On #1947 a list of families measured
   short in two rounds, and the review converged once the rule replaced it.
+- When two consecutive rounds on a reference pull request each raise an
+  Important behaviour finding confined to one value of one axis (one input
+  kind, one pipe, one reader position), and the earlier round's matrix, as
+  *Around the implementers* defines it, did not hold the later finding's cells,
+  the coordinator returns the scope to the maintainer before starting another
+  fixer. This holds whatever the request chose in advance under *Rounds*,
+  another round until one raises no Important finding included. It puts the
+  options *Rounds* puts and recommends one, and they include keeping that axis
+  value on the merge-base's path, with the repairs and misses the sweep
+  measures it gives up. On #2032, rounds 4 and 5 each raised a new dtplyr
+  behaviour family, and the narrowing that converged the review came after
+  round 9.
 - A reference lane runs on the strongest implementer model the run has.
 - When the local pull request's third round raises an Important finding,
   revisiting the approach, among the options *Rounds* in
@@ -140,4 +152,22 @@ behind #2004 to #2012 left 80 worktrees for its end.
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
 reviewer has run against the ticket's sweeps and with its probes as
 *Reference tickets* gives them, and the fixer's report carries
-the sweeps rerun at its own head, the same gate as the lane's report.
+the sweeps rerun at its own head, the same gate as the lane's report. On a
+reference pull request the fixer is also gated on a crossed matrix, which the
+reviewer's probes join and do not replace:
+
+- It crosses every axis the changed rule branches on, plus an input axis
+  holding every `grouping_backend()` kind a probe can construct in the fixer's
+  environment. The report names each kind it could not construct, PostgreSQL
+  without a reachable server for one, as unmeasured.
+- Each cell runs at the merge-base, at the fixer's head, and against the oracle
+  the Acceptance names. A violation is a merge-base value that becomes an
+  error, one that becomes a value other than the oracle's, or a refusal that
+  becomes a value other than the oracle's; the report lists each accepted
+  exception with its reason.
+- The matrix is kept under `tools/hunt/` in the fix commit, so the next round
+  and its fixer rerun and extend the same cells. The report gives the cell
+  count and the violations at the merge-base to head range.
+- `tools/hunt/regression-sweep.R compare` prints the `grouping_backend()` kinds
+  a probe file's probes reached, so a probe file that reaches none of a kind
+  shows before review.

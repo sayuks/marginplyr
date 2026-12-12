@@ -190,4 +190,54 @@ installs <- cache_counts()[["lib"]]
 refused(in_repo("run", third, probes, path("bad.rds"), "extra"),
   "`run` takes BUILD, PROBES and OUT, and nothing else.")
 expect(cache_counts()[["lib"]] == installs, "A refused run installed its revision")
+
+# A build that reaches `grouping_backend()` has each probe's kinds recorded, and
+# `compare` counts the probes per kind, names the kinds none reached, and counts
+# the probes that reached no kind. The stand-in holds only the two functions the
+# sweep reads: `grouping_backend()`, and the `enabled` table in
+# `backend_capabilities()` that names the kinds it can return.
+backend_source <- c(
+  "grouping_backend <- function(.data) {",
+  "  list(kind = if (is.data.frame(.data)) \"local\" else \"duckdb\")",
+  "}",
+  "backend_capabilities <- function(kind) {",
+  "  enabled <- list(local = \"a\", dtplyr = \"b\", duckdb = \"c\",",
+  "                  sql = character())",
+  "  enabled[[kind]]",
+  "}"
+)
+with_backend <- commit_file("R/backend.R", backend_source)
+kind_probes <- path("kind-probes.R")
+writeLines(c("probes <- list(",
+  "  a = function() marginplyr:::grouping_backend(data.frame())$kind,",
+  "  b = function() marginplyr:::grouping_backend(data.frame())$kind,",
+  "  c = function() marginplyr:::grouping_backend(1)$kind,",
+  "  d = function() twice(1),",
+  "  e = function() stop(\"boom\")", ")"), kind_probes)
+succeeds(in_repo("run", with_backend, kind_probes, path("kinds-a.rds")))
+succeeds(in_repo("run", with_backend, kind_probes, path("kinds-b.rds")))
+recorded <- in_repo("compare", path("kinds-a.rds"), path("kinds-b.rds"))
+expect(recorded$status == 0L &&
+  grepl("local: 2 probes", recorded$output, fixed = TRUE) &&
+  grepl("duckdb: 1 probe", recorded$output, fixed = TRUE) &&
+  grepl("reached by none: dtplyr, sql", recorded$output, fixed = TRUE) &&
+  grepl("reached no kind: 2 probes", recorded$output, fixed = TRUE) &&
+  grepl("5 probes, 0 misses, 0 repairs", recorded$output, fixed = TRUE),
+  recorded$output)
+
+# An output from a build without `grouping_backend()` compares as before and
+# says the kinds were not recorded; so does one side of a pair.
+succeeds(in_repo("run", first, kind_probes, path("kinds-none.rds")))
+unrecorded <- in_repo("compare", path("kinds-none.rds"),
+  path("kinds-none.rds"))
+expect(unrecorded$status == 0L &&
+  grepl("backend kinds: not recorded", unrecorded$output, fixed = TRUE) &&
+  grepl("5 probes, 0 misses, 0 repairs", unrecorded$output, fixed = TRUE),
+  unrecorded$output)
+half <- in_repo("compare", path("kinds-none.rds"), path("kinds-a.rds"))
+expect(half$status == 0L &&
+  grepl("backend kinds: not recorded", half$output, fixed = TRUE) &&
+  grepl("repair", half$output, fixed = TRUE), half$output)
+expect(grepl("backend kinds: not recorded", compared$output, fixed = TRUE),
+  compared$output)
 cat("Regression sweep command fixtures passed.\n")
