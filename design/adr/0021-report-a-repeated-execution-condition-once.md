@@ -178,7 +178,8 @@ is affected and not only the spelling.
 
 Deduplication is observable, not silent: the surviving occurrence says how many
 further grouping sets raised it, following the precedent dplyr sets when it
-aggregates warnings within one call.
+aggregates warnings within one call. The #1976 amendment below is the
+exception.
 
 The Repeated-condition contract answers only for what a Margin verb raises
 while it runs, and this is a property of the contract rather than an unfinished
@@ -198,12 +199,13 @@ its warning is one of those:
   in R while it translates, such as `local()`, raises during the verb.
 
 A `message()` is outside this, and is the one External condition kind left
-where it was. dplyr attaches no context to one and does not aggregate them, so
-a message from a summary expression is already emitted once per group rather
-than once per grouping set, in plain dplyr as here; there is no context to
-restate and nothing that would make two of them one. The contract is written
-over what a verb can identify, which the *External condition* entry enumerates
-as warnings and errors.
+where it was, except as the #1976 amendment below withholds one. dplyr
+attaches no context to one and does not aggregate them, so a message from a
+summary expression is already emitted once per group rather than once per
+grouping set, in plain dplyr as here; there is no context to restate and
+nothing that would make two of them one. The contract is written over what a
+verb can identify, which the *External condition* entry enumerates as warnings
+and errors.
 
 `dplyr::last_dplyr_warnings()` continues to report the last branch's warnings
 under the internal key names. That store belongs to dplyr and is written before
@@ -233,3 +235,17 @@ collapsed.
 and competing-condition outcomes. Its 2026-10-01 amendment bounds preservation
 by R's available-handler boundary. Warning identity and Condition context remain
 governed here; #754's ordinary-error replay behavior is retained.
+
+## Amendment: a window sends a translated call to the portable adapter (#1976)
+
+[ADR 0009](0009-distinguish-grouping-set-identifiers-from-grouping-identifiers.md)
+picks the portable adapter for a `sql()` window on two or more grouping sets
+by reading dbplyr's translation, which runs the caller's code that dbplyr
+evaluates in R, such as `local()`, once before either adapter runs. On that
+path the code runs once more than there are grouping sets, and that first
+evaluation's conditions reach the caller as it raises them. Its report of a
+warning stands for every set that raises the same one, with no count line, so
+deduplication there is not observable. A warning it did not raise is reported
+as above. A message it printed is withheld from the first set that prints the
+same one, so a message that differs between evaluations prints once per
+evaluation.

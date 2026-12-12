@@ -1758,6 +1758,9 @@ case_match_subject_index <- function(expr) {
 # branch issues; a caller that reaches this directly has none to name and
 # leaves the blamed call alone -- and `new_summary_arguments()` without labels
 # is the same statement about the argument spelling.
+#
+# `translated` lists the warnings and messages the native adapter's translation
+# of the same summaries reported before a window sent the call here (ADR 0009).
 summarize_margin_union <- function(.data,
                                    summaries,
                                    plan,
@@ -1768,6 +1771,7 @@ summarize_margin_union <- function(.data,
                                    set_id_name = NULL,
                                    set_id_is_internal = FALSE,
                                    call = NULL,
+                                   translated = list(),
                                    input_window_order = list(),
                                    parent_key_names = character(),
                                    sqlite_fragment_words = character()) {
@@ -1866,7 +1870,8 @@ summarize_margin_union <- function(.data,
 
   conditions <- new_branch_conditions(
     keys = rlang::set_names(names(key_names), unname(key_names)),
-    call = call
+    call = call,
+    translated = translated
   )
   # On exit rather than after the loop, so that the branches that ran before an
   # error still report what they raised.

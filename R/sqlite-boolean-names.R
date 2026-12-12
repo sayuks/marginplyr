@@ -282,17 +282,7 @@ sqlite_bare_table <- function(query) {
 # adapter adds SQL of its own; `words` are the input's Boolean-word columns no
 # grouping set holds, and `skip` names the rows the adapter owns.
 check_sqlite_boolean_fragments <- function(select, words, skip = character()) {
-  fragments <- character()
-  find_sql <- function(expr) {
-    if (inherits(expr, "sql")) {
-      fragments <<- c(fragments, as.character(expr))
-    } else if (is.call(expr)) {
-      for (part in as.list(expr)) find_sql(part)
-    }
-  }
-  for (index in which(!select$name %in% skip)) {
-    find_sql(select$expr[[index]])
-  }
+  fragments <- select_sql_fragments(select, skip)
   tokens <- unlist(lapply(fragments, sql_identifier_tokens), use.names = FALSE)
   named <- words[sql_ascii_lower(words) %in% sql_ascii_lower(tokens)]
   if (length(named) == 0L) {

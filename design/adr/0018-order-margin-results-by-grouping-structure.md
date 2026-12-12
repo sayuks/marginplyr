@@ -153,10 +153,8 @@ it.
 ### It costs nothing under `.duplicates = "keep"`
 
 `.sort` neither requires an internal identifier on a native backend nor
-changes which adapter runs. Whether a plan keeping duplicates falls back to
-`UNION ALL` is decided by `native_duplicate_sets` alone, which is why
-PostgreSQL already falls back and DuckDB does not. The combination is
-accepted with no diagnostic, because there is no cost to report.
+changes which adapter runs. The combination is accepted with no diagnostic,
+because there is no cost to report.
 
 ### The default is `"none"`
 
@@ -298,11 +296,10 @@ Three consequences are worth recording.
 *The native summary gains one internal column* when `.sort` is not `"none"`
 and `.id` does not already name one; it is dropped from the result. What that
 criterion was protecting still holds: `GROUP BY GROUPING SETS` is unchanged,
-and which adapter runs is decided by `native_duplicate_sets` and `.id` before
-the identifier is allocated, so a Margin order still never costs the native
-plan and still adds no fallback. A sort-only identifier does not have to
-number occurrences, which is why it does not force the `UNION ALL` fallback
-that `.id` forces under `.duplicates = "keep"`.
+so a Margin order still never costs the native plan and still adds no
+fallback. A sort-only identifier does not have to number occurrences, which is
+why it does not force the `UNION ALL` fallback that `.id` forces under
+`.duplicates = "keep"`.
 
 *The key really is the result's own leading grouping columns*, which the
 in-aggregate `ORDER BY` could not have been. The aggregate query holds the
@@ -426,10 +423,9 @@ identifier on a one-occurrence plan therefore drops it from the key too, which
 is the same statement the paragraph above makes about `.id` on a plan with no
 observable difference to break: one occurrence is one such plan.
 
-*Which adapter runs is still decided before any of this.* The identifier is
-allocated after that choice, so a one-occurrence plan that ran on the native
-path still runs there and still stages the column; what changes is only where
-the projection dropping it sits.
+*Which adapter runs is still decided before any of this.* A one-occurrence
+plan that ran on the native path still runs there and still stages the column;
+what changes is only where the projection dropping it sits.
 
 ## Amendment: a caller writes the key too, and one clause is narrowed
 

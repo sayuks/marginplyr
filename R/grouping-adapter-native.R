@@ -7,25 +7,51 @@
 # caller: a default would stand for a caller that does not exist, and an
 # optional argument nothing omits is one the reader has to establish is never
 # omitted.
-summarize_margin_native <- function(.data,
-                                    summaries,
-                                    plan,
-                                    margin_labels,
-                                    reserved_names,
-                                    call,
-                                    set_id_name = NULL,
-                                    set_id_is_internal = FALSE,
-                                    parent_key_names = character()) {
-  con <- dbplyr::remote_con(.data)
+#
+# The select rows it returns are the caller's summaries as dbplyr translated
+# them, which `stage_margin_summaries()` reads before choosing this adapter and
+# then hands to `summarize_margin_native()`.
+translate_native_summaries <- function(.data, summaries, plan, call) {
   dots <- rewrite_grouping_dots(
     summaries$dots,
     plan = plan,
     sql = TRUE,
-    con = con
+    con = dbplyr::remote_con(.data)
   )
   # After the rewrite, because the rewritten dots are the expressions dplyr
   # will quote.
   restatements <- branch_argument_map(dots, summaries$labels)
+
+  # dbplyr translates the caller's expressions here; the grouped summarize in
+  # `summarize_margin_native()` builds only the internal columns. That error
+  # is the whole of what ADR 0022 restates in this adapter.
+  #
+  # The blamed call is rewritten alongside the argument, both being parts of
+  # one Condition context (CONTEXT.md). It is assigned after the restatement
+  # rather than inside it, because that function returns the condition
+  # untouched when the map is empty, and this half is owed either way.
+  tryCatch(
+    native_summary_select(.data, dots),
+    error = function(cnd) {
+      cnd <- restate_condition_arguments(cnd, restatements)
+      cnd$call <- call
+      stop(cnd)
+    }
+  )
+}
+
+# `summary_select` is what `translate_native_summaries()` returned for the
+# same `.data`, `summaries` and `plan`.
+summarize_margin_native <- function(.data,
+                                    summaries,
+                                    summary_select,
+                                    plan,
+                                    margin_labels,
+                                    reserved_names,
+                                    set_id_name = NULL,
+                                    set_id_is_internal = FALSE,
+                                    parent_key_names = character()) {
+  con <- dbplyr::remote_con(.data)
   group_vars <- unique(c(plan$by, plan$dimensions))
   if (!is.null(set_id_name)) {
     set_id_quo <- rlang::new_quosure(
@@ -61,24 +87,6 @@ summarize_margin_native <- function(.data,
     flag_quos <- list()
   }
 
-  # dbplyr translates the caller's expressions here; the grouped summarize
-  # below builds only the internal columns. That error is the whole of what
-  # ADR 0022 restates in this adapter. The call is forced out of the check's
-  # lazy argument so that the check's own Package conditions stay outside the
-  # catch.
-  #
-  # The blamed call is rewritten alongside the argument, both being parts of
-  # one Condition context (CONTEXT.md). It is assigned after the restatement
-  # rather than inside it, because that function returns the condition
-  # untouched when the map is empty, and this half is owed either way.
-  summary_select <- tryCatch(
-    native_summary_select(.data, dots),
-    error = function(cnd) {
-      cnd <- restate_condition_arguments(cnd, restatements)
-      cnd$call <- call
-      stop(cnd)
-    }
-  )
   check_summary_output_names(
     summary_select$name,
     group_vars = group_vars,
