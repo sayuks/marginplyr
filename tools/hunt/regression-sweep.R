@@ -27,9 +27,9 @@
 # `context` is an optional atomic vector the probe file leaves beside
 # `probes`, naming everything outside the build that its results depend on,
 # such as whether a server its probes connect to answered. `run` sources the
-# file before the cache lookup and keys on `as.character(context)`; a file
-# without `context` keys as before. The file owns what it reaches, so it
-# attempts any connection when sourced, not inside a probe.
+# file before the cache lookup and keys on `as.character(context)`. The file
+# owns what it reaches, so it attempts any connection when sourced, not
+# inside a probe.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
@@ -41,10 +41,9 @@
 # counted in a kind when either side reached it), which kinds none reached, and
 # how many reached no kind: a probe refused before inspection, or failing in
 # its own setup, reaches none. The kinds `grouping_backend()` can return are
-# read from the `enabled` table of `backend_capabilities()` in the build. An
-# output from a build that lacks `grouping_backend()`, or one written before
-# the recording existed, compares as before and `compare` says the kinds were
-# not recorded.
+# read from the `enabled` table of `backend_capabilities()` in the build. For
+# an output from a build that lacks `grouping_backend()`, or one written before
+# the recording existed, `compare` says the kinds were not recorded.
 args <- commandArgs(trailingOnly = TRUE)
 
 cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),

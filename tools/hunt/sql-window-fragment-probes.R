@@ -197,7 +197,7 @@ costs <- list(
   )
 )
 
-# A `once` probe stops unless the Margin verb reports the warning once; a
+# A `once` probe stops unless the Margin verb reports its warning once; a
 # `count` probe is how many it reports.
 # `warn_once()` and `deprecated_once()` raise a warning once per
 # `frequency_id` in a session, so each probe takes a fresh one, and

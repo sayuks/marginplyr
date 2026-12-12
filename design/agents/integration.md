@@ -100,16 +100,16 @@ outcome record and SHA freshness remain authoritative. A pre-integration pass
 does not certify the later HEAD.
 
 Review the resolution under [Code review](code-review.md), including
-[Answering a review](../architecture.md#answering-a-review), unless
-[a `start-first` append conflict](#a-start-first-append-conflict) is the whole
-of it. If a conflict is
+[Answering a review](../architecture.md#answering-a-review). If a conflict is
 found after a review record was published, preserve that history, add the
 resolution in follow-up commits, and review the resulting SHA under
 [Rounds](code-review.md#rounds): the whole diff from the fixed point, with
 the findings already settled handed over. While the review is running this
 is its next round; once it has converged, a new review starts at round 1, and
 one that did not converge waits for the maintainer, as *Rounds* says. Keep
-the earlier record's revision explicit.
+the earlier record's revision explicit. Neither review is owed when
+[a `start-first` append conflict](#a-start-first-append-conflict) is the whole
+of the resolution.
 
 Before merging, repeat the current-base assessment above and ensure the
 resulting revision has the applicable verification and review evidence. Under

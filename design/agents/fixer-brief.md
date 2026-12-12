@@ -38,14 +38,16 @@ a review* in `design/architecture.md` says.
 
 ## Target
 
-- Issue #<SPEC>: `gh issue view <SPEC> --json body,comments`.
+- One line per issue the pull request closes: issue #<SPEC>,
+  `gh issue view <SPEC> --json body,comments`.
 - The Acceptance items the findings touch: <ACCEPTANCE-ITEMS>.
 
 ## Stop rule
 
-Your fix answers only the findings above. A defect you meet beside them, a Nit
-not listed, and a site where you think a sentence is needed that no document
-requires go in the report, and the fix leaves them out.
+Your fix answers only the findings above. A defect you meet beside them and a
+Nit not listed go in the report, and the fix leaves them out. A site where you
+think a sentence is needed is reported as *Answering a review* in
+`design/architecture.md` says.
 
 ## Verification
 

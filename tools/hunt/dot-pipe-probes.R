@@ -294,8 +294,6 @@ chain_of <- function(lead, steps, pipes) {
   }
   call("list", out)
 }
-# Keeps each probe's shape before `IN` is replaced, for a reader comparing the
-# probe with magrittr's own value.
 chain_cells <- list()
 for (lead in c("%<>%", pipes)) {
   for (position in c("first", "middle", "last")) {
@@ -1009,7 +1007,6 @@ nested_dot_step_shapes <- list(
       head(3L)
     list(c(nrow(x), nrow(y)))
   }),
-  # `plain` reaches no nested verb.
   plain = quote(nrow(nested_g %>% head(nrow(.) - 1L)))
 )
 for (name in names(nested_dot_step_shapes)) {

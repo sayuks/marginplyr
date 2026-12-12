@@ -183,8 +183,8 @@ fresh(with_context("up"))
 fresh(with_context("down"))
 cached(with_context("up"))
 cached(with_context("down"))
-# A file without `context` keys as it did before, and one that gives something
-# other than an atomic vector is refused.
+# A file that gives something other than an atomic vector as `context` is
+# refused.
 cached(in_repo("run", first, probes, path("no-context.rds")))
 bad_context <- path("bad-context.R")
 writeLines(c("context <- list(1)", "probes <- list(a = function() 1)"),
@@ -255,8 +255,8 @@ expect(recorded$status == 0L &&
   grepl("5 probes, 0 misses, 0 repairs", recorded$output, fixed = TRUE),
   recorded$output)
 
-# An output from a build without `grouping_backend()` compares as before and
-# says the kinds were not recorded; so does one side of a pair.
+# An output from a build without `grouping_backend()` says the kinds were not
+# recorded; so does one side of a pair.
 succeeds(in_repo("run", first, kind_probes, path("kinds-none.rds")))
 unrecorded <- in_repo("compare", path("kinds-none.rds"),
   path("kinds-none.rds"))
