@@ -437,6 +437,25 @@ sweep_worker <- function(shard, libraries, probes) {
   result
 }
 
+# Seconds `parallel::makePSOCKcluster()` waits for workers to connect before
+# failing, instead of R's 120-second default.
+cluster_setup_timeout <- 15
+
+start_cluster <- function(workers) {
+  tryCatch(
+    parallel::makePSOCKcluster(workers, setup_timeout = cluster_setup_timeout),
+    error = function(cnd) {
+      stop(
+        "Failed to start ", workers, " sweep worker processes (",
+        conditionMessage(cnd), "). ",
+        "Set `MARGINPLYR_SWEEP_WORKERS=1` to run serially when local ",
+        "socket binding is unavailable.",
+        call. = FALSE
+      )
+    }
+  )
+}
+
 # Runs every probe in `probe_env`, as `load_probes()` returns it, in `workers`
 # processes: the parent alone for 1, otherwise that many workers, each given
 # every `workers`th execution unit and the same `probes` file `probe_env` came
@@ -451,7 +470,7 @@ run_probes <- function(probe_env, probes, workers = 1L) {
   if (workers > 1L) {
     shards <- unname(split(seq_len(n_units), rep_len(seq_len(workers),
                                                      n_units)))
-    cluster <- parallel::makePSOCKcluster(workers)
+    cluster <- start_cluster(workers)
     on.exit(parallel::stopCluster(cluster), add = TRUE)
     parallel::clusterExport(
       cluster,

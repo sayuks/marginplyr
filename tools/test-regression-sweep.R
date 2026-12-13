@@ -621,4 +621,41 @@ for (workers in c("1", "2")) {
     path("lazy-group.rds")),
     "These probes return a lazy value; collect it in the probe: bad, bad2")
 }
+
+# Cluster startup passes an explicit short `setup_timeout` and points to
+# `MARGINPLYR_SWEEP_WORKERS=1` when `parallel::makePSOCKcluster()` fails.
+cluster_args <- path("cluster-args.rds")
+failing_cluster_probes <- path("failing-cluster.R")
+writeLines(c(
+  "ns <- asNamespace(\"parallel\")",
+  "unlockBinding(\"makePSOCKcluster\", ns)",
+  "assign(\"makePSOCKcluster\", function(names, ...) {",
+  sprintf("  saveRDS(list(names = names, dots = list(...)), %s)",
+    deparse(cluster_args)),
+  "  stop(\"simulated socket bind failure\")",
+  "}, envir = ns)",
+  "lockBinding(\"makePSOCKcluster\", ns)",
+  "probes <- list(a = function() twice(1), b = function() twice(2))"
+), failing_cluster_probes)
+cluster_fail <- with_workers("2", "run", parallel_library,
+  failing_cluster_probes, path("cluster-fail.rds"))
+refused(cluster_fail, "MARGINPLYR_SWEEP_WORKERS=1")
+expect(grepl("simulated socket bind failure", cluster_fail$output,
+  fixed = TRUE), cluster_fail$output)
+expect(file.exists(cluster_args),
+  "makePSOCKcluster() was not called on a parallel run")
+captured <- readRDS(cluster_args)
+expect(identical(captured$names, 2L),
+  "makePSOCKcluster() did not receive the planned worker count")
+timeout <- captured$dots$setup_timeout
+expect(is.numeric(timeout) && length(timeout) == 1L && is.finite(timeout) &&
+  timeout > 0 && timeout <= 30,
+  "makePSOCKcluster() did not receive an explicit short setup_timeout")
+unlink(cluster_args)
+serial_fallback <- with_workers("1", "run", parallel_library,
+  failing_cluster_probes, path("cluster-serial.rds"))
+succeeds(serial_fallback)
+expect(!file.exists(cluster_args),
+  "makePSOCKcluster() was called under MARGINPLYR_SWEEP_WORKERS=1")
+
 cat("Regression sweep command fixtures passed.\n")
