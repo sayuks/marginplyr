@@ -51,9 +51,10 @@ their shared `paths-ignore` list. A path is on that list only
 when none of them reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
 step, script under `.github/scripts/`, or test reads it from the working
 tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and
-`tools/duckdb-json.R` are read there; `tools/hunt/` is, and `lint.yaml` runs
-its fixtures. GitHub evaluates the filter over the pull request's whole diff
-from its merge-base, so one package change anywhere in the branch runs them.
+`tools/duckdb-json.R` are read there; `tools/hunt/` and
+`tools/test-regression-sweep.R` are, and `lint.yaml` runs the hunt fixtures.
+GitHub evaluates the filter over the pull request's whole diff from its
+merge-base, so one package change anywhere in the branch runs them.
 A push to main is not filtered.
 
 Nothing gates a merge on the full tier, so its failure on main is read by
