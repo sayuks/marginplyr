@@ -31,6 +31,18 @@
 # owns what it reaches, so it attempts any connection when sourced, not
 # inside a probe.
 #
+# `run` shares the probes among worker processes when there are 100 or more,
+# one per physical core and no more than there are probes. Each worker sources
+# the probe file itself, so it owns the connections the file opens, and the
+# parent reassembles the results in the probe file's order. Set
+# `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count: `1`
+# runs every probe in the parent, and `2` or more shares them even when there
+# are fewer than 100. The setting is not part of the cache key. A probe file
+# whose probes share a resource its workers cannot each own leaves
+# `parallel <- FALSE` beside `probes`, which runs it in the parent whatever the
+# setting says. A worker whose `context` differs from the parent's stops the
+# run.
+#
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
 # returns is a repair, listed and counted apart, for the reader to match
@@ -131,7 +143,8 @@ probes_digest <- function(probes) {
 # `context` is the probe file's `context`, NULL when it leaves none.
 result_path <- function(key, probes, context) {
   env <- Sys.getenv()
-  env <- env[startsWith(names(env), "MARGINPLYR_")]
+  env <- env[startsWith(names(env), "MARGINPLYR_") &
+               names(env) != "MARGINPLYR_SWEEP_WORKERS"]
   key_file <- tempfile()
   script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
   # Rscript writes each space in the path as `~+~`.
@@ -214,24 +227,58 @@ load_probes <- function(probes) {
   if (!is.null(probe_env$context) && !is.atomic(probe_env$context)) {
     stop("`context` must be an atomic vector.", call. = FALSE)
   }
+  if (!is.null(probe_env$parallel) && !isTRUE(probe_env$parallel) &&
+        !isFALSE(probe_env$parallel)) {
+    stop("`parallel` must be TRUE or FALSE.", call. = FALSE)
+  }
   probe_env
 }
 
-# Runs every probe in `probe_env`, as `load_probes()` returns it. The result
-# carries a `backend_kinds` attribute when the build has `grouping_backend()`:
-# `reached`, each probe's sorted kinds, and `values`, the kinds the build can
-# return.
-run_probes <- function(probe_env) {
-  all_names <- names(probe_env$probes)
-  if (is.null(all_names) || !all(nzchar(all_names)) ||
-        anyDuplicated(all_names)) {
-    stop("Every probe needs a name of its own.", call. = FALSE)
+# `MARGINPLYR_SWEEP_WORKERS` as a positive integer, or NULL when it is unset.
+worker_setting <- function() {
+  setting <- Sys.getenv("MARGINPLYR_SWEEP_WORKERS", NA_character_)
+  if (is.na(setting)) {
+    return(NULL)
   }
-  namespace <- asNamespace("marginplyr")
-  values <- backend_kind_values(namespace)
-  recorder <- record_backend_kinds(namespace)
+  if (!grepl("^[0-9]{1,9}$", setting) || as.integer(setting) < 1L) {
+    stop("`MARGINPLYR_SWEEP_WORKERS` must be a positive integer.",
+         call. = FALSE)
+  }
+  as.integer(setting)
+}
+
+# Below this many probes an unset `MARGINPLYR_SWEEP_WORKERS` runs them in the
+# parent, since starting workers costs more than they save.
+parallel_threshold <- 100L
+
+# The number of processes that run `probe_env`'s probes, 1 for the parent
+# alone. `requested` is `worker_setting()`; the caller has checked the probe
+# names.
+plan_workers <- function(probe_env, requested) {
+  n <- length(probe_env$probes)
+  if (isFALSE(probe_env$parallel) || n < 2L) {
+    return(1L)
+  }
+  if (!is.null(requested)) {
+    return(min(requested, n))
+  }
+  if (n < parallel_threshold) {
+    return(1L)
+  }
+  cores <- parallel::detectCores(logical = FALSE)
+  if (is.na(cores)) {
+    cores <- parallel::detectCores()
+  }
+  max(1L, min(cores, n), na.rm = TRUE)
+}
+
+# Runs the probes `shard` names, in that order. `recorder` is what
+# `record_backend_kinds()` returned, NULL when the build has none. Returns
+# `outcomes`, `reached` (NULL without a recorder) and `lazy`, the names whose
+# outcome is a lazy value, which the caller refuses.
+run_shard <- function(probe_env, shard, recorder) {
   reached <- list()
-  outcomes <- lapply(names(probe_env$probes), function(name) {
+  outcomes <- lapply(shard, function(name) {
     if (!is.null(recorder)) {
       recorder$reached <- character()
     }
@@ -248,19 +295,87 @@ run_probes <- function(probe_env) {
     }
     outcome
   })
-  names(outcomes) <- all_names
+  names(outcomes) <- shard
   lazy <- vapply(outcomes, inherits, NA, c("tbl_lazy", "dtplyr_step"))
-  if (any(lazy)) {
-    stop("These probes return a lazy value; collect it in the probe: ",
-         paste(names(outcomes)[lazy], collapse = ", "), call. = FALSE)
+  list(outcomes = outcomes,
+       reached = if (!is.null(recorder)) reached,
+       lazy = shard[lazy])
+}
+
+# A worker's whole job, run in a fresh R process whose library path is
+# `libraries`: source the probe file `probes` and run the probes `shard` names.
+# The outcomes of a shard holding a lazy value are not sent back, since only
+# the names are refused.
+sweep_worker <- function(shard, libraries, probes) {
+  .libPaths(libraries)
+  probe_env <- load_probes(probes)
+  result <- run_shard(probe_env, shard,
+                      record_backend_kinds(asNamespace("marginplyr")))
+  if (length(result$lazy) > 0L) {
+    result$outcomes <- NULL
+    result$reached <- NULL
   }
-  if (!is.null(recorder)) {
+  result$context <- probe_env$context
+  result
+}
+
+# Runs every probe in `probe_env`, as `load_probes()` returns it, in `workers`
+# processes: the parent alone for 1, otherwise that many workers, each given
+# every `workers`th probe and the same `probes` file `probe_env` came from.
+# The result carries a `backend_kinds` attribute when the build has
+# `grouping_backend()`: `reached`, each probe's sorted kinds, and `values`, the
+# kinds the build can return.
+run_probes <- function(probe_env, probes, workers = 1L) {
+  all_names <- names(probe_env$probes)
+  if (is.null(all_names) || !all(nzchar(all_names)) ||
+        anyDuplicated(all_names)) {
+    stop("Every probe needs a name of its own.", call. = FALSE)
+  }
+  namespace <- asNamespace("marginplyr")
+  values <- backend_kind_values(namespace)
+  if (workers > 1L) {
+    shards <- unname(split(all_names, rep_len(seq_len(workers),
+                                              length(all_names))))
+    cluster <- parallel::makePSOCKcluster(workers)
+    on.exit(parallel::stopCluster(cluster), add = TRUE)
+    parallel::clusterExport(
+      cluster, c("load_probes", "record_backend_kinds", "run_shard"),
+      envir = environment(run_probes))
+    results <- parallel::clusterApply(
+      cluster, shards, sweep_worker, libraries = .libPaths(),
+      probes = normalizePath(probes))
+    for (result in results) {
+      if (!identical(result$context, probe_env$context)) {
+        stop("`context` differs between worker processes: ",
+             "the probe file's context must not depend on the process.",
+             call. = FALSE)
+      }
+    }
+    lazy <- all_names[all_names %in% unlist(lapply(results, `[[`, "lazy"))]
+    outcomes <- unlist(lapply(results, `[[`, "outcomes"), recursive = FALSE)[
+      all_names]
+    reached <- unlist(lapply(results, `[[`, "reached"), recursive = FALSE)[
+      all_names]
+    recording <- !is.null(results[[1L]]$reached)
+  } else {
+    recorder <- record_backend_kinds(namespace)
+    result <- run_shard(probe_env, all_names, recorder)
+    lazy <- result$lazy
+    outcomes <- result$outcomes
+    reached <- result$reached
+    recording <- !is.null(recorder)
+  }
+  if (length(lazy) > 0L) {
+    stop("These probes return a lazy value; collect it in the probe: ",
+         paste(lazy, collapse = ", "), call. = FALSE)
+  }
+  if (recording) {
     attr(outcomes, "backend_kinds") <- list(reached = reached, values = values)
   }
   outcomes
 }
 
-report <- function(outcomes, note = "") {
+report <- function(outcomes, note = NULL) {
   cat(length(outcomes), " probes, ",
       sum(vapply(outcomes, inherits, NA, "sweep_error")), " errors", note,
       "\n", sep = "")
@@ -271,6 +386,7 @@ if (identical(args[[1L]], "run")) {
     stop("`run` takes BUILD, PROBES and OUT, and nothing else.",
          call. = FALSE)
   }
+  requested_workers <- worker_setting()
   build <- resolve_build(args[[2L]])
   probes <- args[[3L]]
   out <- args[[4L]]
@@ -288,7 +404,8 @@ if (identical(args[[1L]], "run")) {
     report(entry$outcomes, " (cached)")
     quit(save = "no")
   }
-  outcomes <- run_probes(probe_env)
+  workers <- plan_workers(probe_env, requested_workers)
+  outcomes <- run_probes(probe_env, probes, workers)
   saveRDS(outcomes, out)
   if (!is.null(cached)) {
     # Written whole and then moved, so a reader never sees half an entry.
@@ -297,7 +414,7 @@ if (identical(args[[1L]], "run")) {
     saveRDS(list(outcomes = outcomes, versions = versions), partial)
     file.rename(partial, cached)
   }
-  report(outcomes)
+  report(outcomes, if (workers > 1L) paste0(" (", workers, " workers)"))
 } else if (identical(args[[1L]], "compare")) {
   base <- readRDS(args[[2L]])
   head <- readRDS(args[[3L]])

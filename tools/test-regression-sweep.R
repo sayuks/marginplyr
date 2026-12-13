@@ -305,4 +305,129 @@ expect(half$status == 0L &&
   grepl("repair", half$output, fixed = TRUE), half$output)
 expect(grepl("backend kinds: not recorded", compared$output, fixed = TRUE),
   compared$output)
+
+# `run` executes the probes in worker processes when the worker count says so,
+# and a worker count changes nothing the result holds. Each run below takes a
+# library BUILD, so the cache cannot answer for one. The stand-in at `HEAD`
+# holds `grouping_backend()`, so the `backend_kinds` attribute is compared too.
+parallel_library <- path("lib-parallel")
+dir.create(parallel_library)
+r_cmd_install(parallel_library, repo)
+with_workers <- function(value, ...) {
+  if (is.na(value)) {
+    Sys.unsetenv("MARGINPLYR_SWEEP_WORKERS")
+  } else {
+    Sys.setenv(MARGINPLYR_SWEEP_WORKERS = value)
+  }
+  on.exit(Sys.unsetenv("MARGINPLYR_SWEEP_WORKERS"), add = TRUE)
+  in_repo(...)
+}
+ran_in_workers <- function(result) grepl("workers", result$output, fixed = TRUE)
+serial_kinds <- with_workers("1", "run", parallel_library, kind_probes,
+  path("serial-kinds.rds"))
+succeeds(serial_kinds)
+expect(!ran_in_workers(serial_kinds), serial_kinds$output)
+parallel_kinds <- with_workers("2", "run", parallel_library, kind_probes,
+  path("parallel-kinds.rds"))
+succeeds(parallel_kinds)
+expect(grepl("(2 workers)", parallel_kinds$output, fixed = TRUE),
+  parallel_kinds$output)
+serial_result <- readRDS(path("serial-kinds.rds"))
+expect(!is.null(attr(serial_result, "backend_kinds")) &&
+  inherits(serial_result$e, "sweep_error"),
+  "The serial run did not record kinds and errors")
+expect(identical(serial_result, readRDS(path("parallel-kinds.rds"))),
+  "The parallel run differs from the serial one")
+
+# More workers than probes are capped at the probe count, and a single probe
+# runs in the parent.
+many <- with_workers("64", "run", parallel_library, kind_probes,
+  path("many-kinds.rds"))
+expect(many$status == 0L && grepl("(5 workers)", many$output, fixed = TRUE),
+  many$output)
+expect(identical(serial_result, readRDS(path("many-kinds.rds"))),
+  "The capped parallel run differs from the serial one")
+one_probe <- path("one-probe.R")
+writeLines("probes <- list(a = function() twice(1))", one_probe)
+single <- with_workers("4", "run", parallel_library, one_probe,
+  path("single.rds"))
+expect(single$status == 0L && !ran_in_workers(single), single$output)
+
+# The setting is a positive integer, refused before anything runs.
+for (invalid in c("0", "-1", "two", "1.5", "")) {
+  refused(with_workers(invalid, "run", parallel_library, probes,
+    path("invalid-workers.rds")),
+    "`MARGINPLYR_SWEEP_WORKERS` must be a positive integer.")
+}
+
+# A probe file that leaves `parallel <- FALSE` runs in one process whatever the
+# setting says; any other `parallel` is refused.
+serial_only <- path("serial-only.R")
+writeLines(c("parallel <- FALSE", readLines(kind_probes)), serial_only)
+forced <- with_workers("2", "run", parallel_library, serial_only,
+  path("serial-only.rds"))
+expect(forced$status == 0L && !ran_in_workers(forced), forced$output)
+expect(identical(serial_result, readRDS(path("serial-only.rds"))),
+  "The serial-only run differs")
+bad_parallel <- path("bad-parallel.R")
+writeLines(c("parallel <- \"no\"", readLines(kind_probes)), bad_parallel)
+refused(with_workers("2", "run", parallel_library, bad_parallel,
+  path("bad-parallel.rds")), "`parallel` must be TRUE or FALSE.")
+
+# Without the setting, a probe file under 100 probes runs in the parent; from
+# 100, in as many workers as there are cores when that is more than one.
+sized <- function(n) {
+  file <- path(paste0("sized-", n, ".R"))
+  writeLines(c(sprintf("probes <- lapply(seq_len(%d), function(i) {", n),
+    "  force(i); function() twice(i)", "})",
+    "names(probes) <- paste0(\"p\", seq_along(probes))"), file)
+  file
+}
+small <- with_workers(NA_character_, "run", parallel_library, sized(99L),
+  path("sized-99.rds"))
+expect(small$status == 0L && !ran_in_workers(small), small$output)
+cores <- parallel::detectCores(logical = FALSE)
+if (is.na(cores)) cores <- parallel::detectCores()
+large <- with_workers(NA_character_, "run", parallel_library, sized(100L),
+  path("sized-100.rds"))
+expect(large$status == 0L &&
+  identical(ran_in_workers(large), isTRUE(cores >= 2L)), large$output)
+
+# A probe returning a lazy value is refused whichever way it ran, naming every
+# such probe in the probe file's order.
+lazy_probes <- path("lazy-probes.R")
+writeLines(c("probes <- list(",
+  "  a = function() 1,",
+  "  b = function() structure(list(), class = \"tbl_lazy\"),",
+  "  c = function() 3,",
+  "  d = function() structure(list(), class = \"dtplyr_step\"),",
+  "  e = function() 5", ")"), lazy_probes)
+for (workers in c("1", "2", "3")) {
+  refused(with_workers(workers, "run", parallel_library, lazy_probes,
+    path("lazy.rds")),
+    "These probes return a lazy value; collect it in the probe: b, d")
+}
+
+# Workers that read a different `context` from the parent are refused, since
+# the result would depend on something the key does not hold.
+diverging <- path("diverging-context.R")
+writeLines(c("context <- c(pid = Sys.getpid())",
+  "probes <- list(a = function() 1, b = function() 2)"), diverging)
+succeeds(with_workers("1", "run", parallel_library, diverging,
+  path("diverging-serial.rds")))
+refused(with_workers("2", "run", parallel_library, diverging,
+  path("diverging.rds")), "differs between worker processes")
+
+# The setting is not part of the cache key: a result kept under one value is
+# reused under any other, while another `MARGINPLYR_*` variable still
+# separates entries.
+cached(with_workers("1", "run", second, probes, path("workers-one.rds")))
+cached(with_workers("2", "run", second, probes, path("workers-two.rds")))
+cached(with_workers(NA_character_, "run", second, probes,
+  path("workers-unset.rds")))
+expect(identical(readRDS(path("workers-one.rds")),
+  readRDS(path("workers-two.rds"))), "A worker count changed the kept result")
+Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
+fresh(with_workers("2", "run", second, probes, path("workers-env.rds")))
+Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
 cat("Regression sweep command fixtures passed.\n")
