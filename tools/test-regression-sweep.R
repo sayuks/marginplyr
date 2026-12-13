@@ -14,10 +14,15 @@ repo <- file.path(workspace, "repo")
 cache <- file.path(workspace, "cache")
 extra <- file.path(workspace, "extra")
 dir.create(extra)
+gitconfig <- file.path(workspace, "gitconfig")
+invisible(file.create(gitconfig))
+git_env <- c(paste0("GIT_CONFIG_GLOBAL=", gitconfig), "GIT_CONFIG_NOSYSTEM=1")
 
 git <- function(...) {
-  out <- suppressWarnings(system2("git", c("-C", repo, ...), stdout = TRUE,
-    stderr = TRUE))
+  # Isolate the scratch repository from user and system git config (hooks,
+  # signing, templates) so the fixture does not depend on host setup.
+  out <- suppressWarnings(system2("git", c("-C", repo, ...), env = git_env,
+    stdout = TRUE, stderr = TRUE))
   expect(is.null(attr(out, "status")), paste(out, collapse = "\n"))
   out
 }
