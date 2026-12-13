@@ -3,7 +3,9 @@
 # changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
 # script, the `MARGINPLYR_*` environment, the probe file's `context` or an
-# installed package changes, or the entry cannot be read.
+# installed package changes, or the entry cannot be read; a probe file edit
+# that leaves its parsed code as it was, a comment or its layout, does not
+# count as a change.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -62,6 +64,10 @@ in_repo <- function(...) {
 fresh <- function(result) {
   expect(result$status == 0L && !grepl("(cached)", result$output,
     fixed = TRUE), result$output)
+}
+cached <- function(result) {
+  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
+    result$output)
 }
 installing <- "* installing *source* package"
 r_cmd_install <- function(library, source) {
@@ -137,11 +143,39 @@ expect(!any(file.exists(file.path(list.files(installed, full.names = TRUE),
   "marginplyr", "NEWS.md"))),
   "An install read an entry outside `package_paths`")
 
-# A changed probe file or script, a package installed or reinstalled since,
-# a `MARGINPLYR_*` variable, or an unreadable entry runs again.
-edited <- path("edited.R")
-writeLines(c(readLines(probes), "# edited"), edited)
-fresh(in_repo("run", first, edited, path("edited.rds")))
+# A probe file edit that leaves its parsed code as it was, a comment or its
+# layout, reuses the result.
+commented <- path("commented.R")
+writeLines(c("# A header comment", readLines(probes), "# edited"), commented)
+cached(in_repo("run", first, commented, path("commented.rds")))
+reformatted <- path("reformatted.R")
+writeLines(c("probes   <-   list(", "",
+  "      a = function() twice(1),   # trailing comment",
+  "  b = function() stop(\"boom\"),", "  c = function() twice(3),",
+  "      d = function() twice(4),", "  e = function() twice(5)", "",
+  ")  "), reformatted)
+cached(in_repo("run", first, reformatted, path("reformatted.rds")))
+expect(identical(readRDS(path("reformatted.rds")), whole),
+  "The reused result differs")
+
+# A changed expression, literal, name or string does not: `1` and `1L` differ,
+# and so do two strings whose only difference follows a `#`.
+semantic <- function(name, old, new) {
+  changed <- path(paste0(name, ".R"))
+  lines <- readLines(probes)
+  expect(any(grepl(old, lines, fixed = TRUE)), "The probe edit found no match")
+  writeLines(sub(old, new, lines, fixed = TRUE), changed)
+  fresh(in_repo("run", first, changed, path(paste0(name, ".rds"))))
+}
+semantic("changed-expression", "twice(3)", "twice(3) + 0")
+semantic("changed-literal", "twice(5)", "twice(6)")
+semantic("changed-integer", "twice(4)", "twice(4L)")
+semantic("renamed", "a = function", "z = function")
+semantic("string-one", "\"boom\"", "\"boom # one\"")
+semantic("string-two", "\"boom\"", "\"boom # two\"")
+
+# A changed script, a package installed or reinstalled since, a
+# `MARGINPLYR_*` variable, or an unreadable entry runs again.
 spaced <- path("with space/regression-sweep.R")
 dir.create(dirname(spaced))
 expect(file.copy(sweep, spaced), "Copying the script failed")
@@ -179,10 +213,6 @@ with_context <- function(value) {
   Sys.setenv(SWEEP_FIXTURE_CONTEXT = value)
   on.exit(Sys.unsetenv("SWEEP_FIXTURE_CONTEXT"), add = TRUE)
   in_repo("run", first, context_probes, path("context.rds"))
-}
-cached <- function(result) {
-  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
-    result$output)
 }
 fresh(with_context("up"))
 fresh(with_context("down"))
@@ -275,4 +305,320 @@ expect(half$status == 0L &&
   grepl("repair", half$output, fixed = TRUE), half$output)
 expect(grepl("backend kinds: not recorded", compared$output, fixed = TRUE),
   compared$output)
+
+# `run` executes the probes in worker processes when the worker count says so,
+# and a worker count changes nothing the result holds. Each run below takes a
+# library BUILD, so the cache cannot answer for one. The stand-in at `HEAD`
+# holds `grouping_backend()`, so the `backend_kinds` attribute is compared too.
+parallel_library <- path("lib-parallel")
+dir.create(parallel_library)
+r_cmd_install(parallel_library, repo)
+with_workers <- function(value, ...) {
+  if (is.na(value)) {
+    Sys.unsetenv("MARGINPLYR_SWEEP_WORKERS")
+  } else {
+    Sys.setenv(MARGINPLYR_SWEEP_WORKERS = value)
+  }
+  on.exit(Sys.unsetenv("MARGINPLYR_SWEEP_WORKERS"), add = TRUE)
+  in_repo(...)
+}
+ran_in_workers <- function(result) grepl("workers", result$output, fixed = TRUE)
+serial_kinds <- with_workers("1", "run", parallel_library, kind_probes,
+  path("serial-kinds.rds"))
+succeeds(serial_kinds)
+expect(!ran_in_workers(serial_kinds), serial_kinds$output)
+parallel_kinds <- with_workers("2", "run", parallel_library, kind_probes,
+  path("parallel-kinds.rds"))
+succeeds(parallel_kinds)
+expect(grepl("(2 workers)", parallel_kinds$output, fixed = TRUE),
+  parallel_kinds$output)
+serial_result <- readRDS(path("serial-kinds.rds"))
+expect(!is.null(attr(serial_result, "backend_kinds")) &&
+  inherits(serial_result$e, "sweep_error"),
+  "The serial run did not record kinds and errors")
+expect(identical(serial_result, readRDS(path("parallel-kinds.rds"))),
+  "The parallel run differs from the serial one")
+
+# More workers than probes are capped at the probe count, and a single probe
+# runs in the parent.
+many <- with_workers("64", "run", parallel_library, kind_probes,
+  path("many-kinds.rds"))
+expect(many$status == 0L && grepl("(5 workers)", many$output, fixed = TRUE),
+  many$output)
+expect(identical(serial_result, readRDS(path("many-kinds.rds"))),
+  "The capped parallel run differs from the serial one")
+one_probe <- path("one-probe.R")
+writeLines("probes <- list(a = function() twice(1))", one_probe)
+single <- with_workers("4", "run", parallel_library, one_probe,
+  path("single.rds"))
+expect(single$status == 0L && !ran_in_workers(single), single$output)
+
+# The setting is a positive integer, refused before anything runs.
+for (invalid in c("0", "-1", "two", "1.5", "")) {
+  refused(with_workers(invalid, "run", parallel_library, probes,
+    path("invalid-workers.rds")),
+    "`MARGINPLYR_SWEEP_WORKERS` must be a positive integer.")
+}
+
+# A probe file that leaves `parallel <- FALSE` runs in one process whatever the
+# setting says; any other `parallel` is refused.
+serial_only <- path("serial-only.R")
+writeLines(c("parallel <- FALSE", readLines(kind_probes)), serial_only)
+forced <- with_workers("2", "run", parallel_library, serial_only,
+  path("serial-only.rds"))
+expect(forced$status == 0L && !ran_in_workers(forced), forced$output)
+expect(identical(serial_result, readRDS(path("serial-only.rds"))),
+  "The serial-only run differs")
+bad_parallel <- path("bad-parallel.R")
+writeLines(c("parallel <- \"no\"", readLines(kind_probes)), bad_parallel)
+refused(with_workers("2", "run", parallel_library, bad_parallel,
+  path("bad-parallel.rds")), "`parallel` must be TRUE or FALSE.")
+
+# Without the setting, a probe file under 100 probes runs in the parent; from
+# 100, in as many workers as there are cores when that is more than one.
+sized <- function(n) {
+  file <- path(paste0("sized-", n, ".R"))
+  writeLines(c(sprintf("probes <- lapply(seq_len(%d), function(i) {", n),
+    "  force(i); function() twice(i)", "})",
+    "names(probes) <- paste0(\"p\", seq_along(probes))"), file)
+  file
+}
+small <- with_workers(NA_character_, "run", parallel_library, sized(99L),
+  path("sized-99.rds"))
+expect(small$status == 0L && !ran_in_workers(small), small$output)
+cores <- parallel::detectCores(logical = FALSE)
+if (is.na(cores)) cores <- parallel::detectCores()
+large <- with_workers(NA_character_, "run", parallel_library, sized(100L),
+  path("sized-100.rds"))
+expect(large$status == 0L &&
+  identical(ran_in_workers(large), isTRUE(cores >= 2L)), large$output)
+
+# A probe returning a lazy value is refused whichever way it ran, naming every
+# such probe in the probe file's order.
+lazy_probes <- path("lazy-probes.R")
+writeLines(c("probes <- list(",
+  "  a = function() 1,",
+  "  b = function() structure(list(), class = \"tbl_lazy\"),",
+  "  c = function() 3,",
+  "  d = function() structure(list(), class = \"dtplyr_step\"),",
+  "  e = function() 5", ")"), lazy_probes)
+for (workers in c("1", "2", "3")) {
+  refused(with_workers(workers, "run", parallel_library, lazy_probes,
+    path("lazy.rds")),
+    "These probes return a lazy value; collect it in the probe: b, d")
+}
+
+# Workers that read a different `context` from the parent are refused, since
+# the result would depend on something the key does not hold.
+diverging <- path("diverging-context.R")
+writeLines(c("context <- c(pid = Sys.getpid())",
+  "probes <- list(a = function() 1, b = function() 2)"), diverging)
+succeeds(with_workers("1", "run", parallel_library, diverging,
+  path("diverging-serial.rds")))
+refused(with_workers("2", "run", parallel_library, diverging,
+  path("diverging.rds")), "differs between worker processes")
+
+# The setting is not part of the cache key: a result kept under one value is
+# reused under any other, while another `MARGINPLYR_*` variable still
+# separates entries.
+cached(with_workers("1", "run", second, probes, path("workers-one.rds")))
+cached(with_workers("2", "run", second, probes, path("workers-two.rds")))
+cached(with_workers(NA_character_, "run", second, probes,
+  path("workers-unset.rds")))
+expect(identical(readRDS(path("workers-one.rds")),
+  readRDS(path("workers-two.rds"))), "A worker count changed the kept result")
+Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
+fresh(with_workers("2", "run", second, probes, path("workers-env.rds")))
+Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
+
+# `probe_groups` shares one `setup()` across its `outputs`, inherits the kinds
+# `setup()` reached (plus any an output reaches itself), isolates per-output
+# errors, propagates a `setup()` failure to every output in the group, frees
+# `state` once the group finishes, and shards each group as one unit under
+# parallel workers.
+group_probes <- path("group-probes.R")
+writeLines(c(
+  "probes <- list(",
+  "  standalone = function() twice(10)",
+  ")",
+  "setup_calls <- 0L",
+  "group_one_freed <- FALSE",
+  "probe_groups <- list(",
+  "  list(",
+  "    setup = function() {",
+  "      setup_calls <<- setup_calls + 1L",
+  "      kind <- marginplyr:::grouping_backend(data.frame())$kind",
+  "      token <- new.env(parent = emptyenv())",
+  "      reg.finalizer(token, function(e) group_one_freed <<- TRUE)",
+  "      list(base = twice(2), kind = kind, lazy = structure(list(),",
+  "           class = \"tbl_lazy\"), token = token)",
+  "    },",
+  "    outputs = list(",
+  "      g1_ok = function(state) state$base + 1L,",
+  "      g1_extra_kind = function(state) {",
+  "        c(state$kind, marginplyr:::grouping_backend(1)$kind)",
+  "      },",
+  "      g1_err = function(state) stop(\"output boom\"),",
+  "      g1_calls = function(state) setup_calls",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      gc()",
+  "      marginplyr:::grouping_backend(data.frame())",
+  "      stop(\"setup boom\")",
+  "    },",
+  "    outputs = list(",
+  "      g2_a = function(state) 1L,",
+  "      g2_b = function(state) 2L",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      gc()",
+  "      list(freed = group_one_freed)",
+  "    },",
+  "    outputs = list(",
+  "      g3_freed = function(state) state$freed,",
+  "      g3_null = function(state) NULL",
+  "    )",
+  "  )",
+  ")"
+), group_probes)
+group_serial <- with_workers("1", "run", parallel_library, group_probes,
+  path("group-serial.rds"))
+succeeds(group_serial)
+expect(!ran_in_workers(group_serial), group_serial$output)
+gs <- readRDS(path("group-serial.rds"))
+expected_group_names <- c("standalone", "g1_ok", "g1_extra_kind", "g1_err",
+  "g1_calls", "g2_a", "g2_b", "g3_freed", "g3_null")
+expect(identical(names(gs), expected_group_names),
+  "Group probe names or order differ")
+expect(identical(gs$standalone, 40), "Standalone probe value differs")
+expect(identical(gs$g1_ok, 9), "Group output did not see setup state")
+expect(identical(gs$g1_extra_kind, c("local", "duckdb")),
+  "Group output did not combine setup and output kinds")
+expect(inherits(gs$g1_err, "sweep_error") &&
+  identical(gs$g1_err$message, "output boom"),
+  "Group output error was not isolated")
+expect(identical(gs$g1_calls, 1L), "Group setup ran more than once")
+expect(inherits(gs$g2_a, "sweep_error") &&
+  identical(gs$g2_a$message, "setup boom") &&
+  identical(gs$g2_a, gs$g2_b),
+  "Setup failure did not propagate to all group outputs")
+expect(isTRUE(gs$g3_freed), "Group state was not freed after group finished")
+expect(is.null(gs$g3_null) && "g3_null" %in% names(gs),
+  "NULL group output was dropped")
+gs_reached <- attr(gs, "backend_kinds")$reached
+expect(identical(gs_reached$standalone, character()),
+  "Standalone reached kinds differ")
+expect(identical(gs_reached$g1_ok, "local"),
+  "Group output did not inherit setup kind")
+expect(identical(gs_reached$g1_extra_kind, c("duckdb", "local")),
+  "Group output did not merge setup and output kinds")
+expect(identical(gs_reached$g1_err, "local"),
+  "Failing group output did not inherit setup kind")
+expect(identical(gs_reached$g2_a, "local") &&
+  identical(gs_reached$g2_b, "local"),
+  "Setup failure did not record kinds reached before failure")
+expect(identical(gs_reached$g3_freed, character()),
+  "Group without backend call recorded unexpected kinds")
+
+# Parallel sharding of `probe_groups`: each group is an indivisible unit,
+# outcomes and `backend_kinds` match serial (when setup does not depend on
+# cross-group state), and worker count caps at the number of units.
+group_parallel_probes <- path("group-parallel-probes.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(",
+  "    setup = function() {",
+  "      marginplyr:::grouping_backend(data.frame())",
+  "      list(v = twice(2))",
+  "    },",
+  "    outputs = list(",
+  "      a1 = function(s) s$v + 1L,",
+  "      a2 = function(s) stop(\"a2 boom\"),",
+  "      a3 = function(s) marginplyr:::grouping_backend(1)$kind",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      marginplyr:::grouping_backend(1)",
+  "      stop(\"b setup boom\")",
+  "    },",
+  "    outputs = list(",
+  "      b1 = function(s) 1L,",
+  "      b2 = function(s) 2L",
+  "    )",
+  "  )",
+  ")"
+), group_parallel_probes)
+gp1 <- with_workers("1", "run", parallel_library, group_parallel_probes,
+  path("gp-1.rds"))
+succeeds(gp1)
+gp2 <- with_workers("2", "run", parallel_library, group_parallel_probes,
+  path("gp-2.rds"))
+expect(gp2$status == 0L && grepl("(2 workers)", gp2$output, fixed = TRUE),
+  gp2$output)
+expect(identical(readRDS(path("gp-1.rds")), readRDS(path("gp-2.rds"))),
+  "Parallel probe_groups result differs from serial")
+gp_cap <- with_workers("64", "run", parallel_library, group_parallel_probes,
+  path("gp-cap.rds"))
+expect(gp_cap$status == 0L &&
+  grepl("(2 workers)", gp_cap$output, fixed = TRUE), gp_cap$output)
+one_group <- path("one-group.R")
+writeLines(c(
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(x = function(s) s, y = function(s) s + 1L)",
+  "))"
+), one_group)
+og <- with_workers("4", "run", parallel_library, one_group,
+  path("one-group.rds"))
+expect(og$status == 0L && !ran_in_workers(og), og$output)
+
+# Duplicate or empty names across `probes` and `probe_groups` are refused, and
+# a group output returning a lazy value is refused in serial and parallel runs.
+dup_cross <- path("dup-cross.R")
+writeLines(c(
+  "probes <- list(a = function() 1L)",
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(a = function(s) s)",
+  "))"
+), dup_cross)
+refused(in_repo("run", parallel_library, dup_cross, path("bad.rds")),
+  "Every probe needs a name of its own.")
+dup_groups <- path("dup-groups.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(setup = function() 1L, outputs = list(a = function(s) s)),",
+  "  list(setup = function() 2L, outputs = list(a = function(s) s))",
+  ")"
+), dup_groups)
+refused(in_repo("run", parallel_library, dup_groups, path("bad.rds")),
+  "Every probe needs a name of its own.")
+empty_group_name <- path("empty-group-name.R")
+writeLines(c(
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(function(s) s)",
+  "))"
+), empty_group_name)
+refused(in_repo("run", parallel_library, empty_group_name, path("bad.rds")),
+  "Every probe needs a name of its own.")
+lazy_group <- path("lazy-group.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(setup = function() structure(list(), class = \"tbl_lazy\"),",
+  "       outputs = list(ok = function(s) 1L, bad = function(s) s)),",
+  "  list(setup = function() structure(list(), class = \"dtplyr_step\"),",
+  "       outputs = list(bad2 = function(s) s))",
+  ")"
+), lazy_group)
+for (workers in c("1", "2")) {
+  refused(with_workers(workers, "run", parallel_library, lazy_group,
+    path("lazy-group.rds")),
+    "These probes return a lazy value; collect it in the probe: bad, bad2")
+}
 cat("Regression sweep command fixtures passed.\n")

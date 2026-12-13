@@ -4,6 +4,22 @@ This file holds the brief each of that skill's implementers is pointed at, and
 what the coordinator does around it. A brief written afresh for each run is
 where #1799's lanes lost both.
 
+## Open pull requests
+
+Before sorting the tickets or dispatching a lane, list the open pull requests
+with `gh pr list --state open --json number,title,body,headRefName` and match
+each ticket number of the run against every pull request's title, body and head
+branch name, as a whole number and not a prefix of a longer one. The run's own
+pull requests are not matches. A pull request opened after triage reaches no
+triage brief: on #2045, an external pull request for #2040 opened after
+triage.
+
+When a pull request matches, surface it and its ticket to the maintainer
+and leave that ticket's lane undispatched until the maintainer decides how to
+proceed. The ticket is still sorted with the rest, and the other tickets'
+lanes are dispatched, except that a lane following the held ticket is left
+undispatched as *Waves* leaves a lane that follows anything not yet on `main`.
+
 ## Reference tickets
 
 Before the first dispatch, sort the tickets, and record the sort in each pull
@@ -154,6 +170,12 @@ Briefs: each reviewer of a round starts from
 [`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
 [`fixer-brief.md`](fixer-brief.md). The coordinator fills each from the round's
 record and the dispositioned findings, so no earlier round's transcript is read.
+It writes each filled brief to a file under a directory from
+`mktemp -d "${TMPDIR:-/tmp}/<name>.XXXXXX"`, outside every worktree and so
+readable from an `isolation: "worktree"` child's sandbox, which a
+coordinator-private scratchpad is not guaranteed to be. `delegate_task`'s `task`
+carries the file's absolute path and one line telling the child to read and
+follow it, not the brief's text.
 
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
