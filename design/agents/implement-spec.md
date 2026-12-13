@@ -154,6 +154,12 @@ Briefs: each reviewer of a round starts from
 [`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
 [`fixer-brief.md`](fixer-brief.md). The coordinator fills each from the round's
 record and the dispositioned findings, so no earlier round's transcript is read.
+It writes each filled brief to a file under a directory from
+`mktemp -d "${TMPDIR:-/tmp}/<name>.XXXXXX"`, outside every worktree and so
+readable from an `isolation: "worktree"` child's sandbox, which a
+coordinator-private scratchpad is not guaranteed to be. `delegate_task`'s `task`
+carries the file's absolute path and one line telling the child to read and
+follow it, not the brief's text.
 
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
