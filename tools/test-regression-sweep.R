@@ -3,7 +3,9 @@
 # changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
 # script, the `MARGINPLYR_*` environment, the probe file's `context` or an
-# installed package changes, or the entry cannot be read.
+# installed package changes, or the entry cannot be read; a probe file edit
+# that leaves its parsed code as it was, a comment or its layout, does not
+# count as a change.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -62,6 +64,10 @@ in_repo <- function(...) {
 fresh <- function(result) {
   expect(result$status == 0L && !grepl("(cached)", result$output,
     fixed = TRUE), result$output)
+}
+cached <- function(result) {
+  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
+    result$output)
 }
 installing <- "* installing *source* package"
 r_cmd_install <- function(library, source) {
@@ -137,11 +143,39 @@ expect(!any(file.exists(file.path(list.files(installed, full.names = TRUE),
   "marginplyr", "NEWS.md"))),
   "An install read an entry outside `package_paths`")
 
-# A changed probe file or script, a package installed or reinstalled since,
-# a `MARGINPLYR_*` variable, or an unreadable entry runs again.
-edited <- path("edited.R")
-writeLines(c(readLines(probes), "# edited"), edited)
-fresh(in_repo("run", first, edited, path("edited.rds")))
+# A probe file edit that leaves its parsed code as it was, a comment or its
+# layout, reuses the result.
+commented <- path("commented.R")
+writeLines(c("# A header comment", readLines(probes), "# edited"), commented)
+cached(in_repo("run", first, commented, path("commented.rds")))
+reformatted <- path("reformatted.R")
+writeLines(c("probes   <-   list(", "",
+  "      a = function() twice(1),   # trailing comment",
+  "  b = function() stop(\"boom\"),", "  c = function() twice(3),",
+  "      d = function() twice(4),", "  e = function() twice(5)", "",
+  ")  "), reformatted)
+cached(in_repo("run", first, reformatted, path("reformatted.rds")))
+expect(identical(readRDS(path("reformatted.rds")), whole),
+  "The reused result differs")
+
+# A changed expression, literal, name or string does not: `1` and `1L` differ,
+# and so do two strings whose only difference follows a `#`.
+semantic <- function(name, old, new) {
+  changed <- path(paste0(name, ".R"))
+  lines <- readLines(probes)
+  expect(any(grepl(old, lines, fixed = TRUE)), "The probe edit found no match")
+  writeLines(sub(old, new, lines, fixed = TRUE), changed)
+  fresh(in_repo("run", first, changed, path(paste0(name, ".rds"))))
+}
+semantic("changed-expression", "twice(3)", "twice(3) + 0")
+semantic("changed-literal", "twice(5)", "twice(6)")
+semantic("changed-integer", "twice(4)", "twice(4L)")
+semantic("renamed", "a = function", "z = function")
+semantic("string-one", "\"boom\"", "\"boom # one\"")
+semantic("string-two", "\"boom\"", "\"boom # two\"")
+
+# A changed script, a package installed or reinstalled since, a
+# `MARGINPLYR_*` variable, or an unreadable entry runs again.
 spaced <- path("with space/regression-sweep.R")
 dir.create(dirname(spaced))
 expect(file.copy(sweep, spaced), "Copying the script failed")
@@ -179,10 +213,6 @@ with_context <- function(value) {
   Sys.setenv(SWEEP_FIXTURE_CONTEXT = value)
   on.exit(Sys.unsetenv("SWEEP_FIXTURE_CONTEXT"), add = TRUE)
   in_repo("run", first, context_probes, path("context.rds"))
-}
-cached <- function(result) {
-  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
-    result$output)
 }
 fresh(with_context("up"))
 fresh(with_context("down"))

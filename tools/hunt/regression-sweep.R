@@ -117,6 +117,17 @@ resolve_build <- function(build) {
   list(library = library, key = key)
 }
 
+# The digest of the probe file's parsed code. Comments and layout are not in
+# the parse with `keep.source = FALSE`, so editing only those leaves it as it
+# was, and a changed expression, literal, name or string changes it.
+probes_digest <- function(probes) {
+  serialized <- tempfile()
+  on.exit(unlink(serialized), add = TRUE)
+  writeBin(serialize(parse(file = probes, keep.source = FALSE),
+                     connection = NULL), serialized)
+  unname(tools::md5sum(serialized))
+}
+
 # `context` is the probe file's `context`, NULL when it leaves none.
 result_path <- function(key, probes, context) {
   env <- Sys.getenv()
@@ -125,7 +136,7 @@ result_path <- function(key, probes, context) {
   script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
   # Rscript writes each space in the path as `~+~`.
   script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
-  writeLines(c(key, unname(tools::md5sum(c(probes, script))),
+  writeLines(c(key, probes_digest(probes), unname(tools::md5sum(script)),
                R.version.string, paste0(names(env), "=", env), "context:",
                as.character(context)),
              key_file)
