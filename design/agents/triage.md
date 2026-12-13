@@ -31,6 +31,14 @@ git archive "$sha" | tar -x -C "$dir"
 The tree loads with `pkgload::load_all("$dir")`, and installs into a private
 library for `tools/hunt/regression-sweep.R`.
 
+A count or an absence claim written into a brief's Acceptance comes from
+measuring the whole set it names. A measurement over part of a set, such as
+every eighth probe, records its sampling rule beside the result, and is never
+stated as a property of the whole set: either measure the rest, or write the
+Acceptance item about the sample the rule names. On #2038, an item saying no
+probe in `tools/hunt/dot-pipe-probes.R` reached `arrow` came from one probe in
+eight; the full set had one that did, and review had to re-measure it.
+
 ## Replaying a decision
 
 A decision that changes behaviour is replayed as a mutant: the adopted change,
