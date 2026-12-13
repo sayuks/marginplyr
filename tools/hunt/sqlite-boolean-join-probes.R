@@ -41,7 +41,6 @@ sources <- list(
 )
 o <- function() tbl(con, "o")
 o2 <- function() tbl(con, "o2")
-# Each takes the source and returns the input the verb receives.
 joins <- list(
   none = function(x) x,
   left = function(x) left_join(x, o(), by = "g"),
@@ -58,7 +57,6 @@ joins <- list(
   mutate_above = function(x) mutate(left_join(x, o(), by = "g"), u = v * 2L),
   select_above = function(x) select(left_join(x, o(), by = "g"), g, h, v),
   mutate_below = function(x) left_join(mutate(x, u = v * 2L), o(), by = "g"),
-  # Out of scope: native fails on each of these too.
   right_side = function(x) left_join(o(), x, by = "g"),
   right = function(x) right_join(x, o(), by = "g"),
   full = function(x) full_join(x, o(), by = "g")
@@ -215,9 +213,6 @@ extras <- list(
   rename_word_above_join = function() {
     rename(left_join(union_of("facts_word"), o(), by = "g"), `TRUE` = word)
   },
-  # A layer dbplyr cannot fold into the join creates the word over a
-  # Boolean-free source; one it folds (`rename()`, a bare `mutate()`) lands in
-  # the join's own select list instead.
   mutate_word_below_join = function() {
     left_join(mutate(union_of("facts_word"), `TRUE` = word * 2L), o(),
               by = "g")
@@ -376,11 +371,6 @@ for (input in names(nested)) {
   }
 }
 
-# A `rename()` or bare `mutate()` that dbplyr folds into a join's own select
-# list makes the word from a left column of a Boolean-free source. The word
-# stays in that select list at the top level (`above_none`); every other shape
-# puts a layer or a join above it, or, for `semi_below_join2`, a join above
-# the semi join the word is folded into.
 folded_sources <- list(
   union_all = function() union_of("facts_word"),
   collapse = function() collapse(tbl(con, "facts_word")),
@@ -456,12 +446,6 @@ for (source in names(folded_sources)) {
   }
 }
 
-# A `rename()` or bare `mutate()` folded into a join's select list makes the
-# word from a right column whose own name is not a Boolean word: `w` of `o`,
-# or, in `chain_above_mutate`, `z` of `o2`, the third table of a folded chain.
-# That table joins as itself, as a union of itself or as its collapse.
-# `above_none` keeps the word in the select list at the top level; every other
-# shape puts a layer or a join above it.
 right_folded_lefts <- list(
   union_all = function() union_of("facts_word"),
   table = function() tbl(con, "facts_word")
@@ -694,7 +678,6 @@ plain_sources <- list(
   left = function(t) left_join(t, o(), by = "g")
 )
 plain_shapes <- list(
-  # A plain table on a join's left, with a layer or join above (#1948).
   filter_left = function(t) left_join(filter(t, v > 0L), o(), by = "g"),
   filter_inner = function(t) inner_join(filter(t, v > 0L), o(), by = "g"),
   filter_semi = function(t) semi_join(filter(t, v > 0L), o(), by = "g"),
@@ -711,8 +694,6 @@ plain_shapes <- list(
   },
   table_cross = function(t) cross_join(t, select(o(), w))
 )
-# Select layers dbplyr writes with a star, which keep their SQL (#1948,
-# #1958), over the table, a union of it or its collapse.
 stacked <- list(
   bare = function(x) x,
   filter = function(x) filter(x, v > 0L),
@@ -739,8 +720,6 @@ for (source in c("table", "union_all", "collapse")) {
     })
   }
 }
-# A starred right input of a cross join (#1951), with nothing, a layer or a
-# join above.
 cross_rights <- plain_sources[c("table", "union_all", "union", "collapse",
                                 "filter")]
 cross_above <- list(
@@ -760,8 +739,6 @@ for (right in names(cross_rights)) {
     })
   }
 }
-# A select layer dbplyr writes by name over another subquery (#1958), alone or
-# on a join's left, where native fails.
 windowed <- list(
   distinct = function(x) distinct(x, g, .keep_all = TRUE),
   slice_max = function(x) slice_max(x, v, n = 2),

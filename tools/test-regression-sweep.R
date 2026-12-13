@@ -2,8 +2,8 @@
 # scratch git repository: a revision installs once per content, so one that
 # changes only entries outside `package_paths` shares the install and the
 # result of the one before it; a result is reused until the probe file, the
-# script, the `MARGINPLYR_*` environment or an installed package changes, or
-# the entry cannot be read.
+# script, the `MARGINPLYR_*` environment, the probe file's `context` or an
+# installed package changes, or the entry cannot be read.
 sweep <- normalizePath("tools/hunt/regression-sweep.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -162,6 +162,36 @@ Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
 for (entry in list.files(results, full.names = TRUE)) writeLines("not rds", entry)
 fresh(in_repo("run", first, probes, path("unreadable.rds")))
 
+# A probe file's `context` is part of the key: a result kept under one value is
+# not reused under another and is reused when the value returns, whether or not
+# any server answers. The stand-in's `context` reads a variable the fixture sets,
+# which is not a `MARGINPLYR_*` one, so only `context` can separate the runs.
+context_probes <- path("context-probes.R")
+writeLines(c("context <- c(server = Sys.getenv(\"SWEEP_FIXTURE_CONTEXT\"))",
+  "probes <- list(a = function() twice(1), b = function() stop(\"boom\"))"),
+  context_probes)
+with_context <- function(value) {
+  Sys.setenv(SWEEP_FIXTURE_CONTEXT = value)
+  on.exit(Sys.unsetenv("SWEEP_FIXTURE_CONTEXT"), add = TRUE)
+  in_repo("run", first, context_probes, path("context.rds"))
+}
+cached <- function(result) {
+  expect(result$status == 0L && grepl("(cached)", result$output, fixed = TRUE),
+    result$output)
+}
+fresh(with_context("up"))
+fresh(with_context("down"))
+cached(with_context("up"))
+cached(with_context("down"))
+cached(in_repo("run", first, probes, path("no-context.rds")))
+# A file that gives something other than an atomic vector as `context` is
+# refused.
+bad_context <- path("bad-context.R")
+writeLines(c("context <- list(1)", "probes <- list(a = function() 1)"),
+  bad_context)
+refused(in_repo("run", first, bad_context, path("bad.rds")),
+  "`context` must be an atomic vector.")
+
 # A library BUILD gives the revision's values.
 library <- path("lib")
 dir.create(library)
@@ -190,4 +220,54 @@ installs <- cache_counts()[["lib"]]
 refused(in_repo("run", third, probes, path("bad.rds"), "extra"),
   "`run` takes BUILD, PROBES and OUT, and nothing else.")
 expect(cache_counts()[["lib"]] == installs, "A refused run installed its revision")
+
+# A build that reaches `grouping_backend()` has each probe's kinds recorded, and
+# `compare` counts the probes per kind, names the kinds none reached, and counts
+# the probes that reached no kind. The stand-in holds only the two functions the
+# sweep reads: `grouping_backend()`, and the `enabled` table in
+# `backend_capabilities()` that names the kinds it can return.
+backend_source <- c(
+  "grouping_backend <- function(.data) {",
+  "  list(kind = if (is.data.frame(.data)) \"local\" else \"duckdb\")",
+  "}",
+  "backend_capabilities <- function(kind) {",
+  "  enabled <- list(local = \"a\", dtplyr = \"b\", duckdb = \"c\",",
+  "                  sql = character())",
+  "  enabled[[kind]]",
+  "}"
+)
+with_backend <- commit_file("R/backend.R", backend_source)
+kind_probes <- path("kind-probes.R")
+writeLines(c("probes <- list(",
+  "  a = function() marginplyr:::grouping_backend(data.frame())$kind,",
+  "  b = function() marginplyr:::grouping_backend(data.frame())$kind,",
+  "  c = function() marginplyr:::grouping_backend(1)$kind,",
+  "  d = function() twice(1),",
+  "  e = function() stop(\"boom\")", ")"), kind_probes)
+succeeds(in_repo("run", with_backend, kind_probes, path("kinds-a.rds")))
+succeeds(in_repo("run", with_backend, kind_probes, path("kinds-b.rds")))
+recorded <- in_repo("compare", path("kinds-a.rds"), path("kinds-b.rds"))
+expect(recorded$status == 0L &&
+  grepl("local: 2 probes", recorded$output, fixed = TRUE) &&
+  grepl("duckdb: 1 probe", recorded$output, fixed = TRUE) &&
+  grepl("reached by none: dtplyr, sql", recorded$output, fixed = TRUE) &&
+  grepl("reached no kind: 2 probes", recorded$output, fixed = TRUE) &&
+  grepl("5 probes, 0 misses, 0 repairs", recorded$output, fixed = TRUE),
+  recorded$output)
+
+# An output from a build without `grouping_backend()` says the kinds were not
+# recorded; so does one side of a pair.
+succeeds(in_repo("run", first, kind_probes, path("kinds-none.rds")))
+unrecorded <- in_repo("compare", path("kinds-none.rds"),
+  path("kinds-none.rds"))
+expect(unrecorded$status == 0L &&
+  grepl("backend kinds: not recorded", unrecorded$output, fixed = TRUE) &&
+  grepl("5 probes, 0 misses, 0 repairs", unrecorded$output, fixed = TRUE),
+  unrecorded$output)
+half <- in_repo("compare", path("kinds-none.rds"), path("kinds-a.rds"))
+expect(half$status == 0L &&
+  grepl("backend kinds: not recorded", half$output, fixed = TRUE) &&
+  grepl("repair", half$output, fixed = TRUE), half$output)
+expect(grepl("backend kinds: not recorded", compared$output, fixed = TRUE),
+  compared$output)
 cat("Regression sweep command fixtures passed.\n")

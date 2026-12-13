@@ -107,9 +107,54 @@ resolution in follow-up commits, and review the resulting SHA under
 the findings already settled handed over. While the review is running this
 is its next round; once it has converged, a new review starts at round 1, and
 one that did not converge waits for the maintainer, as *Rounds* says. Keep
-the earlier record's revision explicit.
+the earlier record's revision explicit. Neither review is owed when
+[a `start-first` append conflict](#a-start-first-append-conflict) is the whole
+of the resolution.
 
 Before merging, repeat the current-base assessment above and ensure the
-resulting revision has the applicable verification and review evidence.
+resulting revision has the applicable verification and review evidence. Under
+the exemption below, the applicable review evidence is the earlier converged
+record, which stays tied to its own SHA, together with the exemption record.
 Merging into `main` still requires normal maintainer approval and required CI;
 authorization to resolve a conflict does not bypass either gate.
+
+### A `start-first` append conflict
+
+Two branches that each add a test file both append to the last line of
+`DESCRIPTION`'s `Config/testthat/start-first`, as
+[the preregistration specification](../specs/review-ready-preregistration.md)
+requires, so the second to merge conflicts. The review of that resolution is
+not owed when all of these hold:
+
+1. Every conflicted path is `DESCRIPTION`, and every conflict hunk lies within
+   `Config/testthat/start-first`.
+2. The resolved list equals main's list at `base_sha`, unchanged, followed by
+   the branch's entries absent from main's list, in native discovery order.
+   This equality is what establishes that main's order is kept. A branch that
+   deletes or renames a test file does not keep main's list unchanged, so it
+   falls outside.
+3. `tools/verify-test-priority.R` passes on the resolved revision. It checks
+   membership and that native dispatch follows the list, not that main's order
+   survived the resolution, so its pass does not establish condition 2.
+4. The current-base assessment's semantic judgment of main's changes against
+   the branch's, which [*Check the current base*](#check-the-current-base)
+   already requires, is recorded. It found no interaction needing adaptation or
+   focused verification, or it found one and the focused verification was run
+   and recorded in the assessment, not left to a review round. An interaction
+   that needs the branch's code adapted puts the integration outside the
+   exemption.
+
+A conflict on any other path or any other `DESCRIPTION` field, or a resolution
+that reorders main's entries, is outside the exemption.
+
+The exemption leaves the committed result's full Review-ready in force, because
+it is owed to main's code entering the branch and not to the resolution. It
+also leaves the pre-merge reassessment, maintainer approval and required CI
+unchanged.
+
+The record states that the exemption was taken, which is the sentence
+[*What is reviewed, and where the record goes*](code-review.md#what-is-reviewed-and-where-the-record-goes)
+asks of a branch that ran no review. It carries the base SHA, the branch SHA
+before integration, the resolved revision's SHA, the expected and the resolved
+list or a statement that they compare equal, the verifier's output, and a
+pointer to the semantic assessment.

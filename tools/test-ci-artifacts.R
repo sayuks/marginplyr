@@ -63,6 +63,17 @@ main <- function() {
     cat("Preflight dependency public-command fixtures passed.\n")
     return(invisible(NULL))
   }
+  source("tools/fixtures/patch-leftover-cases.R", local = TRUE)
+  for (name in names(patch_leftover_cases())) {
+    case <- patch_leftover_cases()[[name]]
+    case$edit(repo)
+    check(if (is.null(case$diagnostic)) 0L else 1L,
+      if (is.null(case$diagnostic)) "no patch leftovers" else case$diagnostic)
+    for (leftover in case$names) check(1L, leftover)
+    git(c("reset", "--hard", initial))
+    # -x: an ignored leftover is untracked, and the no-.git case below lists files.
+    git(c("clean", "-fdx"))
+  }
   for (name in names(workflow_contract_cases())) {
     case <- workflow_contract_cases()[[name]]
     case$edit(repo)

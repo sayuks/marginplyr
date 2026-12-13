@@ -5,6 +5,8 @@
 # PostgreSQL is reached through the libpq environment variables (`PGHOST`,
 # `PGPORT`, `PGUSER`, `PGDATABASE`); without a server its probes fail alike
 # in both builds.
+# `context` reports whether that connection succeeded, so a kept result is
+# reused only for a run that did the same.
 #
 # `rows` is the collected Margin rows of one adapter over `rollup(a, b)`:
 # `native` is the default adapter, `portable` the same call with `.id` and
@@ -25,6 +27,7 @@ pg <- tryCatch({
   DBI::dbWriteTable(con, "case_match_helper_d", data, temporary = TRUE)
   con
 }, error = function(cnd) cnd)
+context <- c(postgres = !inherits(pg, "error"))
 
 inputs <- list(
   duckdb = function() tbl(duck, "d"),
@@ -40,8 +43,6 @@ inputs <- list(
 sql_inputs <- c("duckdb", "postgres", "sqlite")
 
 cases <- rlang::exprs(
-  # The subject: positional, named, parenthesized by the caller, qualified,
-  # and in an `across()` lambda, under a scalar and under an aggregate.
   bit = case_match(grouping_bit(a), 0L ~ "kept", 1L ~ "omitted"),
   bit_named = case_match(.x = grouping_bit(a), 0L ~ "kept", 1L ~ "omitted"),
   bit_named_last = case_match(0L ~ "kept", 1L ~ "omitted",
@@ -56,8 +57,6 @@ cases <- rlang::exprs(
   ),
   named_parenthesized = case_match(.x = (grouping_bit(b)), 0L ~ "kept",
                                    1L ~ "omitted"),
-  # A pair around the whole `case_match()`: the subject first, named after
-  # the arms, doubled, qualified, and the call as an operand.
   outer_positional = (case_match(grouping_bit(a), 0L ~ "kept",
                                  1L ~ "omitted")),
   outer_named_last = (case_match(0L ~ "kept", 1L ~ "omitted",
@@ -77,8 +76,6 @@ cases <- rlang::exprs(
   under_aggregate = max(v * case_match(grouping_bit(b), 0L ~ 1, 1L ~ -1)),
   across_lambda = across(v, ~ case_match(grouping_bit(b), 0L ~ "kept",
                                          1L ~ "omitted")),
-  # Controls: the helper in every other position, and the subjects whose
-  # refusal or acceptance does not involve a helper.
   bare = grouping_bit(a),
   bare_id = grouping_id(a, b),
   arithmetic = grouping_bit(a) * 2L + grouping_bit(b),
@@ -93,8 +90,6 @@ cases <- rlang::exprs(
                                       1L ~ "omitted"),
   case_when = case_when(grouping_bit(a) == 1L ~ "omitted", .default = "kept"),
   key_subject = case_match(a, "x" ~ "ex", "y" ~ "why", .default = "total"),
-  # A subject named after the arms with no helper, with and without a pair
-  # around the whole call.
   named_last_no_helper = case_match(4 ~ "four", .default = "other",
                                     .x = max(v)),
   outer_named_last_no_helper = (case_match(4 ~ "four", .default = "other",
@@ -104,10 +99,6 @@ cases <- rlang::exprs(
   literal_subject = case_match(1L, 1L ~ "one", .default = "other"),
   literal_subject_beside = case_match(1L, 1L ~ "one", .default = "other") ==
     as.character(grouping_bit(a)),
-  # The subject injected as a quosure: positional, named first and after the
-  # arms, and inside an outer pair; the controls
-  # inject a helper under another call, a call that holds no helper, and a
-  # literal.
   injected = case_match(!!rlang::quo(grouping_bit(a)), 0L ~ "kept",
                         1L ~ "omitted"),
   injected_named = case_match(.x = !!rlang::quo(grouping_bit(b)), 0L ~ "kept",

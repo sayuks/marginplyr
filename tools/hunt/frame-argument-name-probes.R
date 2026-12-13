@@ -242,11 +242,6 @@ for (input in names(inputs)) {
   }
 }
 
-# What a `data.frame()` call does besides naming, read against native the same
-# way: the order the first group evaluates its arguments and
-# `fix.empty.names` in, and the message of an error or warning one of them
-# raises, the warning's from its `Caused by` line, since dplyr's first line
-# names the verb.
 events <- new.env()
 note <- function(label, value) {
   events$seen <- c(events$seen, label)
@@ -300,9 +295,6 @@ for (input in names(inputs)) {
   }
 }
 
-# Arguments reading, at evaluation or as a symbol, a name a rewritten
-# argument's spelling gives: an input column of that name, and an earlier
-# summary's output.
 label <- "sum(dplyr::c_across(v))"
 label_df <- df
 label_df[[label]] <- -df$v * 10

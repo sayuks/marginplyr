@@ -39,7 +39,6 @@ summaries <- list(
   one_a_n = rlang::exprs(a = !!union, n = sum(v)),
   dot_dot = rlang::exprs(a = !!union, c = !!centroid, `..1` = sum(v))
 )
-# Each grouping and the grouping sets it expands to, in plan order.
 groupings <- list(
   single = list(quote(grouping_sets(g)), list("g")),
   total = list(quote(grouping_sets(g, c())), list("g", character())),
@@ -49,9 +48,12 @@ groupings <- list(
 )
 bys <- list(none = character(), h = "h", pt = "pt")
 ids <- list(none = list(), id = list(.sort = "first", .id = "sid"))
-# An expansion keeps every input column; `one` drops `pt` so one geometry is
-# left.
-payloads <- list(two = character(), one = "pt")
+payloads <- list(
+  two = character(),
+  # An expansion keeps every input column; this drops `pt` so one geometry is
+  # left.
+  one = "pt"
+)
 
 cases <- list()
 for (input in names(inputs)) {

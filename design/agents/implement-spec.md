@@ -36,11 +36,32 @@ mechanism several backends share. Every other ticket is local.
   the fix commit holds them, not that path. On #2022, rounds 9, 10 and 12
   each raised a probe an earlier round had measured with and its fix had left
   out of the file.
+- A probe list in a `tools/hunt/*-probes.R` file is named by its variable and
+  carries no header describing its shapes: nothing requires one, and a header
+  is a claim about every shape in the list, which the next shape added can
+  make false (#2032, rounds 6 to 9). A probe file may carry the file's own
+  header at its top, saying what it probes, the issue it was written for and
+  any mechanism the whole file relies on, such as a substitution or which list
+  another is read against; a header above a helper function, as *Code
+  comments* in `AGENTS.md` has it for `R/`; and a comment beside one entry
+  stating what only that entry needs, such as why it creates a binding.
 - Where an Acceptance item lets a change to inputs that return on `main` stand
   once the shapes it reaches are named, name them by the rule that decides
   them: the predicate or function whose answer differs from `main`'s, with the
   sweep's measured families as examples. On #1947 a list of families measured
   short in two rounds, and the review converged once the rule replaced it.
+- When two consecutive rounds on a reference pull request each raise an
+  Important behaviour finding confined to one value of one axis (one input
+  kind, one pipe, one reader position), and the earlier round's matrix, as
+  *Around the implementers* defines it, did not hold the later finding's cells,
+  the coordinator returns the scope to the maintainer before starting another
+  fixer. This holds whatever the request chose in advance under *Rounds*,
+  another round until one raises no Important finding included. It puts the
+  options *Rounds* puts and recommends one, and they include keeping that axis
+  value on the merge-base's path, with the repairs and misses the sweep
+  measures it gives up. On #2032, rounds 4 and 5 each raised a new dtplyr
+  behaviour family, and the narrowing that converged the review came after
+  round 9.
 - A reference lane runs on the strongest implementer model the run has.
 - When the local pull request's third round raises an Important finding,
   revisiting the approach, among the options *Rounds* in
@@ -129,6 +150,11 @@ round hands its findings to the fixer, disposition each as *Answering a
 review* in `design/architecture.md` requires, and hand on the dispositioned
 findings.
 
+Briefs: each reviewer of a round starts from
+[`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
+[`fixer-brief.md`](fixer-brief.md). The coordinator fills each from the round's
+record and the dispositioned findings, so no earlier round's transcript is read.
+
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
 `t3_thread_read` reports for its child thread, one
@@ -140,4 +166,22 @@ behind #2004 to #2012 left 80 worktrees for its end.
 A behaviour finding on a reference ticket reaches its fixer with a remedy the
 reviewer has run against the ticket's sweeps and with its probes as
 *Reference tickets* gives them, and the fixer's report carries
-the sweeps rerun at its own head, the same gate as the lane's report.
+the sweeps rerun at its own head, the same gate as the lane's report. On a
+reference pull request the fixer is also gated on a crossed matrix, which the
+reviewer's probes join and do not replace:
+
+- It crosses every axis the changed rule branches on, plus an input axis
+  holding every `grouping_backend()` kind a probe can construct in the fixer's
+  environment. The report names each kind it could not construct, PostgreSQL
+  without a reachable server for one, as unmeasured.
+- Each cell runs at the merge-base, at the fixer's head, and against the oracle
+  the Acceptance names. A violation is a merge-base value that becomes an
+  error, one that becomes a value other than the oracle's, or a refusal that
+  becomes a value other than the oracle's; the report lists each accepted
+  exception with its reason.
+- The matrix is kept under `tools/hunt/` in the fix commit, so the next round
+  and its fixer rerun and extend the same cells. The report gives the cell
+  count and the violations at the merge-base to head range.
+- `tools/hunt/regression-sweep.R compare` prints the `grouping_backend()` kinds
+  a probe file's probes reached, so a probe file that reaches none of a kind
+  shows before review.

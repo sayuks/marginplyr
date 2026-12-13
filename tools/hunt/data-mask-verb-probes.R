@@ -107,8 +107,6 @@ probes <- lapply(shapes, function(shape) {
   function() margins(n = !!shape)
 })
 
-# A share source after an earlier alias: the nested frame's own column, and a
-# real read of the alias.
 sources <- list(
   share_own_column = quote(nrow(tidyr::unnest(nt, cols = total))),
   share_alias_unnest_legacy = quote(sum(tidyr::unnest_legacy(

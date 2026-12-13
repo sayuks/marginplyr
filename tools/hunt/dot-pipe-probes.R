@@ -121,7 +121,6 @@ for (pipe in c(pipes, "unpiped")) {
   })
 }
 
-# The assignment pipe, which needs a binding to assign back to.
 assigned <- list(
   input_first = quote({
     x <- nested_g
@@ -151,7 +150,6 @@ for (name in names(assigned)) {
   })
 }
 
-# A dot-pipe verb inside a longer chain, alone and after another verb.
 chains <- list(
   chain = quote(nested_g %>% dplyr::filter(IN, .preserve = .) %>% nrow()),
   chain_after_verb = quote(
@@ -218,9 +216,6 @@ probes$dtplyr_whole_input <- function() {
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
 
-# The assignment pipe at the head of a chain, which magrittr assigns the whole
-# chain's value to: a later verb that writes `.`, after one or more steps, and
-# an inserted chain.
 assigned_chains <- list(
   dot_after_verb = quote({
     x <- nested_g
@@ -271,14 +266,6 @@ probes$dtplyr_assigned_chain <- function() {
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
 
-# A dot-pipe verb first, in the middle, or last in a chain beside a recognized
-# verb, a plain function, or a plain function reading the summary's `pick()`,
-# under each lead pipe and each of the four pipes into the dot-pipe verb, or
-# out of it where it is first, on a data frame and on dtplyr. Each returns the
-# whole value or the whole assigned `x`. In the dot-pipe verb's place, a
-# `written` probe writes `.` but reads no Grouping helper, and a `twin` probe
-# does neither. `chain_cells` keeps each probe's shape before `IN` is replaced,
-# for a reader comparing the probe with magrittr's own value.
 neighbours <- list(
   mutate = quote(dplyr::mutate(z = 1L)),
   filter = quote(dplyr::filter(g == "y")),
@@ -369,9 +356,6 @@ probes$dtplyr_pick_chain <- function() {
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
 }
 
-# A later plain step reading the summary's `pick()` after a dot-pipe verb:
-# the assignment pipe leading the chain, with and without a Grouping helper or
-# a `pick()` of the verb's own, and the same chains led by `%>%`.
 pick_tails <- list(
   helper = quote({
     x <- nested_g
@@ -426,8 +410,6 @@ for (name in names(pick_tails)) {
   })
 }
 
-# The left sides reading the summary's `pick()` are the controls dtplyr has to
-# see.
 lhs_shapes <- list(
   subset = quote(nrow(nested_g[1:2, ] %>% dplyr::filter(aa == 1L))),
   helper = quote(nrow(
@@ -490,9 +472,6 @@ for (name in names(lhs_shapes)) {
   })
 }
 
-# A `.`-led functional sequence bound to a name rather than applied where it
-# is written, and the same sequence applied where it is written, under each
-# pipe, on a data frame and on dtplyr.
 sequence_shapes <- list(
   bound = quote({
     f <- P(., dplyr::filter(aa == 1L))
@@ -516,10 +495,6 @@ for (pipe in pipes) {
   }
 }
 
-# The assignment pipe leading a chain whose later plain step reads the
-# summary's `pick()`, with a left side dtplyr's translation cannot read or a
-# step before the verb that writes `.`, and that step joined by the eager pipe,
-# on a data frame and on dtplyr.
 assigned_pick_shapes <- list(
   subset = quote({
     x <- nested_g
@@ -553,8 +528,6 @@ for (name in names(assigned_pick_shapes)) {
   })
 }
 
-# The assignment pipe leading a chain, with a plain step reading the summary's
-# `pick()` or, in one, none, on a data frame and on dtplyr.
 tee_eager_shapes <- list(
   pick_before_tee = quote({
     x <- nested_g
@@ -656,9 +629,6 @@ for (name in names(tee_eager_shapes)) {
   })
 }
 
-# A `.`-led functional sequence whose later plain step reads the summary's
-# `pick()`, bound to a name, passed to `lapply()`, applied where it is written,
-# and never called, on a data frame and on dtplyr.
 nested_v <- tibble(v = c(1, 5, 9, 7))
 pick_sequence_shapes <- list(
   bound = quote({
@@ -735,8 +705,6 @@ for (name in names(qualified_pipe_shapes)) {
   })
 }
 
-# The summary's mask read by a later plain step of an assignment-led chain,
-# assigned and, for `n()`, as the chain's value, on a data frame and on dtplyr.
 mask_readers <- list(
   pick = quote(nrow(dplyr::pick(v))),
   across = quote(nrow(dplyr::across(v))),
@@ -774,9 +742,6 @@ for (name in names(mask_read_shapes)) {
   })
 }
 
-# A `.`-led functional sequence whose steps after the verb are tees, bound to a
-# name and passed to `lapply()`, with the same sequence ending in `%>%` and
-# applied where it is written as controls, on a data frame and on dtplyr.
 tee_sequence_shapes <- list(
   pick = quote({
     f <- . %>% dplyr::filter(aa >= 1L) %T>% head(nrow(dplyr::pick(v)))
@@ -819,9 +784,6 @@ for (name in names(tee_sequence_shapes)) {
   })
 }
 
-# An assignment pipe below the chain's lead, which magrittr assigns to a pipe
-# call and refuses, before a dot-pipe verb that never forces its `.`, with an
-# inserted verb that does as the control, on a data frame and on dtplyr.
 mid_assigned_shapes <- list(
   helper = quote(list(
     nested_g %>%
@@ -855,8 +817,6 @@ for (name in names(mid_assigned_shapes)) {
   })
 }
 
-# The summary's mask read in a later step of an assignment-led chain and of a
-# `.`-led sequence's tee, on a data frame and on dtplyr.
 body_read_shapes <- list(
   n_value = quote(list(
     nested_g %<>%
@@ -905,7 +865,6 @@ for (name in names(body_read_shapes)) {
   })
 }
 
-# A data pipe into a recognized verb on a SQL input, on duckdb.
 sql_pipe_shapes <- list(
   inserted = quote(nrow(nested_g %>% dplyr::filter(aa == 1L))),
   written = quote(nrow(nested_g %>% dplyr::filter(IN, .preserve = .))),
@@ -932,8 +891,6 @@ for (name in names(sql_pipe_shapes)) {
   })
 }
 
-# An assignment pipe whose target reads the summary's mask, before a verb, on
-# a data frame and on dtplyr.
 target_read_shapes <- list(
   n = quote({
     x <- nested_g
@@ -956,10 +913,6 @@ for (name in names(target_read_shapes)) {
   })
 }
 
-# A `.`-led functional sequence holding a `%$%`, which magrittr joins into the
-# chain, before a verb under `%>%`, `%!>%` or `%T>%`, bound to a name or passed
-# to `lapply()`, and, as a control, an assignment-led chain holding a `%$%`, on
-# a data frame and on dtplyr.
 exposition_led_shapes <- list(
   bound = quote({
     f <- . %$% data.frame(g, aa) %>% dplyr::filter(aa == 1L)
@@ -1003,9 +956,6 @@ for (name in names(exposition_led_shapes)) {
   })
 }
 
-# A plain step holding `.` below its own arguments after a dot-pipe verb or a
-# step reading the summary's mask, and a mask reader inside `quote()`, on a
-# data frame and on dtplyr. `plain` reaches no nested verb.
 nested_dot_step_shapes <- list(
   written = quote(nrow(
     nested_g %>%

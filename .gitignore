@@ -61,3 +61,7 @@ sandbox/
 
 # Retained local Review-ready invocations
 /.review-ready/
+
+# Patch tool leftovers
+*.orig
+*.rej
