@@ -430,4 +430,195 @@ expect(identical(readRDS(path("workers-one.rds")),
 Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
 fresh(with_workers("2", "run", second, probes, path("workers-env.rds")))
 Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
+
+# `probe_groups` shares one `setup()` across its `outputs`, inherits the kinds
+# `setup()` reached (plus any an output reaches itself), isolates per-output
+# errors, propagates a `setup()` failure to every output in the group, frees
+# `state` once the group finishes, and shards each group as one unit under
+# parallel workers.
+group_probes <- path("group-probes.R")
+writeLines(c(
+  "probes <- list(",
+  "  standalone = function() twice(10)",
+  ")",
+  "setup_calls <- 0L",
+  "group_one_freed <- FALSE",
+  "probe_groups <- list(",
+  "  list(",
+  "    setup = function() {",
+  "      setup_calls <<- setup_calls + 1L",
+  "      kind <- marginplyr:::grouping_backend(data.frame())$kind",
+  "      token <- new.env(parent = emptyenv())",
+  "      reg.finalizer(token, function(e) group_one_freed <<- TRUE)",
+  "      list(base = twice(2), kind = kind, lazy = structure(list(),",
+  "           class = \"tbl_lazy\"), token = token)",
+  "    },",
+  "    outputs = list(",
+  "      g1_ok = function(state) state$base + 1L,",
+  "      g1_extra_kind = function(state) {",
+  "        c(state$kind, marginplyr:::grouping_backend(1)$kind)",
+  "      },",
+  "      g1_err = function(state) stop(\"output boom\"),",
+  "      g1_calls = function(state) setup_calls",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      gc()",
+  "      marginplyr:::grouping_backend(data.frame())",
+  "      stop(\"setup boom\")",
+  "    },",
+  "    outputs = list(",
+  "      g2_a = function(state) 1L,",
+  "      g2_b = function(state) 2L",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      gc()",
+  "      list(freed = group_one_freed)",
+  "    },",
+  "    outputs = list(",
+  "      g3_freed = function(state) state$freed,",
+  "      g3_null = function(state) NULL",
+  "    )",
+  "  )",
+  ")"
+), group_probes)
+group_serial <- with_workers("1", "run", parallel_library, group_probes,
+  path("group-serial.rds"))
+succeeds(group_serial)
+expect(!ran_in_workers(group_serial), group_serial$output)
+gs <- readRDS(path("group-serial.rds"))
+expected_group_names <- c("standalone", "g1_ok", "g1_extra_kind", "g1_err",
+  "g1_calls", "g2_a", "g2_b", "g3_freed", "g3_null")
+expect(identical(names(gs), expected_group_names),
+  "Group probe names or order differ")
+expect(identical(gs$standalone, 40), "Standalone probe value differs")
+expect(identical(gs$g1_ok, 9), "Group output did not see setup state")
+expect(identical(gs$g1_extra_kind, c("local", "duckdb")),
+  "Group output did not combine setup and output kinds")
+expect(inherits(gs$g1_err, "sweep_error") &&
+  identical(gs$g1_err$message, "output boom"),
+  "Group output error was not isolated")
+expect(identical(gs$g1_calls, 1L), "Group setup ran more than once")
+expect(inherits(gs$g2_a, "sweep_error") &&
+  identical(gs$g2_a$message, "setup boom") &&
+  identical(gs$g2_a, gs$g2_b),
+  "Setup failure did not propagate to all group outputs")
+expect(isTRUE(gs$g3_freed), "Group state was not freed after group finished")
+expect(is.null(gs$g3_null) && "g3_null" %in% names(gs),
+  "NULL group output was dropped")
+gs_reached <- attr(gs, "backend_kinds")$reached
+expect(identical(gs_reached$standalone, character()),
+  "Standalone reached kinds differ")
+expect(identical(gs_reached$g1_ok, "local"),
+  "Group output did not inherit setup kind")
+expect(identical(gs_reached$g1_extra_kind, c("duckdb", "local")),
+  "Group output did not merge setup and output kinds")
+expect(identical(gs_reached$g1_err, "local"),
+  "Failing group output did not inherit setup kind")
+expect(identical(gs_reached$g2_a, "local") &&
+  identical(gs_reached$g2_b, "local"),
+  "Setup failure did not record kinds reached before failure")
+expect(identical(gs_reached$g3_freed, character()),
+  "Group without backend call recorded unexpected kinds")
+
+# Parallel sharding of `probe_groups`: each group is an indivisible unit,
+# outcomes and `backend_kinds` match serial (when setup does not depend on
+# cross-group state), and worker count caps at the number of units.
+group_parallel_probes <- path("group-parallel-probes.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(",
+  "    setup = function() {",
+  "      marginplyr:::grouping_backend(data.frame())",
+  "      list(v = twice(2))",
+  "    },",
+  "    outputs = list(",
+  "      a1 = function(s) s$v + 1L,",
+  "      a2 = function(s) stop(\"a2 boom\"),",
+  "      a3 = function(s) marginplyr:::grouping_backend(1)$kind",
+  "    )",
+  "  ),",
+  "  list(",
+  "    setup = function() {",
+  "      marginplyr:::grouping_backend(1)",
+  "      stop(\"b setup boom\")",
+  "    },",
+  "    outputs = list(",
+  "      b1 = function(s) 1L,",
+  "      b2 = function(s) 2L",
+  "    )",
+  "  )",
+  ")"
+), group_parallel_probes)
+gp1 <- with_workers("1", "run", parallel_library, group_parallel_probes,
+  path("gp-1.rds"))
+succeeds(gp1)
+gp2 <- with_workers("2", "run", parallel_library, group_parallel_probes,
+  path("gp-2.rds"))
+expect(gp2$status == 0L && grepl("(2 workers)", gp2$output, fixed = TRUE),
+  gp2$output)
+expect(identical(readRDS(path("gp-1.rds")), readRDS(path("gp-2.rds"))),
+  "Parallel probe_groups result differs from serial")
+gp_cap <- with_workers("64", "run", parallel_library, group_parallel_probes,
+  path("gp-cap.rds"))
+expect(gp_cap$status == 0L &&
+  grepl("(2 workers)", gp_cap$output, fixed = TRUE), gp_cap$output)
+one_group <- path("one-group.R")
+writeLines(c(
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(x = function(s) s, y = function(s) s + 1L)",
+  "))"
+), one_group)
+og <- with_workers("4", "run", parallel_library, one_group,
+  path("one-group.rds"))
+expect(og$status == 0L && !ran_in_workers(og), og$output)
+
+# Duplicate or empty names across `probes` and `probe_groups` are refused, and
+# a group output returning a lazy value is refused in serial and parallel runs.
+dup_cross <- path("dup-cross.R")
+writeLines(c(
+  "probes <- list(a = function() 1L)",
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(a = function(s) s)",
+  "))"
+), dup_cross)
+refused(in_repo("run", parallel_library, dup_cross, path("bad.rds")),
+  "Every probe needs a name of its own.")
+dup_groups <- path("dup-groups.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(setup = function() 1L, outputs = list(a = function(s) s)),",
+  "  list(setup = function() 2L, outputs = list(a = function(s) s))",
+  ")"
+), dup_groups)
+refused(in_repo("run", parallel_library, dup_groups, path("bad.rds")),
+  "Every probe needs a name of its own.")
+empty_group_name <- path("empty-group-name.R")
+writeLines(c(
+  "probe_groups <- list(list(",
+  "  setup = function() 1L,",
+  "  outputs = list(function(s) s)",
+  "))"
+), empty_group_name)
+refused(in_repo("run", parallel_library, empty_group_name, path("bad.rds")),
+  "Every probe needs a name of its own.")
+lazy_group <- path("lazy-group.R")
+writeLines(c(
+  "probe_groups <- list(",
+  "  list(setup = function() structure(list(), class = \"tbl_lazy\"),",
+  "       outputs = list(ok = function(s) 1L, bad = function(s) s)),",
+  "  list(setup = function() structure(list(), class = \"dtplyr_step\"),",
+  "       outputs = list(bad2 = function(s) s))",
+  ")"
+), lazy_group)
+for (workers in c("1", "2")) {
+  refused(with_workers(workers, "run", parallel_library, lazy_group,
+    path("lazy-group.rds")),
+    "These probes return a lazy value; collect it in the probe: bad, bad2")
+}
 cat("Regression sweep command fixtures passed.\n")
