@@ -21,7 +21,7 @@
 # `dtplyr_step`, whose fields differ between two runs of one build.
 #
 # For a revision, `run` also keeps its result in that cache, keyed by that
-# content, the probe file's content, this script's content, R's version, the
+# content, the probe file's parsed code, this script's content, R's version, the
 # `MARGINPLYR_*` environment and the probe file's `context`, and reuses it
 # while every package on the library path is installed at the version and
 # build it was when the result was kept. A probe that depends on anything
