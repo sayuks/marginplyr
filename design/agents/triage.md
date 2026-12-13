@@ -62,4 +62,8 @@ sorts by ([*Waves*](implement-spec.md#waves)):
 - **Kind:** reference or local, as
   [*Reference tickets*](implement-spec.md#reference-tickets) defines them.
 - **Sequencing:** the tickets it shares one change with, and the tickets or
-  pull requests it follows, or that it has neither.
+  pull requests it follows, or that it has neither. Tickets that edit the same
+  function, code block, or document section, or one that cites text or a rule
+  another ticket in the batch introduces, are never `none` toward each other:
+  record that one follows the other, or that they share one change. *Waves*
+  schedules what is recorded.
