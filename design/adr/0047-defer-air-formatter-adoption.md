@@ -44,9 +44,8 @@ binary, and any `indentation_linter` contract change is explicitly decided.
      `tools/check-nolint.R`.
 3. **Partial file-type coverage and toolchain cost.** CLI `air format` formats
    `.R` and `.r` files only and skips `.qmd` chunks (`vignettes/*.qmd` and
-   `README.qmd`), while `lintr` and `jarl` cover both. Adopting it in CI would
-   also add a third external binary and action alongside `jarl` and `lintr`,
-   plus a repository-wide reformatting diff.
+   `README.qmd`). Adopting it in CI would also add another external binary
+   alongside `jarl`, plus a repository-wide reformatting diff.
 
 ## Configuration alignment (if revisited)
 

@@ -1,6 +1,6 @@
 # Reports every `nolint` marker that names no linter, every linter a marker
-# names where removing that name would surface no lint, and every non-roxygen
-# marker lacking an adjacent reason comment. AGENTS.md *Linting* says what a
+# names where removing that name would surface no lint, and every marker
+# outside a roxygen markdown table row lacking an adjacent reason comment. AGENTS.md *Linting* says what a
 # marker records; this is the measurement a reviewer would otherwise make by
 # hand, one marker at a time.
 #
@@ -292,7 +292,8 @@ inert_markers <- function(file, linters = configured_linters(file)) {
   do.call(rbind, rows)
 }
 
-# The unnamed markers and inert names across `files`, relative to `root`.
+# The unnamed markers, inert names, and unreasoned markers across `files`,
+# relative to `root`.
 check_nolint <- function(root = ".", files = nolint_candidate_files(root)) {
   old <- setwd(root)
   on.exit(setwd(old), add = TRUE)
@@ -330,7 +331,8 @@ check_nolint_main <- function(load = TRUE) {
   cat("\nName each linter a marker suppresses, ending the list with a period,",
       "or remove the marker; remove each inert name, and the marker once it",
       "names none, with any comment giving the reason for it; add an adjacent",
-      "reason comment to every non-roxygen marker (AGENTS.md *Linting*).\n")
+      "reason comment to every marker outside a roxygen markdown table row",
+      "(AGENTS.md *Linting*).\n")
   1L
 }
 
