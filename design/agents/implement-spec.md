@@ -160,7 +160,10 @@ Push a round's fixes together, once: each push starts the pull-request tier
 and cancels the run before it. Before each push, read the last pushed SHA's
 finished checks, leaving any
 still running; step 8 marks the pull request ready only once every check on
-its head has finished and passed.
+its head has finished and passed. When the coordinator commits small review
+fixes directly rather than dispatching a fixer, run `lintr::lint()` under
+`pkgload::load_all(".", quiet = TRUE)` on every modified `.R` file (or
+`Rscript tools/review-ready.R --scope source`) before pushing.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
 *Rounds* stops it; step 8 waits for that stop, and when the review did not
