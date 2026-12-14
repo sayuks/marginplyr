@@ -110,10 +110,12 @@ check_masked_constructor <- function(quo) {
   if (is.null(owner) || identical(owner, "marginplyr")) {
     return(invisible(NULL))
   }
-  # Read only from the cli template below, which codetools cannot see.
   name <- static_call_name(expr)
-  masked <- paste0(owner, "::", name) # nolint: object_usage_linter.
-  qualified <- paste0("marginplyr::", name) # nolint: object_usage_linter.
+  # Read only from the cli template below, which codetools cannot see.
+  # nolint start: object_usage_linter.
+  masked <- paste0(owner, "::", name)
+  qualified <- paste0("marginplyr::", name)
+  # nolint end
   abort_marginplyr(
     c(
       paste0(
