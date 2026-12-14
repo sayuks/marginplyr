@@ -38,8 +38,9 @@ a review* in `design/architecture.md` says.
 
 ## Target
 
-- One line per issue the pull request closes: issue #<SPEC>,
-  `gh issue view <SPEC> --json body,comments`.
+- One line per issue the pull request closes: issue #<SPEC>, with its body and
+  comments saved at <SPEC-FILE>. Read that file; a fixer's sandbox may not
+  reach GitHub.
 - The Acceptance items the findings touch: <ACCEPTANCE-ITEMS>.
 
 ## Stop rule

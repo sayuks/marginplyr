@@ -74,8 +74,8 @@ What was measured:
 
 ## Spec
 
-- The spec is issue #<SPEC>, including its comments:
-  `gh issue view <SPEC> --json body,comments`.
+- The spec is issue #<SPEC>, including its comments, saved at <SPEC-FILE>.
+  Read that file; a reviewer's sandbox may not reach GitHub.
 - Check in particular: <CHECKS>.
 - Report requirements missing or partial, behaviour nobody requested, and
   requirements implemented wrongly. Quote the spec line and give Important or
