@@ -175,12 +175,13 @@ for (name in names(chains)) {
   })
 }
 
-# `g`, `k`, and `.` are NSE column names / magrittr dot placeholders.
 probes$earlier_name <- function() {
   margins(
+    # `g` is a grouping column resolved by NSE inside `grouping_bit()`.
     # nolint next: object_usage_linter.
     k = 1L + grouping_bit(g),
     n = nrow(
+      # `k` is an earlier summary column; `.` is the magrittr dot placeholder.
       # nolint next: object_usage_linter.
       nested_g %>% dplyr::filter(nested_g[seq_len(k), ], .preserve = .)
     )
@@ -190,6 +191,7 @@ probes$share_of_piped <- function() {
   margins(
     n = nrow(
       nested_g %>% dplyr::filter(
+        # `g` is a grouping column; `.` is the magrittr dot placeholder.
         # nolint next: object_usage_linter.
         nested_g[seq_len(1L + grouping_bit(g)), ], .preserve = .
       )

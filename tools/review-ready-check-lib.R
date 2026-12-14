@@ -223,7 +223,7 @@ review_ready_prerequisites <- function(
 }
 
 # Finds test package references missing from dependency declarations.
-review_ready_test_pkg_cands <- function(
+review_ready_pkg_candidates <- function(
   source_root,
   scanner = function(description, files) {
     helper <- get(".check_packages_used_helper", envir = asNamespace("tools"))
@@ -247,7 +247,7 @@ review_ready_test_pkg_cands <- function(
 # Refuses undeclared test dependencies before the offline package check.
 verify_review_ready_test_pkgs <- function(
   source_root,
-  candidates = review_ready_test_pkg_cands(source_root)
+  candidates = review_ready_pkg_candidates(source_root)
 ) {
   cat("\n==> Test dependency syntax\n")
   if (length(candidates) > 0L) {
