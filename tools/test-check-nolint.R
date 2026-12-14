@@ -27,6 +27,9 @@ local({
     unknown = paste("x <- T",
                     marker(": T_and_F_symbol_linter, no_such_linter.")),
     bare_live = paste("x <- T", marker("")),
+    unterminated_live = paste("x <- T", marker(": T_and_F_symbol_linter")),
+    bare_start_live = c(marker(" start"), "x <- T", marker(" end")),
+    bare_next_live = c(marker(" next"), "x <- T"),
     bare_inert = paste("x <- TRUE", marker("")),
     block_live = c(t_and_f(" start"), "x <- T", "y <- F", marker(" end")),
     block_inert = c(t_and_f(" start"), "x <- TRUE", marker(" end")),
@@ -65,7 +68,11 @@ local({
   expected <- c(
     "inert.R 1 T_and_F_symbol_linter",
     "unknown.R 1 no_such_linter",
+    "bare_live.R 1 <all>",
     "bare_inert.R 1 <all>",
+    "unterminated_live.R 1 <all>",
+    "bare_start_live.R 1 <all>",
+    "bare_next_live.R 1 <all>",
     "block_inert.R 1 T_and_F_symbol_linter",
     "redundant.R 2 T_and_F_symbol_linter",
     "long_lengthened.R 1 line_length_linter",
@@ -108,4 +115,4 @@ own <- unlist(lapply(c("tools/check-nolint.R", "tools/test-check-nolint.R"),
 expect(!any(grepl(marker_patterns()$exclude, own, perl = TRUE)),
        "the check and its test must hold no marker")
 
-cat("check-nolint reports each inert name and no live one.\n")
+cat("check-nolint reports each inert name, each unnamed marker and no live name.\n")

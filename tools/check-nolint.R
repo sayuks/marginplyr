@@ -1,7 +1,8 @@
-# Reports every linter a `nolint` marker names where removing that name would
-# surface no lint, so the marker records a fact that is false of its lines.
-# AGENTS.md *Linting* says what a marker records; this is the measurement a
-# reviewer would otherwise make by hand, one marker at a time.
+# Reports every `nolint` marker that names no linter, and every linter a marker
+# names where removing that name would surface no lint, so the marker records a
+# fact that is false of its lines. AGENTS.md *Linting* says what a marker
+# records; this is the measurement a reviewer would otherwise make by hand, one
+# marker at a time.
 #
 # Run it from the repository root: `Rscript tools/check-nolint.R`. It loads the
 # package first, as the lint step does, because `object_usage_linter()`
@@ -18,10 +19,16 @@
 # disabled, which gives the lines that marker excludes for each linter it
 # names. A name is reported when every lint of that linter on those lines is
 # also excluded by another marker, one naming that lint's linter or naming
-# none, which is what removing the name and linting again would show. A marker
-# naming no linter is measured against every linter. A `line_length_linter()`
-# lint is measured again with the name dropped from the marker text, because
-# the marker lengthens the line it sits on.
+# none, which is what removing the name and linting again would show. A
+# `line_length_linter()` lint is measured again with the name dropped from the
+# marker text, because the marker lengthens the line it sits on.
+#
+# A marker that lintr's parser reads as naming no linter is reported whether or
+# not a lint falls on its lines, as `<all>`: it excludes every linter, which
+# AGENTS.md *Linting* does not allow. That covers a marker written with no
+# list, in the single-line, `start` and `next` forms, and also a marker whose
+# list lacks the closing period, because lintr reads a linter list only when it
+# ends in one and otherwise ignores the text after the colon.
 #
 # The parser is lintr's internal `parse_exclusions()`. `lintr_internal()`
 # stops when an internal this script calls is gone or no longer takes the
@@ -112,8 +119,8 @@ unexcluded_lints <- function(file) {
 }
 
 # `lines` with `name` and one separator beside it cut from the marker occupying
-# `unit`. A marker left naming no linter, or `name` "", is removed with the
-# rest of its comment.
+# `unit`. A marker left naming no linter is removed with the rest of its
+# comment.
 without_name <- function(lines, unit, name, linter_names,
                          patterns = marker_patterns()) {
   first <- lines[[unit[[1L]]]]
@@ -125,7 +132,7 @@ without_name <- function(lines, unit, name, linter_names,
   found <- regexpr(form, first, perl = TRUE)
   end <- found + attr(found, "match.length")
   listed <- regexpr(patterns$exclude_linter, substring(first, end), perl = TRUE)
-  if (nzchar(name) && listed > 0L) {
+  if (listed > 0L) {
     # Where the name list sits in `first`.
     from <- end - 1L + attr(listed, "capture.start")[, "linters"]
     to <- from + attr(listed, "capture.length")[, "linters"] - 1L
@@ -173,8 +180,8 @@ inert_markers_empty <- function() {
   data.frame(file = character(), line = integer(), linter = character())
 }
 
-# The inert names in `file`, as rows of `file`, `line` and `linter`; a marker
-# naming no linter is reported with `linter` "<all>".
+# The unnamed markers and inert names in `file`, as rows of `file`, `line` and
+# `linter`; a marker naming no linter is reported with `linter` "<all>".
 inert_markers <- function(file, linters = configured_linters(file)) {
   lines <- readLines(file, warn = FALSE)
   patterns <- marker_patterns()
@@ -204,7 +211,13 @@ inert_markers <- function(file, linters = configured_linters(file)) {
     }
     for (entry in seq_along(own)) {
       name <- exclusion_names(own)[[entry]]
-      covered <- which((!nzchar(name) | lints$linter == name) &
+      if (!nzchar(name)) {
+        rows[[length(rows) + 1L]] <- data.frame(
+          file = file, line = markers[[index]][[1L]], linter = "<all>"
+        )
+        next
+      }
+      covered <- which(lints$linter == name &
                          lints$line_number %in% own[[entry]])
       only_here <- covered[!vapply(covered, function(row) {
         lints$line_number[[row]] %in% excluded_elsewhere(lints$linter[[row]])
@@ -217,8 +230,7 @@ inert_markers <- function(file, linters = configured_linters(file)) {
       }
       if (!live) {
         rows[[length(rows) + 1L]] <- data.frame(
-          file = file, line = markers[[index]][[1L]],
-          linter = if (nzchar(name)) name else "<all>"
+          file = file, line = markers[[index]][[1L]], linter = name
         )
       }
     }
@@ -226,7 +238,7 @@ inert_markers <- function(file, linters = configured_linters(file)) {
   do.call(rbind, rows)
 }
 
-# The inert names across `files`, relative to `root`.
+# The unnamed markers and inert names across `files`, relative to `root`.
 check_nolint <- function(root = ".", files = nolint_candidate_files(root)) {
   old <- setwd(root)
   on.exit(setwd(old), add = TRUE)
@@ -245,13 +257,20 @@ check_nolint_main <- function(load = TRUE) {
   if (load) pkgload::load_all(".", quiet = TRUE)
   inert <- check_nolint(".")
   if (!nrow(inert)) {
-    cat("Every nolint marker suppresses a lint of each linter it names.\n")
+    cat("Every nolint marker names its linters, each suppressing a lint.\n")
     return(0L)
   }
-  cat(sprintf("%s:%d: names %s.\n",
-              inert$file, inert$line, inert$linter), sep = "")
-  cat("\nRemove each name, and the marker once it names none, with any",
-      "comment giving the reason for it (AGENTS.md *Linting*).\n")
+  cat(ifelse(
+    inert$linter == "<all>",
+    sprintf("%s:%d: names no linter, so it excludes every linter.\n",
+            inert$file, inert$line),
+    sprintf("%s:%d: names %s, which suppresses no lint.\n",
+            inert$file, inert$line, inert$linter)
+  ), sep = "")
+  cat("\nName each linter a marker suppresses, ending the list with a period,",
+      "or remove the marker; remove each inert name, and the marker once it",
+      "names none, with any comment giving the reason for it",
+      "(AGENTS.md *Linting*).\n")
   1L
 }
 
