@@ -181,6 +181,11 @@ coordinator-private scratchpad is not guaranteed to be. `delegate_task`'s `task`
 carries the file's absolute path and one line telling the child to read and
 follow it, not the brief's text.
 
+A child's sandbox may not reach GitHub, so the brief names no `gh` call for the
+spec. The coordinator fetches each closed issue's body and comments once and
+writes them to a file in that same directory; the Spec reviewer brief and the
+fixer brief's *Target* carry the file's absolute path as `<SPEC-FILE>`.
+
 Reviewers run with `isolation: "worktree"`. Once a round's record is posted,
 remove its reviewers' worktrees, each the `worktreePath` that
 `t3_thread_read` reports for its child thread, one
