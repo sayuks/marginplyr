@@ -61,7 +61,8 @@ run_native <- function() {
     options(marginplyr.audit_sql = audited)
     query <- summarize_with_margins(
       dbplyr::lazy_frame(v = 1, .name = "after_interrupt"),
-      fresh = sum(v, na.rm = TRUE)
+      # Column name `v` is resolved by dplyr NSE.
+      fresh = sum(v, na.rm = TRUE) # nolint: object_usage_linter.
     )
     options(marginplyr.audit_sql = !audited)
     rows <- tryCatch(last_sent_queries(details = TRUE), error = identity)

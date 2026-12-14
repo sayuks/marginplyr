@@ -14,6 +14,8 @@ nl <- tibble::tibble(g = c("x", "y"), l = list(1:2, 3L))
 nt <- tibble::tibble(k = c("x", "y"), total = list(1:2, 3L))
 
 margins <- function(...) {
+  # `g` and `h` are NSE column names evaluated by `summarize_with_margins()`.
+  # nolint next: object_usage_linter.
   as.data.frame(summarize_with_margins(d, ..., .grouping = rollup(g, h)))
 }
 
@@ -24,6 +26,8 @@ shapes <- list(
   unnest_legacy_bare = quote(sum(unnest_legacy(
     nested_g, k = as.integer(if_any(everything(), ~ .x == "x"))
   )$k)),
+  # Probes intentionally exercise `%>%` and `%!>%` alongside `|>`.
+  # nolint start: pipe_consistency_linter.
   unnest_legacy_magrittr = quote(sum((nested_g %>% tidyr::unnest_legacy(
     k = as.integer(if_any(everything(), ~ .x == "x"))
   ))$k)),
@@ -66,6 +70,7 @@ shapes <- list(
     vars = rlang::quos(k = if_any(everything(), ~ .x == "x")),
     caller_env = globalenv()
   ))$data$k)),
+  # nolint end
   unnest_legacy_group_id = quote(sum(tidyr::unnest_legacy(
     nested_g, k = cur_group_id()
   )$k)),
@@ -128,10 +133,14 @@ probes <- c(probes, lapply(sources, function(source) {
 caller_unnest <- function(source, with_share) {
   force(source)
   function() {
+    # Looked up via `!!source` NSE inside `margins()`.
+    # nolint next: object_usage_linter.
     unnest <- function(x, y) sum(x, y)
     if (!with_share) {
       return(margins(n = !!source))
     }
+    # `v` is an NSE column name evaluated by `margins()`.
+    # nolint next: object_usage_linter.
     margins(total = sum(v), n = !!source, p = share_of_total(n))
   }
 }
@@ -148,6 +157,8 @@ duck <- function(expr) {
   force(expr)
   function() {
     sort(collect(summarize_with_margins(
+      # `g` is an NSE column name evaluated by `summarize_with_margins()`.
+      # nolint next: object_usage_linter.
       lazy_d, n = !!expr, .grouping = rollup(g)
     ))$n)
   }

@@ -9,7 +9,7 @@ source(".github/scripts/checktor-baseline.R")
 source("tools/dependency-requirements.R")
 source("tools/cran-preflight-lib.R")
 source("tools/repository-contracts.R")
-review_requirements <- validate_review_dependency_contract()
+review_requirements <- validate_review_dependencies()
 
 # Stops with a fixture label when a contract returns a different value.
 # Callers supply values whose attributes and types are part of the assertion.
@@ -297,7 +297,7 @@ expect_true(
 )
 expect_true(
   grepl(
-    "rcmdcheck_requires_candidate_library_identity",
+    "check_needs_candidate_identity",
     pipeline_source,
     fixed = TRUE
   ),
@@ -722,7 +722,7 @@ candidate_identity_evidence <- file.path(
   fixture_root,
   "candidate-library-identity.dcf"
 )
-candidate_identity <- verify_marginplyr_candidate_library_identity(
+candidate_identity <- verify_candidate_lib_identity(
   candidate_check_dir,
   candidate_identity_evidence,
   runner = function(command, args, stdout, env) {
@@ -787,7 +787,7 @@ expect_identical(
   "true",
   "the retained candidate-library identity match"
 )
-mismatched_candidate_identity <- classify_candidate_library_identity(
+mismatched_candidate_identity <- classify_candidate_lib(
   normalizePath(candidate_package_dir),
   normalizePath(candidate_package_dir),
   normalizePath(candidate_check_dir)
@@ -845,14 +845,14 @@ expect_identical(
   "a candidate failure exit"
 )
 expect_true(
-  rcmdcheck_requires_candidate_library_identity(
+  check_needs_candidate_identity(
     list(status = 0L, timeout = FALSE),
     list(status = "unavailable")
   ),
   "a completed unavailable check retains candidate-library identity"
 )
 expect_identical(
-  rcmdcheck_requires_candidate_library_identity(
+  check_needs_candidate_identity(
     list(status = 1L, timeout = FALSE),
     list(status = "unavailable")
   ),

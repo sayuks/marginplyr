@@ -7,28 +7,41 @@ coverage_verify_policy <- function(root = ".") {
   ignored <- file.path(root, c(".covrignore", "inst/.covrignore"))
   present <- ignored[file.exists(ignored)]
   if (length(present) > 0L) {
-    stop("Coverage exclusions are forbidden: ", paste(present, collapse = ", "),
-      call. = FALSE)
+    stop(
+      "Coverage exclusions are forbidden: ",
+      paste(present, collapse = ", "),
+      call. = FALSE
+    )
   }
 
-  sources <- list.files(file.path(root, "R"), pattern = "[.][Rr]$",
-    full.names = TRUE)
+  sources <- list.files(
+    file.path(root, "R"),
+    pattern = "[.][Rr]$",
+    full.names = TRUE
+  )
   if (length(sources) == 0L) {
     stop("Coverage found no R source files.", call. = FALSE)
   }
   excluded <- unlist(lapply(sources, function(path) {
     parsed <- utils::getParseData(parse(path, keep.source = TRUE))
     comments <- parsed[parsed$token == "COMMENT", , drop = FALSE]
-    matches <- grepl("#[[:space:]]*nocov\\b", comments$text, perl = TRUE,
-      ignore.case = TRUE)
+    matches <- grepl(
+      "#[[:space:]]*nocov\\b",
+      comments$text,
+      perl = TRUE,
+      ignore.case = TRUE
+    )
     if (!any(matches)) {
       return(character())
     }
     paste0(path, ":", comments$line1[matches])
   }), use.names = FALSE)
   if (length(excluded) > 0L) {
-    stop("Coverage exclusions are forbidden: ", paste(excluded, collapse = ", "),
-      call. = FALSE)
+    stop(
+      "Coverage exclusions are forbidden: ",
+      paste(excluded, collapse = ", "),
+      call. = FALSE
+    )
   }
 
   if (!requireNamespace("yaml", quietly = TRUE)) {
@@ -82,7 +95,8 @@ coverage_measure <- function(root = ".", path = root) {
     stop("Coverage requires covr.", call. = FALSE)
   }
   coverage_verify_runtime()
-  packages <- required_test_suggests(root)
+  # `required_test_suggests()` is sourced from `tools/required-test-suggests.R`.
+  packages <- required_test_suggests(root) # nolint: object_usage_linter.
   previous <- Sys.getenv("MARGINPLYR_REQUIRED_SUGGESTS", unset = NA_character_)
   on.exit(if (is.na(previous)) {
     Sys.unsetenv("MARGINPLYR_REQUIRED_SUGGESTS")
@@ -102,8 +116,10 @@ coverage_measure <- function(root = ".", path = root) {
 
   temporary <- Sys.getenv("RUNNER_TEMP", unset = tempdir())
   install_path <- file.path(normalizePath(temporary, winslash = "/"), "package")
-  covr::package_coverage(path = path, type = "tests", quiet = FALSE,
-    clean = FALSE, install_path = install_path)
+  covr::package_coverage(
+    path = path, type = "tests", quiet = FALSE,
+    clean = FALSE, install_path = install_path
+  )
 }
 
 # The tally line coverage_verdict() prints before the uncovered lines.
@@ -115,32 +131,49 @@ coverage_verdict <- function(cov, cobertura = NULL, root = ".") {
   if (nrow(lines) == 0L || anyNA(lines$value)) {
     stop("Coverage has no valid measured source lines.", call. = FALSE)
   }
-  sources <- list.files(file.path(root, "R"), pattern = "[.][Rr]$",
-    full.names = TRUE)
+  sources <- list.files(
+    file.path(root, "R"),
+    pattern = "[.][Rr]$",
+    full.names = TRUE
+  )
   executable <- sources[vapply(sources, function(path) {
     expressions <- as.list(parse(path, keep.source = TRUE))
     any(vapply(expressions, is.call, logical(1)))
   }, logical(1))]
-  missing_files <- setdiff(file.path("R", basename(executable)),
-    unique(lines$filename))
+  missing_files <- setdiff(
+    file.path("R", basename(executable)),
+    unique(lines$filename)
+  )
   if (length(missing_files) > 0L) {
-    stop("Coverage omitted executable source files: ",
-      paste(missing_files, collapse = ", "), call. = FALSE)
+    stop(
+      "Coverage omitted executable source files: ",
+      paste(missing_files, collapse = ", "),
+      call. = FALSE
+    )
   }
   missed <- lines[lines$value == 0L, c("filename", "line"), drop = FALSE]
-  cat("covr ", as.character(utils::packageVersion("covr")), ": ",
+  cat(
+    "covr ", as.character(utils::packageVersion("covr")), ": ",
     nrow(lines) - nrow(missed), "/", nrow(lines), " lines (",
-    covr::percent_coverage(cov), "%).\n", sep = "")
+    covr::percent_coverage(cov), "%).\n",
+    sep = ""
+  )
   if (!is.null(cobertura)) {
     covr::to_cobertura(cov, filename = cobertura)
   }
   if (nrow(missed) > 0L) {
     cat("Uncovered source lines:\n")
-    write.table(missed, row.names = FALSE, col.names = FALSE, quote = FALSE,
-      sep = ":")
+    write.table(
+      missed, row.names = FALSE, col.names = FALSE, quote = FALSE, sep = ":"
+    )
     if (identical(Sys.getenv("GITHUB_ACTIONS"), "true")) {
-      cat(sprintf("::error file=%s,line=%d::Not covered by the test suite.\n",
-        missed$filename, as.integer(missed$line)), sep = "")
+      cat(
+        sprintf(
+          "::error file=%s,line=%d::Not covered by the test suite.\n",
+          missed$filename, as.integer(missed$line)
+        ),
+        sep = ""
+      )
     }
     return(1L)
   }
@@ -170,16 +203,26 @@ coverage_durations_path <- "tools/coverage-shard-durations.tsv"
 coverage_shard_durations <- function(root = ".") {
   path <- file.path(root, coverage_durations_path)
   if (!file.exists(path)) {
-    stop("Coverage sharding needs ", coverage_durations_path, ".",
-      call. = FALSE)
+    stop(
+      "Coverage sharding needs ", coverage_durations_path, ".",
+      call. = FALSE
+    )
   }
-  table <- utils::read.delim(path, comment.char = "#",
-    colClasses = c("character", "numeric"))
-  if (!identical(names(table), c("file", "seconds")) ||
+  table <- utils::read.delim(
+    path,
+    comment.char = "#",
+    colClasses = c("character", "numeric")
+  )
+  if (
+    !identical(names(table), c("file", "seconds")) ||
       anyDuplicated(table$file) || !all(is.finite(table$seconds)) ||
-      any(table$seconds < 0)) {
-    stop(coverage_durations_path, " must hold unique file rows with finite, ",
-      "nonnegative seconds.", call. = FALSE)
+      any(table$seconds < 0)
+  ) {
+    stop(
+      coverage_durations_path, " must hold unique file rows with finite, ",
+      "nonnegative seconds.",
+      call. = FALSE
+    )
   }
   table
 }
@@ -189,14 +232,26 @@ coverage_shard_durations <- function(root = ".") {
 # run never finished has no seconds and is left out.
 coverage_write_durations <- function(durations, path) {
   durations <- durations[is.finite(durations$seconds), , drop = FALSE]
-  durations <- durations[order(durations$file, method = "radix"), ,
-    drop = FALSE]
+  durations <- durations[
+    order(durations$file, method = "radix"), , drop = FALSE
+  ]
   run <- Sys.getenv("GITHUB_RUN_ID", "local")
   sha <- Sys.getenv("GITHUB_SHA", "unknown")
-  writeLines(c(paste0("# Seconds each test file took under covr: ",
-    "test-coverage.yaml run ", run), paste0("# at ", sha, ", covr ",
-    as.character(utils::packageVersion("covr")), "."), "file\tseconds",
-    paste0(durations$file, "\t", sprintf("%.1f", durations$seconds))), path)
+  writeLines(
+    c(
+      paste0(
+        "# Seconds each test file took under covr: ",
+        "test-coverage.yaml run ", run
+      ),
+      paste0(
+        "# at ", sha, ", covr ",
+        as.character(utils::packageVersion("covr")), "."
+      ),
+      "file\tseconds",
+      paste0(durations$file, "\t", sprintf("%.1f", durations$seconds))
+    ),
+    path
+  )
   invisible(path)
 }
 
@@ -206,21 +261,27 @@ coverage_write_durations <- function(durations, path) {
 # radix order at the median known duration, so the shards still partition the
 # tree. Helpers and setup files are not test files and stay in every shard.
 coverage_shard_files <- function(index, count, root = ".") {
-  files <- sort(list.files(file.path(root, "tests/testthat"),
-    pattern = "^test.*[.][Rr]$"), method = "radix")
+  files <- sort(
+    list.files(file.path(root, "tests/testthat"), pattern = "^test.*[.][Rr]$"),
+    method = "radix"
+  )
   valid <- function(value) {
     length(value) == 1L && !is.na(value) && value >= 1L
   }
   if (!valid(count) || !valid(index) || index > count) {
-    stop("Coverage shard must be <index>/<count> with 1 <= index <= count.",
-      call. = FALSE)
+    stop(
+      "Coverage shard must be <index>/<count> with 1 <= index <= count.",
+      call. = FALSE
+    )
   }
   table <- coverage_shard_durations(root)
   seconds <- table$seconds[match(files, table$file)]
   known <- !is.na(seconds)
   default <- if (any(known)) stats::median(seconds[known]) else 1
-  placement <- c(which(known)[order(-seconds[known], files[known],
-    method = "radix")], which(!known))
+  placement <- c(
+    which(known)[order(-seconds[known], files[known], method = "radix")],
+    which(!known)
+  )
   seconds[!known] <- default
   load <- numeric(count)
   shard <- integer(length(files))
@@ -230,8 +291,11 @@ coverage_shard_files <- function(index, count, root = ".") {
   }
   empty <- setdiff(seq_len(count), shard)
   if (length(empty) > 0L) {
-    stop("Coverage shard count ", count, " leaves shard ", empty[[1L]],
-      " without test files among the ", length(files), ".", call. = FALSE)
+    stop(
+      "Coverage shard count ", count, " leaves shard ", empty[[1L]],
+      " without test files among the ", length(files), ".",
+      call. = FALSE
+    )
   }
   files[shard == index]
 }
@@ -256,45 +320,68 @@ coverage_check_shard <- function(index, count, output, root = ".") {
     is.call(expression) && identical(expression[[1L]], quote(test_check))
   }, logical(1)))
   if (length(check) != 1L) {
-    stop("Coverage shard needs one top-level test_check() call in ",
-      "tests/testthat.R.", call. = FALSE)
+    stop(
+      "Coverage shard needs one top-level test_check() call in ",
+      "tests/testthat.R.",
+      call. = FALSE
+    )
   }
   # testthat matches the filter against each file name without its `test-`
   # prefix and extension.
   names <- sub("^test[-_]?", "", sub("[.][Rr]$", "", files))
   if (!all(grepl("^[A-Za-z0-9._-]+$", names))) {
-    stop("Coverage shard cannot filter test file names outside [A-Za-z0-9._-].",
-      call. = FALSE)
+    stop(
+      "Coverage shard cannot filter test file names outside [A-Za-z0-9._-].",
+      call. = FALSE
+    )
   }
-  expressions[[check]]$filter <- paste0("^(",
-    paste(gsub(".", "[.]", names, fixed = TRUE), collapse = "|"), ")$")
+  expressions[[check]]$filter <- paste0(
+    "^(",
+    paste(gsub(".", "[.]", names, fixed = TRUE), collapse = "|"),
+    ")$"
+  )
   timing <- file.path(dirname(copy), "durations.tsv")
   reporter <- as.list(expressions[[check]])[["reporter"]]
   if (is.null(reporter)) reporter <- quote(testthat::check_reporter())
-  expressions[[check]]$reporter <- bquote(source(
-    .(normalizePath(file.path(root, "tools", "coverage-durations-reporter.R"))),
-    local = new.env())$value(.(reporter), .(timing)))
+  reporter_script <- normalizePath(
+    file.path(root, "tools", "coverage-durations-reporter.R")
+  )
+  expressions[[check]]$reporter <- bquote(
+    source(.(reporter_script), local = new.env())$value(.(reporter), .(timing))
+  )
   writeLines(unlist(lapply(expressions, deparse)), script)
   started <- proc.time()[["elapsed"]]
   cov <- coverage_measure(root, copy)
   elapsed <- proc.time()[["elapsed"]] - started
   recorded <- if (file.exists(timing)) {
-    utils::read.delim(timing, header = FALSE, col.names = c("file", "seconds"),
-      colClasses = c("character", "numeric"))
+    utils::read.delim(
+      timing, header = FALSE, col.names = c("file", "seconds"),
+      colClasses = c("character", "numeric")
+    )
   } else {
     data.frame(file = character(), seconds = numeric())
   }
   # A file whose run never reached end_file() keeps its row with NA seconds.
-  durations <- data.frame(file = files,
-    seconds = recorded$seconds[match(files, recorded$file)])
-  attr(cov, "marginplyr_shard") <- list(index = index, count = count,
-    files = files, durations = durations)
+  durations <- data.frame(
+    file = files,
+    seconds = recorded$seconds[match(files, recorded$file)]
+  )
+  attr(cov, "marginplyr_shard") <- list(
+    index = index, count = count, files = files, durations = durations
+  )
   saveRDS(cov, output)
-  coverage_report_durations(cbind(shard = index, durations),
-    paste0("Coverage shard ", index, "/", count, ": ", length(files),
-      " test files, ", sprintf("%.0f", elapsed), " s under covr"))
-  cat("Coverage shard ", index, "/", count, " measured ", length(files),
-    " test files.\n", sep = "")
+  coverage_report_durations(
+    cbind(shard = index, durations),
+    paste0(
+      "Coverage shard ", index, "/", count, ": ", length(files),
+      " test files, ", sprintf("%.0f", elapsed), " s under covr"
+    )
+  )
+  cat(
+    "Coverage shard ", index, "/", count, " measured ", length(files),
+    " test files.\n",
+    sep = ""
+  )
   0L
 }
 
@@ -302,14 +389,20 @@ coverage_check_shard <- function(index, count, output, root = ".") {
 # to the GitHub Actions job summary when one is set. It observes and never
 # changes a verdict.
 coverage_report_durations <- function(durations, title) {
-  durations <- durations[order(-durations$seconds, durations$file), ,
-    drop = FALSE]
+  durations <- durations[
+    order(-durations$seconds, durations$file), , drop = FALSE
+  ]
   summed <- sum(durations$seconds, na.rm = TRUE)
-  lines <- c(paste0("### ", title), "",
+  lines <- c(
+    paste0("### ", title), "",
     paste0("Test files: ", sprintf("%.0f", summed), " s summed."), "",
     "| shard | file | seconds |", "|---:|---|---:|",
-    sprintf("| %d | %s | %.1f |", as.integer(durations$shard), durations$file,
-      durations$seconds), "")
+    sprintf(
+      "| %d | %s | %.1f |",
+      as.integer(durations$shard), durations$file, durations$seconds
+    ),
+    ""
+  )
   writeLines(lines)
   summary <- Sys.getenv("GITHUB_STEP_SUMMARY")
   if (nzchar(summary)) cat(lines, file = summary, sep = "\n", append = TRUE)
@@ -321,8 +414,9 @@ coverage_report_durations <- function(durations, title) {
 # the shards that partition this tree's test files, each instrumenting the
 # same expressions.
 coverage_merge <- function(directory, root = ".") {
-  paths <- list.files(directory, pattern = "[.]rds$", recursive = TRUE,
-    full.names = TRUE)
+  paths <- list.files(
+    directory, pattern = "[.]rds$", recursive = TRUE, full.names = TRUE
+  )
   if (length(paths) == 0L) {
     stop("Coverage merge found no shard results in ", directory, call. = FALSE)
   }
@@ -334,18 +428,27 @@ coverage_merge <- function(directory, root = ".") {
   count <- shards[[1L]]$count
   indices <- vapply(shards, `[[`, numeric(1), "index")
   counts <- vapply(shards, `[[`, numeric(1), "count")
-  if (any(counts != count) || !identical(sort(as.integer(indices)), seq_len(count))) {
-    stop("Coverage merge requires exactly ", count, " shard results, one per ",
+  if (
+    any(counts != count) ||
+      !identical(sort(as.integer(indices)), seq_len(count))
+  ) {
+    stop(
+      "Coverage merge requires exactly ", count, " shard results, one per ",
       "index; found indices ", paste(sort(indices), collapse = ", "), " of ",
-      paste(unique(counts), collapse = ", "), ".", call. = FALSE)
+      paste(unique(counts), collapse = ", "), ".",
+      call. = FALSE
+    )
   }
   legs <- legs[order(indices)]
   shards <- shards[order(indices)]
   for (index in seq_len(count)) {
-    if (!identical(shards[[index]]$files,
-                   coverage_shard_files(index, count, root))) {
-      stop("Coverage shard ", index, "/", count, " ran different test files ",
-        "than this tree assigns it.", call. = FALSE)
+    expected_files <- coverage_shard_files(index, count, root)
+    if (!identical(shards[[index]]$files, expected_files)) {
+      stop(
+        "Coverage shard ", index, "/", count, " ran different test files ",
+        "than this tree assigns it.",
+        call. = FALSE
+      )
     }
   }
   # Each shard instruments its own copy, so expressions are matched by their
@@ -354,17 +457,24 @@ coverage_merge <- function(directory, root = ".") {
     prefix <- paste0(attr(cov, "root"), "/")
     vapply(cov, function(entry) {
       file <- utils::getSrcFilename(entry$srcref, full.names = TRUE)
-      paste(c(sub(prefix, "", file, fixed = TRUE), entry$srcref), collapse = ":")
+      paste(
+        c(sub(prefix, "", file, fixed = TRUE), entry$srcref),
+        collapse = ":"
+      )
     }, character(1), USE.NAMES = FALSE)
   }
   merged <- legs[[1L]]
   keys <- relative_keys(merged)
   for (leg in legs[-1L]) {
     leg_keys <- relative_keys(leg)
-    if (!setequal(keys, leg_keys) || anyDuplicated(keys) ||
-        anyDuplicated(leg_keys)) {
-      stop("Coverage shards instrumented different source expressions.",
-        call. = FALSE)
+    if (
+      !setequal(keys, leg_keys) || anyDuplicated(keys) ||
+        anyDuplicated(leg_keys)
+    ) {
+      stop(
+        "Coverage shards instrumented different source expressions.",
+        call. = FALSE
+      )
     }
     values <- vapply(leg, `[[`, numeric(1), "value")[match(keys, leg_keys)]
     for (position in seq_along(merged)) {
@@ -372,8 +482,10 @@ coverage_merge <- function(directory, root = ".") {
     }
   }
   attr(merged, "marginplyr_shard") <- NULL
-  attr(merged, "marginplyr_durations") <- do.call(rbind, lapply(shards,
-    function(shard) cbind(shard = shard$index, shard$durations)))
+  attr(merged, "marginplyr_durations") <- do.call(
+    rbind,
+    lapply(shards, function(shard) cbind(shard = shard$index, shard$durations))
+  )
   # Cobertura names the checkout as its source, as an unsharded run does.
   package <- attr(merged, "package")
   package$path <- normalizePath(root)

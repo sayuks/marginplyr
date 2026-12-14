@@ -8,7 +8,9 @@
 args <- commandArgs(TRUE)
 worker <- length(args) > 0L && args[[1L]] == "--worker"
 
-run_case <- function(mode, source_kind, heat, audit, termination, access, output) {
+run_case <- function(
+  mode, source_kind, heat, audit, termination, access, output
+) {
   library(marginplyr)
   admin <- DBI::dbConnect(RPostgres::Postgres())
   on.exit(DBI::dbDisconnect(admin), add = TRUE)
@@ -36,11 +38,15 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
                  sequence, "'); RETURN v; END $$"))
   if (access == "select-only") {
     execute(paste("CREATE ROLE", reader, "LOGIN PASSWORD 'margin774_reader'"))
-    execute(paste("GRANT SELECT ON", paste(tables, collapse = ","), "TO", reader))
+    execute(paste(
+      "GRANT SELECT ON", paste(tables, collapse = ","), "TO", reader
+    ))
     execute(paste("GRANT USAGE, SELECT ON SEQUENCE", sequence, "TO", reader))
   }
   con <- if (access == "select-only") {
-    DBI::dbConnect(RPostgres::Postgres(), user = reader, password = "margin774_reader")
+    DBI::dbConnect(
+      RPostgres::Postgres(), user = reader, password = "margin774_reader"
+    )
   } else {
     DBI::dbConnect(RPostgres::Postgres())
   }
@@ -54,15 +60,23 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
   }
   source <- lazy(con)
   summary <- function(input) {
-    amount <- if (source_kind == "sum") quote(sum(x, na.rm = TRUE)) else quote(dplyr::n())
+    amount <- if (source_kind == "sum") {
+      quote(sum(x, na.rm = TRUE))
+    } else {
+      quote(dplyr::n())
+    }
     shares <- switch(mode,
       parent = list(parent = quote(share_of_parent(amount))),
       total = list(total = quote(share_of_total(amount))),
       combined = list(parent = quote(share_of_parent(amount)),
                       total = quote(share_of_total(amount)))
     )
-    marginplyr::summarize_with_margins(input, amount = !!amount, !!!shares,
-                                      .grouping = marginplyr::rollup(g), .sort = "last")
+    marginplyr::summarize_with_margins(
+      input, amount = !!amount, !!!shares,
+      # Column name `g` is resolved by tidyselect NSE.
+      .grouping = marginplyr::rollup(g), # nolint: object_usage_linter.
+      .sort = "last"
+    )
   }
   options(marginplyr.audit_sql = audit == "on")
   if (heat %in% c("same", "other")) {
@@ -81,7 +95,10 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
     DBI::dbExecute(con, paste("UPDATE", tables[[2L]], "SET x = 1"))
   }
   if (heat == "retry") {
-    tryCatch(DBI::dbGetQuery(con, "SELECT SUM('x')"), error = function(cnd) NULL)
+    tryCatch(
+      DBI::dbGetQuery(con, "SELECT SUM('x')"),
+      error = function(cnd) NULL
+    )
     unanswered <- tryCatch(summary(source), error = identity)
     stopifnot(inherits(unanswered, "marginplyr_error"))
     DBI::dbRollback(con)
@@ -89,9 +106,9 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
     DBI::dbBegin(con)
     DBI::dbExecute(con, paste("UPDATE", tables[[2L]], "SET x = 1"))
   }
-  reads <- function() DBI::dbGetQuery(admin, paste(
-    "SELECT is_called FROM", sequence
-  ))$is_called
+  reads <- function() {
+    DBI::dbGetQuery(admin, paste("SELECT is_called FROM", sequence))$is_called
+  }
   if (access == "write") stopifnot(!reads())
   query <- tryCatch(summary(source), error = identity)
   # Independent observations precede target diagnostics, recovery and cleanup.
@@ -108,7 +125,9 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
     stopifnot(sum(purposes == "share_dialect") <= 1L,
               sum(purposes == "share_dialect_control") <= 1L,
               sum(purposes == "share_dialect_transaction") <= 4L)
-    if (heat == "cold") stopifnot(sum(purposes == "share_dialect_control") == 1L)
+    if (heat == "cold") {
+      stopifnot(sum(purposes == "share_dialect_control") == 1L)
+    }
     if (heat != "cold") stopifnot(!any(grepl("^share_dialect", purposes)))
   }
   values <- dplyr::collect(query)
@@ -124,10 +143,14 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
     stopifnot(identical(values[[column]], ratio))
   }
   stopifnot(DBI::dbGetQuery(con, "SELECT 1 AS ok")$ok == 1L)
-  stopifnot(DBI::dbGetQuery(admin, paste("SELECT x FROM", tables[[2L]]))$x == 0L)
+  stopifnot(
+    DBI::dbGetQuery(admin, paste("SELECT x FROM", tables[[2L]]))$x == 0L
+  )
   # A second public construction confirms measured answers are reused.
   summary(source)
-  if (audit == "on") stopifnot(identical(marginplyr::last_sent_queries()$purpose, "result"))
+  if (audit == "on") {
+    stopifnot(identical(marginplyr::last_sent_queries()$purpose, "result"))
+  }
   if (termination == "commit") DBI::dbCommit(con) else DBI::dbRollback(con)
   marker <- DBI::dbGetQuery(admin, paste("SELECT x FROM", tables[[2L]]))$x
   stopifnot(marker == as.integer(access == "write" && termination == "commit"))
@@ -137,33 +160,63 @@ run_case <- function(mode, source_kind, heat, audit, termination, access, output
   stopifnot(identical(DBI::dbGetQuery(admin, paste(
     "SELECT x FROM", tables[[3L]]
   ))$x, "untouched"))
-  saveRDS(list(state = state, after_collect = after_collect, before = before,
-               marker = marker, values = values, audit = record,
-               server = DBI::dbGetQuery(admin, "SELECT version()")[[1L]],
-               driver = as.character(utils::packageVersion("RPostgres"))), output)
+  saveRDS(
+    list(
+      state = state, after_collect = after_collect, before = before,
+      marker = marker, values = values, audit = record,
+      server = DBI::dbGetQuery(admin, "SELECT version()")[[1L]],
+      driver = as.character(utils::packageVersion("RPostgres"))
+    ),
+    output
+  )
 }
 
 if (worker) {
   do.call(run_case, as.list(args[-1L]))
 } else {
-  directory <- if (length(args)) args[[1L]] else tempfile("margin774-evidence-")
+  directory <- if (length(args)) {
+    args[[1L]]
+  } else {
+    tempfile("margin774-evidence-")
+  }
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)
-  cases <- expand.grid(mode = c("parent", "total", "combined"),
-                       source = c("sum", "count"), heat = c("cold", "same", "other"),
-                       audit = c("on", "off"), termination = c("commit", "rollback"),
-                       access = c("write", "read-only", "select-only"),
-                       stringsAsFactors = FALSE)
-  cases <- rbind(cases, data.frame(mode = "combined", source = "sum", heat = "retry",
-                                   audit = "on", termination = "commit", access = "write"))
-  path <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  cases <- expand.grid(
+    mode = c("parent", "total", "combined"),
+    source = c("sum", "count"),
+    heat = c("cold", "same", "other"),
+    audit = c("on", "off"),
+    termination = c("commit", "rollback"),
+    access = c("write", "read-only", "select-only"),
+    stringsAsFactors = FALSE
+  )
+  cases <- rbind(
+    cases,
+    data.frame(
+      mode = "combined", source = "sum", heat = "retry",
+      audit = "on", termination = "commit", access = "write"
+    )
+  )
+  path <- sub(
+    "^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)
+  )
   for (i in seq_len(nrow(cases))) {
     label <- paste(unlist(cases[i, ]), collapse = "-")
-    status <- system2(file.path(R.home("bin"), "Rscript"),
-                       c(shQuote(path), "--worker", unlist(cases[i, ]),
-                         shQuote(file.path(directory, paste0(label, ".rds")))),
-                       stdout = file.path(directory, paste0(label, ".log")), stderr = file.path(directory, paste0(label, ".log")))
-    if (status != 0L) stop("PostgreSQL acceptance failed: ", label, "; see ", directory)
+    log_path <- file.path(directory, paste0(label, ".log"))
+    status <- system2(
+      file.path(R.home("bin"), "Rscript"),
+      c(
+        shQuote(path), "--worker", unlist(cases[i, ]),
+        shQuote(file.path(directory, paste0(label, ".rds")))
+      ),
+      stdout = log_path, stderr = log_path
+    )
+    if (status != 0L) {
+      stop("PostgreSQL acceptance failed: ", label, "; see ", directory)
+    }
     if (i %% 18L == 0L) cat(i, "/", nrow(cases), "cases passed\n")
   }
-  cat(nrow(cases), "fresh-process PostgreSQL cases passed; evidence:", directory, "\n")
+  cat(
+    nrow(cases), "fresh-process PostgreSQL cases passed; evidence:",
+    directory, "\n"
+  )
 }

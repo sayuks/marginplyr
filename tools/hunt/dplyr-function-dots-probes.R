@@ -41,6 +41,8 @@ calls <- list(
   with_named_f = quote(with_groups(.f = mutate, nested_g, aa, k = S)),
   with_null_groups = quote(with_groups(nested_g, NULL, mutate, k = S)),
   with_parens = quote((dplyr::with_groups)(nested_g, aa, mutate, k = S)),
+  # Probes intentionally exercise magrittr pipes alongside `|>`.
+  # nolint start: pipe_consistency_linter.
   with_magrittr = quote(nested_g %>% with_groups(aa, mutate, k = S)),
   with_eager = quote(nested_g %!>% with_groups(aa, mutate, k = S)),
   with_tee = quote(nested_g %T>% with_groups(aa, mutate, k = S)),
@@ -49,6 +51,7 @@ calls <- list(
     ng %<>% with_groups(aa, mutate, k = S)
     ng
   }),
+  # nolint end
   with_native = quote(nested_g |> with_groups(aa, mutate, k = S)),
   with_summarise = quote(with_groups(nested_g, aa, summarise, k = sum(S))),
   with_lambda = quote(
@@ -65,8 +68,12 @@ calls <- list(
   modify_ungrouped = quote(group_modify(
     nested_g, function(x, y, ...) mutate(x, ...), k = S
   )),
-  modify_piped = quote(group_by(nested_g, aa) %>%
-    group_modify(function(x, y, ...) mutate(x, ...), k = S)),
+  modify_piped = quote(
+    # Probes intentionally exercise `%>%` alongside `|>`.
+    # nolint next: pipe_consistency_linter.
+    group_by(nested_g, aa) %>%
+      group_modify(function(x, y, ...) mutate(x, ...), k = S)
+  ),
   modify_keep = quote(group_modify(
     group_by(nested_g, aa), function(x, y, ...) mutate(x, ...), k = S,
     .keep = TRUE
@@ -118,15 +125,16 @@ probe_of <- function(run, ...) {
   function() suppressWarnings(do.call(run, args, quote = TRUE))
 }
 
-probes <- list()
+probe_store <- new.env(parent = emptyenv())
+probe_store$probes <- list()
 add <- function(name, expr, grouping_names = names(groupings),
                 input_names = names(inputs)) {
   for (grouping in grouping_names) {
     by <- groupings[[grouping]]
     for (input in input_names) {
-      probes[[paste(name, grouping, input, sep = ":")]] <<-
+      probe_store$probes[[paste(name, grouping, input, sep = ":")]] <-
         probe_of(margin_value, expr, by, inputs[[input]])
-      probes[[paste("native", name, grouping, input, sep = ":")]] <<-
+      probe_store$probes[[paste("native", name, grouping, input, sep = ":")]] <-
         probe_of(native_value, expr, by, inputs[[input]])
     }
   }
@@ -192,7 +200,9 @@ add("rewrite:local", quote({
   nrow(with_groups(nested_g, aa, head, n = s))
 }))
 
-probes[["share:source"]] <- function() {
+# `v`, `x`, `aa`, and `g` are NSE column names evaluated by marginplyr/dplyr.
+# nolint start: object_usage_linter.
+probe_store$probes[["share:source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
     t = sum(v),
@@ -201,7 +211,7 @@ probes[["share:source"]] <- function() {
     .grouping = marginplyr::rollup(g)
   ))
 }
-probes[["share:call_source"]] <- function() {
+probe_store$probes[["share:call_source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
     t = nrow(with_groups(nested_g, aa, head, n = 2L)),
@@ -209,7 +219,7 @@ probes[["share:call_source"]] <- function() {
     .grouping = marginplyr::rollup(g)
   ))
 }
-probes[["share:alias"]] <- function() {
+probe_store$probes[["share:alias"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
     aa = sum(v),
@@ -218,6 +228,7 @@ probes[["share:alias"]] <- function() {
     .grouping = marginplyr::rollup(g)
   ))
 }
+# nolint end
 
 # `call` with `value` as its last argument.
 replace_last <- function(call, value) {
@@ -287,9 +298,11 @@ for (backend in names(lazy)) {
     local({
       make <- lazy[[backend]]
       expr <- lazy_shapes[[shape]]
-      probes[[paste("lazy", backend, shape, sep = ":")]] <<- function() {
-        margin_value(expr, "g", data = make())
-      }
+      probe_store$probes[[paste("lazy", backend, shape, sep = ":")]] <-
+        function() {
+          margin_value(expr, "g", data = make())
+        }
     })
   }
 }
+probes <- probe_store$probes

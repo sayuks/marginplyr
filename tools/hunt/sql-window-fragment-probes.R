@@ -202,15 +202,17 @@ costs <- list(
 # `frequency_id` in a session, so each probe takes a fresh one, and
 # `warn_interrupted()` raises a warning and then an interrupt.
 coerce_text <- "a"
-frequency_id <- "unset"
-frequency_count <- 0L
+state <- new.env(parent = emptyenv())
+state$frequency_id <- "unset"
+state$frequency_count <- 0L
 warn_once <- function() {
   rlang::warn("a once-per-session warning", .frequency = "once",
-              .frequency_id = frequency_id)
+              .frequency_id = state$frequency_id)
   1
 }
 deprecated_once <- function() {
-  lifecycle::deprecate_warn("1.0.0", "deprecated_once()", id = frequency_id)
+  lifecycle::deprecate_warn("1.0.0", "deprecated_once()",
+                            id = state$frequency_id)
   1
 }
 warn_interrupted <- function() {
@@ -319,6 +321,8 @@ deprecated_call <- function(id) {
   1
 }
 frequency_dots <- function(helper, id, window = TRUE) {
+  # `v` is an NSE column name quoted for `summarize_with_margins()`.
+  # nolint next: object_usage_linter.
   dots <- rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)(!!id)))
   if (window) dots <- c(dots, rlang::quos(n = sql("COUNT(*) OVER ()")))
   dots
@@ -335,15 +339,15 @@ frequency_helpers <- list(once = quote(once_warning),
 
 # An `each` probe stops unless the Margin verb reports as many as were raised; a
 # `text` probe is the warnings it reports for one raised by every grouping set.
-evaluations <- 0L
+state$evaluations <- 0L
 warn_each <- function() {
-  evaluations <<- evaluations + 1L
-  warning(paste("evaluation", evaluations), call. = FALSE)
+  state$evaluations <- state$evaluations + 1L
+  warning(paste("evaluation", state$evaluations), call. = FALSE)
   1
 }
 inform_each <- function() {
-  evaluations <<- evaluations + 1L
-  message("evaluation ", evaluations)
+  state$evaluations <- state$evaluations + 1L
+  message("evaluation ", state$evaluations)
   1
 }
 warn_every_set <- function() {
@@ -357,6 +361,8 @@ beside <- list(
 )
 evaluated_shape <- function(helper, route) {
   shape(
+    # `v` is an NSE column name quoted for `summarize_with_margins()`.
+    # nolint next: object_usage_linter.
     c(rlang::quos(s = sum(v, na.rm = TRUE) * local((!!helper)())),
       beside[[route]]),
     list(.grouping = quote(rollup(g, h))), NULL,
@@ -451,8 +457,10 @@ control_probe <- function(con, spec, output) {
 
 warnings_raised <- function(expr) {
   raised <- 0L
-  frequency_count <<- frequency_count + 1L
-  frequency_id <<- paste0("sql-window-fragment-probes-", frequency_count)
+  state$frequency_count <- state$frequency_count + 1L
+  state$frequency_id <- paste0(
+    "sql-window-fragment-probes-", state$frequency_count
+  )
   tryCatch(
     withCallingHandlers(expr, warning = function(cnd) {
       raised <<- raised + 1L
@@ -485,7 +493,7 @@ each_probe <- function(con, spec, kind) {
   force(spec)
   force(kind)
   function() {
-    evaluations <<- 0L
+    state$evaluations <- 0L
     reported <- 0L
     withCallingHandlers(
       build(con, spec),
@@ -502,8 +510,8 @@ each_probe <- function(con, spec, kind) {
         }
       }
     )
-    if (reported != evaluations) {
-      stop("reports ", reported, " of ", evaluations, " ", kind, "s",
+    if (reported != state$evaluations) {
+      stop("reports ", reported, " of ", state$evaluations, " ", kind, "s",
            call. = FALSE)
     }
     TRUE
@@ -536,6 +544,8 @@ message_probe <- function(con, spec, output) {
     lines = function() {
       printed <- printed_messages(build(con, spec))
       expected <- printed_messages(
+        # `g` is an NSE column name evaluated by `group_by()`.
+        # nolint next: object_usage_linter.
         summarise(group_by(tbl(con, spec$table), g), !!!spec$dots)
       )
       if (!identical(printed, expected)) {

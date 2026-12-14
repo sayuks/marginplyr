@@ -468,10 +468,12 @@ run_probes <- function(probe_env, probes, workers = 1L) {
       cluster,
       c("load_probes", "record_backend_kinds", "run_shard", "sweep_error",
         "unit_names", "validate_probes"),
-      envir = environment(run_probes))
+      envir = environment(run_probes)
+    )
     results <- parallel::clusterApply(
       cluster, shards, sweep_worker, libraries = .libPaths(),
-      probes = normalizePath(probes))
+      probes = normalizePath(probes)
+    )
     for (result in results) {
       if (!identical(result$context, probe_env$context)) {
         stop("`context` differs between worker processes: ",
@@ -480,10 +482,10 @@ run_probes <- function(probe_env, probes, workers = 1L) {
       }
     }
     lazy <- all_names[all_names %in% unlist(lapply(results, `[[`, "lazy"))]
-    outcomes <- unlist(lapply(results, `[[`, "outcomes"), recursive = FALSE)[
-      all_names]
-    reached <- unlist(lapply(results, `[[`, "reached"), recursive = FALSE)[
-      all_names]
+    outcomes <- unlist(lapply(results, `[[`, "outcomes"), recursive = FALSE)
+    outcomes <- outcomes[all_names]
+    reached <- unlist(lapply(results, `[[`, "reached"), recursive = FALSE)
+    reached <- reached[all_names]
     recording <- !is.null(results[[1L]]$reached)
   } else {
     recorder <- record_backend_kinds(namespace)

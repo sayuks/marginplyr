@@ -115,4 +115,8 @@ own <- unlist(lapply(c("tools/check-nolint.R", "tools/test-check-nolint.R"),
 expect(!any(grepl(marker_patterns()$exclude, own, perl = TRUE)),
        "the check and its test must hold no marker")
 
-cat("check-nolint reports each inert name, each unnamed marker and no live name.\n")
+cat(
+  "check-nolint reports each inert name, each unnamed marker ",
+  "and no live name.\n",
+  sep = ""
+)

@@ -120,6 +120,8 @@ cases <- rlang::exprs(
 margin <- function(input, case, mode) {
   dots <- list(tot = quote(sum(v)), r = cases[[case]])
   if (identical(case, "across_lambda")) names(dots)[[2L]] <- ""
+  # `a` and `b` are NSE column names evaluated by `summarize_with_margins()`.
+  # nolint start: object_usage_linter.
   switch(
     mode,
     native = summarize_with_margins(input, !!!dots, .grouping = rollup(a, b),
@@ -128,6 +130,7 @@ margin <- function(input, case, mode) {
                                       .margin_label = NULL, .id = "set",
                                       .duplicates = "keep")
   )
+  # nolint end
 }
 
 # Rows in a fixed order with the set id dropped, and each column a plain

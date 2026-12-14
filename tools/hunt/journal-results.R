@@ -43,9 +43,14 @@ for (result in results) {
                 length(result$candidates), length(result$not_reproduced)))
     coverage <- file.path(scratch, "lanes", result$lane)
     dir.create(coverage, showWarnings = FALSE, recursive = TRUE)
-    writeLines(sections(paste("Coverage", result$lane), stats::setNames(
+    fields <- stats::setNames(
       lapply(coverage_fields, function(field) result[[field]]),
-      coverage_fields)), file.path(coverage, "coverage.md"))
+      coverage_fields
+    )
+    writeLines(
+      sections(paste("Coverage", result$lane), fields),
+      file.path(coverage, "coverage.md")
+    )
     for (k in seq_along(result$candidates)) {
       candidate <- result$candidates[[k]]
       id <- paste0(prefix, result$lane, "-", k)

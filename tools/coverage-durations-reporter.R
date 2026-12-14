@@ -13,8 +13,10 @@ coverage_durations_reporter <- function(reporter, path) {
         started <<- proc.time()[["elapsed"]]
       },
       end_file = function() {
-        cat(file, "\t", sprintf("%.3f", proc.time()[["elapsed"]] - started),
-          "\n", file = path, append = TRUE, sep = "")
+        cat(
+          file, "\t", sprintf("%.3f", proc.time()[["elapsed"]] - started),
+          "\n", file = path, append = TRUE, sep = ""
+        )
       }
     )
   )$new()

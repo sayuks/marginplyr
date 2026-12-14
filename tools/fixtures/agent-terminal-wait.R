@@ -1,6 +1,9 @@
-# Synthetic shell-tool fixture; it never invokes Review-ready or acquires a lock.
+# Synthetic shell-tool fixture; never invokes Review-ready or acquires a lock.
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 2L || !args[[1L]] %in% c("success", "failure", "timeout", "cancel")) {
+if (
+  length(args) != 2L ||
+    !args[[1L]] %in% c("success", "failure", "timeout", "cancel")
+) {
   stop("Supply success|failure|timeout|cancel and a delay in seconds.")
 }
 delay <- as.numeric(args[[2L]])

@@ -1,7 +1,8 @@
 #!/usr/bin/env Rscript
 
-# One line-coverage verdict for CI and explicit local measurements. An output path
-# writes the same measured result as Cobertura after the verdict is calculated.
+# One line-coverage verdict for CI and explicit local measurements. An output
+# path writes the same measured result as Cobertura after the verdict is
+# calculated.
 # A shard measures part of the test files and saves its raw result with each
 # test file's duration; a merge of every shard's result reports all of those
 # durations and reaches the verdict the unsharded run would; its durations
@@ -9,11 +10,13 @@
 # copy of it. A repeat prints again the verdict a saved log of a run holds.
 
 args <- commandArgs(trailingOnly = TRUE)
-usage <- paste0("Usage: coverage-check.R [--cobertura <output>]\n",
+usage <- paste0(
+  "Usage: coverage-check.R [--cobertura <output>]\n",
   "       coverage-check.R --shard <index>/<count> --output <result.rds>\n",
   "       coverage-check.R --merge <directory> [--cobertura <output>]",
   " [--durations <output.tsv>]\n",
-  "       coverage-check.R --repeat-verdict <log>")
+  "       coverage-check.R --repeat-verdict <log>"
+)
 option <- function(name) {
   position <- match(name, args)
   if (is.na(position)) NULL else args[[position + 1L]]
@@ -21,12 +24,16 @@ option <- function(name) {
 flags <- if (length(args) %% 2L == 0L) sort(args[c(TRUE, FALSE)]) else NA
 mode <- if (identical(flags, character()) || identical(flags, "--cobertura")) {
   "check"
-} else if (identical(flags, c("--output", "--shard")) &&
-           grepl("^[0-9]+/[0-9]+$", option("--shard"))) {
+} else if (
+  identical(flags, c("--output", "--shard")) &&
+    grepl("^[0-9]+/[0-9]+$", option("--shard"))
+) {
   "shard"
-} else if ("--merge" %in% flags &&
-           all(flags %in% c("--cobertura", "--durations", "--merge")) &&
-           !anyDuplicated(flags)) {
+} else if (
+  "--merge" %in% flags &&
+    all(flags %in% c("--cobertura", "--durations", "--merge")) &&
+    !anyDuplicated(flags)
+) {
   "merge"
 } else if (identical(flags, "--repeat-verdict")) {
   "repeat"
@@ -44,8 +51,10 @@ status <- switch(mode,
   merge = {
     cov <- coverage_merge(option("--merge"))
     durations <- attr(cov, "marginplyr_durations")
-    coverage_report_durations(durations, paste0("All coverage shards: ",
-      nrow(durations), " test files"))
+    coverage_report_durations(
+      durations,
+      paste0("All coverage shards: ", nrow(durations), " test files")
+    )
     if (!is.null(option("--durations"))) {
       coverage_write_durations(durations, option("--durations"))
     }

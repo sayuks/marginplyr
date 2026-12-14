@@ -18,36 +18,74 @@ local({
     "License: GPL-3", "Suggests: testthat, withr", "Config/testthat/edition: 3"
   ), file.path(package, "DESCRIPTION"))
   writeLines(character(), file.path(package, "NAMESPACE"))
-  writeLines(gsub("marginplyr", "fixture", readLines("tests/testthat.R"), fixed = TRUE),
-    file.path(package, "tests", "testthat.R"))
-  writeLines('test_that("first", expect_true(TRUE))',
-    file.path(package, "tests", "testthat", "test-first.R"))
-  for (i in 1:4) writeLines(paste0('test_that("additional ', i, '", expect_true(TRUE))'),
-    file.path(package, "tests", "testthat", paste0("test-additional-", i, ".R")))
-  stopifnot(file.copy("tests/testthat/helper-review-timing.R",
-    file.path(package, "tests", "testthat", "helper-review-timing.R")))
-  repos <- review_ready_offline_repositories(workspace)
-  writeLines('test_that("skipped", skip("fixture all skipped"))',
-    file.path(package, "tests", "testthat", "test-skipped.R"))
+  writeLines(
+    gsub("marginplyr", "fixture", readLines("tests/testthat.R"), fixed = TRUE),
+    file.path(package, "tests", "testthat.R")
+  )
+  writeLines(
+    'test_that("first", expect_true(TRUE))',
+    file.path(package, "tests", "testthat", "test-first.R")
+  )
+  for (i in 1:4) {
+    writeLines(
+      paste0('test_that("additional ', i, '", expect_true(TRUE))'),
+      file.path(
+        package, "tests", "testthat", paste0("test-additional-", i, ".R")
+      )
+    )
+  }
+  stopifnot(file.copy(
+    "tests/testthat/helper-review-timing.R",
+    file.path(package, "tests", "testthat", "helper-review-timing.R")
+  ))
+  repos <- review_ready_offline_repos(workspace)
+  writeLines(
+    'test_that("skipped", skip("fixture all skipped"))',
+    file.path(package, "tests", "testthat", "test-skipped.R")
+  )
   # The edition-2 teardown queue exercises cleanup after source_file returns.
+  cleanup_line <- paste0(
+    "local({ local_edition(2); teardown({ Sys.sleep(0.15); ",
+    'cat(sprintf("%.9f", as.numeric(Sys.time())), "\\n", ',
+    'file=Sys.getenv("FIXTURE_CLEANUP"), append=TRUE) }) })'
+  )
   writeLines(c(
-    'local({ local_edition(2); teardown({ Sys.sleep(0.15); cat(sprintf("%.9f", as.numeric(Sys.time())), "\\n", file=Sys.getenv("FIXTURE_CLEANUP"), append=TRUE) }) })',
+    cleanup_line,
     'test_that("cleanup", expect_snapshot(cat("fixture snapshot\\n")))'
   ), file.path(package, "tests", "testthat", "test-cleanup.R"))
   dir.create(file.path(package, "tests", "testthat", "_snaps"))
-  writeLines(c('# cleanup', '', '    Code', '      cat("fixture snapshot\\n")',
-    '    Output', '      fixture snapshot'),
-    file.path(package, "tests", "testthat", "_snaps", "cleanup.md"))
-  for (mode in c("pass", "delayed", "fail", "worker", "teardown", "startup", "unsupported", "shape", "recorder")) {
+  writeLines(
+    c(
+      "# cleanup", "", "    Code", '      cat("fixture snapshot\\n")',
+      "    Output", "      fixture snapshot"
+    ),
+    file.path(package, "tests", "testthat", "_snaps", "cleanup.md")
+  )
+  modes <- c(
+    "pass", "delayed", "fail", "worker", "teardown",
+    "startup", "unsupported", "shape", "recorder"
+  )
+  for (mode in modes) {
     fail <- mode %in% c("fail", "worker", "teardown", "startup")
     helper <- file.path(package, "tests", "testthat", "helper-worker-startup.R")
-    writeLines(c(
-      'Sys.sleep(0.2)',
-      'cat(paste("setup", Sys.getpid(), sprintf("%.9f", proc.time()[["elapsed"]]), sep="\\t"), "\\n", file=paste0(Sys.getenv("FIXTURE_LIFECYCLE"), ".", Sys.getpid()), append=TRUE)',
-      'withr::defer({ cat(paste("teardown", Sys.getpid(), sprintf("%.9f", proc.time()[["elapsed"]]), sep="\\t"), "\\n", file=paste0(Sys.getenv("FIXTURE_LIFECYCLE"), ".", Sys.getpid()), append=TRUE); Sys.sleep(0.2) }, envir=.GlobalEnv)'
-    ), helper)
-    if (mode == "startup") writeLines('stop("fixture worker startup failure")', helper)
-    expression <- switch(mode,
+    setup_line <- paste0(
+      'cat(paste("setup", Sys.getpid(), ',
+      'sprintf("%.9f", proc.time()[["elapsed"]]), sep="\\t"), "\\n", ',
+      'file=paste0(Sys.getenv("FIXTURE_LIFECYCLE"), ".", Sys.getpid()), ',
+      "append=TRUE)"
+    )
+    teardown_line <- paste0(
+      'withr::defer({ cat(paste("teardown", Sys.getpid(), ',
+      'sprintf("%.9f", proc.time()[["elapsed"]]), sep="\\t"), "\\n", ',
+      'file=paste0(Sys.getenv("FIXTURE_LIFECYCLE"), ".", Sys.getpid()), ',
+      "append=TRUE); Sys.sleep(0.2) }, envir=.GlobalEnv)"
+    )
+    writeLines(c("Sys.sleep(0.2)", setup_line, teardown_line), helper)
+    if (mode == "startup") {
+      writeLines('stop("fixture worker startup failure")', helper)
+    }
+    expression <- switch(
+      mode,
       pass = 'test_that("second", expect_true(TRUE))',
       delayed = 'test_that("second", expect_true(TRUE))',
       shape = 'test_that("second", expect_true(TRUE))',
@@ -61,50 +99,82 @@ local({
       unsupported = 'test_that("second", expect_true(TRUE))',
       recorder = 'test_that("second", expect_true(TRUE))'
     )
-    writeLines(expression, file.path(package, "tests", "testthat", "test-second.R"))
-    writeLines(review_ready_priority_description(readLines(file.path(package, "DESCRIPTION")),
-      c(paste0("additional-", 1:4), "cleanup", "first", "second", "skipped")),
-      file.path(package, "DESCRIPTION"))
+    writeLines(
+      expression, file.path(package, "tests", "testthat", "test-second.R")
+    )
+    writeLines(
+      review_ready_priority_desc(
+        readLines(file.path(package, "DESCRIPTION")),
+        c(paste0("additional-", 1:4), "cleanup", "first", "second", "skipped")
+      ),
+      file.path(package, "DESCRIPTION")
+    )
     check_dir <- file.path(workspace, mode)
     timing <- file.path(check_dir, "timing")
-    metadata <- list(version = 1L, sha = strrep("a", 40L),
+    metadata <- list(
+      version = 1L, sha = strrep("a", 40L),
       started_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC"),
-      scope = "full", reason = "Progress reporter fixture")
+      scope = "full", reason = "Progress reporter fixture"
+    )
     stopifnot(review_ready_timing_prepare(package, timing, metadata))
     saveRDS(metadata, file.path(check_dir, "invocation.rds"))
     recorder <- file.path(root, "tools", "review-ready-timing.R")
     if (mode == "unsupported") {
       text <- readLines(recorder)
-      stopifnot(sum(grepl('identical(version, "3.3.2")', text, fixed = TRUE)) == 1L)
-      text <- sub('identical(version, "3.3.2")', 'identical(version, "0.0.0")', text, fixed = TRUE)
+      stopifnot(sum(grepl('identical(version, "3.3.2")', text,
+                          fixed = TRUE)) == 1L)
+      text <- sub(
+        'identical(version, "3.3.2")',
+        'identical(version, "0.0.0")',
+        text,
+        fixed = TRUE
+      )
       recorder <- file.path(check_dir, "unsupported.R")
       writeLines(text, recorder)
     }
     if (mode == "shape") {
       recorder <- file.path(check_dir, "shape.R")
       text <- readLines(file.path(root, "tools", "review-ready-timing.R"))
-      text <- sub('snapshotter <- SubprocessSnapshotReporter$new(snap_dir = "_snaps")',
-        'snapshotter <- NULL', text, fixed = TRUE)
+      text <- sub(
+        'snapshotter <- SubprocessSnapshotReporter$new(snap_dir = "_snaps")',
+        "snapshotter <- NULL",
+        text,
+        fixed = TRUE
+      )
       writeLines(text, recorder)
     }
-    progress_reporter <- file.path(root, "tools", "review-ready-progress-reporter.R")
+    progress_reporter <- file.path(
+      root, "tools", "review-ready-progress-reporter.R"
+    )
     if (mode == "delayed") {
       text <- readLines(progress_reporter)
-      text <- sub('        completed_file <<- filename',
-        '        Sys.sleep(0.2); cat(sprintf("%.9f", as.numeric(Sys.time())), "\\n", file=Sys.getenv("FIXTURE_REPLAY"), append=TRUE); completed_file <<- filename',
-        text, fixed = TRUE)
+      delayed_line <- paste0(
+        '        Sys.sleep(0.2); cat(sprintf("%.9f", as.numeric(Sys.time())), ',
+        '"\\n", file=Sys.getenv("FIXTURE_REPLAY"), append=TRUE); ',
+        "completed_file <<- filename"
+      )
+      text <- sub(
+        "        completed_file <<- filename", delayed_line, text, fixed = TRUE
+      )
       progress_reporter <- file.path(check_dir, "delayed-reporter.R")
       writeLines(text, progress_reporter)
     }
     if (mode == "recorder") {
-      writeLines(c(
-        'local({ p <- Sys.getenv("MARGINPLYR_REVIEW_TIMING"); unlink(list.files(p, full.names=TRUE)); unlink(p, recursive=TRUE); writeLines("blocked", p) })'
-      ), helper)
+      blocker <- paste0(
+        'local({ p <- Sys.getenv("MARGINPLYR_REVIEW_TIMING"); ',
+        "unlink(list.files(p, full.names=TRUE)); ",
+        'unlink(p, recursive=TRUE); writeLines("blocked", p) })'
+      )
+      writeLines(blocker, helper)
     }
     output <- capture.output({
       result <- review_ready_progress_check(
-        package, args = c("--no-manual", "--no-vignettes"), build_args = character(),
-        check_dir = check_dir, error_on = "never", repos = repos,
+        package,
+        args = c("--no-manual", "--no-vignettes"),
+        build_args = character(),
+        check_dir = check_dir,
+        error_on = "never",
+        repos = repos,
         env = c(
           TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "8", NOT_CRAN = "true",
           MARGINPLYR_REVIEW_TIMING = timing,
@@ -122,11 +192,18 @@ local({
       identical(result$status == 0L, !fail),
       identical(length(result$errors) == 0L, !fail)
     )
-    terminal <- c(metadata, list(repository_contracts = "passed", status = if (fail) "failed" else "passed",
-      heavy_check = if (fail) "failed" else "passed"))
+    terminal <- c(
+      metadata,
+      list(
+        repository_contracts = "passed",
+        status = if (fail) "failed" else "passed",
+        heavy_check = if (fail) "failed" else "passed"
+      )
+    )
     saveRDS(terminal, file.path(check_dir, "result.rds"))
-    final_output <- capture.output(review_ready_timing_finish(timing, terminal,
-      review_ready_test_transcript(check_dir)))
+    final_output <- capture.output(review_ready_timing_finish(
+      timing, terminal, review_ready_test_transcript(check_dir)
+    ))
     cat(final_output, sep = "\n")
     cat("\n")
     if (mode != "recorder") {
@@ -134,24 +211,32 @@ local({
       if (!identical(evidence$eligible, mode %in% c("pass", "delayed"))) {
         cat(review_ready_test_transcript(check_dir), sep = "\n")
         print(list.files(timing, recursive = TRUE))
-        for (p in list.files(timing, "[.]disabled$", full.names = TRUE)) cat(readLines(p), sep = "\n")
+        for (p in list.files(timing, "[.]disabled$", full.names = TRUE)) {
+          cat(readLines(p), sep = "\n")
+        }
       }
       stopifnot(identical(evidence$eligible, mode %in% c("pass", "delayed")))
     }
     if (mode %in% c("pass", "delayed")) {
-      stopifnot(evidence$actual_workers == 8L, nrow(evidence$files) == 8L,
+      stopifnot(
+        evidence$actual_workers == 8L, nrow(evidence$files) == 8L,
         all(evidence$files$valid_pair), sum(evidence$files$eligible) == 7L,
         evidence$files$all_skipped[evidence$files$file == "test-skipped.R"],
-        evidence$files$duration[evidence$files$file == "test-cleanup.R"] >= 0.15)
+        evidence$files$duration[evidence$files$file == "test-cleanup.R"] >= 0.15
+      )
       cleanup <- as.numeric(readLines(file.path(check_dir, "cleanup.txt")))
-      end <- subset(evidence$observations, file == "test-cleanup.R" & event == "end")
+      end <- subset(
+        evidence$observations, file == "test-cleanup.R" & event == "end"
+      )
       stopifnot(length(cleanup) == 1L, end$wall >= cleanup)
     }
     if (mode == "pass") {
       proposal <- review_ready_priority_propose(package, check_dir)
-      stopifnot(proposal$eligible, length(proposal$selected) == 8L,
+      stopifnot(
+        proposal$eligible, length(proposal$selected) == 8L,
         "skipped" %in% proposal$selected,
-        !file.exists(file.path(proposal$directory, "priority.patch")))
+        !file.exists(file.path(proposal$directory, "priority.patch"))
+      )
       reject <- function(name, edit = function(path) NULL, verdict = terminal,
                          transcript = review_ready_test_transcript(check_dir)) {
         copy <- file.path(check_dir, name)
@@ -159,8 +244,12 @@ local({
         stopifnot(all(file.copy(list.files(timing, full.names = TRUE), copy)))
         unlink(file.path(copy, "evidence.rds"))
         edit(copy)
-        invisible(capture.output(review_ready_timing_finish(copy, verdict, transcript)))
-        stopifnot(identical(readRDS(file.path(copy, "evidence.rds"))$eligible, FALSE))
+        invisible(capture.output(
+          review_ready_timing_finish(copy, verdict, transcript)
+        ))
+        stopifnot(identical(
+          readRDS(file.path(copy, "evidence.rds"))$eligible, FALSE
+        ))
       }
       reject("duplicate", function(path) {
         log <- list.files(path, "[.]tsv$", full.names = TRUE)
@@ -181,37 +270,61 @@ local({
         cat("end\tunknown.R\t1\tNaN\t-1\n", file = log, append = TRUE)
       })
       reject("count", transcript = "Starting 4 test processes.")
-      reject("cancelled", verdict = modifyList(terminal, list(status = "cancelled")))
-      reject("stale-sha", verdict = modifyList(terminal, list(sha = strrep("b", 40L))))
+      reject(
+        "cancelled", verdict = modifyList(terminal, list(status = "cancelled"))
+      )
+      reject(
+        "stale-sha",
+        verdict = modifyList(terminal, list(sha = strrep("b", 40L)))
+      )
       blocked <- file.path(timing, "evidence.rds")
       unlink(blocked)
       dir.create(blocked)
-      diagnostic <- capture.output(review_ready_timing_finish(timing, terminal,
-        review_ready_test_transcript(check_dir)))
-      stopifnot(any(grepl("Review-ready timing disabled:", diagnostic, fixed = TRUE)), dir.exists(blocked))
+      diagnostic <- capture.output(review_ready_timing_finish(
+        timing, terminal, review_ready_test_transcript(check_dir)
+      ))
+      stopifnot(
+        any(grepl("Review-ready timing disabled:", diagnostic, fixed = TRUE)),
+        dir.exists(blocked)
+      )
       unlink(blocked, recursive = TRUE)
     }
     if (mode == "delayed") {
       replay <- as.numeric(readLines(file.path(check_dir, "replay.txt")))
-      stopifnot(length(replay) == 8L,
-        any(subset(evidence$observations, event == "end")$wall < min(replay)))
+      stopifnot(
+        length(replay) == 8L,
+        any(subset(evidence$observations, event == "end")$wall < min(replay))
+      )
     }
     if (mode %in% c("pass", "delayed")) {
-      lifecycle <- do.call(rbind, lapply(list.files(check_dir,
-        "^lifecycle[.]tsv[.][0-9]+$", full.names = TRUE), function(path) {
-          read.delim(path, header = FALSE, col.names = c("phase", "pid", "elapsed"))
-        }))
+      lifecycle_files <- list.files(
+        check_dir, "^lifecycle[.]tsv[.][0-9]+$", full.names = TRUE
+      )
+      lifecycle <- do.call(rbind, lapply(lifecycle_files, function(path) {
+        read.delim(
+          path, header = FALSE, col.names = c("phase", "pid", "elapsed")
+        )
+      }))
       for (pid in unique(evidence$observations$pid)) {
         interval <- evidence$observations[evidence$observations$pid == pid, ]
-        setup <- lifecycle$elapsed[lifecycle$pid == pid & lifecycle$phase == "setup"]
-        teardown <- lifecycle$elapsed[lifecycle$pid == pid & lifecycle$phase == "teardown"]
-        stopifnot(length(setup) == 1L, length(teardown) == 1L,
-          all(interval$elapsed >= setup), all(interval$elapsed <= teardown))
+        setup <- lifecycle$elapsed[
+          lifecycle$pid == pid & lifecycle$phase == "setup"
+        ]
+        teardown <- lifecycle$elapsed[
+          lifecycle$pid == pid & lifecycle$phase == "teardown"
+        ]
+        stopifnot(
+          length(setup) == 1L, length(teardown) == 1L,
+          all(interval$elapsed >= setup), all(interval$elapsed <= teardown)
+        )
       }
     }
     if (mode %in% c("unsupported", "shape", "recorder")) {
       transcript <- review_ready_test_transcript(check_dir)
-      stopifnot(any(grepl("Review-ready timing disabled:", c(transcript, final_output), fixed = TRUE)))
+      stopifnot(any(grepl(
+        "Review-ready timing disabled:", c(transcript, final_output),
+        fixed = TRUE
+      )))
     }
     unlink(helper)
     if (mode == "worker") {
@@ -234,7 +347,10 @@ local({
     }
     if (mode == "teardown") {
       stopifnot(
-        any(grepl("At least one parallel worker failed to run teardown", output, fixed = TRUE)),
+        any(grepl(
+          "At least one parallel worker failed to run teardown", output,
+          fixed = TRUE
+        )),
         any(grepl("fixture teardown failure", output, fixed = TRUE))
       )
       next
@@ -247,22 +363,32 @@ local({
       next
     }
     events <- readLines(file.path(check_dir, "test-progress.tsv"))
+    expected_done <- paste0(
+      "done\t",
+      c(
+        paste0("test-additional-", 1:4, ".R"),
+        "test-first.R", "test-second.R", "test-skipped.R", "test-cleanup.R"
+      )
+    )
     stopifnot(
       identical(events[[1L]], "total\t8"),
-      setequal(events[startsWith(events, "done\t")],
-        paste0("done\t", c(paste0("test-additional-", 1:4, ".R"),
-          "test-first.R", "test-second.R", "test-skipped.R", "test-cleanup.R"))),
+      setequal(events[startsWith(events, "done\t")], expected_done),
       identical(tail(events, 1L), "finished")
     )
     if (mode == "unsupported") {
       # Saved output must not change the native transcript's test verdict.
-      native <- list.files(check_dir, "^testthat[.]Rout$", recursive = TRUE,
-        full.names = TRUE)
-      stopifnot(length(native) == 1L,
-        file.copy(native, paste0(native, ".save")))
+      native <- list.files(
+        check_dir, "^testthat[.]Rout$", recursive = TRUE, full.names = TRUE
+      )
+      stopifnot(
+        length(native) == 1L,
+        file.copy(native, paste0(native, ".save"))
+      )
     }
     transcript <- review_ready_test_transcript(check_dir)
-    tally <- if (fail) "[ FAIL 1 | WARN 0 | SKIP 1 | PASS 6 ]" else {
+    tally <- if (fail) {
+      "[ FAIL 1 | WARN 0 | SKIP 1 | PASS 6 ]"
+    } else {
       "[ FAIL 0 | WARN 0 | SKIP 1 | PASS 7 ]"
     }
     stopifnot(tally %in% trimws(transcript))

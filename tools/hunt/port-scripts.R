@@ -3,7 +3,7 @@
 # directory they land in. Step 9 of `design/agents/bug-hunt.md` says when to
 # run each command; run both from the repository root.
 #
-#   Rscript tools/hunt/port-scripts.R port SOURCE.R DESTINATION.R SHA "WHAT IT SHOWS" [PACKAGE,...]
+#   Rscript tools/hunt/port-scripts.R port SRC DST SHA "SHOWS" [PACKAGE,...]
 #   Rscript tools/hunt/port-scripts.R check DIRECTORY
 #
 # `port` writes DESTINATION.R from SOURCE.R: the header every script of
@@ -31,17 +31,23 @@ load_call <- 'suppressMessages(pkgload::load_all(".", quiet = TRUE))'
 port_header <- function(sha, shows, packages) {
   header <- c(
     paste("# Investigated SHA:", sha),
-    paste("# Run from the repository root: Rscript <this file>.",
-      "Prints observed behaviour."),
+    paste(
+      "# Run from the repository root: Rscript <this file>.",
+      "Prints observed behaviour."
+    ),
     paste("#", strwrap(shows, width = 76))
   )
   if (length(packages)) {
     quoted <- paste0('"', packages, '"', collapse = ", ")
-    header <- c(header, sprintf(
-      paste0('if (!all(nzchar(vapply(c(%s), function(p) ',
-        'system.file(package = p), "")))) { cat("%s not installed; ',
-        'nothing run.\\n"); quit(status = 0L) }'),
-      quoted, paste(packages, collapse = ", ")))
+    guard_template <- paste0(
+      "if (!all(nzchar(vapply(c(%s), function(p) ",
+      'system.file(package = p), "")))) { cat("%s not installed; ',
+      'nothing run.\\n"); quit(status = 0L) }'
+    )
+    header <- c(
+      header,
+      sprintf(guard_template, quoted, paste(packages, collapse = ", "))
+    )
   }
   c(header, 'Sys.setenv(LANGUAGE = "en")')
 }
@@ -50,8 +56,10 @@ port <- function(source, destination, sha, shows, packages = character()) {
   lines <- readLines(source, warn = FALSE)
   loads <- grep(paste0(load_marker, "\\s*$"), lines)
   if (length(loads) != 1L) {
-    fail(source, " has ", length(loads), " lines ending in `", load_marker,
-      "`; it needs exactly one.")
+    fail(
+      source, " has ", length(loads), " lines ending in `", load_marker,
+      "`; it needs exactly one."
+    )
   }
   indent <- sub("^(\\s*).*$", "\\1", lines[loads])
   lines[loads] <- paste0(indent, load_call)
@@ -69,8 +77,8 @@ check_line <- function(line) {
     found <- c(found, paste0("holds `", load_marker, "`"))
   }
   if (grepl("^\\s*#", line) &&
-    grepl("\\bCandidate [0-9]+\\b|\\blane [A-Za-z0-9]+\\b", line,
-      perl = TRUE)) {
+        grepl("\\bCandidate [0-9]+\\b|\\blane [A-Za-z0-9]+\\b", line,
+              perl = TRUE)) {
     found <- c(found, "names a candidate or a lane in a comment")
   }
   found
@@ -91,17 +99,27 @@ check <- function(directory) {
       }
     }
     if (any(grepl("RPostgres", lines, fixed = TRUE)) &&
-      !any(grepl('Sys.getenv("PGHOST")', lines, fixed = TRUE))) {
-      problems <- c(problems, sprintf(
-        '%s:%d: holds `RPostgres` and not `Sys.getenv("PGHOST")`',
-        script, grep("RPostgres", lines, fixed = TRUE)[[1L]]))
+          !any(grepl('Sys.getenv("PGHOST")', lines, fixed = TRUE))) {
+      problems <- c(
+        problems,
+        sprintf(
+          '%s:%d: holds `RPostgres` and not `Sys.getenv("PGHOST")`',
+          script, grep("RPostgres", lines, fixed = TRUE)[[1L]]
+        )
+      )
     }
-    output <- suppressWarnings(system2(rscript, shQuote(script),
-      stdout = TRUE, stderr = TRUE))
+    output <- suppressWarnings(
+      system2(rscript, shQuote(script), stdout = TRUE, stderr = TRUE)
+    )
     status <- attr(output, "status")
     if (!is.null(status) && status != 0L) {
-      problems <- c(problems, sprintf("%s: exits %d\n%s", script, status,
-        paste("  ", utils::tail(output, 5L), collapse = "\n")))
+      problems <- c(
+        problems,
+        sprintf(
+          "%s: exits %d\n%s", script, status,
+          paste("  ", utils::tail(output, 5L), collapse = "\n")
+        )
+      )
     }
   }
   if (length(problems)) {
@@ -113,12 +131,18 @@ check <- function(directory) {
 command <- if (length(args)) args[[1L]] else ""
 rest <- args[-1L]
 if (identical(command, "port") && length(rest) %in% 4:5) {
-  packages <- if (length(rest) == 5L) strsplit(rest[[5L]], ",")[[1L]] else character()
+  packages <- if (length(rest) == 5L) {
+    strsplit(rest[[5L]], ",")[[1L]]
+  } else {
+    character()
+  }
   port(rest[[1L]], rest[[2L]], rest[[3L]], rest[[4L]], trimws(packages))
 } else if (identical(command, "check") && length(rest) == 1L) {
   check(rest[[1L]])
 } else {
-  fail("Usage: Rscript tools/hunt/port-scripts.R port SOURCE.R DESTINATION.R ",
+  fail(
+    "Usage: Rscript tools/hunt/port-scripts.R port SOURCE.R DESTINATION.R ",
     'SHA "WHAT IT SHOWS" [PACKAGE,...]\n',
-    "       Rscript tools/hunt/port-scripts.R check DIRECTORY")
+    "       Rscript tools/hunt/port-scripts.R check DIRECTORY"
+  )
 }

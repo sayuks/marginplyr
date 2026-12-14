@@ -14,43 +14,86 @@ write_fixture <- function(root) {
   for (path in c("R", "tests/testthat", "inst/suggests", "tools")) {
     dir.create(file.path(root, path), recursive = TRUE)
   }
-  writeLines(c("Package: shardfixture", "Version: 0.0.1",
-    "Title: Coverage Shard Fixture", "Description: Coverage shard fixture.",
-    "License: MIT", "Encoding: UTF-8",
-    "Authors@R: person(\"A\", \"B\", role = c(\"aut\", \"cre\"), email = \"a@b.c\")",
-    "Suggests: testthat (>= 3.0.0)", "Config/testthat/edition: 3"),
-    file.path(root, "DESCRIPTION"))
+  writeLines(
+    c(
+      "Package: shardfixture",
+      "Version: 0.0.1",
+      "Title: Coverage Shard Fixture",
+      "Description: Coverage shard fixture.",
+      "License: MIT",
+      "Encoding: UTF-8",
+      paste0(
+        "Authors@R: person(\"A\", \"B\", role = c(\"aut\", \"cre\"), ",
+        "email = \"a@b.c\")"
+      ),
+      "Suggests: testthat (>= 3.0.0)",
+      "Config/testthat/edition: 3"
+    ),
+    file.path(root, "DESCRIPTION")
+  )
   writeLines("export(alpha, beta, gamma)", file.path(root, "NAMESPACE"))
-  writeLines(c("alpha <- function(x) {", "  x + 1", "}",
-    "beta <- function(x) {", "  if (x > 0) {", "    return(\"positive\")",
-    "  }", "  \"other\"", "}"), file.path(root, "R", "alpha.R"))
-  writeLines(c("gamma <- function(x) {", "  x * 2", "}",
-    "unused <- function() {", "  \"never\"", "}"),
-    file.path(root, "R", "gamma.R"))
+  writeLines(
+    c(
+      "alpha <- function(x) {", "  x + 1", "}",
+      "beta <- function(x) {", "  if (x > 0) {", "    return(\"positive\")",
+      "  }", "  \"other\"", "}"
+    ),
+    file.path(root, "R", "alpha.R")
+  )
+  writeLines(
+    c(
+      "gamma <- function(x) {", "  x * 2", "}",
+      "unused <- function() {", "  \"never\"", "}"
+    ),
+    file.path(root, "R", "gamma.R")
+  )
   writeLines("coverage: {}", file.path(root, "codecov.yml"))
-  writeLines(c("library(testthat)", "library(shardfixture)",
-    "test_check(\"shardfixture\")"), file.path(root, "tests", "testthat.R"))
-  writeLines(c("optional_suggest_spec <- function() {",
-    "  list(testthat = list(asserted = TRUE, companions = character()))",
-    "}"), file.path(root, "tests/testthat/helper-optional-backends.R"))
+  writeLines(
+    c(
+      "library(testthat)", "library(shardfixture)",
+      "test_check(\"shardfixture\")"
+    ),
+    file.path(root, "tests", "testthat.R")
+  )
+  writeLines(
+    c(
+      "optional_suggest_spec <- function() {",
+      "  list(testthat = list(asserted = TRUE, companions = character()))",
+      "}"
+    ),
+    file.path(root, "tests/testthat/helper-optional-backends.R")
+  )
   tests <- list(
     `test-a.R` = "expect_equal(alpha(1), 2)",
-    `test-b.R` = c("expect_equal(beta(1), \"positive\")", "expect_equal(alpha(2), 3)"),
+    `test-b.R` = c(
+      "expect_equal(beta(1), \"positive\")",
+      "expect_equal(alpha(2), 3)"
+    ),
     # Suite scans read other test files, so a shard must keep every file.
-    `test-c.R` = c("expect_equal(gamma(2), 4)",
-      "expect_true(file.exists(test_path(\"test-b.R\")))"),
+    `test-c.R` = c(
+      "expect_equal(gamma(2), 4)",
+      "expect_true(file.exists(test_path(\"test-b.R\")))"
+    ),
     # The slowest file by construction, so durations are wall-clock per file.
     `test-d.R` = c("Sys.sleep(1)", "expect_equal(alpha(3), 4)")
   )
   for (name in names(tests)) {
-    writeLines(c("test_that(\"fixture\", {", paste0("  ", tests[[name]]), "})"),
-      file.path(root, "tests/testthat", name))
+    writeLines(
+      c("test_that(\"fixture\", {", paste0("  ", tests[[name]]), "})"),
+      file.path(root, "tests/testthat", name)
+    )
   }
-  writeLines(c("# Fixture durations.", "file\tseconds", "test-b.R\t5",
-    "test-c.R\t3", "test-d.R\t2", "test-z.R\t100"),
-    file.path(root, "tools", "coverage-shard-durations.tsv"))
-  file.copy(file.path(source_root, "inst/suggests/guard.R"),
-    file.path(root, "inst/suggests"))
+  writeLines(
+    c(
+      "# Fixture durations.", "file\tseconds", "test-b.R\t5",
+      "test-c.R\t3", "test-d.R\t2", "test-z.R\t100"
+    ),
+    file.path(root, "tools", "coverage-shard-durations.tsv")
+  )
+  file.copy(
+    file.path(source_root, "inst/suggests/guard.R"),
+    file.path(root, "inst/suggests")
+  )
   for (path in c("coverage-check.R", "coverage-check-lib.R",
                  "coverage-durations-reporter.R", "required-test-suggests.R")) {
     file.copy(file.path(source_root, "tools", path), file.path(root, "tools"))
@@ -64,13 +107,20 @@ run <- function(args, summary = NULL, github = FALSE) {
   runner <- tempfile("runner-")
   dir.create(runner)
   on.exit(unlink(runner, recursive = TRUE), add = TRUE)
-  output <- suppressWarnings(system2(rscript, c("tools/coverage-check.R", args),
-    stdout = TRUE, stderr = TRUE, env = c(paste0("RUNNER_TEMP=", runner),
-      paste0("GITHUB_ACTIONS=", tolower(github)),
-      if (!is.null(summary)) paste0("GITHUB_STEP_SUMMARY=", summary))))
+  env <- c(
+    paste0("RUNNER_TEMP=", runner),
+    paste0("GITHUB_ACTIONS=", tolower(github)),
+    if (!is.null(summary)) paste0("GITHUB_STEP_SUMMARY=", summary)
+  )
+  output <- suppressWarnings(system2(
+    rscript, c("tools/coverage-check.R", args),
+    stdout = TRUE, stderr = TRUE, env = env
+  ))
   status <- attr(output, "status")
-  list(status = if (is.null(status)) 0L else status,
-    output = paste(output, collapse = "\n"))
+  list(
+    status = if (is.null(status)) 0L else status,
+    output = paste(output, collapse = "\n")
+  )
 }
 
 in_root <- function(root, args, summary = NULL, github = FALSE) {
@@ -91,8 +141,12 @@ line_hits <- function(path) {
   classes <- xml2::xml_find_all(xml2::read_xml(path), "//class")
   sort(unlist(lapply(classes, function(class) {
     lines <- xml2::xml_find_all(class, "./lines/line")
-    paste(xml2::xml_attr(class, "filename"), xml2::xml_attr(lines, "number"),
-      xml2::xml_attr(lines, "hits"), sep = ":")
+    paste(
+      xml2::xml_attr(class, "filename"),
+      xml2::xml_attr(lines, "number"),
+      xml2::xml_attr(lines, "hits"),
+      sep = ":"
+    )
   })))
 }
 
@@ -109,22 +163,40 @@ main <- function() {
   expect(any(expected == "R/gamma.R:5"), whole$output)
   # Under GitHub Actions each uncovered line is also a workflow command.
   annotated <- in_root(root, character(), github = TRUE)
-  expect(annotated$status == 1L && grepl(
-    "::error file=R/gamma.R,line=5::", annotated$output, fixed = TRUE) &&
-    !grepl("::error", whole$output, fixed = TRUE), annotated$output)
+  expect(
+    annotated$status == 1L &&
+      grepl(
+        "::error file=R/gamma.R,line=5::",
+        annotated$output,
+        fixed = TRUE
+      ) &&
+      !grepl("::error", whole$output, fixed = TRUE),
+    annotated$output
+  )
   # The repeat prints the verdict from the tally on, without the commands, or
   # the last lines of a log that has no tally.
   log <- file.path(workspace, "verdict.log")
   writeLines(annotated$output, log)
   repeated <- run(c("--repeat-verdict", log))
   shown <- verdict(annotated$output)
-  expect(repeated$status == 0L && identical(repeated$output,
-    paste(shown[!startsWith(shown, "::")], collapse = "\n")), repeated$output)
+  expect(
+    repeated$status == 0L &&
+      identical(
+        repeated$output,
+        paste(shown[!startsWith(shown, "::")], collapse = "\n")
+      ),
+    repeated$output
+  )
   untallied <- c(paste("line", 1:45), "Error: no shard results")
   writeLines(untallied, log)
   repeated <- run(c("--repeat-verdict", log))
-  expect(identical(repeated$output,
-    paste(utils::tail(untallied, 40L), collapse = "\n")), repeated$output)
+  expect(
+    identical(
+      repeated$output,
+      paste(utils::tail(untallied, 40L), collapse = "\n")
+    ),
+    repeated$output
+  )
 
   shards <- file.path(workspace, "shards")
   dir.create(shards)
@@ -135,86 +207,136 @@ main <- function() {
   for (index in 1:3) {
     result <- file.path(shards, paste0("coverage-shard-", index, ".rds"))
     summary <- file.path(workspace, paste0("summary-", index, ".md"))
-    leg <- in_root(root, c("--shard", paste0(index, "/3"), "--output", result),
-      summary)
+    leg <- in_root(
+      root, c("--shard", paste0(index, "/3"), "--output", result), summary
+    )
     expect(leg$status == 0L, leg$output)
     durations <- attr(readRDS(result), "marginplyr_shard")$durations
-    expect(is.data.frame(durations) &&
-      setequal(durations$file, assigned[[index]]) &&
-      all(is.finite(durations$seconds) & durations$seconds >= 0),
-      paste("Shard", index, "durations:", paste(capture.output(durations),
-        collapse = "\n")))
+    expect(
+      is.data.frame(durations) &&
+        setequal(durations$file, assigned[[index]]) &&
+        all(is.finite(durations$seconds) & durations$seconds >= 0),
+      paste(
+        "Shard", index, "durations:",
+        paste(capture.output(durations), collapse = "\n")
+      )
+    )
     if (index == 3L) {
-      expect(durations$seconds[durations$file == "test-d.R"] >= 1 &&
-        durations$seconds[durations$file == "test-a.R"] < 1,
-        "test-d.R's one-second sleep is not attributed to it")
+      expect(
+        durations$seconds[durations$file == "test-d.R"] >= 1 &&
+          durations$seconds[durations$file == "test-a.R"] < 1,
+        "test-d.R's one-second sleep is not attributed to it"
+      )
     }
     lines <- readLines(summary)
-    expect(all(vapply(assigned[[index]], function(file) {
-      any(grepl(paste0("| ", file, " |"), lines, fixed = TRUE))
-    }, logical(1))), paste(c("Shard summary lacks a file row:", lines),
-      collapse = "\n"))
+    expect(
+      all(vapply(assigned[[index]], function(file) {
+        any(grepl(paste0("| ", file, " |"), lines, fixed = TRUE))
+      }, logical(1))),
+      paste(c("Shard summary lacks a file row:", lines), collapse = "\n")
+    )
   }
   merged_summary <- file.path(workspace, "summary-merged.md")
   refreshed <- file.path(workspace, "durations.tsv")
-  merged <- in_root(root, c("--merge", shards, "--cobertura",
-    file.path(workspace, "merged.xml"), "--durations", refreshed),
-    merged_summary)
+  merged <- in_root(
+    root,
+    c(
+      "--merge", shards, "--cobertura",
+      file.path(workspace, "merged.xml"), "--durations", refreshed
+    ),
+    merged_summary
+  )
   expect(merged$status == 1L, merged$output)
-  expect(identical(verdict(merged$output), expected),
-    paste("Merged verdict differs:", merged$output, "Unsharded:", whole$output))
-  expect(identical(line_hits(file.path(workspace, "merged.xml")),
-    line_hits(file.path(workspace, "whole.xml"))), "Merged line hits differ")
+  expect(
+    identical(verdict(merged$output), expected),
+    paste("Merged verdict differs:", merged$output, "Unsharded:", whole$output)
+  )
+  expect(
+    identical(
+      line_hits(file.path(workspace, "merged.xml")),
+      line_hits(file.path(workspace, "whole.xml"))
+    ),
+    "Merged line hits differ"
+  )
   # alpha() runs in three test files, which fall in two shards.
-  expect(all(c("R/alpha.R:2:3", "R/gamma.R:5:0") %in%
-    line_hits(file.path(workspace, "merged.xml"))), "Merged hits are not summed")
+  expect(
+    all(
+      c("R/alpha.R:2:3", "R/gamma.R:5:0") %in%
+        line_hits(file.path(workspace, "merged.xml"))
+    ),
+    "Merged hits are not summed"
+  )
   # The aggregate lists every leg's files with the leg that ran each.
   lines <- readLines(merged_summary)
   for (index in 1:3) {
     for (file in assigned[[index]]) {
-      expect(any(grepl(paste0("| ", index, " | ", file, " |"), lines,
-        fixed = TRUE)), paste(c("Merged summary lacks", file, lines),
-        collapse = "\n"))
+      expect(
+        any(grepl(paste0("| ", index, " | ", file, " |"), lines, fixed = TRUE)),
+        paste(c("Merged summary lacks", file, lines), collapse = "\n")
+      )
     }
   }
 
   # The merge writes the committed table's format for the next refresh.
   refreshed_table <- utils::read.delim(refreshed, comment.char = "#")
-  expect(identical(names(refreshed_table), c("file", "seconds")) &&
-    identical(refreshed_table$file, c("test-a.R", "test-b.R", "test-c.R", "test-d.R")) &&
-    all(is.finite(refreshed_table$seconds)) && grepl("^#", readLines(refreshed, 1L)),
-    paste(readLines(refreshed), collapse = "\n"))
+  expect(
+    identical(names(refreshed_table), c("file", "seconds")) &&
+      identical(
+        refreshed_table$file,
+        c("test-a.R", "test-b.R", "test-c.R", "test-d.R")
+      ) &&
+      all(is.finite(refreshed_table$seconds)) &&
+      grepl("^#", readLines(refreshed, 1L)),
+    paste(readLines(refreshed), collapse = "\n")
+  )
 
   for (bad in c("0/3", "4/3", "1/0", "1/5", "2")) {
-    refused <- in_root(root, c("--shard", bad, "--output",
-      file.path(workspace, "bad.rds")))
-    expect(refused$status != 0L && !file.exists(file.path(workspace, "bad.rds")),
-      paste("Accepted shard", bad, refused$output))
+    refused <- in_root(
+      root, c("--shard", bad, "--output", file.path(workspace, "bad.rds"))
+    )
+    expect(
+      refused$status != 0L && !file.exists(file.path(workspace, "bad.rds")),
+      paste("Accepted shard", bad, refused$output)
+    )
   }
 
   unlink(file.path(shards, "coverage-shard-2.rds"))
-  missing <- in_root(root, c("--merge", shards, "--cobertura",
-    file.path(workspace, "missing.xml")))
-  expect(missing$status != 0L && grepl("exactly 3 shard results", missing$output,
-    fixed = TRUE) && !file.exists(file.path(workspace, "missing.xml")),
-    missing$output)
+  missing <- in_root(
+    root,
+    c("--merge", shards, "--cobertura", file.path(workspace, "missing.xml"))
+  )
+  expect(
+    missing$status != 0L &&
+      grepl("exactly 3 shard results", missing$output, fixed = TRUE) &&
+      !file.exists(file.path(workspace, "missing.xml")),
+    missing$output
+  )
 
   empty <- file.path(workspace, "empty")
   dir.create(empty)
   none <- in_root(root, c("--merge", empty))
-  expect(none$status != 0L && grepl("no shard results", none$output,
-    fixed = TRUE), none$output)
+  expect(
+    none$status != 0L &&
+      grepl("no shard results", none$output, fixed = TRUE),
+    none$output
+  )
 
   # A shard measured against a different test inventory is not this tree's.
-  writeLines(c("test_that(\"fixture\", {", "  expect_equal(gamma(1), 2)", "})"),
-    file.path(root, "tests/testthat/test-e.R"))
-  leg <- in_root(root, c("--shard", "2/3", "--output",
-    file.path(shards, "coverage-shard-2.rds")))
+  writeLines(
+    c("test_that(\"fixture\", {", "  expect_equal(gamma(1), 2)", "})"),
+    file.path(root, "tests/testthat/test-e.R")
+  )
+  leg <- in_root(
+    root,
+    c("--shard", "2/3", "--output", file.path(shards, "coverage-shard-2.rds"))
+  )
   expect(leg$status == 0L, leg$output)
   unlink(file.path(root, "tests/testthat/test-e.R"))
   stale <- in_root(root, c("--merge", shards))
-  expect(stale$status != 0L && grepl("test files", stale$output, fixed = TRUE),
-    stale$output)
+  expect(
+    stale$status != 0L && grepl("test files", stale$output, fixed = TRUE),
+    stale$output
+  )
   cat("Coverage shard command fixtures passed.\n")
 }
 main()
