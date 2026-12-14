@@ -12,6 +12,7 @@ on:
       - 'investigation/**'
       - 'design/**'
       - 'tools/hunt/**'
+      - 'tools/test-regression-sweep.R'
       - '.claude/**'
       - '.codex/**'
       - 'AGENTS.md'

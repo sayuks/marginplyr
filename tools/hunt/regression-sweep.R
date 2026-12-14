@@ -13,41 +13,33 @@
 # ..., ...))` entries whose `setup()` runs once per group and whose `outputs`
 # receive its return value and inherit the `grouping_backend()` kinds `setup()`
 # reached. `run` saves each probe's value, or its error's class and first line,
-# to the RDS file OUT. BUILD is a
-# private library holding marginplyr, or a git revision of this repository,
-# which `run` installs into the cache below once per content: its entries in
-# `package_paths`, so two revisions that differ only outside them share one
-# install. A probe collects what it returns: `run` stops on a `tbl_lazy` or a
-# `dtplyr_step`, whose fields differ between two runs of one build.
+# to the RDS file OUT. BUILD is a private library holding marginplyr, or a git
+# revision of this repository. A probe collects what it returns: `run` stops on
+# a `tbl_lazy` or a `dtplyr_step`, whose fields differ between two runs of one
+# build.
 #
-# For a revision, `run` also keeps its result in that cache, keyed by that
-# content, the probe file's parsed code, this script's content, R's version, the
-# `MARGINPLYR_*` environment and the probe file's `context`, and reuses it
-# while every package on the library path is installed at the version and
-# build it was when the result was kept. A probe that depends on anything
-# else, such as the clock, defeats the cache; give BUILD as a library to run
-# it afresh.
+# For a git revision, `run` caches both the installed build and the result (see
+# `package_paths`, `result_path()`, and `installed_versions()`). Pass BUILD as
+# a library directory to bypass the cache and run afresh.
 #
 # `context` is an optional atomic vector the probe file leaves beside
 # `probes`, naming everything outside the build that its results depend on,
 # such as whether a server its probes connect to answered. `run` sources the
-# file before the cache lookup and keys on `as.character(context)`. The file
-# owns what it reaches, so it attempts any connection when sourced, not
-# inside a probe.
+# file before the cache lookup so `result_path()` can key on it. The file owns
+# what it reaches, so it attempts any connection when sourced, not inside a
+# probe.
 #
 # `run` shares the probes among worker processes when there are 100 or more,
 # one per physical core and no more than there are execution units (each
 # standalone probe and each `probe_groups` entry is one indivisible unit). Each
-# worker sources
-# the probe file itself, so it owns the connections the file opens, and the
-# parent reassembles the results in the probe file's order. Set
+# worker sources the probe file itself, so it owns the connections the file
+# opens, and the parent reassembles the results in the probe file's order. Set
 # `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count: `1`
 # runs every probe in the parent, and `2` or more shares them even when there
-# are fewer than 100. The setting is not part of the cache key. A probe file
-# whose probes share a resource its workers cannot each own leaves
-# `parallel <- FALSE` beside `probes`, which runs it in the parent whatever the
-# setting says. A worker whose `context` differs from the parent's stops the
-# run.
+# are fewer than 100. A probe file whose probes share a resource its workers
+# cannot each own leaves `parallel <- FALSE` beside `probes`, which runs it in
+# the parent whatever the setting says. A worker whose `context` differs from
+# the parent's stops the run.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
@@ -437,6 +429,25 @@ sweep_worker <- function(shard, libraries, probes) {
   result
 }
 
+# Seconds `parallel::makePSOCKcluster()` waits for workers to connect before
+# failing, instead of R's 120-second default.
+cluster_setup_timeout <- 15
+
+start_cluster <- function(workers) {
+  tryCatch(
+    parallel::makePSOCKcluster(workers, setup_timeout = cluster_setup_timeout),
+    error = function(cnd) {
+      stop(
+        "Failed to start ", workers, " sweep worker processes (",
+        conditionMessage(cnd), "). ",
+        "Set `MARGINPLYR_SWEEP_WORKERS=1` to run serially when local ",
+        "socket binding is unavailable.",
+        call. = FALSE
+      )
+    }
+  )
+}
+
 # Runs every probe in `probe_env`, as `load_probes()` returns it, in `workers`
 # processes: the parent alone for 1, otherwise that many workers, each given
 # every `workers`th execution unit and the same `probes` file `probe_env` came
@@ -451,7 +462,7 @@ run_probes <- function(probe_env, probes, workers = 1L) {
   if (workers > 1L) {
     shards <- unname(split(seq_len(n_units), rep_len(seq_len(workers),
                                                      n_units)))
-    cluster <- parallel::makePSOCKcluster(workers)
+    cluster <- start_cluster(workers)
     on.exit(parallel::stopCluster(cluster), add = TRUE)
     parallel::clusterExport(
       cluster,

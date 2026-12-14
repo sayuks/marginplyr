@@ -46,8 +46,11 @@ specifications, issues, commits and affected tests. Determine whether their
 combined behavior requires adaptation or focused verification.
 
 Record the fetched base SHA, branch HEAD, conflict and semantic assessment,
-evidence, and integration decision in the work record. Keep the preparation
-outside the submitting worktree; publish it on the PR when available. Fetch
+evidence, and integration decision in the work record. For `merge-tree`, record
+the clean-or-conflict outcome and exit status rather than the raw tree OID it
+prints; `tools/check-outbound-text.R` rejects a tree OID because it names no
+commit. Keep the preparation outside the submitting worktree; publish it on the
+PR when available. Fetch
 again and reassess if the base advances before integration. A later branch HEAD
 also needs a new assessment; an earlier pair of SHAs does not cover it.
 Before PR publication or merge, fetch and compare the base/HEAD pair with the
