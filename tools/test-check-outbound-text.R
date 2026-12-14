@@ -155,4 +155,107 @@ expect(tool("create_issue", list(title = paste("Revert", head_sha), body = "b"))
 expect(tool("t3_thread_send", list(body = fake_sha)) == 0L,
   "tools outside tracker_tools are not read")
 
+# CLI file-argument mode and stdin hook mode via Rscript.
+clean <- file.path(dir, "clean.md")
+writeLines(paste("Reviewed", head_sha), clean)
+empty <- file.path(dir, "empty.md")
+invisible(file.create(empty))
+latin1_fake <- file.path(dir, "latin1-fake.bin")
+writeBin(c(as.raw(c(0xff, 0xfe, 0x0a)), charToRaw(paste0("Fixed in ", fake_sha, "\n"))), latin1_fake)
+missing_file <- file.path(dir, "does-not-exist.md")
+
+run_cli <- function(args = character(), input = NULL, script = "tools/check-outbound-text.R") {
+  err_file <- tempfile("outbound-err-")
+  on.exit(unlink(err_file), add = TRUE)
+  res <- suppressWarnings(system2(
+    file.path(R.home("bin"), "Rscript"),
+    c(script, args),
+    input = input,
+    stdout = TRUE,
+    stderr = err_file
+  ))
+  code <- attr(res, "status")
+  if (is.null(code)) code <- 0L
+  list(status = as.integer(code), stderr = paste(readLines(err_file, warn = FALSE), collapse = "\n"))
+}
+
+r_clean <- run_cli(clean, input = "not valid json")
+expect(r_clean$status == 0L,
+  sprintf("clean file must exit 0 without reading stdin (got %d: %s)", r_clean$status, r_clean$stderr))
+
+r_empty <- run_cli(empty)
+expect(r_empty$status == 0L,
+  sprintf("empty regular file must exit 0 (got %d: %s)", r_empty$status, r_empty$stderr))
+
+r_fake <- run_cli(faked, input = "not valid json")
+expect(r_fake$status == 2L && grepl(fake_sha, r_fake$stderr, fixed = TRUE),
+  sprintf("file with fake SHA must exit 2 and report it on stderr (got %d: %s)", r_fake$status, r_fake$stderr))
+
+r_skip <- run_cli(corr)
+expect(r_skip$status == 0L,
+  sprintf("file with outbound-check: skip must exit 0 (got %d: %s)", r_skip$status, r_skip$stderr))
+
+r_skip_sibling <- run_cli(c(corr, faked))
+expect(r_skip_sibling$status == 2L && grepl(fake_sha, r_skip_sibling$stderr, fixed = TRUE),
+  sprintf("sibling without skip marker must still exit 2 (got %d: %s)", r_skip_sibling$status, r_skip_sibling$stderr))
+
+r_latin1 <- run_cli(latin1_fake)
+expect(r_latin1$status == 2L && grepl(fake_sha, r_latin1$stderr, fixed = TRUE),
+  sprintf("invalid UTF-8 file with fake SHA must exit 2 (got %d: %s)", r_latin1$status, r_latin1$stderr))
+
+r_missing <- run_cli(missing_file, input = "not valid json")
+expect(r_missing$status != 0L && r_missing$status != 2L && nzchar(r_missing$stderr),
+  sprintf("missing file must exit non-zero (not 2) with stderr message (got %d: %s)",
+    r_missing$status, r_missing$stderr))
+
+r_dir <- run_cli(dir)
+expect(r_dir$status != 0L && r_dir$status != 2L && nzchar(r_dir$stderr),
+  sprintf("directory argument must exit non-zero (not 2) with stderr message (got %d: %s)",
+    r_dir$status, r_dir$stderr))
+
+r_mixed_missing <- run_cli(c(clean, missing_file))
+expect(r_mixed_missing$status != 0L && r_mixed_missing$status != 2L && nzchar(r_mixed_missing$stderr),
+  sprintf("missing file alongside clean file must exit non-zero (got %d: %s)",
+    r_mixed_missing$status, r_mixed_missing$stderr))
+
+unreadable <- file.path(dir, "unreadable.md")
+writeLines(paste("Fixed in", fake_sha), unreadable)
+Sys.chmod(unreadable, mode = "000")
+tryCatch({
+  if (file.access(unreadable, 4L) != 0L) {
+    r_unreadable <- run_cli(unreadable)
+    expect(r_unreadable$status != 0L && r_unreadable$status != 2L && nzchar(r_unreadable$stderr),
+      sprintf("unreadable file must exit non-zero (not 2) with stderr message (got %d: %s)",
+        r_unreadable$status, r_unreadable$stderr))
+  }
+}, finally = Sys.chmod(unreadable, mode = "600"))
+
+script_abs <- file.path(root, "tools", "check-outbound-text.R")
+old_wd <- setwd(outside)
+r_outside <- tryCatch(run_cli(clean, script = script_abs), finally = setwd(old_wd))
+expect(r_outside$status == 0L,
+  sprintf("file-arg mode from outside repo must fall back to script_dir (got %d: %s)",
+    r_outside$status, r_outside$stderr))
+
+expect(suppressMessages(check_files(c(faked, corr))) == 2L,
+  "check_files() rejects fake SHA even when followed by a skip-marked file")
+expect(suppressMessages(check_files(clean)) == 0L,
+  "check_files() returns 0 on a clean file")
+
+hook_json_bad <- jsonlite::toJSON(
+  list(tool_name = "Bash", cwd = root, tool_input = list(command = paste("gh pr comment 1 --body", fake_sha))),
+  auto_unbox = TRUE
+)
+r_stdin_bad <- run_cli(character(), input = hook_json_bad)
+expect(r_stdin_bad$status == 2L && grepl(fake_sha, r_stdin_bad$stderr, fixed = TRUE),
+  sprintf("stdin hook mode must still exit 2 on fake SHA (got %d: %s)", r_stdin_bad$status, r_stdin_bad$stderr))
+
+hook_json_ok <- jsonlite::toJSON(
+  list(tool_name = "Bash", cwd = root, tool_input = list(command = paste("gh pr comment 1 --body", head_sha))),
+  auto_unbox = TRUE
+)
+r_stdin_ok <- run_cli(character(), input = hook_json_ok)
+expect(r_stdin_ok$status == 0L,
+  sprintf("stdin hook mode must still exit 0 on resolving SHA (got %d: %s)", r_stdin_ok$status, r_stdin_ok$stderr))
+
 cat("Outbound-text hook contracts passed.\n")

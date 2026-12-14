@@ -4,7 +4,11 @@
 # `.claude/settings.json` runs this as a PreToolUse hook on Bash calls whose
 # input contains `gh ` and on the T3 tracker tools named in `tracker_tools`.
 # The hook's JSON arrives on standard input; exit status 2 refuses the call and
-# hands standard error to the agent, and 0 lets it through. The check is a hook
+# hands standard error to the agent, and 0 lets it through. Passing one or more
+# file paths on the command line checks those files directly without reading
+# standard input, applying `outbound-check: skip` per file: exit status is 0
+# when all full SHAs resolve, 2 when any is unresolved, and 1 if any path does
+# not exist or is not a readable regular file. The check is a hook
 # rather than a rule an agent has to remember because a record citing a
 # mistyped full SHA reads exactly like one citing a real commit.
 #
@@ -101,6 +105,15 @@ named_files <- function(command) {
   unique(c(paths[!relative], as.vector(outer(bases, paths[relative], file.path))))
 }
 
+# Read `path` as valid UTF-8: invalid bytes are decoded as Latin-1 so every
+# ASCII SHA stays intact.
+read_utf8 <- function(path) {
+  lines <- readLines(path, warn = FALSE)
+  bad <- !validUTF8(lines)
+  lines[bad] <- iconv(lines[bad], "latin1", "UTF-8")
+  paste(lines, collapse = "\n")
+}
+
 # The text of each non-empty regular file in `paths` under 1 MB, as valid
 # UTF-8: an invalid string makes every later pattern match return nothing.
 read_text <- function(paths) {
@@ -109,11 +122,7 @@ read_text <- function(paths) {
   size <- file.size(regular)
   regular <- regular[size > 0 & size < 1e6]
   vapply(regular, function(f) {
-    lines <- tryCatch(readLines(f, warn = FALSE), error = function(e) character())
-    # Reading invalid bytes as Latin-1 keeps every ASCII SHA intact.
-    bad <- !validUTF8(lines)
-    lines[bad] <- iconv(lines[bad], "latin1", "UTF-8")
-    paste(lines, collapse = "\n")
+    tryCatch(read_utf8(f), error = function(e) "")
   }, character(1), USE.NAMES = FALSE)
 }
 
@@ -200,23 +209,20 @@ unresolved <- function(shas, own, dir) {
   }, shas)
 }
 
-# The exit status for the hook call in `json`: 2 to refuse, 0 to let it run.
-main <- function(json) {
-  hook <- jsonlite::fromJSON(json, simplifyVector = FALSE)
-  if (!is.null(hook$cwd) && dir.exists(hook$cwd)) {
-    old <- setwd(hook$cwd)
-    on.exit(setwd(old))
-  }
-  read <- hook_text(hook$tool_name %||% "", hook$tool_input %||% list())
-  marked <- grepl("outbound-check: skip", read, fixed = TRUE)
-  if (!length(read) || marked[[1]]) return(0L)
+# Check `texts` for unresolved full SHAs of this repository, skipping any
+# element carrying `outbound-check: skip`. Returns 2 when any is unresolved
+# and 0 otherwise.
+check_texts <- function(texts) {
+  marked <- grepl("outbound-check: skip", texts, fixed = TRUE)
+  remaining <- texts[!marked]
+  if (!length(remaining)) return(0L)
   dir <- "."
   own <- own_repo(dir)
   if (is.na(own)) {
     dir <- script_dir
     own <- own_repo(dir)
   }
-  bad <- unresolved(own_shas(paste(read[!marked], collapse = "\n"), own, dir), own, dir)
+  bad <- unresolved(own_shas(paste(remaining, collapse = "\n"), own, dir), own, dir)
   if (!length(bad)) return(0L)
   message(
     "These full SHAs name no commit of ", own, ": ", paste(bad, collapse = ", "),
@@ -227,6 +233,53 @@ main <- function(json) {
   2L
 }
 
+# Check each file in `paths` directly without reading stdin: 0 when all full
+# SHAs resolve, 2 when any is unresolved, and 1 when any path is missing or
+# not a readable regular file.
+check_files <- function(paths) {
+  texts <- character(length(paths))
+  for (i in seq_along(paths)) {
+    p <- paths[[i]]
+    if (!file.exists(p)) {
+      message("check-outbound-text: file does not exist: ", p)
+      return(1L)
+    }
+    if (!file_test("-f", p)) {
+      message("check-outbound-text: not a regular file: ", p)
+      return(1L)
+    }
+    if (file.access(p, 4L) != 0L) {
+      message("check-outbound-text: file is not readable: ", p)
+      return(1L)
+    }
+    text <- tryCatch(read_utf8(p), error = function(e) e)
+    if (inherits(text, "error")) {
+      message("check-outbound-text: failed to read ", p, ": ", conditionMessage(text))
+      return(1L)
+    }
+    texts[[i]] <- text
+  }
+  check_texts(texts)
+}
+
+# The exit status for the hook call in `json`: 2 to refuse, 0 to let it run.
+main <- function(json) {
+  hook <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  if (!is.null(hook$cwd) && dir.exists(hook$cwd)) {
+    old <- setwd(hook$cwd)
+    on.exit(setwd(old))
+  }
+  read <- hook_text(hook$tool_name %||% "", hook$tool_input %||% list())
+  if (!length(read) || grepl("outbound-check: skip", read[[1]], fixed = TRUE)) return(0L)
+  check_texts(read)
+}
+
 if (sys.nframe() == 0L) {
-  quit(status = main(paste(readLines(file("stdin"), warn = FALSE), collapse = "\n")))
+  args <- commandArgs(trailingOnly = TRUE)
+  status <- if (length(args)) {
+    check_files(args)
+  } else {
+    main(paste(readLines(file("stdin"), warn = FALSE), collapse = "\n"))
+  }
+  quit(status = status)
 }
