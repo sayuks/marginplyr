@@ -155,10 +155,10 @@ check_sql_dot_dot_shares <- function(con, portable = FALSE) {
       amount <- if (role == "source") name else "amount"
       fraction <- if (role == "total") name else "fraction"
       parent <- if (role == "parent") name else "parent"
-      # dbplyr supplies .env when translating this captured summary.
       dots <- stats::setNames(
         rlang::quos(
           sum(.data$v, na.rm = TRUE) +
+            # dbplyr supplies .env when translating this captured summary.
             .env$offset # nolint: object_usage_linter.
         ), amount
       )

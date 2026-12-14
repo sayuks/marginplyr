@@ -970,8 +970,8 @@ test_that("a refused spelling is found wherever the summary evaluates it", {
     function(call) rlang::expr(eval(quote(!!call))),
     function(call) rlang::expr(if (FALSE) !!call else 0L),
     function(call) rlang::expr(across(v, ~ !!call)),
-    # magrittr's pipe is the syntax under test.
     function(call) {
+      # magrittr's pipe is the syntax under test.
       rlang::expr(x %>% f(!!call)) # nolint: pipe_consistency_linter.
     }
   )
@@ -1028,8 +1028,8 @@ test_that("`group_indices()` of a table the caller names runs (#1968)", {
   data <- dplyr::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   caller <- dplyr::group_by(dplyr::tibble(z = 1:3), z)
   `%>%` <- magrittr::`%>%`
-  # magrittr's pipe is the syntax under test.
   piped <- quote(
+    # magrittr's pipe is the syntax under test.
     max(caller %>% dplyr::group_indices()) # nolint: pipe_consistency_linter.
   )
   result <- summarize_with_margins(

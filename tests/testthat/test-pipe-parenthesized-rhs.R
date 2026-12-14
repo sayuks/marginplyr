@@ -25,6 +25,7 @@ expect_pipe_value <- function(input, expr) {
 # nolint start: object_usage_linter, pipe_consistency_linter.
 pipe_rhs_cases <- function() {
   `%>%` <- magrittr::`%>%`
+  # magrittr fixes the tee pipe's operator name.
   `%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
   `%<>%` <- magrittr::`%<>%`
   list(
@@ -40,11 +41,13 @@ pipe_rhs_cases <- function() {
     nested = rlang::quo(sum(sapply(v, function(y) y %>% (base::sum)))),
     assigned_literal = rlang::quo({
       x <- v
+      # `%<>%` is the compound assignment pipe under test.
       x %<>% (function(z) sum(z)) # nolint: assignment_linter.
       x
     }),
     assigned_exported = rlang::quo({
       x <- v
+      # `%<>%` is the compound assignment pipe under test.
       x %<>% (base::sum) # nolint: assignment_linter.
       x
     })
