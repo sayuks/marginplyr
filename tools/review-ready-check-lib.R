@@ -222,6 +222,74 @@ review_ready_prerequisites <- function(
   )
 }
 
+# Requires external binaries needed only by --scope full to be located and
+# executable in the child environment before baseline checks start.
+review_ready_full_tools <- function(
+  directory = ".",
+  find_command = Sys.which,
+  find_quarto = function() {
+    path <- if (requireNamespace("quarto", quietly = TRUE)) {
+      tryCatch(quarto::quarto_path(), error = function(cnd) NULL)
+    }
+    if (
+      is.character(path) &&
+        length(path) == 1L &&
+        !is.na(path) &&
+        nzchar(path)
+    ) {
+      return(unname(path))
+    }
+    unname(find_command("quarto"))
+  },
+  probe_command = function(command, runner) {
+    tryCatch(
+      {
+        result <- runner(
+          command,
+          "--version",
+          directory = directory,
+          capture = TRUE
+        )
+        identical(as.integer(result$status), 0L)
+      },
+      error = function(cnd) FALSE
+    )
+  },
+  runner = review_ready_run_system
+) {
+  normalize_command <- function(path) {
+    if (
+      is.character(path) &&
+        length(path) == 1L &&
+        !is.na(path) &&
+        nzchar(path)
+    ) {
+      unname(path)
+    } else {
+      ""
+    }
+  }
+  commands <- c(
+    quarto = normalize_command(find_quarto()),
+    pdflatex = normalize_command(find_command("pdflatex"))
+  )
+  available <- vapply(
+    commands,
+    function(path) nzchar(path) && isTRUE(probe_command(path, runner)),
+    logical(1)
+  )
+  unavailable <- names(commands)[!available]
+  if (length(unavailable) > 0L) {
+    stop(
+      "Missing or inaccessible --scope full prerequisites: ",
+      paste(unavailable, collapse = ", "),
+      ".",
+      call. = FALSE
+    )
+  }
+  as.list(commands)
+}
+
 # Finds test package references missing from dependency declarations.
 review_ready_pkg_candidates <- function(
   source_root,
@@ -1053,6 +1121,12 @@ review_ready_check_cli <- function(args, expected_root) {
       prerequisites <- review_ready_prerequisites(
         read.dcf(file.path(source_root, "DESCRIPTION"))
       )
+      if (selection$scope == "full") {
+        review_ready_full_tools(
+          directory = source_root,
+          runner = runner
+        )
+      }
       required <- run_review_ready_source(
         source_root, identity, prerequisites,
         runner = runner, outcomes = outcomes
