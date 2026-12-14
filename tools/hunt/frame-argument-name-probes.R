@@ -26,7 +26,8 @@ df <- data.frame(
 range_frame <- function(x) data.frame(lo = min(x[[1L]]), hi = max(x[[1L]]))
 fe_true <- TRUE
 fe_false <- FALSE
-..marginplyr_frame_argument_3 <- 5
+# Probes collision with marginplyr's internal frame argument name.
+..marginplyr_frame_argument_3 <- 5 # nolint: object_name_linter.
 # A class whose `as.data.frame()` method is registered outside base and gives
 # two named columns.
 registerS3method("as.data.frame", "marginplyr_probe_pair", function(x, ...) {

@@ -612,6 +612,8 @@ checker_versions <- function(packages) {
 # Checks full-Suggests, preflight-tool, package, Quarto, bundled Pandoc, and TeX
 # availability without installing any of them.
 preflight_prerequisites <- function(description, package, version) {
+  # `dependency_requirements()` is sourced by the caller before this file.
+  # nolint start: object_usage_linter.
   suggests <- dependency_requirements(description_value(
     description,
     "Suggests",
@@ -622,6 +624,7 @@ preflight_prerequisites <- function(description, package, version) {
     "Config/Needs/preflight",
     required = FALSE
   ))
+  # nolint end
   if (nrow(preflight) == 0L) {
     stop(
       "DESCRIPTION declares no `Config/Needs/preflight` packages.",
@@ -973,14 +976,22 @@ run_checktor <- function(repository_root, tarball, evidence_path) {
 }
 
 # Holds a read-only JSON lease and restores the caller's environment on release.
+# `duckdb_json_*` helpers are sourced by the caller before this file.
+# nolint start: object_usage_linter.
 preflight_json_context <- function(acquire = duckdb_json_acquire,
                                    release = duckdb_json_release) {
+  # nolint end
   lease <- acquire(install = FALSE)
-  variables <- c("MARGINPLYR_DUCKDB_JSON_EXTENSION", "MARGINPLYR_REQUIRED_DUCKDB_JSON")
+  variables <- c(
+    "MARGINPLYR_DUCKDB_JSON_EXTENSION",
+    "MARGINPLYR_REQUIRED_DUCKDB_JSON"
+  )
   old <- Sys.getenv(variables, unset = NA_character_)
   restore <- function() {
     for (name in variables) {
-      if (is.na(old[[name]])) Sys.unsetenv(name) else {
+      if (is.na(old[[name]])) {
+        Sys.unsetenv(name)
+      } else {
         do.call(Sys.setenv, stats::setNames(list(old[[name]]), name))
       }
     }
@@ -995,10 +1006,13 @@ preflight_json_context <- function(acquire = duckdb_json_acquire,
 }
 
 # Prepares JSON once and retains its lease until the formal child has exited.
+# `duckdb_json_*` helpers are sourced by the caller before this file.
+# nolint start: object_usage_linter.
 run_local_cran_preflight <- function(args, repository_root,
                                      acquire = duckdb_json_acquire,
                                      release = duckdb_json_release,
                                      runner = processx::run) {
+  # nolint end
   parse_preflight_args(args)
   root <- normalizePath(repository_root, mustWork = TRUE)
   current <- normalizePath(getwd(), mustWork = TRUE)
@@ -1008,7 +1022,10 @@ run_local_cran_preflight <- function(args, repository_root,
     stop("Run local-cran-preflight.R from the repository root.", call. = FALSE)
   }
   if (nzchar(git_status_record())) {
-    stop("The preflight candidate must be clean before JSON preparation.", call. = FALSE)
+    stop(
+      "The preflight candidate must be clean before JSON preparation.",
+      call. = FALSE
+    )
   }
   cat("Preparing DuckDB JSON before formal preflight.\n")
   lease <- acquire()
@@ -1016,10 +1033,12 @@ run_local_cran_preflight <- function(args, repository_root,
   env <- Sys.getenv()
   env[["MARGINPLYR_DUCKDB_JSON_EXTENSION"]] <- lease$path
   env[["MARGINPLYR_REQUIRED_DUCKDB_JSON"]] <- "true"
-  result <- runner(file.path(R.home("bin"), "Rscript"),
+  result <- runner(
+    file.path(R.home("bin"), "Rscript"),
     c(file.path(root, "tools", "cran-preflight.R"), args),
     wd = root, env = env, echo = TRUE, error_on_status = FALSE,
-    cleanup_tree = TRUE)
+    cleanup_tree = TRUE
+  )
   as.integer(result$status)
 }
 
@@ -1110,7 +1129,7 @@ run_rcmdcheck <- function(
 
 # Returns R source that writes a fresh base-only child's two package resolutions
 # as one DCF record.
-marginplyr_candidate_library_identity_child_source <- function() {
+candidate_lib_identity_source <- function() {
   paste(
     "resolved_path <- function(expression) {",
     "  tryCatch(",
@@ -1119,7 +1138,10 @@ marginplyr_candidate_library_identity_child_source <- function() {
     "  )",
     "}",
     "identity <- data.frame(",
-    "  `Find-Package` = resolved_path(function() find.package(\"marginplyr\")),",
+    paste0(
+      "  `Find-Package` = resolved_path(",
+      "function() find.package(\"marginplyr\")),"
+    ),
     paste0(
       "  `Namespace-Path` = resolved_path(function() ",
       "getNamespaceInfo(loadNamespace(\"marginplyr\"), \"path\")),"
@@ -1133,7 +1155,7 @@ marginplyr_candidate_library_identity_child_source <- function() {
 
 # Classifies a candidate-library record; either missing or divergent resolution
 # means the check's package-name-based child could not be verified.
-classify_candidate_library_identity <- function(
+classify_candidate_lib <- function(
   expected_path,
   find_package_path,
   namespace_path
@@ -1166,7 +1188,7 @@ classify_candidate_library_identity <- function(
 
 # Verifies installed marginplyr through the check-library-first R_LIBS ordering
 # that R CMD check gives package-name-based child processes.
-verify_marginplyr_candidate_library_identity <- function(
+verify_candidate_lib_identity <- function(
   check_dir,
   evidence_path,
   runner = run_system
@@ -1178,8 +1200,8 @@ verify_marginplyr_candidate_library_identity <- function(
     winslash = "/",
     mustWork = FALSE
   )
-  path_and_libPath <- getFromNamespace("path_and_libPath", "tools")
-  check_libraries <- path_and_libPath(check_library, Sys.getenv("R_LIBS"))
+  path_and_lib_path <- getFromNamespace("path_and_libPath", "tools")
+  check_libraries <- path_and_lib_path(check_library, Sys.getenv("R_LIBS"))
   r_libs <- if (identical(.Platform$OS.type, "windows")) {
     check_libraries
   } else {
@@ -1192,7 +1214,7 @@ verify_marginplyr_candidate_library_identity <- function(
         "--vanilla",
         "--slave",
         "-e",
-        marginplyr_candidate_library_identity_child_source()
+        candidate_lib_identity_source()
       ),
       stdout = TRUE,
       env = c(
@@ -1224,7 +1246,7 @@ verify_marginplyr_candidate_library_identity <- function(
   } else {
     ""
   }
-  identity <- classify_candidate_library_identity(
+  identity <- classify_candidate_lib(
     expected_path,
     find_package_path,
     namespace_path
@@ -1322,7 +1344,8 @@ classify_rcmdcheck_result <- function(
   )
   classifications <- lapply(
     result$notes,
-    classify_cran_note,
+    # `classify_cran_note()` is sourced by the caller before this file.
+    classify_cran_note, # nolint: object_usage_linter.
     cran_status = cran_status
   )
   unknown_notes <- vapply(
@@ -1382,7 +1405,7 @@ classify_rcmdcheck_result <- function(
 
 # Answers whether R CMD check could have installed the candidate library whose
 # resolution the preflight must retain, including completed tool failures.
-rcmdcheck_requires_candidate_library_identity <- function(result, outcome) {
+check_needs_candidate_identity <- function(result, outcome) {
   process_status <- suppressWarnings(as.integer(result$status))
   completed <- identical(process_status, 0L) && !isTRUE(result$timeout)
   completed || !identical(outcome$status, "unavailable")
@@ -1596,9 +1619,11 @@ run_preflight_pipeline <- function(state, repository_root, description) {
   }
   json_release <- tryCatch(preflight_json_context(), error = function(cnd) cnd)
   if (inherits(json_release, "condition")) {
-    record_preflight_step(state, "prerequisites", "unavailable",
+    record_preflight_step(
+      state, "prerequisites", "unavailable",
       proc.time()[["elapsed"]] - started, prerequisite_table,
-      paste("DuckDB JSON prerequisite:", conditionMessage(json_release)))
+      paste("DuckDB JSON prerequisite:", conditionMessage(json_release))
+    )
     cat("DuckDB JSON prerequisite: ", conditionMessage(json_release), "\n",
         file = stderr(), sep = "")
     record_problem(state, "tool")
@@ -1611,7 +1636,10 @@ run_preflight_pipeline <- function(state, repository_root, description) {
     "passed",
     proc.time()[["elapsed"]] - started,
     prerequisite_table,
-    "All declared tools, Suggests, DuckDB JSON, Quarto, Pandoc, and TeX are available."
+    paste0(
+      "All declared tools, Suggests, DuckDB JSON, Quarto, Pandoc, and TeX ",
+      "are available."
+    )
   )
 
   started <- proc.time()[["elapsed"]]
@@ -1749,6 +1777,8 @@ run_preflight_pipeline <- function(state, repository_root, description) {
   outcome <- classify_rcmdcheck_result(
     result,
     state$cran_status,
+    # `cran_test_budget_problem()` is sourced by the caller before this file.
+    # nolint next: object_usage_linter.
     test_budget_problem = cran_test_budget_problem(
       Sys.glob(file.path(check$check_dir, "*.Rcheck"))
     )
@@ -1790,9 +1820,9 @@ run_preflight_pipeline <- function(state, repository_root, description) {
     }
   }
 
-  if (rcmdcheck_requires_candidate_library_identity(result, outcome)) {
+  if (check_needs_candidate_identity(result, outcome)) {
     identity_started <- proc.time()[["elapsed"]]
-    candidate_identity <- verify_marginplyr_candidate_library_identity(
+    candidate_identity <- verify_candidate_lib_identity(
       check$check_dir,
       file.path(evidence, "candidate-library-identity.dcf")
     )

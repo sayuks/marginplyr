@@ -35,9 +35,10 @@ ordered <- list(
 
 union <- quote(sf::st_union(geometry))
 centroid <- quote(sf::st_centroid(sf::st_union(geometry)))
-cases <- list()
+case_store <- new.env(parent = emptyenv())
+case_store$cases <- list()
 add <- function(name, call) {
-  cases[[name]] <<- call
+  case_store$cases[[name]] <- call
 }
 for (backing in c("df", "tbl")) {
   x <- two[[backing]]
@@ -120,6 +121,7 @@ for (backing in c("df", "tbl")) {
                            .margin_label = list(pt_text = NULL))
   ))
 }
+cases <- case_store$cases
 
 relation_valid <- function(x) {
   if (!inherits(x, "sf")) {

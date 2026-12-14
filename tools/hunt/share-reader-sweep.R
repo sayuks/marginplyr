@@ -43,8 +43,9 @@ unsafe <- c(
   "available.packages", "old.packages", "new.packages", "packageStatus",
   "CRAN.packages", "contrib.url", "chooseCRANmirror", "chooseBioCmirror",
   "setRepositories", "browseURL", "browseEnv", "browseVignettes", "url",
-  "url.show", "curlGetHeaders", "socketConnection", "serverSocket", "socketAccept",
-  "socketSelect", "make.socket", "read.socket", "write.socket", "nsl",
+  "url.show", "curlGetHeaders", "socketConnection", "serverSocket",
+  "socketAccept", "socketSelect", "make.socket", "read.socket", "write.socket",
+  "nsl",
   "file", "gzfile", "bzfile", "xzfile", "pipe", "fifo", "unz", "gzcon",
   "rawConnection", "textConnection", "open", "stdin", "tar", "untar", "zip",
   "unzip", "package.skeleton", "prompt", "promptData", "promptPackage",
@@ -206,7 +207,8 @@ later_summary <- function(text, column) {
 # cli numbers the elements it emits, so a value holding such an id differs
 # between any two calls.
 holds_cli_id <- function(value) {
-  is.character(unlist(value)) && any(grepl("^cli-[0-9]+-[0-9]+$", unlist(value)))
+  flat <- unlist(value)
+  is.character(flat) && any(grepl("^cli-[0-9]+-[0-9]+$", flat))
 }
 follows <- vapply(found[verdicts == "value"], function(text) {
   first <- later_summary(text, c(100, 200, 300))

@@ -12,8 +12,13 @@ stop_submission <- function(..., status = 1L) {
 run_submission_curl <- function(args, directory) {
   result <- tryCatch(
     processx::run("curl", args, wd = directory, error_on_status = FALSE),
-    error = function(error) list(status = NA_integer_, stdout = "",
-                                 stderr = conditionMessage(error))
+    error = function(error) {
+      list(
+        status = NA_integer_,
+        stdout = "",
+        stderr = conditionMessage(error)
+      )
+    }
   )
   result[c("status", "stdout", "stderr")]
 }
@@ -52,8 +57,8 @@ parse_submission_args <- function(args, required) {
   options
 }
 
-# Stops unless `path` has the approved digest. The caller passes the staged copy,
-# so the bytes verified are the bytes sent.
+# Stops unless `path` has the approved digest. The caller passes the staged
+# copy, so the bytes verified are the bytes sent.
 check_submission_digest <- function(path, sha256) {
   actual <- unname(tools::sha256sum(path))
   if (!identical(actual, sha256)) {
@@ -84,7 +89,9 @@ html_matches <- function(pattern, html) {
 # The page as one string. Comments are dropped, because both sites keep retired
 # sections and notices in them.
 read_submission_page <- function(path) {
-  html <- if (file.exists(path)) readLines(path, warn = FALSE, encoding = "UTF-8")
+  html <- if (file.exists(path)) {
+    readLines(path, warn = FALSE, encoding = "UTF-8")
+  }
   gsub("(?s)<!--.*?-->", "", paste(html, collapse = "\n"), perl = TRUE)
 }
 

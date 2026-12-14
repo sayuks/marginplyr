@@ -8,12 +8,23 @@ local({
   on.exit(unlink(workspace, recursive = TRUE), add = TRUE)
   for (directory in c("R", "investigation")) {
     dir.create(file.path(workspace, directory), recursive = TRUE)
-    writeLines("x <- any(is.na(y))", file.path(workspace, directory, "violation.R"))
+    writeLines(
+      "x <- any(is.na(y))",
+      file.path(workspace, directory, "violation.R")
+    )
   }
   stopifnot(file.copy("jarl.toml", workspace))
-  result <- processx::run(jarl, c("check", "."), wd = workspace, error_on_status = FALSE)
+  result <- processx::run(
+    jarl,
+    c("check", "."),
+    wd = workspace,
+    error_on_status = FALSE
+  )
   output <- paste(result$stdout, result$stderr)
-  if (result$status == 0L || !grepl(file.path("R", "violation.R"), output, fixed = TRUE)) {
+  if (
+    result$status == 0L ||
+      !grepl(file.path("R", "violation.R"), output, fixed = TRUE)
+  ) {
     cat(output, "\n")
     stop("jarl no longer reports a violation under R/.", call. = FALSE)
   }

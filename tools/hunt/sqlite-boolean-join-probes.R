@@ -48,8 +48,9 @@ joins <- list(
   cross = function(x) cross_join(x, select(o(), w)),
   semi = function(x) semi_join(x, o(), by = "g"),
   anti = function(x) anti_join(x, o(), by = "g"),
-  left_left = function(x) left_join(left_join(x, o(), by = "g"), o2(),
-                                    by = "h"),
+  left_left = function(x) {
+    left_join(left_join(x, o(), by = "g"), o2(), by = "h")
+  },
   left_filter_left = function(x) {
     left_join(filter(left_join(x, o(), by = "g"), v > 0L), o2(), by = "h")
   },
@@ -176,9 +177,10 @@ query_group <- function(prefix, build, verb, outputs, word = NULL,
   list(setup = setup, outputs = out_fns)
 }
 
-probe_groups <- list()
+group_store <- new.env(parent = emptyenv())
+group_store$groups <- list()
 add_group <- function(group) {
-  probe_groups[[length(probe_groups) + 1L]] <<- group
+  group_store$groups[[length(group_store$groups) + 1L]] <- group
 }
 
 # A group evaluates its arguments when it runs, after the loops have moved on,
@@ -219,6 +221,8 @@ union_of <- function(name) {
 # same code path on every probe regardless of execution or worker order.
 expanded <- function() {
   compute(
+    # `g` and `h` are NSE column names evaluated by `expand_with_margins()`.
+    # nolint next: object_usage_linter.
     expand_with_margins(union_of("facts_TRUE"), .grouping = rollup(g, h)),
     name = "expanded_TRUE", overwrite = TRUE, temporary = TRUE
   )
@@ -752,12 +756,15 @@ for (word in c("TRUE", "fAlSe", "word2")) {
     name = paste0("plain_expanded_", word), temporary = TRUE
   )
 }
+# `v` is an NSE column name evaluated by dplyr verbs.
+# nolint start: object_usage_linter.
 plain_shapes$expanded_left <- function(t) {
   expanded <- tbl(con, paste0("plain_expanded_", dbplyr::op_vars(t)[[4L]]))
   left_join(filter(expanded, !is.na(v)), o(), by = "g")
 }
 plain_shapes$head_relocate <- function(t) head(relocate(t, v), 2L)
 plain_shapes$arrange_relocate <- function(t) arrange(relocate(t, v), v)
+# nolint end
 plain_probe <- function(shape, word, verb, outputs) {
   force(shape)
   force(verb)
@@ -824,3 +831,4 @@ for (shape in names(two_word_shapes)) {
     }
   }
 }
+probe_groups <- group_store$groups

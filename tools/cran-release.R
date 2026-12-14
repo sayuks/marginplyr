@@ -21,13 +21,18 @@ release_abort <- function(message, status = 1L) {
 # Package dependencies and the preflight toolset have their own checks.
 release_prerequisites <- function(
   description = read.dcf("DESCRIPTION"),
-  package_available = function(package) requireNamespace(package, quietly = TRUE)
+  package_available = function(package) {
+    requireNamespace(package, quietly = TRUE)
+  }
 ) {
   field <- "Config/Needs/release"
   if (!(field %in% colnames(description))) {
     release_abort(paste0("DESCRIPTION is missing `", field, "`."), status = 2L)
   }
-  packages <- dependency_requirements(description[[1L, field]])$package
+  # `dependency_requirements()` is sourced from tools/dependency-requirements.R.
+  packages <- dependency_requirements( # nolint: object_usage_linter.
+    description[[1L, field]]
+  )$package
   if (length(packages) == 0L) {
     release_abort(
       paste0("DESCRIPTION declares no `", field, "` packages."),
@@ -526,7 +531,8 @@ release_render_readme <- function(root, runner = release_command) {
 
   expression <- paste0(
     ".libPaths(c(", deparse(library), ", .libPaths())); ",
-    "Sys.setenv(R_LIBS_USER = paste(.libPaths(), collapse = .Platform$path.sep)); ",
+    "Sys.setenv(R_LIBS_USER = ",
+    "paste(.libPaths(), collapse = .Platform$path.sep)); ",
     "quarto::quarto_render('README.qmd', quiet = TRUE)"
   )
   render <- runner(

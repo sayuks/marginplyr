@@ -23,12 +23,25 @@ review_ready_progress_reporter <- function(path) {
       end_file = function() {
         cat("done\t", completed_file, "\n",
             file = path, append = TRUE, sep = "")
-        if (nzchar(timing)) tryCatch(withCallingHandlers({
-          cat(paste(completed_file, tally[["skip"]], tally[["other"]], sep = "\t"),
-            "\n", file = file.path(timing, "file-results.tsv"), append = TRUE, sep = "")
-        }, warning = function(cnd) stop(conditionMessage(cnd))), error = function(cnd) {
-          cat("Review-ready timing disabled: ", conditionMessage(cnd), "\n", sep = "")
-        })
+        if (nzchar(timing)) {
+          tryCatch(
+            withCallingHandlers({
+              row <- paste(
+                completed_file, tally[["skip"]], tally[["other"]], sep = "\t"
+              )
+              cat(
+                row, "\n", file = file.path(timing, "file-results.tsv"),
+                append = TRUE, sep = ""
+              )
+            }, warning = function(cnd) stop(conditionMessage(cnd))),
+            error = function(cnd) {
+              cat(
+                "Review-ready timing disabled: ", conditionMessage(cnd), "\n",
+                sep = ""
+              )
+            }
+          )
+        }
       },
       end_reporter = function() {
         cat("finished\n", file = path, append = TRUE)

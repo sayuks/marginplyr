@@ -15,7 +15,8 @@
 # child process, since a stack overflow can end one. A miss is a depth plain
 # dplyr takes and the Margin verb does not.
 args <- commandArgs(trailingOnly = TRUE)
-script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+script <- sub("^--file=", "",
+              grep("^--file=", commandArgs(FALSE), value = TRUE))
 axes <- list(
   expression = c(400L, 800L, 1600L, 2000L),
   value = c(2000L, 5000L, 50000L),
@@ -54,7 +55,9 @@ condition_calls <- list(
     dplyr = function(input, raise) summarise(input, t = sum(v), .by = raise(g))
   )
 )
-stopifnot(setequal(names(axes), c("expression", "value", names(condition_calls))))
+stopifnot(setequal(
+  names(axes), c("expression", "value", names(condition_calls))
+))
 
 if (length(args) == 1L) {
   library_path <- normalizePath(args[[1L]], mustWork = TRUE)
@@ -65,7 +68,11 @@ if (length(args) == 1L) {
       stdout = TRUE, stderr = FALSE, env = "LANGUAGE=en"
     ))
     answer <- grep("^answer: ", out, value = TRUE)
-    if (length(answer)) trimws(sub("^answer: ", "", answer[[1L]])) else "process ended"
+    if (length(answer)) {
+      trimws(sub("^answer: ", "", answer[[1L]]))
+    } else {
+      "process ended"
+    }
   }
   misses <- 0L
   for (axis in names(axes)) {
@@ -113,23 +120,29 @@ depth_answer <- function(axis, depth, margin_verb) {
     )))
     sum_of_columns <- Reduce(function(left, right) call("+", left, right),
                              rlang::syms(names(wide)[-1L]))
+    # `g` is an NSE column name evaluated by the summary verb.
+    # nolint start: object_usage_linter.
     result <- if (margin_verb) {
       summarize_with_margins(wide, t = sum(!!sum_of_columns),
                              .grouping = rollup(g))
     } else {
       summarise(wide, t = sum(!!sum_of_columns), .by = g)
     }
+    # nolint end
     stopifnot(identical(result$t[1:2], c(3, 4) * (depth + 1L)))
     return("ok")
   }
   if (identical(axis, "value")) {
     deep <- Reduce(function(inner, i) list(inner), seq_len(depth), 1)
+    # `v`, `s`, and `g` are NSE column names evaluated by the summary verb.
+    # nolint start: object_usage_linter.
     result <- if (margin_verb) {
       summarize_with_margins(input, s = sum(v), sh = share_of_total(s),
                              k = list(deep), .grouping = rollup(g))
     } else {
       summarise(input, s = sum(v), k = list(deep), .by = g)
     }
+    # nolint end
     stopifnot(identical(result$k[[1L]], deep))
     return("ok")
   }

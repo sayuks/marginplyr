@@ -18,13 +18,20 @@ win_builder_form <- "https://win-builder.r-project.org/upload.aspx"
 
 # The named attribute of one tag, or NA where it has none.
 html_attribute <- function(tag, name) {
-  found <- html_matches(paste0("(?<=\\s", name, "=\")[^\"]*"), tag)
+  # `html_matches()` is sourced from `tools/web-submission.R`.
+  found <- html_matches( # nolint: object_usage_linter.
+    paste0("(?<=\\s", name, "=\")[^\"]*"),
+    tag
+  )
   if (length(found) == 1L) found else NA_character_
 }
 
 # Answers the page's hidden fields, every file field, and the R-devel section's
 # own file field, submit field, submit label, and status text.
 parse_win_builder_form <- function(html) {
+  # `html_matches()` and `stop_submission()` are sourced from
+  # `tools/web-submission.R`.
+  # nolint start: object_usage_linter.
   inputs <- html_matches("<input\\b[^>]*>", html)
   types <- vapply(inputs, html_attribute, character(1), "type")
   values <- function(tags, name) {
@@ -32,7 +39,10 @@ parse_win_builder_form <- function(html) {
   }
   hidden <- inputs[types %in% "hidden"]
 
-  section <- html_matches("(?s)<h2>\\s*R-devel\\s*</h2>.*?(?=<h2>|</form>)", html)
+  section <- html_matches(
+    "(?s)<h2>\\s*R-devel\\s*</h2>.*?(?=<h2>|</form>)",
+    html
+  )
   if (length(section) != 1L) {
     stop_submission("The form does not hold exactly one R-devel section.")
   }
@@ -40,7 +50,10 @@ parse_win_builder_form <- function(html) {
   own_types <- vapply(own, html_attribute, character(1), "type")
   file <- own[own_types %in% "file"]
   submit <- own[own_types %in% "submit"]
-  status <- html_matches("(?s)(?<=>)[^>]*(?:<br\\s*/?>[^<]*)*(?=</span>)", section)
+  status <- html_matches(
+    "(?s)(?<=>)[^>]*(?:<br\\s*/?>[^<]*)*(?=</span>)",
+    section
+  )
 
   form <- list(
     hidden = stats::setNames(values(hidden, "value"), values(hidden, "name")),
@@ -59,6 +72,7 @@ parse_win_builder_form <- function(html) {
         is.na(form$submit_label) || !all(grepl("^[A-Za-z0-9_]+$", names))) {
     stop_submission("The form's R-devel fields are not the expected ones.")
   }
+  # nolint end
   form
 }
 
@@ -85,15 +99,23 @@ win_builder_upload_args <- function(form, name) {
 # own status text says that it took this tarball whole.
 win_builder_accepted <- function(status, tarball) {
   startsWith(status, paste0("File name: ", tarball$name, "; ")) &&
-    grepl(paste0("; File Size: ", tarball$size, " bytes;"), status, fixed = TRUE)
+    grepl(
+      paste0("; File Size: ", tarball$size, " bytes;"),
+      status,
+      fixed = TRUE
+    )
 }
 
+# Submission helpers are sourced from `tools/web-submission.R`.
+# nolint start: object_usage_linter.
 submit_win_builder <- function(args, run = run_submission_curl) {
   options <- parse_submission_args(args, c("--tarball", "--sha256"))
   directory <- tempfile("win-builder-")
   dir.create(directory)
   on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-  tarball <- stage_submission_tarball(options$tarball, options$sha256, directory)
+  tarball <- stage_submission_tarball(
+    options$tarball, options$sha256, directory
+  )
   file.create(file.path(directory, "empty"))
   common <- submission_curl_options(options$ca_bundle)
   read_form <- function(name) {
@@ -144,5 +166,6 @@ submit_win_builder <- function(args, run = run_submission_curl) {
   })
   invisible("accepted")
 }
+# nolint end
 
 if (sys.nframe() == 0L) run_submission_command(submit_win_builder)

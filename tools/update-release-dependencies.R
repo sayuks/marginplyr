@@ -160,7 +160,10 @@ if (nrow(plan) > 0L) {
 # version can name a different candidate, so the working tree always installs.
 status <- system2(
   file.path(R.home("bin"), "R"),
-  c("CMD", "INSTALL", "--no-test-load", paste0("--library=", shQuote(release_library)), ".")
+  c(
+    "CMD", "INSTALL", "--no-test-load",
+    paste0("--library=", shQuote(release_library)), "."
+  )
 )
 if (status != 0L) {
   stop("Installing marginplyr into the release library failed.", call. = FALSE)

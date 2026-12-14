@@ -11,6 +11,8 @@ suppressMessages({
 d <- tibble(g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4))
 nested_g <- tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L))
 
+# `g` is an NSE column name evaluated by `summarize_with_margins()`.
+# nolint next: object_usage_linter.
 margins <- function(..., .grouping = rollup(g), .data = d) {
   as.data.frame(summarize_with_margins(.data, ..., .grouping = .grouping))
 }
@@ -60,9 +62,11 @@ piped <- list(
     nested_g[seq_len(nrow(cur_group())), ], .preserve = .
   )))),
   cur_group_rows = quote(nrow(P(nested_g, dplyr::filter(
-    nested_g[seq_len(length(cur_group_rows())), ], .preserve = .
+    nested_g[seq_along(cur_group_rows()), ], .preserve = .
   )))),
-  whole_input = quote(nrow(P(nested_g, dplyr::filter(nested_g, .preserve = .)))),
+  whole_input = quote(nrow(P(
+    nested_g, dplyr::filter(nested_g, .preserve = .)
+  ))),
   pick_owned = quote(nrow(P(nested_g, dplyr::filter(
     nested_g, aa < max(dplyr::pick(aa)$aa), .preserve = .
   )))),
@@ -121,6 +125,8 @@ for (pipe in c(pipes, "unpiped")) {
   })
 }
 
+# Probes intentionally exercise magrittr pipes alongside `|>`.
+# nolint start: pipe_consistency_linter.
 assigned <- list(
   input_first = quote({
     x <- nested_g
@@ -169,16 +175,27 @@ for (name in names(chains)) {
   })
 }
 
+# `g`, `k`, and `.` are NSE column names / magrittr dot placeholders.
 probes$earlier_name <- function() {
-  margins(k = 1L + grouping_bit(g), n = nrow(
-    nested_g %>% dplyr::filter(nested_g[seq_len(k), ], .preserve = .)
-  ))
+  margins(
+    # nolint next: object_usage_linter.
+    k = 1L + grouping_bit(g),
+    n = nrow(
+      # nolint next: object_usage_linter.
+      nested_g %>% dplyr::filter(nested_g[seq_len(k), ], .preserve = .)
+    )
+  )
 }
 probes$share_of_piped <- function() {
-  margins(n = nrow(
-    nested_g %>% dplyr::filter(nested_g[seq_len(1L + grouping_bit(g)), ],
-                               .preserve = .)
-  ), p = share_of_total(n))
+  margins(
+    n = nrow(
+      nested_g %>% dplyr::filter(
+        # nolint next: object_usage_linter.
+        nested_g[seq_len(1L + grouping_bit(g)), ], .preserve = .
+      )
+    ),
+    p = share_of_total(n)
+  )
 }
 
 probes$data_frame_input <- function() {
@@ -228,7 +245,10 @@ assigned_chains <- list(
   }),
   dot_after_head = quote({
     x <- nested_g
-    x %<>% dplyr::mutate(k = 1L) %>% head(3) %>% dplyr::filter(IN, .preserve = .)
+    x %<>%
+      dplyr::mutate(k = 1L) %>%
+      head(3) %>%
+      dplyr::filter(IN, .preserve = .)
     nrow(x)
   }),
   dot_after_pick = quote({
@@ -334,6 +354,8 @@ probes$`dot_then_nrow %<>% chain` <- function() {
 probes$`inserted_then_filter %<>% chain` <- function() {
   margins(n = list({
     x <- nested_g
+    # `aa` is an NSE column name evaluated by `dplyr::filter()`.
+    # nolint next: object_usage_linter.
     x %<>% dplyr::mutate(k = 1L) %>% dplyr::filter(aa == 1L)
     x
   }))
@@ -341,9 +363,13 @@ probes$`inserted_then_filter %<>% chain` <- function() {
 
 probes$dtplyr_pick_chain <- function() {
   shape <- substitute_shape(
-    quote(nested_g %>% dplyr::filter(
-      nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
-    ) %>% nrow()),
+    quote(
+      nested_g %>%
+        dplyr::filter(
+          nested_g[seq_len(nrow(dplyr::pick(v))), ], .preserve = .
+        ) %>%
+        nrow()
+    ),
     "%>%", input
   )
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
@@ -480,7 +506,9 @@ for (pipe in pipes) {
   for (name in names(sequence_shapes)) {
     local({
       shape <- substitute_shape(sequence_shapes[[name]], pipe, input)
-      probes[[paste("sequence", name, pipe)]] <<- function() margins(n = !!shape)
+      probes[[paste("sequence", name, pipe)]] <<- function() {
+        margins(n = !!shape)
+      }
       probes[[paste("dtplyr sequence", name, pipe)]] <<- function() {
         margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
       }
@@ -797,7 +825,10 @@ mid_assigned_shapes <- list(
       dplyr::filter(nested_g, .preserve = .)
   )),
   inserted = quote(list(
-    nested_g %>% dplyr::filter(aa >= 1L) %<>% head(3L) %>% dplyr::filter(aa < 2L)
+    nested_g %>%
+      dplyr::filter(aa >= 1L) %<>%
+      head(3L) %>%
+      dplyr::filter(aa < 2L)
   ))
 )
 for (name in names(mid_assigned_shapes)) {
@@ -892,7 +923,7 @@ target_read_shapes <- list(
   }),
   data = quote({
     x <- nested_g
-    x[seq_len(length(.data$v)), ] %<>% dplyr::filter(aa >= 1L) %>% head(3L)
+    x[seq_along(.data$v), ] %<>% dplyr::filter(aa >= 1L) %>% head(3L)
     list(x)
   })
 )
@@ -999,6 +1030,7 @@ nested_dot_step_shapes <- list(
   }),
   plain = quote(nrow(nested_g %>% head(nrow(.) - 1L)))
 )
+# nolint end
 for (name in names(nested_dot_step_shapes)) {
   local({
     shape <- substitute_shape(nested_dot_step_shapes[[name]], "%>%", input)

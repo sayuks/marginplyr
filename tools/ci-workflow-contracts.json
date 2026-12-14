@@ -681,7 +681,7 @@
           },
           {
             "name": "Lint",
-            "run": "pkgload::load_all(\".\", quiet = TRUE)\nlintr::lint_package()\n",
+            "run": "pkgload::load_all(\".\", quiet = TRUE)\nlintr::lint_package()\nlintr::lint_dir(\"tools\")\n",
             "shell": "Rscript {0}",
             "env": {
               "LINTR_ERROR_ON_LINT": "true"

@@ -33,12 +33,14 @@ verify_typed_missing <- function(con) {
     POSIXct = as.POSIXct(c("2026-01-01", "2026-02-01"), tz = "UTC"),
     character = c("x", "y")
   )
-  # `amount` names the preceding summary in the contextual helper.
+  # `amount` names the preceding summary in the contextual helper (NSE).
+  # nolint start: object_usage_linter.
   share_requests <- list(
     none = list(),
     parent = rlang::exprs(share = share_of_parent(amount)),
     total = rlang::exprs(share = share_of_total(amount))
   )
+  # nolint end
   for (type in names(dimensions)) {
     data <- data.frame(
       g = dimensions[[type]][c(1L, 1L, 2L, NA_integer_)],
@@ -183,10 +185,13 @@ verify_row_typed_order <- function(con) {
     "(NULL,2,7,8),(ROW(NULL,NULL),2,7,16)"
   ))
   source <- dplyr::tbl(con, "row_typed_order")
+  # Column names `comp` and `g` are resolved by tidyselect NSE.
+  # nolint start: object_usage_linter.
   groupings <- list(
     rollup_comp = rollup(comp), rollup_g_comp = rollup(g, comp),
     cube_comp_g = cube(comp, g)
   )
+  # nolint end
   run <- function(grouping, sort, duplicates, ...) {
     as.data.frame(dplyr::collect(summarize_with_margins(
       source, s = sum(.data$v, na.rm = TRUE), .grouping = grouping,
@@ -206,9 +211,12 @@ verify_row_typed_order <- function(con) {
     }
   }
   # An integer dimension and a missing label keep their order.
+  # Column names `g` and `comp` are resolved by tidyselect NSE.
+  # nolint start: object_usage_linter.
   integer_rows <- run(rollup(g), "last", "drop")
   testthat::expect_identical(integer_rows$g, c("1", "2", "Total"))
   unlabelled <- run(rollup(comp), "last", "drop", .margin_label = NULL)
+  # nolint end
   testthat::expect_identical(
     is.na(unlabelled$comp), c(rep(FALSE, 3), TRUE, TRUE)
   )
@@ -227,7 +235,10 @@ expect_adapters_agree <- function(portable, native, info) {
 # adapter does, instead of the database refusing the ungrouped column.
 verify_case_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads")
-  on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads"), add = TRUE)
+  on.exit(
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS case_key_reads"),
+    add = TRUE
+  )
   DBI::dbWriteTable(con, "case_key_reads", data.frame(
     d = c(10L, 9L, NA, 9L, 2L), g = c("a", "b", "a", NA, "b"),
     v = c(1L, 2L, 4L, 8L, 16L)
@@ -236,17 +247,28 @@ verify_case_key_reads <- function(con) {
   run <- function(duplicates, ...) {
     as.data.frame(dplyr::collect(summarize_with_margins(
       source, s = sum(.data$v, na.rm = TRUE), ...,
-      .grouping = rollup(d, g), .id = "sid", .duplicates = duplicates
+      # Column names `d` and `g` are resolved by tidyselect NSE.
+      .grouping = rollup(d, g), # nolint: object_usage_linter.
+      .id = "sid", .duplicates = duplicates
     )))
   }
   expected <- c(when = "small", match = "other")
   for (name in names(expected)) {
     run_case <- function(duplicates) {
+      # Column name `d` is resolved by dplyr NSE.
+      # nolint start: object_usage_linter.
       if (name == "when") {
-        run(duplicates, x = dplyr::case_when(d > 5L ~ "big", .default = "small"))
+        run(
+          duplicates,
+          x = dplyr::case_when(d > 5L ~ "big", .default = "small")
+        )
       } else {
-        run(duplicates, x = dplyr::case_match(d, 9L ~ "nine", .default = "other"))
+        run(
+          duplicates,
+          x = dplyr::case_match(d, 9L ~ "nine", .default = "other")
+        )
       }
+      # nolint end
     }
     portable <- run_case("keep")
     expect_adapters_agree(portable, run_case("drop"), name)
@@ -270,6 +292,8 @@ verify_c_key_reads <- function(con) {
     mode <- if (held) "held" else "omitted"
     run <- function(duplicates) {
       as.data.frame(dplyr::collect(
+        # Column names `k` and `g` are resolved by dplyr and tidyselect NSE.
+        # nolint start: object_usage_linter.
         if (held) {
           summarize_with_margins(
             source, s = sum(.data$v), x = c(k), y = "k" %in% c(k, "x"),
@@ -282,6 +306,7 @@ verify_c_key_reads <- function(con) {
             .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
           )
         }
+        # nolint end
       ))
     }
     portable <- run("keep")
@@ -306,6 +331,8 @@ verify_arm_key_reads <- function(con) {
   for (held in c(TRUE, FALSE)) {
     mode <- if (held) "held" else "omitted"
     run <- function(duplicates) {
+      # Column names `g` and `k` are resolved by dplyr and tidyselect NSE.
+      # nolint start: object_usage_linter.
       summaries <- rlang::exprs(
         x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
         y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
@@ -325,6 +352,7 @@ verify_arm_key_reads <- function(con) {
           )
         }
       ))
+      # nolint end
     }
     portable <- run("keep")
     expect_adapters_agree(portable, run("drop"), mode)
@@ -375,6 +403,8 @@ verify_interval_reads <- function(con) {
       mode <- paste(type, if (held) "held" else "omitted")
       run <- function(duplicates) {
         as_text(dplyr::collect(
+          # `days()`, `years()`, `k`, and `g` are translated by dbplyr NSE.
+          # nolint start: object_usage_linter.
           if (held) {
             summarize_with_margins(
               source, s = sum(.data$v), x = days(k), y = years(k), .by = k,
@@ -386,6 +416,7 @@ verify_interval_reads <- function(con) {
               .grouping = rollup(g, k), .id = "sid", .duplicates = duplicates
             )
           }
+          # nolint end
         ))
       }
       expect_adapters_agree(run("keep"), run("drop"), mode)

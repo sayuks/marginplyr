@@ -3,8 +3,10 @@ args <- commandArgs(TRUE)
 root <- normalizePath(args[[1L]])
 directory <- normalizePath(args[[2L]])
 setwd(root)
-configuration <- jsonlite::read_json(file.path(directory, "case.json"),
-                                      simplifyVector = TRUE)
+configuration <- jsonlite::read_json(
+  file.path(directory, "case.json"),
+  simplifyVector = TRUE
+)
 pkgload::load_all(quiet = TRUE)
 library(testthat)
 source("tests/testthat/helper-optional-backends.R")
@@ -13,7 +15,9 @@ write_json <- function(value, name) {
   pending <- file.path(directory, paste0(name, ".pending"))
   jsonlite::write_json(value, pending, auto_unbox = TRUE, pretty = TRUE,
                        null = "null")
-  if (!file.rename(pending, file.path(directory, name))) stop("Checkpoint write failed")
+  if (!file.rename(pending, file.path(directory, name))) {
+    stop("Checkpoint write failed")
+  }
 }
 write_json(list(
   pid = Sys.getpid(), R = R.version.string,
@@ -62,7 +66,9 @@ results <- test_that("reached competing-condition checkpoint acceptance", {
       sum(v)
     }
     raw <- capture(withCallingHandlers(
-      summarize_with_margins(input, z = branch(.data$v), .grouping = rollup("g")),
+      summarize_with_margins(
+        input, z = branch(.data$v), .grouping = rollup("g")
+      ),
       warning = function(cnd) {
         notification$replayed[[length(notification$replayed) + 1L]] <- cnd
       }
@@ -78,8 +84,14 @@ results <- test_that("reached competing-condition checkpoint acceptance", {
     expect_identical(notification$effects, c(2, 5))
     expect_identical(getOption("warn"), configuration$warn)
     if (configuration$mode == "healthy") {
-      expect_identical(raw$kind, if (configuration$warnings &&
-                                     configuration$warn == 2L) "error" else "value")
+      expected_kind <- if (
+        configuration$warnings && configuration$warn == 2L
+      ) {
+        "error"
+      } else {
+        "value"
+      }
+      expect_identical(raw$kind, expected_kind)
     } else {
       expect_identical(raw$kind, "interrupt")
       expect_false(inherits(raw$condition, "error"))
@@ -94,8 +106,12 @@ results <- test_that("reached competing-condition checkpoint acceptance", {
       }
     }
     options(old)
-    expect_equal(summarize_with_margins(input, z = sum(.data$v),
-                                       .grouping = rollup("g"))$z, c(2, 5, 7))
+    expect_equal(
+      summarize_with_margins(
+        input, z = sum(.data$v), .grouping = rollup("g")
+      )$z,
+      c(2, 5, 7)
+    )
   } else {
     sqlite_interrupt_fixture(function(fixture) {
       con <- fixture$con
@@ -103,27 +119,40 @@ results <- test_that("reached competing-condition checkpoint acceptance", {
         DBI::dbBegin(con)
         DBI::dbExecute(con, "INSERT INTO sentinel VALUES ('caller')")
       }
-      cause <- rlang::error_cnd(message = "execution checkpoint failure",
-                                parent = simpleError("original execution cause"))
-      state <- sqlite_interrupt_hook("before_cleanup_release", deliver = deliver,
-                                     execution_error = cause)
+      cause <- rlang::error_cnd(
+        message = "execution checkpoint failure",
+        parent = simpleError("original execution cause")
+      )
+      state <- sqlite_interrupt_hook(
+        "before_cleanup_release", deliver = deliver,
+        execution_error = cause
+      )
       on.exit(sqlite_interrupt_unhook(state), add = TRUE)
-      notification$checkpoint <- function() list(inserted = state$inserted,
-                                    rolled_back = state$rolled_back,
-                                    counts = as.list(state$counts))
+      notification$checkpoint <- function() {
+        list(
+          inserted = state$inserted,
+          rolled_back = state$rolled_back,
+          counts = as.list(state$counts)
+        )
+      }
       raw <- capture(dplyr::compute(fixture$query, name = "report",
                                     temporary = FALSE, overwrite = TRUE,
                                     in_transaction = configuration$flag))
       saveRDS(raw, file.path(directory, "raw.rds"))
       probe <- capture(Sys.sleep(0.001))
-      saveRDS(list(raw = raw, probe = probe, before = fixture$before,
-                   state = sqlite_interrupt_state(con),
-                   report = DBI::dbReadTable(con, "report"),
-                   sentinel = DBI::dbReadTable(con, "sentinel"),
-                   observer_report = DBI::dbReadTable(fixture$observer, "report"),
-                   observer_sentinel = DBI::dbReadTable(fixture$observer, "sentinel"),
-                   transacting = RSQLite::sqliteIsTransacting(con), counts = state$counts),
-              file.path(directory, "immediate.rds"))
+      saveRDS(
+        list(
+          raw = raw, probe = probe, before = fixture$before,
+          state = sqlite_interrupt_state(con),
+          report = DBI::dbReadTable(con, "report"),
+          sentinel = DBI::dbReadTable(con, "sentinel"),
+          observer_report = DBI::dbReadTable(fixture$observer, "report"),
+          observer_sentinel = DBI::dbReadTable(fixture$observer, "sentinel"),
+          transacting = RSQLite::sqliteIsTransacting(con),
+          counts = state$counts
+        ),
+        file.path(directory, "immediate.rds")
+      )
       expect_identical(probe$kind, "value")
       expect_identical(state$counts, c(rollback = 1L, release = 1L))
       expect_sqlite_restored(fixture, state, configuration$outer)
@@ -138,8 +167,15 @@ results <- test_that("reached competing-condition checkpoint acceptance", {
       sqlite_interrupt_unhook(state)
       if (configuration$outer) {
         if (configuration$commit) DBI::dbCommit(con) else DBI::dbRollback(con)
-        expect_identical(DBI::dbReadTable(fixture$observer, "sentinel")$value,
-                         if (configuration$commit) c("baseline", "caller") else "baseline")
+        expected_sentinel <- if (configuration$commit) {
+          c("baseline", "caller")
+        } else {
+          "baseline"
+        }
+        expect_identical(
+          DBI::dbReadTable(fixture$observer, "sentinel")$value,
+          expected_sentinel
+        )
       }
       expect_true(DBI::dbBegin(con))
       expect_true(DBI::dbCommit(con))

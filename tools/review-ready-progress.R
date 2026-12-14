@@ -14,8 +14,10 @@ review_ready_progress_snapshot <- function(path) {
 
 # Reads the current check transcript, including after R CMD check renames it.
 review_ready_test_transcript <- function(check_dir) {
-  logs <- list.files(check_dir, "^testthat[.]Rout([.]fail)?$",
-    recursive = TRUE, full.names = TRUE)
+  logs <- list.files(
+    check_dir, "^testthat[.]Rout([.]fail)?$",
+    recursive = TRUE, full.names = TRUE
+  )
   for (log in logs) {
     # R CMD check can rename the transcript to .fail while it is observed.
     lines <- tryCatch(suppressWarnings({
@@ -36,7 +38,7 @@ review_ready_test_transcript <- function(check_dir) {
 
 # Locates a native worker diagnostic with its preceding worker output, if any.
 # Ordinary test failures remain with the standard check reporter.
-review_ready_worker_diagnostic_start <- function(lines) {
+review_ready_worker_diag_start <- function(lines) {
   markers <- grep(paste(
     "testthat subprocess (failed to start|exited in file)",
     "At least one parallel worker failed to run teardown", sep = "|"
@@ -65,6 +67,8 @@ review_ready_progress_check <- function(
     check_dir = check_dir, env = env, repos = repos
   )
   children <- list()
+  # Defined in tools/review-ready-check-lib.R; sourced by tools/review-ready.R.
+  # nolint next: object_usage_linter.
   on.exit(review_ready_stop_process(process, children), add = TRUE)
   started <- NULL
   displayed <- -Inf
@@ -74,6 +78,8 @@ review_ready_progress_check <- function(
   reported_until <- 0L
   transcript_read_at <- -Inf
   repeat {
+    # Sourced by review-ready.R from tools/review-ready-check-lib.R.
+    # nolint next: object_usage_linter.
     for (child in review_ready_children(process)) {
       children[[as.character(ps::ps_pid(child))]] <- child
     }
@@ -83,13 +89,17 @@ review_ready_progress_check <- function(
     alive <- process$is_alive()
     snapshot <- review_ready_progress_snapshot(progress)
     now <- proc.time()[["elapsed"]]
-    if (now - transcript_read_at >= 1 || !alive ||
-        (!announced && !is.null(snapshot))) {
+    if (
+      now - transcript_read_at >= 1 || !alive ||
+        (!announced && !is.null(snapshot))
+    ) {
       transcript_read_at <- now
       transcript <- review_ready_test_transcript(check_dir)
       if (!announced) {
-        announcement <- grep("^Starting [0-9]+ test process(es)?[.]$",
-          trimws(transcript), value = TRUE)
+        announcement <- grep(
+          "^Starting [0-9]+ test process(es)?[.]$",
+          trimws(transcript), value = TRUE
+        )
         if (length(announcement)) {
           cat(announcement[[1L]], "\n", sep = "")
           flush.console()
@@ -97,12 +107,13 @@ review_ready_progress_check <- function(
         }
       }
       if (is.null(diagnostic_start)) {
-        diagnostic_start <- review_ready_worker_diagnostic_start(transcript)
+        diagnostic_start <- review_ready_worker_diag_start(transcript)
       }
       if (!is.null(diagnostic_start) && length(transcript) > reported_until) {
         if (reported_until == 0L) cat("\nTest worker diagnostic:\n")
         first <- max(diagnostic_start, reported_until + 1L)
-        cat(paste0(transcript[seq.int(first, length(transcript))], "\n"), sep = "")
+        chunk <- transcript[seq.int(first, length(transcript))]
+        cat(paste0(chunk, "\n"), sep = "")
         flush.console()
         reported_until <- length(transcript)
       }

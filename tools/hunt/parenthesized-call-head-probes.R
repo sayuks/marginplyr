@@ -50,8 +50,11 @@ cases <- list(
   infix_sub = case(s = sum(w, na.rm = TRUE) - (sum(v, na.rm = TRUE) - 1)),
   infix_and = case(s = sum(if_else(g == "a" & (v > 1 | w > 30), w, 0),
                            na.rm = TRUE)),
+  # Magrittr `%>%` is required here to probe parenthesized pipe RHS syntax.
+  # nolint start: pipe_consistency_linter.
   pipe_exported = case(s = v %>% (base::sum)),
   pipe_literal = case(s = v %>% (function(x) sum(x))),
+  # nolint end
   across_head = case((dplyr::across)(c(v, w), ~ sum(.x, na.rm = TRUE))),
   across_fns_list = case(across(c(v, w), (list(a = ~ sum(.x, na.rm = TRUE))))),
   across_fns_qualified = case(across(c(v, w), (base::sum),
@@ -92,6 +95,8 @@ ordered <- function(rows) {
 }
 
 margin <- function(input, dots, mode) {
+  # `g` is an NSE column name evaluated by `summarize_with_margins()`.
+  # nolint start: object_usage_linter.
   switch(
     mode,
     rollup = summarize_with_margins(input, !!!dots, .grouping = rollup(g),
@@ -101,10 +106,13 @@ margin <- function(input, dots, mode) {
                                       .duplicates = "keep"),
     by = summarize_with_margins(input, !!!dots, .by = g)
   )
+  # nolint end
 }
 
 # `dplyr::summarise()` at the grains `mode` returns.
 native_rows <- function(input, dots, mode) {
+  # `g` is an NSE column name evaluated by `dplyr::summarise()`.
+  # nolint next: object_usage_linter.
   by_g <- ordered(summarise(input, !!!dots, .by = g))
   if (mode == "by") {
     return(by_g)

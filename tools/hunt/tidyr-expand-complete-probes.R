@@ -48,14 +48,19 @@ calls <- list(
   expand = list(
     qualified = quote(tidyr::expand(I, k = S)),
     bare = quote(expand(I, k = S)),
+    # Probes intentionally exercise `%>%` and `%!>%` alongside `|>`.
+    # nolint start: pipe_consistency_linter.
     magrittr = quote(I %>% tidyr::expand(k = S)),
     eager = quote(I %!>% expand(k = S)),
+    # nolint end
     native_pipe = quote(I |> tidyr::expand(k = S)),
     named_input = quote(tidyr::expand(k = S, data = I))
   ),
   complete = list(
     qualified = quote(tidyr::complete(I, k = S)),
     bare = quote(complete(I, k = S)),
+    # Probes intentionally exercise `%>%` alongside `|>`.
+    # nolint next: pipe_consistency_linter.
     magrittr = quote(I %>% tidyr::complete(k = S)),
     native_pipe = quote(I |> tidyr::complete(k = S))
   ),
@@ -99,13 +104,14 @@ probe_of <- function(run, ...) {
   function() suppressWarnings(do.call(run, args, quote = TRUE))
 }
 
-probes <- list()
+probe_store <- new.env(parent = emptyenv())
+probe_store$probes <- list()
 add <- function(name, expr, grouping_names = names(groupings)) {
   for (grouping in grouping_names) {
     by <- groupings[[grouping]]
-    probes[[paste(name, grouping, sep = ":")]] <<-
+    probe_store$probes[[paste(name, grouping, sep = ":")]] <-
       probe_of(margin_value, expr, by)
-    probes[[paste("native", name, grouping, sep = ":")]] <<-
+    probe_store$probes[[paste("native", name, grouping, sep = ":")]] <-
       probe_of(native_value, expr, by)
   }
 }
@@ -114,7 +120,9 @@ for (verb in names(calls)) {
   for (input in names(inputs)) {
     for (spelling in names(calls[[verb]])) {
       for (shape in names(shapes)) {
-        call <- fill(calls[[verb]][[spelling]], inputs[[input]], shapes[[shape]])
+        call <- fill(
+          calls[[verb]][[spelling]], inputs[[input]], shapes[[shape]]
+        )
         add(paste(verb, input, spelling, shape, sep = ":"),
             rlang::expr(nrow(!!call)))
         if (identical(verb, "expand") && identical(spelling, "qualified")) {
@@ -143,11 +151,14 @@ add("input:mutate_paste", quote(nrow(tidyr::expand(
          k = paste(g, if_any(where(is.character), ~ .x == "x"))),
   k
 ))))
+# Probes intentionally exercise `%>%` and `%!>%` alongside `|>`.
+# nolint start: pipe_consistency_linter.
 piped_named_inputs <- list(
   magrittr = quote(tibble(z = 1) %>% tidyr::expand(data = I, g)),
   eager = quote(tibble(z = 1) %!>% tidyr::expand(data = I, g)),
   partial = quote(tibble(z = 1) %>% tidyr::expand(d = I, g))
 )
+# nolint end
 for (input in names(inputs)) {
   selected <- rlang::expr(
     (!!inputs[[input]])[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ]
@@ -177,7 +188,9 @@ add("rewrite:complete", quote(nrow(tidyr::complete(
   g
 ))))
 
-probes[["share:source"]] <- function() {
+# `v`, `x`, `aa`, and `g` are NSE column names evaluated by marginplyr/tidyr.
+# nolint start: object_usage_linter.
+probe_store$probes[["share:source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
     t = sum(v),
@@ -186,7 +199,7 @@ probes[["share:source"]] <- function() {
     .grouping = marginplyr::rollup(g)
   ))
 }
-probes[["share:expand_source"]] <- function() {
+probe_store$probes[["share:expand_source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
     t = nrow(tidyr::expand(nested_g, aa)),
@@ -194,6 +207,7 @@ probes[["share:expand_source"]] <- function() {
     .grouping = marginplyr::rollup(g)
   ))
 }
+# nolint end
 
 # A caller's own function of either name.
 local({
@@ -238,9 +252,11 @@ for (backend in names(lazy)) {
     local({
       make <- lazy[[backend]]
       expr <- lazy_shapes[[shape]]
-      probes[[paste("lazy", backend, shape, sep = ":")]] <<- function() {
-        margin_value(expr, "g", data = make())
-      }
+      probe_store$probes[[paste("lazy", backend, shape, sep = ":")]] <-
+        function() {
+          margin_value(expr, "g", data = make())
+        }
     })
   }
 }
+probes <- probe_store$probes

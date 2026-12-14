@@ -3,33 +3,50 @@
 main <- function() {
   workspace <- tempfile("json-provision-fixture-")
   dir.create(workspace)
-  cleanup_workspace <- TRUE
-  on.exit(if (cleanup_workspace) unlink(workspace, recursive = TRUE), add = TRUE)
+  state <- new.env(parent = emptyenv())
+  state$cleanup_workspace <- TRUE
+  on.exit(
+    if (state$cleanup_workspace) unlink(workspace, recursive = TRUE),
+    add = TRUE
+  )
   workspace <- normalizePath(workspace, winslash = "/", mustWork = TRUE)
   rscript <- file.path(R.home("bin"), "Rscript")
-  processes <- list()
+  state$processes <- list()
   on.exit({
-    for (process in processes) {
+    for (process in state$processes) {
       if (process$is_alive()) process$kill_tree()
       process$wait(timeout = 10000L)
-      if (process$is_alive()) cleanup_workspace <- FALSE
+      if (process$is_alive()) state$cleanup_workspace <- FALSE
     }
-    if (!cleanup_workspace) stop("Could not collect JSON fixture children.", call. = FALSE)
+    if (!state$cleanup_workspace) {
+      stop("Could not collect JSON fixture children.", call. = FALSE)
+    }
   }, add = TRUE, after = FALSE)
   env <- Sys.getenv()
   env[["MARGINPLYR_DUCKDB_JSON_EXTENSION"]] <- ""
   run <- function(command, args = character(), status = 0L, values = env,
                   timeout = 60000L) {
-    result <- processx::run(rscript, c(command, args), env = values,
-      error_on_status = FALSE, timeout = timeout, cleanup_tree = TRUE)
+    result <- processx::run(
+      rscript, c(command, args), env = values,
+      error_on_status = FALSE, timeout = timeout, cleanup_tree = TRUE
+    )
     output <- paste(result$stdout, result$stderr, sep = "")
-    matched <- if (is.null(status)) result$status != 0L else identical(result$status, status)
-    if (!matched) stop("Unexpected fixture status ", result$status, ":\n", output,
-                       call. = FALSE)
+    matched <- if (is.null(status)) {
+      result$status != 0L
+    } else {
+      identical(result$status, status)
+    }
+    if (!matched) {
+      stop("Unexpected fixture status ", result$status, ":\n", output,
+           call. = FALSE)
+    }
     result
   }
   fingerprint <- function(path) {
-    list(hash = unname(tools::md5sum(path)), modified = as.numeric(file.info(path)$mtime))
+    list(
+      hash = unname(tools::md5sum(path)),
+      modified = as.numeric(file.info(path)$mtime)
+    )
   }
   downloads <- function(path) {
     if (file.exists(path)) readLines(path, warn = FALSE) else character()
@@ -49,12 +66,15 @@ main <- function() {
     stopifnot(grepl(missing, result$stderr, fixed = TRUE),
               identical(readLines(env_file), "EXISTING_ENTRY=retained"))
   }
-  for (args in list("--unknown", "--cache", c("--cache", file.path(workspace, "custom-cache")),
-                   "--remove", c("--remove", "v1"))) {
+  bad_args <- list(
+    "--unknown", "--cache", c("--cache", file.path(workspace, "custom-cache")),
+    "--remove", c("--remove", "v1")
+  )
+  for (args in bad_args) {
     run("tools/setup-duckdb-json.R", args, status = NULL)
   }
   stopifnot(!dir.exists(file.path(workspace, "custom-cache")))
-  # Covers every download attempt duckdb_json_fetch() may make, with their waits.
+  # Covers every download attempt duckdb_json_fetch() may make, with waits.
   result <- run(command, values = ci_env, timeout = 1200000L)
   cat(result$stdout, result$stderr, sep = "")
   entries <- readLines(env_file, encoding = "UTF-8", warn = FALSE)
@@ -63,8 +83,12 @@ main <- function() {
   entry <- entries[startsWith(entries, key)]
   stopifnot(length(entry) == 1L)
   binary <- substring(entry, nchar(key) + 1L)
-  stopifnot(file.exists(binary), !grepl("\\", binary, fixed = TRUE),
-            startsWith(binary, paste0(normalizePath(runner, winslash = "/"), "/")))
+  runner_prefix <- paste0(normalizePath(runner, winslash = "/"), "/")
+  stopifnot(
+    file.exists(binary),
+    !grepl("\\", binary, fixed = TRUE),
+    startsWith(binary, runner_prefix)
+  )
   stopifnot(!any(grepl("-stage-", basename(list.dirs(runner)), fixed = TRUE)))
   expected_hash <- unname(tools::md5sum(binary))
   archive <- file.path(workspace, "signed-json.gz")
@@ -119,8 +143,10 @@ main <- function() {
     }
     if (args$download == 'fail') stop('fixture download failed')
     if (args$download == 'interrupt') {
-      stop(structure(list(message = 'fixture preparation interrupted', call = NULL),
-        class = c('interrupt', 'condition')))
+      stop(structure(
+        list(message = 'fixture preparation interrupted', call = NULL),
+        class = c('interrupt', 'condition')
+      ))
     }
     if (args$download == 'pause') {
       writeLines('download started', args$download_ready)
@@ -143,7 +169,9 @@ main <- function() {
     module$duckdb_json_acquire(install = TRUE, path = '', cache = args$cache)
     stop('fixture cleanup failure unexpectedly succeeded')
   } else if (args$mode == 'publish-boundary') {
-    paths <- module$duckdb_json_cache_paths(args$version, args$platform, args$cache)
+    paths <- module$duckdb_json_cache_paths(
+      args$version, args$platform, args$cache
+    )
     original <- list(hash = unname(tools::md5sum(paths$binary)),
       modified = as.numeric(file.info(paths$binary)$mtime))
     real_validate <- module$duckdb_json_validate
@@ -177,21 +205,35 @@ main <- function() {
           rlang::interrupt()
           native_continued <<- TRUE
         } else {
-          stop(structure(list(message = 'fixture publication interrupted', call = NULL),
-            class = c('interrupt', 'condition')))
+          stop(structure(
+            list(message = 'fixture publication interrupted', call = NULL),
+            class = c('interrupt', 'condition')
+          ))
         }
       }
       result
     }
     lease <- NULL
-    on.exit(if (!is.null(lease)) module$duckdb_json_release(lease), add = TRUE)
-    outcome <- tryCatch({
-      lease <- module$duckdb_json_acquire(install = TRUE, path = '', cache = args$cache)
-      module$duckdb_json_release(lease)
-      lease <- NULL
-      list(kind = 'returned')
-    }, error = function(cnd) list(kind = 'error', message = conditionMessage(cnd)),
-       interrupt = function(cnd) list(kind = 'interrupt', message = conditionMessage(cnd)))
+    on.exit(
+      if (!is.null(lease)) module$duckdb_json_release(lease),
+      add = TRUE
+    )
+    outcome <- tryCatch(
+      {
+        lease <- module$duckdb_json_acquire(
+          install = TRUE, path = '', cache = args$cache
+        )
+        module$duckdb_json_release(lease)
+        lease <- NULL
+        list(kind = 'returned')
+      },
+      error = function(cnd) {
+        list(kind = 'error', message = conditionMessage(cnd))
+      },
+      interrupt = function(cnd) {
+        list(kind = 'interrupt', message = conditionMessage(cnd))
+      }
+    )
     expected <- if (args$publish_signal == 'error') 'error' else 'interrupt'
     stopifnot(injected, cache_checks >= 1L, identical(outcome$kind, expected),
               file.exists(paths$binary),
@@ -201,14 +243,23 @@ main <- function() {
     if (args$publish_signal == 'native') {
       stopifnot(native_continued, candidate_published)
     } else {
-      stopifnot(identical(as.numeric(file.info(paths$binary)$mtime), original$modified))
+      stopifnot(identical(
+        as.numeric(file.info(paths$binary)$mtime),
+        original$modified
+      ))
     }
-    # Cleanup is observable proof that the failed acquisition released its lease.
+    # Cleanup proves that the failed acquisition released its lease.
     module$duckdb_json_cleanup(args$version, args$platform, cache = args$cache)
     stopifnot(!file.exists(paths$binary))
-    saveRDS(list(hash = original$hash, kind = outcome$kind,
-      native_continued = native_continued, candidate_published = candidate_published),
-      args$output)
+    saveRDS(
+      list(
+        hash = original$hash,
+        kind = outcome$kind,
+        native_continued = native_continued,
+        candidate_published = candidate_published
+      ),
+      args$output
+    )
   } else if (args$mode == 'cleanup') {
     module$duckdb_json_cleanup(args$version, args$platform, cache = args$cache)
     saveRDS(TRUE, args$output)
@@ -218,13 +269,19 @@ main <- function() {
       if (!is.null(first)) module$duckdb_json_release(first)
       if (!is.null(second)) module$duckdb_json_release(second)
     }, add = TRUE)
-    first <- module$duckdb_json_acquire(install = FALSE, path = '', cache = args$cache)
-    second <- module$duckdb_json_acquire(install = FALSE, path = '', cache = args$cache)
+    first <- module$duckdb_json_acquire(
+      install = FALSE, path = '', cache = args$cache
+    )
+    second <- module$duckdb_json_acquire(
+      install = FALSE, path = '', cache = args$cache
+    )
     version <- first$version
     platform <- first$platform
     busy <- function() {
-      result <- tryCatch(module$duckdb_json_cleanup(version, platform, cache = args$cache),
-                         error = identity)
+      result <- tryCatch(
+        module$duckdb_json_cleanup(version, platform, cache = args$cache),
+        error = identity
+      )
       stopifnot(inherits(result, 'error'),
                 grepl('in use', conditionMessage(result), fixed = TRUE))
     }
@@ -253,9 +310,12 @@ main <- function() {
 main()
 )---", worker, useBytes = TRUE)
   new_args <- function(cache, ...) {
-    values <- list(mode = "acquire", cache = cache, archive = archive,
-      path = "", install = TRUE, download = "copy", log = file.path(cache, "downloads.log"),
-      output = tempfile("result-", tmpdir = workspace, fileext = ".rds"))
+    values <- list(
+      mode = "acquire", cache = cache, archive = archive,
+      path = "", install = TRUE, download = "copy",
+      log = file.path(cache, "downloads.log"),
+      output = tempfile("result-", tmpdir = workspace, fileext = ".rds")
+    )
     extra <- list(...)
     values[names(extra)] <- extra
     dir.create(cache, recursive = TRUE, showWarnings = FALSE)
@@ -272,10 +332,12 @@ main()
     list(value = value, result = result)
   }
   start_worker <- function(args) {
-    process <- processx::process$new(rscript, c(worker, argument_file(args)),
+    process <- processx::process$new(
+      rscript, c(worker, argument_file(args)),
       env = env, stdout = "|", stderr = "2>&1", cleanup_tree = TRUE,
-      supervise = TRUE)
-    processes[[length(processes) + 1L]] <<- process
+      supervise = TRUE
+    )
+    state$processes[[length(state$processes) + 1L]] <- process
     process
   }
   finish_worker <- function(process, status = 0L, killed = FALSE) {
@@ -285,13 +347,19 @@ main()
       process$kill_tree()
       process$wait(timeout = 10000L)
     }
-    if (process$is_alive()) stop("Could not collect a stopped JSON fixture.", call. = FALSE)
+    if (process$is_alive()) {
+      stop("Could not collect a stopped JSON fixture.", call. = FALSE)
+    }
     # kill_tree closes stdio; killed workers are checked by status and markers.
     output <- if (killed || timed_out) "" else process$read_all_output()
-    matched <- if (is.null(status)) process$get_exit_status() != 0L else
+    matched <- if (is.null(status)) {
+      process$get_exit_status() != 0L
+    } else {
       identical(process$get_exit_status(), status)
-    if (timed_out || !matched) stop("Pending JSON fixture failed:\n", output,
-                                  call. = FALSE)
+    }
+    if (timed_out || !matched) {
+      stop("Pending JSON fixture failed:\n", output, call. = FALSE)
+    }
     invisible(output)
   }
   wait_for_marker <- function(process, path) {
@@ -301,7 +369,9 @@ main()
         finish_worker(process)
         stop("JSON fixture exited without its marker.", call. = FALSE)
       }
-      if (Sys.time() >= deadline) stop("JSON fixture marker was not received.", call. = FALSE)
+      if (Sys.time() >= deadline) {
+        stop("JSON fixture marker was not received.", call. = FALSE)
+      }
       process$poll_io(50L)
     }
   }
@@ -314,40 +384,72 @@ main()
   cache <- file.path(workspace, "persistent cache's 日本語")
   initial <- new_args(cache)
   first <- run_worker(initial)$value
-  stopifnot(identical(first$hash, expected_hash), length(downloads(initial$log)) == 1L)
+  stopifnot(
+    identical(first$hash, expected_hash),
+    length(downloads(initial$log)) == 1L
+  )
   before <- fingerprint(first$path)
   hit <- new_args(cache, install = FALSE, download = "fail")
   reused <- run_worker(hit)$value
-  stopifnot(identical(fingerprint(first$path), before),
-            identical(reused$path, first$path), length(downloads(hit$log)) == 1L)
-  stopifnot(identical(run_worker(new_args(cache, download = "fail"))$value$hash,
-                      expected_hash), length(downloads(hit$log)) == 1L)
+  stopifnot(
+    identical(fingerprint(first$path), before),
+    identical(reused$path, first$path),
+    length(downloads(hit$log)) == 1L
+  )
+  stopifnot(
+    identical(
+      run_worker(new_args(cache, download = "fail"))$value$hash,
+      expected_hash
+    ),
+    length(downloads(hit$log)) == 1L
+  )
   explicit <- new_args(cache, path = first$path, download = "fail")
   stopifnot(identical(run_worker(explicit)$value$path, first$path))
-  missing <- new_args(cache, path = file.path(workspace, "missing.duckdb_extension"))
+  missing <- new_args(
+    cache, path = file.path(workspace, "missing.duckdb_extension")
+  )
   run_worker(missing, status = NULL)
   corrupt <- file.path(workspace, "external-corrupt.duckdb_extension")
   writeLines("not a signed extension", corrupt)
   corrupt_before <- fingerprint(corrupt)
   run_worker(new_args(cache, path = corrupt), status = NULL)
-  stopifnot(identical(fingerprint(corrupt), corrupt_before),
-            identical(fingerprint(first$path), before), length(downloads(hit$log)) == 1L)
+  stopifnot(
+    identical(fingerprint(corrupt), corrupt_before),
+    identical(fingerprint(first$path), before),
+    length(downloads(hit$log)) == 1L
+  )
   cat("JSON cache reuse and explicit-path failures passed.\n")
 
-  failed_cleanup <- new_args(file.path(workspace, "primary-and-cleanup-failure"),
-    mode = "cleanup-failure", download = "fail")
+  failed_cleanup <- new_args(
+    file.path(workspace, "primary-and-cleanup-failure"),
+    mode = "cleanup-failure", download = "fail"
+  )
   diagnostics <- run_worker(failed_cleanup, status = NULL)$result
   diagnostics <- paste(diagnostics$stdout, diagnostics$stderr)
-  stopifnot(grepl("fixture download failed", diagnostics, fixed = TRUE),
-            grepl("Cannot remove DuckDB JSON staging directory", diagnostics, fixed = TRUE))
+  stopifnot(
+    grepl("fixture download failed", diagnostics, fixed = TRUE),
+    grepl(
+      "Cannot remove DuckDB JSON staging directory", diagnostics, fixed = TRUE
+    )
+  )
   cat("JSON preparation retains primary and secondary cleanup diagnostics.\n")
 
-  cleanup_only <- new_args(file.path(workspace, "cleanup-only-failure"),
-    mode = "cleanup-failure")
+  cleanup_only <- new_args(
+    file.path(workspace, "cleanup-only-failure"),
+    mode = "cleanup-failure"
+  )
   diagnostics <- run_worker(cleanup_only, status = NULL)$result
   diagnostics <- paste(diagnostics$stdout, diagnostics$stderr)
-  stopifnot(grepl("Cannot remove DuckDB JSON staging directory", diagnostics, fixed = TRUE),
-            !grepl("fixture cleanup failure unexpectedly succeeded", diagnostics, fixed = TRUE))
+  stopifnot(
+    grepl(
+      "Cannot remove DuckDB JSON staging directory", diagnostics, fixed = TRUE
+    ),
+    !grepl(
+      "fixture cleanup failure unexpectedly succeeded",
+      diagnostics,
+      fixed = TRUE
+    )
+  )
   cat("JSON cleanup-only failure remains nonzero.\n")
 
   for (component in c(first$version, ".locks")) {
@@ -359,83 +461,131 @@ main()
     writeLines("outside files are not cache entries", sentinel)
     retained <- fingerprint(sentinel)
     modified <- as.numeric(file.info(outside)$mtime)
-    linked <- suppressWarnings(file.symlink(outside, file.path(alias$cache, component)))
+    linked <- suppressWarnings(
+      file.symlink(outside, file.path(alias$cache, component))
+    )
     if (!linked && .Platform$OS.type == "windows") {
-      cat("JSON parent-alias fixture unavailable without Windows symlink permission.\n")
+      cat(
+        "JSON parent-alias fixture unavailable without Windows symlink ",
+        "permission.\n",
+        sep = ""
+      )
       next
     }
     stopifnot(linked)
     result <- run_worker(alias, status = NULL)$result
-    stopifnot(grepl("path alias", paste(result$stdout, result$stderr), fixed = TRUE),
-              identical(list.files(outside, all.files = TRUE, no.. = TRUE), "retained.txt"),
-              identical(fingerprint(sentinel), retained),
-              identical(as.numeric(file.info(outside)$mtime), modified),
-              length(downloads(alias$log)) == 0L)
+    stopifnot(
+      grepl("path alias", paste(result$stdout, result$stderr), fixed = TRUE),
+      identical(
+        list.files(outside, all.files = TRUE, no.. = TRUE),
+        "retained.txt"
+      ),
+      identical(fingerprint(sentinel), retained),
+      identical(as.numeric(file.info(outside)$mtime), modified),
+      length(downloads(alias$log)) == 0L
+    )
   }
   cat("JSON managed paths reject aliased parents before creating children.\n")
 
   empty <- file.path(workspace, "read-only-empty")
   absent <- new_args(empty, install = FALSE)
   result <- run_worker(absent, status = NULL)$result
-  stopifnot(grepl("setup-duckdb-json.R", paste(result$stdout, result$stderr), fixed = TRUE),
-            length(downloads(absent$log)) == 0L)
+  stopifnot(
+    grepl(
+      "setup-duckdb-json.R", paste(result$stdout, result$stderr), fixed = TRUE
+    ),
+    length(downloads(absent$log)) == 0L
+  )
   failed <- new_args(file.path(workspace, "failed-download"), download = "fail")
   diagnostic <- run_worker(failed, status = NULL)$result
-  stopifnot(grepl("fixture download failed", diagnostic$stderr, fixed = TRUE),
-            grepl("https://extensions.duckdb.org/", diagnostic$stderr, fixed = TRUE))
-  expected <- file.path(failed$cache, first$version, first$platform, "json.duckdb_extension")
-  stopifnot(!file.exists(expected), length(downloads(failed$log)) == download_attempts)
+  stopifnot(
+    grepl("fixture download failed", diagnostic$stderr, fixed = TRUE),
+    grepl("https://extensions.duckdb.org/", diagnostic$stderr, fixed = TRUE)
+  )
+  expected <- file.path(
+    failed$cache, first$version, first$platform, "json.duckdb_extension"
+  )
+  stopifnot(
+    !file.exists(expected),
+    length(downloads(failed$log)) == download_attempts
+  )
   flaky <- new_args(file.path(workspace, "flaky-download"), download = "flaky")
-  stopifnot(identical(run_worker(flaky)$value$hash, expected_hash),
-            length(downloads(flaky$log)) == 2L,
-            !any(grepl("-stage-", list.files(flaky$cache, recursive = TRUE,
-              include.dirs = TRUE, all.files = TRUE), fixed = TRUE)))
-  interrupted <- new_args(file.path(workspace, "interrupted-download"), download = "interrupt")
+  flaky_files <- list.files(
+    flaky$cache, recursive = TRUE, include.dirs = TRUE, all.files = TRUE
+  )
+  stopifnot(
+    identical(run_worker(flaky)$value$hash, expected_hash),
+    length(downloads(flaky$log)) == 2L,
+    !any(grepl("-stage-", flaky_files, fixed = TRUE))
+  )
+  interrupted <- new_args(
+    file.path(workspace, "interrupted-download"),
+    download = "interrupt"
+  )
   run_worker(interrupted, status = NULL)
-  stopifnot(!file.exists(file.path(interrupted$cache, first$version, first$platform,
-                                  "json.duckdb_extension")),
-            length(downloads(interrupted$log)) == 1L)
+  interrupted_bin <- file.path(
+    interrupted$cache, first$version, first$platform, "json.duckdb_extension"
+  )
+  stopifnot(
+    !file.exists(interrupted_bin),
+    length(downloads(interrupted$log)) == 1L
+  )
   writeLines("damaged managed cache", first$path)
   repair <- new_args(cache)
-  stopifnot(identical(run_worker(repair)$value$hash, expected_hash),
-            length(downloads(repair$log)) == 2L)
+  stopifnot(
+    identical(run_worker(repair)$value$hash, expected_hash),
+    length(downloads(repair$log)) == 2L
+  )
   writeLines("damaged managed cache again", first$path)
   damaged <- fingerprint(first$path)
   run_worker(new_args(cache, download = "fail"), status = NULL)
-  stopifnot(!file.exists(first$path) || identical(fingerprint(first$path), damaged),
-            length(downloads(repair$log)) == 2L + download_attempts)
+  stopifnot(
+    !file.exists(first$path) || identical(fingerprint(first$path), damaged),
+    length(downloads(repair$log)) == 2L + download_attempts
+  )
   run_worker(new_args(cache))
   cat("JSON preparation retries, failures, interruption and repair passed.\n")
 
   seed_signed_cache <- function(directory) {
-    path <- file.path(directory, first$version, first$platform, "json.duckdb_extension")
+    path <- file.path(
+      directory, first$version, first$platform, "json.duckdb_extension"
+    )
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
     stopifnot(file.copy(binary, path))
     stopifnot(Sys.setFileTime(path, as.POSIXct("2000-01-01", tz = "UTC")))
     path
   }
   remaining_stages <- function(directory) {
-    paths <- list.dirs(file.path(directory, first$version),
-                      recursive = FALSE, full.names = TRUE)
+    paths <- list.dirs(
+      file.path(directory, first$version),
+      recursive = FALSE,
+      full.names = TRUE
+    )
     paths[startsWith(basename(paths), paste0(".", first$platform, "-stage-"))]
   }
   publication_args <- function(directory, phase, signal) {
-    new_args(directory, mode = "publish-boundary", version = first$version,
+    new_args(
+      directory, mode = "publish-boundary", version = first$version,
       platform = first$platform, publish_phase = phase, publish_signal = signal,
-      injection_mark = tempfile("publication-injected-", tmpdir = workspace))
+      injection_mark = tempfile("publication-injected-", tmpdir = workspace)
+    )
   }
   for (phase in c("previous", "candidate")) {
     for (signal in c("error", "synthetic", "native")) {
-      directory <- file.path(workspace, paste("publish", phase, signal, sep = "-"))
+      directory <- file.path(
+        workspace, paste("publish", phase, signal, sep = "-")
+      )
       original <- seed_signed_cache(directory)
       original_hash <- unname(tools::md5sum(original))
       args <- publication_args(directory, phase, signal)
       observed <- run_worker(args)$value
-      stopifnot(file.exists(args$injection_mark),
-                identical(observed$hash, original_hash),
-                length(downloads(args$log)) == 1L,
-                length(remaining_stages(directory)) == 0L,
-                !file.exists(original))
+      stopifnot(
+        file.exists(args$injection_mark),
+        identical(observed$hash, original_hash),
+        length(downloads(args$log)) == 1L,
+        length(remaining_stages(directory)) == 0L,
+        !file.exists(original)
+      )
     }
   }
   cat("JSON publication errors and interrupts preserve prior valid bytes.\n")
@@ -446,36 +596,56 @@ main()
     original_state <- fingerprint(original)
     args <- publication_args(directory, "previous", "pause")
     args$publish_ready <- tempfile("previous-moved-", tmpdir = workspace)
-    args$publish_release <- tempfile("never-release-publication-", tmpdir = workspace)
+    args$publish_release <- tempfile(
+      "never-release-publication-", tmpdir = workspace
+    )
     producer <- start_worker(args)
     wait_for_marker(producer, args$publish_ready)
     stopifnot(!file.exists(original))
     producer$kill_tree()
     finish_worker(producer, status = NULL, killed = TRUE)
-    previous <- list.files(file.path(directory, first$version),
-      pattern = "^previous[.]duckdb_extension$", recursive = TRUE, full.names = TRUE,
-      all.files = TRUE)
-    stopifnot(length(previous) == 1L,
-              identical(fingerprint(previous[[1L]]), original_state))
+    previous <- list.files(
+      file.path(directory, first$version),
+      pattern = "^previous[.]duckdb_extension$",
+      recursive = TRUE,
+      full.names = TRUE,
+      all.files = TRUE
+    )
+    stopifnot(
+      length(previous) == 1L,
+      identical(fingerprint(previous[[1L]]), original_state)
+    )
     if (ambiguous) {
-      duplicate <- file.path(dirname(dirname(previous[[1L]])),
-        paste0(".", first$platform, "-stage-duplicate"), "previous.duckdb_extension")
+      duplicate <- file.path(
+        dirname(dirname(previous[[1L]])),
+        paste0(".", first$platform, "-stage-duplicate"),
+        "previous.duckdb_extension"
+      )
       dir.create(dirname(duplicate))
       stopifnot(file.copy(previous[[1L]], duplicate, copy.date = TRUE))
       previous <- c(previous, duplicate)
       preserved <- lapply(previous, fingerprint)
       run_worker(new_args(directory, download = "fail"), status = NULL)
-      stopifnot(!file.exists(original), all(file.exists(previous)),
-                identical(lapply(previous, fingerprint), preserved),
-                length(downloads(args$log)) == 1L)
+      stopifnot(
+        !file.exists(original),
+        all(file.exists(previous)),
+        identical(lapply(previous, fingerprint), preserved),
+        length(downloads(args$log)) == 1L
+      )
     } else {
       recovered <- run_worker(new_args(directory, download = "fail"))$value
-      stopifnot(identical(fingerprint(recovered$path), original_state),
-                length(downloads(args$log)) == 1L,
-                length(remaining_stages(directory)) == 0L)
+      stopifnot(
+        identical(fingerprint(recovered$path), original_state),
+        length(downloads(args$log)) == 1L,
+        length(remaining_stages(directory)) == 0L
+      )
     }
   }
-  cat("Interrupted publication recovers one backup and preserves ambiguous backups.\n")
+  cat(
+    "Interrupted publication recovers one backup and preserves ambiguous ",
+    "backups.\n",
+    sep = ""
+  )
 
   references <- file.path(workspace, "lease-references")
   reference_seed <- run_worker(new_args(references))$value
@@ -484,16 +654,21 @@ main()
   writeLines("older environments retain their cache", old)
   run_worker(new_args(references, mode = "refcounts", install = FALSE))
   stopifnot(!file.exists(reference_seed$path), file.exists(old))
-  holder_args <- new_args(cache, install = FALSE,
+  holder_args <- new_args(
+    cache, install = FALSE,
     lease_ready = file.path(workspace, "lease-ready"),
-    lease_release = file.path(workspace, "lease-release"))
+    lease_release = file.path(workspace, "lease-release")
+  )
   holder <- start_worker(holder_args)
   wait_for_marker(holder, holder_args$lease_ready)
-  cleanup <- new_args(cache, mode = "cleanup", version = first$version,
-                      platform = first$platform)
+  cleanup <- new_args(
+    cache, mode = "cleanup", version = first$version, platform = first$platform
+  )
   busy <- run_worker(cleanup, status = NULL)$result
-  stopifnot(grepl("in use", paste(busy$stdout, busy$stderr), fixed = TRUE),
-            file.exists(first$path))
+  stopifnot(
+    grepl("in use", paste(busy$stdout, busy$stderr), fixed = TRUE),
+    file.exists(first$path)
+  )
   writeLines("release", holder_args$lease_release)
   finish_worker(holder)
   run_worker(cleanup)
@@ -501,46 +676,64 @@ main()
   cat("JSON shared leases, retention and in-use cleanup refusal passed.\n")
 
   concurrent <- file.path(workspace, "concurrent")
-  producer_args <- new_args(concurrent, download = "pause",
+  producer_args <- new_args(
+    concurrent, download = "pause",
     download_ready = file.path(workspace, "producer-ready"),
-    download_release = file.path(workspace, "producer-release"))
+    download_release = file.path(workspace, "producer-release")
+  )
   producer <- start_worker(producer_args)
   wait_for_marker(producer, producer_args$download_ready)
-  public <- file.path(concurrent, first$version, first$platform, "json.duckdb_extension")
+  public <- file.path(
+    concurrent, first$version, first$platform, "json.duckdb_extension"
+  )
   stopifnot(!file.exists(public))
-  follower_args <- new_args(concurrent, entered = file.path(workspace, "follower-entered"))
+  follower_args <- new_args(
+    concurrent, entered = file.path(workspace, "follower-entered")
+  )
   follower <- start_worker(follower_args)
   wait_for_marker(follower, follower_args$entered)
   follower$poll_io(500L)
-  stopifnot(follower$is_alive(), length(downloads(producer_args$log)) == 1L,
-            !file.exists(public))
+  stopifnot(
+    follower$is_alive(),
+    length(downloads(producer_args$log)) == 1L,
+    !file.exists(public)
+  )
   writeLines("publish", producer_args$download_release)
   finish_worker(producer)
   finish_worker(follower)
   producer_result <- readRDS(producer_args$output)
   follower_result <- readRDS(follower_args$output)
-  stopifnot(identical(producer_result$path, follower_result$path),
-            identical(follower_result$hash, expected_hash),
-            length(downloads(producer_args$log)) == 1L)
+  stopifnot(
+    identical(producer_result$path, follower_result$path),
+    identical(follower_result$hash, expected_hash),
+    length(downloads(producer_args$log)) == 1L
+  )
   cat("Concurrent JSON producers share one validated publication.\n")
 
   abandoned <- file.path(workspace, "abandoned-producer")
-  abandoned_args <- new_args(abandoned, download = "pause",
+  abandoned_args <- new_args(
+    abandoned, download = "pause",
     download_ready = file.path(workspace, "abandoned-ready"),
-    download_release = file.path(workspace, "never-released"))
+    download_release = file.path(workspace, "never-released")
+  )
   stopped <- start_worker(abandoned_args)
   wait_for_marker(stopped, abandoned_args$download_ready)
   stopped$kill_tree()
   finish_worker(stopped, status = NULL, killed = TRUE)
-  abandoned_public <- file.path(abandoned, first$version, first$platform,
-                                "json.duckdb_extension")
+  abandoned_public <- file.path(
+    abandoned, first$version, first$platform, "json.duckdb_extension"
+  )
   stopifnot(!file.exists(abandoned_public))
   recovered <- run_worker(new_args(abandoned))$value
-  stopifnot(identical(recovered$hash, expected_hash),
-            length(downloads(abandoned_args$log)) == 2L)
+  stopifnot(
+    identical(recovered$hash, expected_hash),
+    length(downloads(abandoned_args$log)) == 2L
+  )
   cat("Stopped JSON producer leaves no partial public cache.\n")
   source("tools/test-local-duckdb-json.R", local = TRUE)
-  run_local_duckdb_json_fixtures(binary)
+  # `run_local_duckdb_json_fixtures()` is sourced from
+  # `tools/test-local-duckdb-json.R`.
+  run_local_duckdb_json_fixtures(binary) # nolint: object_usage_linter.
   cat("DuckDB JSON provisioning command fixtures passed.\n")
 }
 main()

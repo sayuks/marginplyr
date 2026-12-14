@@ -44,7 +44,9 @@ tracker_tools <- paste0("mcp__t3-code__", c(
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
 # Every match of the Perl regex `pattern` in the single string `text`.
-matches <- function(text, pattern) regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1]]
+matches <- function(text, pattern) {
+  regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1]]
+}
 
 # The lower-case `owner/repo` of each GitHub link in `text`, in order: links on
 # github.com, including www and an SSH remote, and raw.githubusercontent.com.
@@ -61,9 +63,14 @@ github_repo <- function(text) {
 # `dir` is not a checkout with a GitHub origin.
 own_repo <- function(dir = ".") {
   url <- tryCatch(
-    system2("git", c("-C", shQuote(dir), "remote", "get-url", "origin"),
-      stdout = TRUE, stderr = FALSE),
-    error = function(e) character(), warning = function(w) character()
+    system2(
+      "git",
+      c("-C", shQuote(dir), "remote", "get-url", "origin"),
+      stdout = TRUE,
+      stderr = FALSE
+    ),
+    error = function(e) character(),
+    warning = function(w) character()
   )
   repo <- github_repo(paste(url, collapse = " "))
   if (length(repo)) repo[[1]] else NA_character_
@@ -73,15 +80,28 @@ own_repo <- function(dir = ".") {
 # the working directory; a call run outside any checkout takes its repository
 # as this one.
 script_dir <- local({
-  file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  if (length(file)) dirname(normalizePath(file[1], mustWork = FALSE)) else getwd()
+  file <- sub(
+    "^--file=",
+    "",
+    grep("^--file=", commandArgs(FALSE), value = TRUE)
+  )
+  if (length(file)) {
+    dirname(normalizePath(file[1], mustWork = FALSE))
+  } else {
+    getwd()
+  }
 })
 
 # `paths` as the shell would see them: `~`, `$HOME` and `$TMPDIR` expanded.
 expand_vars <- function(paths) {
   paths <- sub("^~(?=/)", Sys.getenv("HOME"), paths, perl = TRUE)
   for (v in c("HOME", "TMPDIR")) {
-    paths <- gsub(paste0("[$]\\{?", v, "\\}?(?![A-Za-z0-9_])"), Sys.getenv(v), paths, perl = TRUE)
+    paths <- gsub(
+      paste0("[$]\\{?", v, "\\}?(?![A-Za-z0-9_])"),
+      Sys.getenv(v),
+      paths,
+      perl = TRUE
+    )
   }
   paths
 }
@@ -89,20 +109,44 @@ expand_vars <- function(paths) {
 # The files `command` names, with a relative path tried against the working
 # directory `main()` set and each directory the command `cd`s into.
 named_files <- function(command) {
-  command <- gsub("\"([$]\\{?(?:HOME|TMPDIR)\\}?)\"", "\\1", command, perl = TRUE)
+  command <- gsub(
+    "\"([$]\\{?(?:HOME|TMPDIR)\\}?)\"",
+    "\\1",
+    command,
+    perl = TRUE
+  )
   word <- "[^\\s\"';|&<>()`$]+"
   paths <- c(
-    sub("^(?:--body-file|--input|-F)[=\\s]*[\"']?", "", matches(command,
-      paste0("(?:--body-file|--input|-F)[=\\s]+[\"']?(?!\\w+=)", word)), perl = TRUE),
+    sub(
+      "^(?:--body-file|--input|-F)[=\\s]*[\"']?",
+      "",
+      matches(
+        command,
+        paste0("(?:--body-file|--input|-F)[=\\s]+[\"']?(?!\\w+=)", word)
+      ),
+      perl = TRUE
+    ),
     sub("^@", "", matches(command, paste0("(?<==)@", word))),
-    matches(command,
-      "(?<![\\w.$/-])(?:/|~/|[$]\\{?(?:HOME|TMPDIR)\\}?/)[^\\s;|&<>'\"()`]+")
+    matches(
+      command,
+      "(?<![\\w.$/-])(?:/|~/|[$]\\{?(?:HOME|TMPDIR)\\}?/)[^\\s;|&<>'\"()`]+"
+    )
   )
   paths <- expand_vars(paths)
-  bases <- c(getwd(), expand_vars(sub("^cd\\s+[\"']?", "",
-    matches(command, "\\bcd\\s+[\"']?[^\\s;&|\"']+"), perl = TRUE)))
+  bases <- c(
+    getwd(),
+    expand_vars(sub(
+      "^cd\\s+[\"']?",
+      "",
+      matches(command, "\\bcd\\s+[\"']?[^\\s;&|\"']+"),
+      perl = TRUE
+    ))
+  )
   relative <- !startsWith(paths, "/")
-  unique(c(paths[!relative], as.vector(outer(bases, paths[relative], file.path))))
+  unique(c(
+    paths[!relative],
+    as.vector(outer(bases, paths[relative], file.path))
+  ))
 }
 
 # Read `path` as valid UTF-8: invalid bytes are decoded as Latin-1 so every
@@ -139,21 +183,54 @@ publishes <- function(command) {
   command <- gsub("\\\\\n", " ", command)
   starts <- gregexpr("(?i)\\bgh\\b", command, perl = TRUE)[[1]]
   if (starts[1] < 0) return(FALSE)
-  calls <- vapply(substring(command, starts), function(rest) regmatches(rest,
-    regexpr("^(?:[^|;&\\n]|(?<=[<>])&|&(?=>))*", rest, perl = TRUE)), character(1))
+  calls <- vapply(
+    substring(command, starts),
+    function(rest) {
+      regmatches(
+        rest,
+        regexpr("^(?:[^|;&\\n]|(?<=[<>])&|&(?=>))*", rest, perl = TRUE)
+      )
+    },
+    character(1)
+  )
   # Anchored at the first `issue` or `pr` word, so a long call is not searched
   # again from each one.
-  verbs <- paste0("^(?:(?!\\b(?:issue|pr)\\b).)*\\b(issue|pr)\\b.*",
-    "\\b(create|new|comment|edit|review|close|reopen|merge)\\b")
+  verbs <- paste0(
+    "^(?:(?!\\b(?:issue|pr)\\b).)*\\b(issue|pr)\\b.*",
+    "\\b(create|new|comment|edit|review|close|reopen|merge)\\b"
+  )
   api <- grepl("^gh\\s+api\\b", calls, perl = TRUE, ignore.case = TRUE)
-  method <- function(m, text = calls) grepl(paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
-    text, perl = TRUE, ignore.case = TRUE)
+  method <- function(m, text = calls) {
+    grepl(
+      paste0("\\s(?:-X|--method)[=\\s]*['\"]?(?:", m, ")\\b"),
+      text,
+      perl = TRUE,
+      ignore.case = TRUE
+    )
+  }
   quoted <- "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[$]'(?:[^'\\\\]|\\\\.)*'"
-  field_value <- paste0("(?:(?:-f|-F|--field|--raw-field)(?:\\s+|=)|(?<!\\S)--?(?!X=|method=)[A-Za-z][\\w-]*=)(?:", quoted,
-    "|\\\\.|[^\\s\"'\\\\$`()]|[$](?!['(]))+")
-  substitution <- "('[^']*')|(\"(?:[^\"\\\\$`]|\\\\.?|[$](?!\\())*+(?:\"|$|(?=[$]\\(|`)))|`[^`]*`|[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
-  outside <- gsub(substitution, "\\1\\2 ", gsub(field_value, " ", calls, perl = TRUE), perl = TRUE)
-  fields <- grepl("\\s(-f|-F|--field|--raw-field|--input)[=\\s]", calls, perl = TRUE)
+  field_value <- paste0(
+    "(?:(?:-f|-F|--field|--raw-field)(?:\\s+|=)",
+    "|(?<!\\S)--?(?!X=|method=)[A-Za-z][\\w-]*=)",
+    "(?:", quoted, "|\\\\.|[^\\s\"'\\\\$`()]|[$](?!['(]))+"
+  )
+  substitution <- paste0(
+    "('[^']*')|",
+    "(\"(?:[^\"\\\\$`]|\\\\.?|[$](?!\\())*+(?:\"|$|(?=[$]\\(|`)))|",
+    "`[^`]*`|",
+    "[$]\\((?:[^()]++|\\((?:[^()]++|\\([^()]*\\))*+\\)|\\()*+(?:\\)|$)"
+  )
+  outside <- gsub(
+    substitution,
+    "\\1\\2 ",
+    gsub(field_value, " ", calls, perl = TRUE),
+    perl = TRUE
+  )
+  fields <- grepl(
+    "\\s(-f|-F|--field|--raw-field|--input)[=\\s]",
+    calls,
+    perl = TRUE
+  )
   writes <- method("POST|PATCH|PUT|DELETE") | (fields & !method("GET", outside))
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
 }
@@ -177,8 +254,16 @@ hook_text <- function(tool, input) {
 # is a path in the checkout at `dir` or a git ref there is a version of that
 # path or ref, not a repository.
 own_shas <- function(text, own, dir) {
-  top <- tryCatch(system2("git", c("-C", shQuote(dir), "rev-parse", "--show-toplevel"),
-    stdout = TRUE, stderr = FALSE), error = function(e) dir, warning = function(w) dir)
+  top <- tryCatch(
+    system2(
+      "git",
+      c("-C", shQuote(dir), "rev-parse", "--show-toplevel"),
+      stdout = TRUE,
+      stderr = FALSE
+    ),
+    error = function(e) dir,
+    warning = function(w) dir
+  )
   refs <- matches(text, paste0(
     github_link,
     "/[^\\s)\"'>]*|(?<![\\w./-])[A-Za-z0-9-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}"
@@ -186,11 +271,22 @@ own_shas <- function(text, own, dir) {
   for (ref in refs) {
     at <- grepl("@", ref, fixed = TRUE) && !grepl("github", ref, fixed = TRUE)
     name <- sub("@.*", "", ref)
-    local <- at && (any(file.exists(file.path(c(dir, top[1]), name))) || system2("git",
-      c("-C", shQuote(dir), "rev-parse", "--verify", "--quiet", shQuote(name)),
-      stdout = FALSE, stderr = FALSE) == 0)
+    local <- at && (
+      any(file.exists(file.path(c(dir, top[1]), name))) ||
+        system2(
+          "git",
+          c(
+            "-C", shQuote(dir), "rev-parse", "--verify", "--quiet",
+            shQuote(name)
+          ),
+          stdout = FALSE,
+          stderr = FALSE
+        ) == 0
+    )
     repo <- if (at) tolower(name) else github_repo(ref)[1]
-    if (!local && !identical(repo, own)) text <- gsub(ref, " ", text, fixed = TRUE)
+    if (!local && !identical(repo, own)) {
+      text <- gsub(ref, " ", text, fixed = TRUE)
+    }
   }
   unique(matches(text, "\\b[0-9a-f]{40}\\b"))
 }
@@ -199,12 +295,22 @@ own_shas <- function(text, own, dir) {
 # offline or `own` is unknown, on `own`'s GitHub remote.
 unresolved <- function(shas, own, dir) {
   Filter(function(sha) {
-    local <- system2("git", c("-C", shQuote(dir), "cat-file", "-e", paste0(sha, "^{commit}")),
-      stdout = FALSE, stderr = FALSE)
+    local <- system2(
+      "git",
+      c("-C", shQuote(dir), "cat-file", "-e", paste0(sha, "^{commit}")),
+      stdout = FALSE,
+      stderr = FALSE
+    )
     if (local == 0) return(FALSE)
-    if (is.na(own) || identical(Sys.getenv("OUTBOUND_CHECK_OFFLINE"), "1")) return(TRUE)
-    remote <- system2("gh", c("api", "--silent", paste0("repos/", own, "/commits/", sha)),
-      stdout = FALSE, stderr = FALSE)
+    if (is.na(own) || identical(Sys.getenv("OUTBOUND_CHECK_OFFLINE"), "1")) {
+      return(TRUE)
+    }
+    remote <- system2(
+      "gh",
+      c("api", "--silent", paste0("repos/", own, "/commits/", sha)),
+      stdout = FALSE,
+      stderr = FALSE
+    )
     remote != 0
   }, shas)
 }
@@ -222,13 +328,18 @@ check_texts <- function(texts) {
     dir <- script_dir
     own <- own_repo(dir)
   }
-  bad <- unresolved(own_shas(paste(remaining, collapse = "\n"), own, dir), own, dir)
+  bad <- unresolved(
+    own_shas(paste(remaining, collapse = "\n"), own, dir),
+    own,
+    dir
+  )
   if (!length(bad)) return(0L)
   message(
-    "These full SHAs name no commit of ", own, ": ", paste(bad, collapse = ", "),
+    "These full SHAs name no commit of ", own, ": ",
+    paste(bad, collapse = ", "),
     ". Take each from `git rev-parse` rather than from memory; cite another ",
-    "repository's commit as `owner/repo@sha` or by a permalink. If the text has ",
-    "to quote a wrong SHA, add `outbound-check: skip` to it."
+    "repository's commit as `owner/repo@sha` or by a permalink. If the text ",
+    "has to quote a wrong SHA, add `outbound-check: skip` to it."
   )
   2L
 }
@@ -264,7 +375,12 @@ check_files <- function(paths) {
     }
     text <- tryCatch(read_utf8(p), error = function(e) e)
     if (inherits(text, "error")) {
-      message("check-outbound-text: failed to read ", p, ": ", conditionMessage(text))
+      message(
+        "check-outbound-text: failed to read ",
+        p,
+        ": ",
+        conditionMessage(text)
+      )
       return(1L)
     }
     texts[[i]] <- text
@@ -280,7 +396,9 @@ main <- function(json) {
     on.exit(setwd(old))
   }
   read <- hook_text(hook$tool_name %||% "", hook$tool_input %||% list())
-  if (!length(read) || grepl("outbound-check: skip", read[[1]], fixed = TRUE)) return(0L)
+  if (!length(read) || grepl("outbound-check: skip", read[[1]], fixed = TRUE)) {
+    return(0L)
+  }
   check_texts(read)
 }
 

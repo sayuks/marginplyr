@@ -49,33 +49,52 @@ read_tarball_description <- function(directory, tarball) {
 # The submitter the form asks for, taken from the Maintainer field.
 cran_submitter <- function(description) {
   maintainer <- one_line(description[["Maintainer"]])
-  parts <- regmatches(maintainer, regexec("^(.+) <([^<>]+)>$", maintainer))[[1L]]
-  if (length(parts) != 3L) stop_submission("Not one maintainer: ", maintainer)
+  parts <- regmatches(
+    maintainer, regexec("^(.+) <([^<>]+)>$", maintainer)
+  )[[1L]]
+  if (length(parts) != 3L) {
+    # `stop_submission()` is sourced from `tools/web-submission.R`.
+    stop_submission( # nolint: object_usage_linter.
+      "Not one maintainer: ", maintainer
+    )
+  }
   list(name = parts[[2L]], email = parts[[3L]])
 }
 
 # The value of the one read-only field the review page labels `label`, or NA.
 cran_review_value <- function(html, label) {
   cell <- paste0("<td[^>]*>\\Q", label, ":\\E</td>\\s*<td>\\s*")
-  input <- paste0(cell, "<input\\b[^>]*?\\bvalue=\"\\K[^\"]*(?=\"\\s+readonly\\s*>)")
-  area <- paste0(cell, "<textarea\\b[^>]*\\breadonly\\s*>\\K[^<]*(?=</textarea>)")
+  input <- paste0(
+    cell, "<input\\b[^>]*?\\bvalue=\"\\K[^\"]*(?=\"\\s+readonly\\s*>)"
+  )
+  area <- paste0(
+    cell, "<textarea\\b[^>]*\\breadonly\\s*>\\K[^<]*(?=</textarea>)"
+  )
+  # `html_matches()` is sourced from `tools/web-submission.R`.
+  # nolint start: object_usage_linter.
   found <- c(
     html_matches(paste0("(?i)", input), html),
     html_matches(paste0("(?i)", area), html)
   )
+  # nolint end
   if (length(found) == 1L) html_text(found) else NA_character_
 }
 
 # Answers what disagrees between the review page and what was sent. The form
 # gives line endings back as it stored them.
-cran_review_differences <- function(html, description, submitter, comments, id) {
+cran_review_differences <- function(
+  html, description, submitter, comments, id
+) {
   fields <- names(cran_review_labels)
   expected <- ifelse(fields %in% names(description), description[fields], "")
-  actual <- vapply(cran_review_labels, cran_review_value, character(1), html = html)
+  actual <- vapply(
+    cran_review_labels, cran_review_value, character(1), html = html
+  )
   same <- !is.na(actual) & one_line(actual) == one_line(expected)
   differing <- fields[!same]
 
-  editable <- html_matches(
+  # `html_matches()` is sourced from `tools/web-submission.R`.
+  editable <- html_matches( # nolint: object_usage_linter.
     "(?i)<textarea\\b[^>]*name='comment'[^>]*>\\K[^<]*(?=</textarea>)", html
   )
   lines <- function(text) trimws(gsub("\r", "", text, fixed = TRUE), "right")
@@ -90,8 +109,10 @@ cran_review_differences <- function(html, description, submitter, comments, id) 
       identical(cran_review_value(html, "Maintainer Name"), submitter$name),
     "Maintainer Email" =
       identical(cran_review_value(html, "Maintainer Email"), submitter$email),
-    "the comments" = length(editable) == 1L &&
+    "the comments" = (
+      length(editable) == 1L &&
       identical(lines(html_text(editable)), lines(comments))
+    )
   )
   c(differing, names(checks)[!checks])
 }
@@ -99,7 +120,11 @@ cran_review_differences <- function(html, description, submitter, comments, id) 
 # The redirect target curl reported, which the form answers every post with.
 cran_redirect <- function(result) {
   target <- trimws(result$stdout)
-  if (startsWith(target, cran_form)) substring(target, nchar(cran_form) + 1L) else ""
+  if (startsWith(target, cran_form)) {
+    substring(target, nchar(cran_form) + 1L)
+  } else {
+    ""
+  }
 }
 
 cran_post_args <- function(common, fields, file) {
@@ -114,6 +139,8 @@ cran_post_args <- function(common, fields, file) {
   )
 }
 
+# Submission helpers are sourced from `tools/web-submission.R`.
+# nolint start: object_usage_linter.
 submit_cran <- function(args, run = run_submission_curl) {
   options <- parse_submission_args(
     args, c("--tarball", "--sha256", "--comments", "--comments-sha256")
@@ -121,7 +148,9 @@ submit_cran <- function(args, run = run_submission_curl) {
   directory <- tempfile("cran-submit-")
   dir.create(directory)
   on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-  tarball <- stage_submission_tarball(options$tarball, options$sha256, directory)
+  tarball <- stage_submission_tarball(
+    options$tarball, options$sha256, directory
+  )
   description <- read_tarball_description(directory, tarball)
   submitter <- cran_submitter(description)
   staged_comments <- file.path(directory, "comments.txt")
@@ -154,7 +183,10 @@ submit_cran <- function(args, run = run_submission_curl) {
   }
   form <- page("form.html")
   expected <- c(
-    "<FORM action=\"index2.php\" method=\"post\" enctype=\"multipart/form-data\">",
+    paste0(
+      "<FORM action=\"index2.php\" method=\"post\" ",
+      "enctype=\"multipart/form-data\">"
+    ),
     "name=\"pkg_id\" type=\"hidden\"", "name=\"name\"", "name=\"email\"",
     "name=\"uploaded_file\" type=\"file\"", "name='comment'",
     "value=\"Upload the package\" name=\"upload\""
@@ -215,7 +247,9 @@ submit_cran <- function(args, run = run_submission_curl) {
       ),
       directory
     )
-    if (!identical(submitted$status, 0L)) stop(submission_curl_failure(submitted))
+    if (!identical(submitted$status, 0L)) {
+      stop(submission_curl_failure(submitted))
+    }
     outcome <- cran_redirect(submitted)
     if (!identical(outcome, "index.php?strErr=0&submit=1")) {
       stop("CRAN did not answer the submission as accepted: ", outcome)
@@ -224,5 +258,6 @@ submit_cran <- function(args, run = run_submission_curl) {
   })
   invisible("submitted")
 }
+# nolint end
 
 if (sys.nframe() == 0L) run_submission_command(submit_cran)
