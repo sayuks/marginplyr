@@ -169,7 +169,6 @@ for (name in names(chains)) {
   })
 }
 
-# An earlier summary's name read in the written input, and a share of it.
 probes$earlier_name <- function() {
   margins(k = 1L + grouping_bit(g), n = nrow(
     nested_g %>% dplyr::filter(nested_g[seq_len(k), ], .preserve = .)
@@ -182,7 +181,6 @@ probes$share_of_piped <- function() {
   ), p = share_of_total(n))
 }
 
-# A base data frame as the summary's input.
 probes$data_frame_input <- function() {
   shape <- substitute_shape(piped$input_first, "%>%", input)
   margins(n = !!shape, .data = as.data.frame(d))
@@ -197,8 +195,6 @@ probes$parenthesized_rhs <- function() {
   margins(n = !!shape)
 }
 
-# The same shapes on dtplyr, and on arrow, which receives the nested call
-# unshielded.
 probes$dtplyr_input <- function() {
   shape <- substitute_shape(piped$input_first, "%>%", input)
   margins(n = !!shape, .data = dtplyr::lazy_dt(d)) |> as.data.frame()
@@ -327,8 +323,6 @@ for (lead in c("%<>%", pipes)) {
   }
 }
 
-# The assignment pipe leading a chain that ends in a plain function, and
-# #2035's chain, which writes no `.`.
 probes$`dot_then_nrow %<>% chain` <- function() {
   shape <- substitute_shape(quote({
     x <- nested_g
@@ -345,7 +339,6 @@ probes$`inserted_then_filter %<>% chain` <- function() {
   }))
 }
 
-# A dot-pipe verb whose input reads `pick()`, leading a chain on dtplyr.
 probes$dtplyr_pick_chain <- function() {
   shape <- substitute_shape(
     quote(nested_g %>% dplyr::filter(

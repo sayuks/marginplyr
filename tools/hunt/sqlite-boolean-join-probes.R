@@ -272,8 +272,6 @@ extras <- list(
   rename_word_below_join = function() {
     left_join(rename(union_of("facts_word"), `TRUE` = word), o(), by = "g")
   },
-  # A plain table under a filter, which the join makes a subquery; native
-  # returns over it.
   filtered_table_left = function() {
     left_join(filter(tbl(con, "facts_TRUE"), v > 0L), o(), by = "g")
   },
@@ -758,8 +756,6 @@ plain_shapes$expanded_left <- function(t) {
   expanded <- tbl(con, paste0("plain_expanded_", dbplyr::op_vars(t)[[4L]]))
   left_join(filter(expanded, !is.na(v)), o(), by = "g")
 }
-# Select layers dbplyr writes by name over a bare table, under a limit or an
-# ordering that binds the input whatever it carries; these keep their SQL.
 plain_shapes$head_relocate <- function(t) head(relocate(t, v), 2L)
 plain_shapes$arrange_relocate <- function(t) arrange(relocate(t, v), v)
 plain_probe <- function(shape, word, verb, outputs) {

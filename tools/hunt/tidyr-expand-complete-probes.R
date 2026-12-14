@@ -177,7 +177,6 @@ add("rewrite:complete", quote(nrow(tidyr::complete(
   g
 ))))
 
-# A share source and an alias shared with an earlier summary beside the call.
 probes[["share:source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,

@@ -192,7 +192,6 @@ add("rewrite:local", quote({
   nrow(with_groups(nested_g, aa, head, n = s))
 }))
 
-# An alias shared with an earlier summary and a share source beside the call.
 probes[["share:source"]] <- function() {
   as.data.frame(marginplyr::summarize_with_margins(
     d,
