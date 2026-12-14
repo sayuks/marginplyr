@@ -233,6 +233,16 @@ check_texts <- function(texts) {
   2L
 }
 
+is_regular_file <- function(path) {
+  if (!file_test("-f", path)) return(FALSE)
+  if (.Platform$OS.type == "unix" && nzchar(Sys.which("test"))) {
+    # R's `file_test("-f")` returns TRUE for devices and FIFOs; POSIX `test -f`
+    # checks S_ISREG so reading a FIFO cannot block.
+    return(system2("test", c("-f", shQuote(path))) == 0L)
+  }
+  TRUE
+}
+
 # Check each file in `paths` directly without reading stdin: 0 when all full
 # SHAs resolve, 2 when any is unresolved, and 1 when any path is missing or
 # not a readable regular file.
@@ -244,7 +254,7 @@ check_files <- function(paths) {
       message("check-outbound-text: file does not exist: ", p)
       return(1L)
     }
-    if (!file_test("-f", p)) {
+    if (!is_regular_file(p)) {
       message("check-outbound-text: not a regular file: ", p)
       return(1L)
     }

@@ -213,6 +213,23 @@ expect(r_dir$status != 0L && r_dir$status != 2L && nzchar(r_dir$stderr),
   sprintf("directory argument must exit non-zero (not 2) with stderr message (got %d: %s)",
     r_dir$status, r_dir$stderr))
 
+if (.Platform$OS.type == "unix" && file.exists("/dev/null")) {
+  r_dev <- run_cli("/dev/null")
+  expect(r_dev$status != 0L && r_dev$status != 2L && nzchar(r_dev$stderr),
+    sprintf("device argument must exit non-zero (not 2) with stderr message (got %d: %s)",
+      r_dev$status, r_dev$stderr))
+}
+
+if (.Platform$OS.type == "unix" && nzchar(Sys.which("mkfifo"))) {
+  fifo_path <- file.path(dir, "input.fifo")
+  if (system2("mkfifo", shQuote(fifo_path)) == 0L) {
+    r_fifo <- run_cli(fifo_path)
+    expect(r_fifo$status != 0L && r_fifo$status != 2L && nzchar(r_fifo$stderr),
+      sprintf("FIFO argument must exit non-zero (not 2) without blocking (got %d: %s)",
+        r_fifo$status, r_fifo$stderr))
+  }
+}
+
 r_mixed_missing <- run_cli(c(clean, missing_file))
 expect(r_mixed_missing$status != 0L && r_mixed_missing$status != 2L && nzchar(r_mixed_missing$stderr),
   sprintf("missing file alongside clean file must exit non-zero (got %d: %s)",
