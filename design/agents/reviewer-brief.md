@@ -17,8 +17,9 @@ You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
   tracked file. Do not create, edit or comment on any GitHub issue or pull
   request.
 - Do the review yourself and start no subagent.
-- Check out the reviewed SHA:
-  `git fetch origin <BRANCH> main && git checkout --detach <SHA>`.
+- In a separate worktree, check out the reviewed SHA:
+  `git fetch origin <BRANCH> main && git checkout --detach <SHA>`. In a shared
+  worktree already at `<SHA>`, do not run `git checkout`.
 - Put experiments in a copy under
   `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>.XXXXXX"`. Never use
   `git checkout <ref> -- <path>`.
