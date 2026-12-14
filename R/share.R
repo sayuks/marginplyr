@@ -6,8 +6,8 @@
 #'
 #' | Helper | Denominator | Accepted `.grouping` |
 #' |---|---|---|
-#' | `share_of_parent()` | The immediately less detailed [rollup()] level | One pure [rollup()] | # nolint: line_length_linter
-#' | `share_of_total()` | The Grand total set, in which every Margin dimension is omitted | Any specification whose plan contains one | # nolint: line_length_linter
+#' | `share_of_parent()` | The immediately less detailed [rollup()] level | One pure [rollup()] | # nolint: line_length_linter.
+#' | `share_of_total()` | The Grand total set, in which every Margin dimension is omitted | Any specification whose plan contains one | # nolint: line_length_linter.
 #'
 #' An *ordinary summary* is a named summary in the same call that is not a
 #' share, such as `total_revenue = sum(revenue)`. `x` names one written
