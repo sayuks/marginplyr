@@ -505,8 +505,8 @@ test_that("filter_out() and nest_by() own them on a dtplyr input (#1819)", {
 test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
   skip_if_suggest_absent("dtplyr")
   input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
-  # magrittr's pipe is the syntax under test.
   piped <- rlang::quo(
+    # magrittr's pipe is the syntax under test.
     nrow(pick(v) %>% dplyr::filter(v > 1)) # nolint: pipe_consistency_linter.
   )
   exprs <- list(
@@ -2519,6 +2519,7 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
   # written argument is the input.
   expect_identical(
     value(quote(nrow(
+      # magrittr's pipe is the syntax under test.
       nested_g %>% # nolint: pipe_consistency_linter.
         tidyr::expand(
           nested_g[seq_len(sum(if_any(where(is.numeric), ~ .x > 1))), ], .
@@ -2530,6 +2531,7 @@ test_that("expand() accepts a selection it does not evaluate (#1967)", {
   # written `data` to the input, so the left side goes to `...`.
   expect_identical(
     sort(value(quote(nrow(
+      # magrittr's pipe is the syntax under test.
       tibble::tibble(z = 1) %>% # nolint: pipe_consistency_linter.
         tidyr::expand(
           data = nested_g[

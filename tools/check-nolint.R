@@ -1,8 +1,8 @@
-# Reports every `nolint` marker that names no linter, and every linter a marker
-# names where removing that name would surface no lint, so the marker records a
-# fact that is false of its lines. AGENTS.md *Linting* says what a marker
-# records; this is the measurement a reviewer would otherwise make by hand, one
-# marker at a time.
+# Reports every `nolint` marker that names no linter, every linter a marker
+# names where removing that name would surface no lint, and every marker
+# outside a roxygen markdown table row lacking an adjacent reason comment.
+# AGENTS.md *Linting* says what a marker records; this is the measurement a
+# reviewer would otherwise make by hand, one marker at a time.
 #
 # Run it from the repository root: `Rscript tools/check-nolint.R`. It loads the
 # package first, as the lint step does, because `object_usage_linter()`
@@ -29,6 +29,13 @@
 # list, in the single-line, `start` and `next` forms, and also a marker whose
 # list lacks the closing period, because lintr reads a linter list only when it
 # ends in one and otherwise ignores the text after the colon.
+#
+# Every named marker in R code must sit next to a reason comment, either as
+# trailing text after the linter list's closing period or as a standalone
+# non-roxygen, non-`nolint` comment on the immediately preceding line. Each
+# marker in consecutive inline lines requires its own adjacent reason comment;
+# a marker lacking one is reported as `<no-reason>`. Roxygen (`#'`) markdown
+# table rows are exempt per AGENTS.md *Linting*.
 #
 # The parser is lintr's internal `parse_exclusions()`. `lintr_internal()`
 # stops when an internal this script calls is gone or no longer takes the
@@ -118,17 +125,57 @@ unexcluded_lints <- function(file) {
   as.data.frame(lints)
 }
 
+# The marker regex matching the opening line of `unit`.
+marker_form <- function(unit, line, patterns = marker_patterns()) {
+  if (length(unit) == 2L) return(patterns$exclude_start)
+  if (grepl(patterns$exclude_next, line, perl = TRUE)) {
+    return(patterns$exclude_next)
+  }
+  patterns$exclude
+}
+
+# Whether `line` before `marker_start` is a roxygen markdown table row.
+is_roxygen_table_row <- function(line, marker_start) {
+  before <- substr(line, 1L, marker_start - 1L)
+  grepl("^[[:space:]]*#'[[:space:]]*\\|.*\\|[[:space:]]*$", before)
+}
+
+# Whether the marker occupying `unit` is exempt or carries an adjacent reason
+# comment (trailing text after the linter list's closing period, or a
+# standalone non-roxygen, non-`nolint` comment on the immediately preceding
+# line). Unnamed markers return TRUE because they are already reported as
+# `<all>`.
+has_reason_comment <- function(lines, unit, patterns = marker_patterns()) {
+  line_no <- unit[[1L]]
+  line <- lines[[line_no]]
+  form <- marker_form(unit, line, patterns)
+  found <- regexpr(form, line, perl = TRUE)
+  if (is_roxygen_table_row(line, found)) return(TRUE)
+  end <- found + attr(found, "match.length")
+  rest <- substring(line, end)
+  listed <- regexpr(patterns$exclude_linter, rest, perl = TRUE)
+  if (listed <= 0L) return(TRUE)
+  after <- substring(rest, listed + attr(listed, "match.length"))
+  if (grepl("[[:alnum:]]", after)) return(TRUE)
+  if (line_no > 1L) {
+    prev <- lines[[line_no - 1L]]
+    if (grepl("^[[:space:]]*#", prev) &&
+          !grepl("^[[:space:]]*#'", prev) &&
+          !grepl(patterns$exclude, prev, perl = TRUE) &&
+          grepl("[[:alnum:]]", prev)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 # `lines` with `name` and one separator beside it cut from the marker occupying
 # `unit`. A marker left naming no linter is removed with the rest of its
 # comment.
 without_name <- function(lines, unit, name, linter_names,
                          patterns = marker_patterns()) {
   first <- lines[[unit[[1L]]]]
-  form <- patterns$exclude
-  if (length(unit) == 2L) form <- patterns$exclude_start
-  if (grepl(patterns$exclude_next, first, perl = TRUE)) {
-    form <- patterns$exclude_next
-  }
+  form <- marker_form(unit, first, patterns)
   found <- regexpr(form, first, perl = TRUE)
   end <- found + attr(found, "match.length")
   listed <- regexpr(patterns$exclude_linter, substring(first, end), perl = TRUE)
@@ -180,8 +227,10 @@ inert_markers_empty <- function() {
   data.frame(file = character(), line = integer(), linter = character())
 }
 
-# The unnamed markers and inert names in `file`, as rows of `file`, `line` and
-# `linter`; a marker naming no linter is reported with `linter` "<all>".
+# The unnamed markers, inert names, and unreasoned markers in `file`, as rows
+# of `file`, `line` and `linter`; a marker naming no linter is reported with
+# `linter` "<all>", and one lacking an adjacent reason comment with
+# "<no-reason>".
 inert_markers <- function(file, linters = configured_linters(file)) {
   lines <- readLines(file, warn = FALSE)
   patterns <- marker_patterns()
@@ -234,11 +283,17 @@ inert_markers <- function(file, linters = configured_linters(file)) {
         )
       }
     }
+    if (!has_reason_comment(lines, markers[[index]], patterns)) {
+      rows[[length(rows) + 1L]] <- data.frame(
+        file = file, line = markers[[index]][[1L]], linter = "<no-reason>"
+      )
+    }
   }
   do.call(rbind, rows)
 }
 
-# The unnamed markers and inert names across `files`, relative to `root`.
+# The unnamed markers, inert names, and unreasoned markers across `files`,
+# relative to `root`.
 check_nolint <- function(root = ".", files = nolint_candidate_files(root)) {
   old <- setwd(root)
   on.exit(setwd(old), add = TRUE)
@@ -257,19 +312,26 @@ check_nolint_main <- function(load = TRUE) {
   if (load) pkgload::load_all(".", quiet = TRUE)
   inert <- check_nolint(".")
   if (!nrow(inert)) {
-    cat("Every nolint marker names its linters, each suppressing a lint.\n")
+    cat("Every nolint marker names its linters, each suppressing a lint,",
+        "and carries a reason comment.\n")
     return(0L)
   }
   cat(ifelse(
     inert$linter == "<all>",
     sprintf("%s:%d: names no linter, so it excludes every linter.\n",
             inert$file, inert$line),
-    sprintf("%s:%d: names %s, which suppresses no lint.\n",
-            inert$file, inert$line, inert$linter)
+    ifelse(
+      inert$linter == "<no-reason>",
+      sprintf("%s:%d: has no adjacent reason comment.\n",
+              inert$file, inert$line),
+      sprintf("%s:%d: names %s, which suppresses no lint.\n",
+              inert$file, inert$line, inert$linter)
+    )
   ), sep = "")
   cat("\nName each linter a marker suppresses, ending the list with a period,",
       "or remove the marker; remove each inert name, and the marker once it",
-      "names none, with any comment giving the reason for it",
+      "names none, with any comment giving the reason for it; add an adjacent",
+      "reason comment to every marker outside a roxygen markdown table row",
       "(AGENTS.md *Linting*).\n")
   1L
 }

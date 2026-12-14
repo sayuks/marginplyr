@@ -1,6 +1,9 @@
 # Exercise both supervisors with disposable worker executables at the Rscript
 # boundary. Real package checkpoint acceptance is a separate manual run.
 local({
+  # Keep base R diagnostics untranslated so the supervisor failure match holds
+  # under any caller locale.
+  Sys.setenv(LANGUAGE = "en")
   root <- normalizePath(".")
   workspace <- tempfile("supervisor-fixtures-")
   dir.create(workspace)

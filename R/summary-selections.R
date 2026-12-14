@@ -167,10 +167,9 @@ check_empty_summaries <- function(dots) {
 
   # The first one the caller wrote, which is the order
   # `check_option_named_summaries()` above answers its own candidates in.
-  #
+  labels <- name_unnamed_by_position(rlang::names2(dots), "..")
   # `name` is read from the cli template below and nowhere else, which
   # `codetools` cannot follow into.
-  labels <- name_unnamed_by_position(rlang::names2(dots), "..")
   name <- labels[[which(empty)[[1L]]]] # nolint: object_usage_linter.
   # `{.arg}` rather than `{.var}`: the caller wrote this as an argument name,
   # and the refusal is what stops it becoming a column.
@@ -258,14 +257,16 @@ check_grouping_spec_summaries <- function(dots, data) {
   }
 
   # The first one the caller wrote, as the checks above answer theirs.
-  # `written` and `rewrite` are read from the cli template below and nowhere
-  # else, which `codetools` cannot follow into.
   position <- spec_dots[[1L]]
   spelled <- call_part_label(exprs[[position]])
   name <- dot_names[[position]]
   prefix <- if (nzchar(name)) paste0(name, " = ") else ""
-  written <- paste0(prefix, spelled) # nolint: object_usage_linter.
-  rewrite <- paste0(".grouping = ", spelled) # nolint: object_usage_linter.
+  # `written` and `rewrite` are read from the cli template below and nowhere
+  # else, which `codetools` cannot follow into.
+  # nolint start: object_usage_linter.
+  written <- paste0(prefix, spelled)
+  rewrite <- paste0(".grouping = ", spelled)
+  # nolint end
   abort_marginplyr(c(
     "A Grouping specification was captured as a summary:",
     i = "{.code {written}}",

@@ -1511,10 +1511,12 @@ unresolved_closure_transfers <- function(retain = FALSE) {
     (function(prior, k) {
       e <- new.env()
       # A local `$<-` makes codetools read these fields as globals.
-      e$s <- function(x, name, value) x # nolint: object_usage_linter.
-      if (k) e$s <- function(x, name, value) { # nolint: object_usage_linter.
+      # nolint start: object_usage_linter.
+      e$s <- function(x, name, value) x
+      if (k) e$s <- function(x, name, value) {
         x
       }
+      # nolint end
       `$<-` <- e$s
       l <- list(f = function() sum(prior))
       # The local `$<-` makes codetools read the field as a global.

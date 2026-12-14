@@ -149,6 +149,8 @@ native_translation_failure <- function() {
 # the caller spelled differently label differently as well.
 # jarl-ignore duplicated_arguments: The collision is the failure under test.
 native_shared_label_failure <- function() {
+  # `a`, `value`, and `no_such_column` are data-mask columns (the last absent
+  # by design), which `codetools` cannot see.
   # nolint start: object_usage_linter.
   summarize_with_margins(
     native_grouping_sets_input(),
@@ -1507,8 +1509,10 @@ test_that("warnings from unnamed across() with `...` extras stay separate", {
 # caller's, and the wrapper takes another name.
 test_that("a caller binding spelled like a wrapper keeps its own value", {
   # Both names are spelled as the bindings for the second and fourth dots.
-  ..marginplyr_summary_2 <- 10L # nolint: object_name_linter.
-  ..marginplyr_4_1 <- "v" # nolint: object_name_linter.
+  # nolint start: object_name_linter.
+  ..marginplyr_summary_2 <- 10L
+  ..marginplyr_4_1 <- "v"
+  # nolint end
   data <- unnamed_summary_frame()
   actual <- summarize_with_margins(
     data, sum(v), sum(v) + ..marginplyr_summary_2,

@@ -3332,9 +3332,9 @@ test_that("no analysed shape reaches the caller as an untyped condition", {
 # quosure exactly as writing it there would, so the walk sees the expression
 # under test and nothing else (#165 covers the quosure case).
 reflective_summary <- function(data, expr) {
-  # nolint start: object_usage_linter.
   # `value` and `region` are columns of the data mask the verb builds, which
   # `codetools` cannot follow into.
+  # nolint start: object_usage_linter.
   rlang::inject(summarize_with_margins(
     data,
     units = sum(value),

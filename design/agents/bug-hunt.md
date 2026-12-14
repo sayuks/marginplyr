@@ -222,3 +222,12 @@ needs it.
 The Workflow tool runs JavaScript and nothing else, so
 `tools/hunt/*.workflow.js` are the one place under `tools/` that R cannot
 serve. Everything a workflow does not have to run is R.
+
+## Probe syntax under `lintr`
+
+Probe expressions in `tools/hunt/` that intentionally exercise lint-triggering
+syntax — such as mixed pipe operators, bare NSE symbols, `magrittr` `.`
+placeholders, or reserved internal names — must be preserved as written rather
+than rewritten to satisfy `lintr`. Suppress those expressions with a
+linter-named `# nolint` marker and an expression-specific reason comment,
+following *Linting* in `AGENTS.md`.

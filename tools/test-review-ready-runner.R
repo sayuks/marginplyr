@@ -1199,6 +1199,14 @@ local({
     identical(readRDS(queue_state), before_baselines),
     "source and failed baselines never register"
   )
+  if ("--source-only" %in% args) {
+    cat(
+      "Repository contract, priority and source public-command fixtures ",
+      "passed.\n",
+      sep = ""
+    )
+    return(invisible(NULL))
+  }
   git(repo, "rm", "--quiet", "jarl-failure")
   git(repo, "commit", "--quiet", "-m", "repair preflight")
   submitted <- git(repo, "rev-parse", "HEAD")
