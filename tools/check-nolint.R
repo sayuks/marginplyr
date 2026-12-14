@@ -1,8 +1,8 @@
 # Reports every `nolint` marker that names no linter, every linter a marker
 # names where removing that name would surface no lint, and every marker
-# outside a roxygen markdown table row lacking an adjacent reason comment. AGENTS.md *Linting* says what a
-# marker records; this is the measurement a reviewer would otherwise make by
-# hand, one marker at a time.
+# outside a roxygen markdown table row lacking an adjacent reason comment.
+# AGENTS.md *Linting* says what a marker records; this is the measurement a
+# reviewer would otherwise make by hand, one marker at a time.
 #
 # Run it from the repository root: `Rscript tools/check-nolint.R`. It loads the
 # package first, as the lint step does, because `object_usage_linter()`
