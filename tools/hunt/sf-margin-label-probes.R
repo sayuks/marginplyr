@@ -71,8 +71,6 @@ labels <- list(
   list_geometry_na = function(columns) {
     list(.margin_label = per_dimension(columns, NA_character_, "Total"))
   },
-  # The first geometry, if any, takes a string and every other dimension
-  # `NULL`.
   list_first_geometry_string = function(columns) {
     labels <- per_dimension(columns, NULL, NULL)
     labels[head(intersect(columns, geometry_columns), 1L)] <- list("Total")

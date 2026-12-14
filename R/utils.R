@@ -1909,7 +1909,7 @@ static_character_value <- function(expr, is_concat = NULL) {
 # brings data.table, which reads this flag from the calling namespace.
 # data.table fixes the spelling of this name, so it cannot follow the package's
 # object naming convention.
-.datatable.aware <- TRUE # nolint: object_name_linter
+.datatable.aware <- TRUE # nolint: object_name_linter.
 
 utils::globalVariables(".data")
 
