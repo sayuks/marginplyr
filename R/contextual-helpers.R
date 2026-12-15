@@ -456,13 +456,16 @@ static_spelling_reference_name <- function(expr, family) {
 # so recognition never fires on one -- but routing every rebuild through one
 # function is what makes that rule checkable rather than remembered.
 qualify_static_spelling <- function(expr, family, name) {
-  rebuild_static_call(
-    expr,
-    static_call_args(expr),
-    head = rlang::call2(
-      "::",
-      rlang::sym(static_spelling_qualifier(family)),
-      rlang::sym(name)
-    )
+  head <- rlang::call2(
+    "::",
+    rlang::sym(static_spelling_qualifier(family)),
+    rlang::sym(name)
   )
+  # Recognition read through the caller's pair around the head, and one pair
+  # goes back around the qualified head however many stood there (ADR 0019,
+  # *a rebuilt call keeps the caller's pair*).
+  if (is_parenthesized(static_call_head(expr))) {
+    head <- rlang::call2("(", head)
+  }
+  rebuild_static_call(expr, static_call_args(expr), head = head)
 }

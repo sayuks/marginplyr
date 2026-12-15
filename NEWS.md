@@ -64,6 +64,12 @@ Initial CRAN release.
   `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
   refuses them.
 
+* A selection helper whose head is parenthesized, qualified or bare, is refused
+  where the native summary refuses it: `(dplyr::pick)(v)`, `(if_any)(...)` and
+  `(if_all)(...)` on a dtplyr input, and `(if_any)(...)`, `(if_all)(...)` and
+  `(dplyr::pick)(v)$v` on a SQL input. `(pick)(v)` on a SQL input, already
+  refused, now gives dplyr's error.
+
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.
 
