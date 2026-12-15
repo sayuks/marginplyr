@@ -217,7 +217,9 @@ is still eligible for that follow-up commit. The guide defines stale-evidence
 handling and where adoption stops after validation.
 
 The shared slot covers this heavy check, not every R process. Additional
-focused executions follow the recipe below. Routine Review-ready does not run
+focused executions follow
+[the focused-test recipe](local-checks-waiting.md#focused-test-recipe). Routine
+Review-ready does not run
 infrastructure regression suites or regenerate the real README/site. Retained
 runner, progress and priority suites run in CI via
 `.github/workflows/review-ready-runner.yaml`; change-specific development
