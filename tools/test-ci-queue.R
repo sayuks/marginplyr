@@ -58,6 +58,119 @@ expect(
     all(vapply(ignored, identical, logical(1), ignored[[1L]])),
   "The filtered workflows must share one pull-request path filter"
 )
+shared_ignored <- ignored[[1L]]
+expect(
+  !any(startsWith(shared_ignored, "!")),
+  "paths-ignore must not use ! negation"
+)
+for (path in filtered) {
+  push <- workflows[[path]]$on$push
+  expect(
+    is.null(push$paths) && is.null(push$`paths-ignore`),
+    paste(path, "must keep push unfiltered")
+  )
+}
+github_glob_to_regex <- function(pattern) {
+  chars <- strsplit(pattern, "", fixed = TRUE)[[1L]]
+  n <- length(chars)
+  i <- 1L
+  out <- "^"
+  while (i <= n) {
+    ch <- chars[[i]]
+    if (ch == "*" && i < n && chars[[i + 1L]] == "*") {
+      if (i + 2L <= n && chars[[i + 2L]] == "/") {
+        out <- paste0(out, "(?:.*/)?")
+        i <- i + 3L
+      } else {
+        out <- paste0(out, ".*")
+        i <- i + 2L
+      }
+    } else if (ch == "*") {
+      out <- paste0(out, "[^/]*")
+      i <- i + 1L
+    } else if (ch == "?") {
+      out <- paste0(out, "[^/]")
+      i <- i + 1L
+    } else if (
+      ch %in% c(".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\")
+    ) {
+      out <- paste0(out, "\\", ch)
+      i <- i + 1L
+    } else {
+      out <- paste0(out, ch)
+      i <- i + 1L
+    }
+  }
+  paste0(out, "$")
+}
+postgres_inputs <- sort(
+  list.files("tools", pattern = "^postgres-.*[.]R$", full.names = TRUE)
+)
+workflow_inputs <- sort(
+  list.files(".github/workflows", recursive = TRUE, full.names = TRUE)
+)
+script_inputs <- sort(
+  list.files(".github/scripts", recursive = TRUE, full.names = TRUE)
+)
+expect(
+  length(postgres_inputs) > 0L &&
+    length(workflow_inputs) > 0L &&
+    length(script_inputs) > 0L,
+  "Dynamic heavy-workflow input groups must be non-empty"
+)
+heavy_inputs <- c(
+  "tools/coverage-check.R",
+  "tools/coverage-check-lib.R",
+  "tools/coverage-durations-reporter.R",
+  "tools/coverage-shard-durations.tsv",
+  "tools/test-coverage-shards.R",
+  "tools/required-test-suggests.R",
+  "codecov.yml",
+  "tools/duckdb-json.R",
+  "tools/setup-duckdb-json.R",
+  "tools/test-duckdb-json-provision.R",
+  "tools/test-local-duckdb-json.R",
+  "tools/test-duckdb-floor.R",
+  "tools/mssql-portable-summary.R",
+  postgres_inputs,
+  workflow_inputs,
+  script_inputs
+)
+expect(
+  length(heavy_inputs) > 0L && all(file.exists(heavy_inputs)),
+  "All enumerated heavy-workflow inputs must exist"
+)
+ignored_regex <- vapply(shared_ignored, github_glob_to_regex, character(1))
+matches_ignored <- function(path) {
+  shared_ignored[vapply(
+    ignored_regex,
+    function(rx) grepl(rx, path, perl = TRUE),
+    logical(1)
+  )]
+}
+for (sample in c(
+  "tools/review-ready.R",
+  "tools/ci-queue.md",
+  "tools/fixtures/ci-queue-api.cjs",
+  "altdoc/quarto_website.yml",
+  ".lintr.R",
+  "jarl.toml"
+)) {
+  expect(
+    length(matches_ignored(sample)) > 0L,
+    paste("Expected ignored sample to match paths-ignore:", sample)
+  )
+}
+for (input in heavy_inputs) {
+  matched <- matches_ignored(input)
+  expect(
+    length(matched) == 0L,
+    paste0(
+      "Heavy-workflow input ", input,
+      " must not match paths-ignore: ", paste(matched, collapse = ", ")
+    )
+  )
+}
 for (path in setdiff(routine, c(filtered, "review-ready-runner.yaml"))) {
   trigger <- workflows[[path]]$on$pull_request
   expect(

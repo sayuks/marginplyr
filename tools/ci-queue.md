@@ -50,9 +50,24 @@ Those two workflows, `test-coverage.yaml`, `mssql-portable.yaml` and
 their shared `paths-ignore` list. A path is on that list only
 when none of them reads it: `.Rbuildignore` keeps it out of the tarball, and no workflow
 step, script under `.github/scripts/`, or test reads it from the working
-tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and
-`tools/duckdb-json.R` are read there; `tools/hunt/` and
-`tools/test-regression-sweep.R` are, and `lint.yaml` runs the hunt fixtures.
+tree. The list covers repository documentation and agent directories,
+Review-ready/priority/contract tooling, CI artifact/queue/fixture tooling,
+lint/outbound-text/hunt/upstream-verb/interruption/CRAN-release/site tooling,
+and non-package site or configuration files (`altdoc/**`, `.lintr.R`,
+`jarl.toml`, `cran-comments.md`, `data-raw/**`); unfiltered workflows
+(`lint.yaml`, `altdoc.yaml`) and `review-ready-runner.yaml` verify those
+paths where applicable. `tools/` as a whole is not ignored because the heavy
+workflows read `tools/coverage-*`, `tools/test-coverage-shards.R`,
+`tools/required-test-suggests.R`, `tools/duckdb-json.R`,
+`tools/setup-duckdb-json.R`, `tools/test-duckdb-*`,
+`tools/test-local-duckdb-json.R`, `tools/mssql-portable-summary.R` and
+`tools/postgres-*.R` (alongside `codecov.yml` at the root).
+`.github/workflows/**` and `.github/scripts/**` stay outside `paths-ignore`
+because `release-matrix.yaml` runs `check-tarball.R`, which sources
+`.github/scripts/verify-verifier-invocation.R` over both trees, and workflow
+edits must trigger the workflows they change. `tools/test-ci-queue.R` enforces
+that the shared list uses no `!` negations and matches none of these
+heavy-workflow inputs.
 `review-ready-runner.yaml` uses a positive `paths:` filter on pull requests
 instead, running its macOS Review-ready process suites only when a pull
 request touches a path those suites read (`tools/**`, `.github/workflows/**`,
