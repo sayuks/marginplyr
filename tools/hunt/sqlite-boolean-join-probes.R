@@ -831,4 +831,86 @@ for (shape in names(two_word_shapes)) {
     }
   }
 }
+
+# Bare-table right and full joins with layers above (#2011). `none` is the
+# control directly under the verb, which stays unbound.
+rf_verbs <- c(
+  verbs,
+  list(
+    share_none = function(x) {
+      summarize_with_margins(
+        x, s = sum(v, na.rm = TRUE), p = share_of_total(s),
+        .grouping = rollup(g, h), .sort = "none", .check_share_source = FALSE
+      )
+    },
+    share_last = function(x) {
+      summarize_with_margins(
+        x, s = sum(v, na.rm = TRUE), p = share_of_total(s),
+        .grouping = rollup(g, h), .sort = "last", .check_share_source = FALSE
+      )
+    }
+  )
+)
+rf_joins <- list(right = right_join, full = full_join)
+rf_aboves <- list(
+  none = function(x) x,
+  mutate = function(x) mutate(x, u = v * 2L),
+  filter = function(x) filter(x, v > 0L),
+  left = function(x) left_join(x, o2(), by = "h"),
+  semi = function(x) semi_join(x, o2(), by = "h"),
+  mutate_left = function(x) left_join(mutate(x, u = v * 2L), o2(), by = "h")
+)
+rf_inputs <- list(
+  left_word = function(join, w) {
+    join(tbl(con, paste0("facts_", w)), o(), by = "g")
+  },
+  filtered_right = function(join, w) {
+    join(tbl(con, paste0("facts_", w)), filter(o(), w > 0L), by = "g")
+  },
+  right_word = function(join, w) {
+    join(tbl(con, "facts_word"), tbl(con, paste0("right_", w)), by = "g")
+  },
+  both_words = function(join, w) {
+    join(tbl(con, paste0("facts_", w)),
+         tbl(con, paste0("right_", renamed_from[[w]])), by = "g")
+  }
+)
+rf_probe <- function(join_name, input_name, above_name, word, verb, outputs) {
+  force(join_name)
+  force(input_name)
+  force(above_name)
+  force(verb)
+  build <- function(w) {
+    x <- rf_inputs[[input_name]](rf_joins[[join_name]], w)
+    rf_verbs[[verb]](rf_aboves[[above_name]](x))
+  }
+  also <- if (input_name == "both_words") {
+    stats::setNames("word3", renamed_from[[word]])
+  } else {
+    character()
+  }
+  word2_probe(
+    paste("rf_bare", join_name, input_name, above_name, word, verb, sep = "|"),
+    build, word, verb, outputs, also = also
+  )
+}
+for (join_name in names(rf_joins)) {
+  for (input_name in names(rf_inputs)) {
+    aboves <- if (input_name == "left_word") {
+      names(rf_aboves)
+    } else {
+      c("none", "mutate", "left")
+    }
+    for (above_name in aboves) {
+      for (word in c("TRUE", "fAlSe")) {
+        for (verb in names(rf_verbs)) {
+          outputs <- c("sql", "render", "rows", "compute", "build", "collect",
+                       "twin")
+          add_group(rf_probe(join_name, input_name, above_name, word, verb,
+                             outputs))
+        }
+      }
+    }
+  }
+}
 probe_groups <- group_store$groups
