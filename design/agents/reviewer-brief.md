@@ -8,6 +8,7 @@ hold, as *Settled* and *What <FIX-SHA> answers* have none in a first round and
 source` passed on the reviewed SHA.
 <KIND> is reference or local, as *Reference tickets* in
 `design/agents/implement-spec.md` sorts the pull request's tickets.
+<SMELL-BASELINE> is pasted from mattpocock-skills:code-review step 3.
 `design/agents/code-review.md` is the procedure it belongs to. -->
 
 You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
@@ -74,6 +75,7 @@ What was measured:
 ## Standards
 
 - The standards sources: <STANDARDS-SOURCES>.
+- Smell baseline: <SMELL-BASELINE>.
 - Report per file or hunk, documented-standard violations first, then
   baseline smells.
 - Mark each finding hard or judgement, and Important or Nit.
