@@ -24,6 +24,8 @@ You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
   `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>.XXXXXX"`. Never use
   `git checkout <ref> -- <path>`.
 - Run one test file at a time.
+- `Rscript tools/review-ready.R --scope source` has already passed on `<SHA>`;
+  skip re-running mechanical linters (`lintr`, `jarl`, `spelling`) manually.
 - Run each command in the foreground with a timeout you set for it, and read
   its result before the next step.
 - A command you expect to pass the foreground limit, or one the harness moves

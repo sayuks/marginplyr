@@ -116,14 +116,24 @@ nul_paths <- function(bytes) {
   }, character(1))
 }
 
-# Reads the tracked index as bytes; system2(stdout = TRUE) reads text lines and
-# cannot preserve NUL separators or Git's quoted unusual filenames.
-read_tracked_paths <- function() {
+# Reads NUL-delimited Git paths as bytes; system2(stdout = TRUE) reads text
+# lines and cannot preserve NUL separators or Git's quoted unusual filenames.
+read_git_paths <- function(args) {
   output <- tempfile("doc-reference-paths-")
   on.exit(unlink(output))
-  status <- system2("git", c("ls-files", "-z"), stdout = output)
-  if (status != 0L) stop("git ls-files failed.", call. = FALSE)
+  status <- system2("git", args, stdout = output)
+  if (status != 0L) {
+    stop(sprintf("git %s failed.", paste(args, collapse = " ")), call. = FALSE)
+  }
   nul_paths(readBin(output, "raw", n = file.size(output)))
+}
+
+read_tracked_paths <- function() {
+  read_git_paths(c("ls-files", "-z"))
+}
+
+read_untracked_paths <- function() {
+  read_git_paths(c("ls-files", "--others", "--exclude-standard", "-z"))
 }
 
 path_probe <- c("design/a space.md", "design/a\tname.md", "design/a\nname.md",
@@ -249,7 +259,7 @@ glob_pattern <- function(path) {
   sprintf("^%s$", paste(quoted, collapse = "[^/]*"))
 }
 
-resolves <- function(candidate, from) {
+resolves_in <- function(candidate, from, pool) {
   here <- dirname(from)
   targets <- unique(c(
     candidate,
@@ -257,16 +267,39 @@ resolves <- function(candidate, from) {
   ))
   targets <- targets[!is.na(targets)]
   for (target in targets) {
-    if (target %in% tracked) {
+    if (target %in% pool) {
       return(TRUE)
     }
     globbed <- grepl("*", target, fixed = TRUE) &&
-      any(grepl(glob_pattern(target), tracked))
+      any(grepl(glob_pattern(target), pool))
     if (globbed) {
       return(TRUE)
     }
   }
   FALSE
+}
+
+resolves <- function(candidate, from) {
+  resolves_in(candidate, from, tracked)
+}
+
+tracked_probe <- c("design/architecture.md", "R/existing.R")
+untracked_probe <- c("design/agents/new-guide.md", "tools/probe-one.R")
+resolve_checks <- c(
+  resolves_in("design/architecture.md", "README.qmd", tracked_probe),
+  !resolves_in("design/agents/new-guide.md", "README.qmd", tracked_probe),
+  resolves_in("design/agents/new-guide.md", "README.qmd", untracked_probe),
+  resolves_in("agents/new-guide.md", "design/architecture.md", untracked_probe),
+  resolves_in("../tools/probe-*.R", "design/architecture.md", untracked_probe),
+  !resolves_in("../tools/probe-*.R", "design/architecture.md", tracked_probe),
+  !resolves_in("tools/absent.R", "README.qmd", untracked_probe),
+  !resolves_in("tools/probe-*.R", "README.qmd", character())
+)
+if (!all(resolve_checks)) {
+  stop(call. = FALSE, paste(
+    "The path resolver must distinguish tracked, untracked, and absent paths,",
+    "including relative paths and globs. Fix `resolves_in()` here."
+  ))
 }
 
 # The reader, before the verdict, in each way it can go quiet. A reader that
@@ -380,6 +413,20 @@ if (any(stale)) {
 
 dead <- dead[!(key(dead) %in% key(exempt)), , drop = FALSE]
 
+untracked_note <- character(nrow(dead))
+if (nrow(dead) > 0L) {
+  untracked <- read_untracked_paths()
+  if (length(untracked) > 0L) {
+    in_untracked <- vapply(
+      seq_len(nrow(dead)),
+      function(i) resolves_in(dead$path[[i]], dead$file[[i]], untracked),
+      logical(1)
+    )
+    untracked_note[in_untracked] <-
+      " (exists on disk as an untracked file; stage with git add)"
+  }
+}
+
 write_step_summary(c(
   "## Document references",
   "",
@@ -388,7 +435,7 @@ write_step_summary(c(
     counted, length(documents), nrow(exempt)
   ),
   if (nrow(dead) > 0L) {
-    c("", sprintf("- **%s** — named by `%s`", dead$path, dead$file))
+    c("", sprintf("- **%s** — named by `%s`%s", dead$path, dead$file, untracked_note))
   }
 ))
 
@@ -402,7 +449,7 @@ if (nrow(dead) > 0L) {
         "These documents name paths no tracked file answers, so each reads",
         "as a citation and resolves to nothing:"
       ),
-      sprintf("  %s names `%s`", dead$file, dead$path),
+      sprintf("  %s names `%s`%s", dead$file, dead$path, untracked_note),
       paste(
         "Point each at the file that now holds what it cited, or delete the",
         "sentence with what it named. A reference that is correct as written",
