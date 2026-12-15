@@ -124,6 +124,11 @@ Point each implementer at its ticket and at this section, and a reference
 lane also at *Reference tickets*.
 
 - **Tests.** Run one test file at a time.
+- **Lint.** Before committing and running
+  `Rscript tools/review-ready.R --scope source`, run
+  `pkgload::load_all(".", quiet = TRUE)` and `lintr::lint()` on each modified
+  `.R` file under `R/`, `tests/`, `inst/`, `data-raw/`, or `tools/`, and each
+  modified `.qmd` file under `vignettes/`.
 - **Before reporting done**, after merging the integration tip, commit and run
   `Rscript tools/review-ready.R --scope source --reason '...'` from the
   worktree root. This is development feedback, not the branch's Review-ready,

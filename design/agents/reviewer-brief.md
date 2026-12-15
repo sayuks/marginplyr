@@ -3,7 +3,9 @@
 <!-- The coordinator copies this file once for each axis of a round, replaces
 every <UPPER-CASE> field, keeps the section for that axis and deletes the
 other, and deletes a line or a whole section whose fields have nothing to
-hold, as *Settled* and *What <FIX-SHA> answers* have none in a first round.
+hold, as *Settled* and *What <FIX-SHA> answers* have none in a first round and
+<SOURCE-CHECK-SHA> is filled only when `Rscript tools/review-ready.R --scope
+source` passed on the reviewed SHA.
 <KIND> is reference or local, as *Reference tickets* in
 `design/agents/implement-spec.md` sorts the pull request's tickets.
 `design/agents/code-review.md` is the procedure it belongs to. -->
@@ -24,6 +26,9 @@ You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
   `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>.XXXXXX"`. Never use
   `git checkout <ref> -- <path>`.
 - Run one test file at a time.
+- `Rscript tools/review-ready.R --scope source` has already passed on
+  `<SOURCE-CHECK-SHA>`; skip re-running mechanical linters (`lintr`, `jarl`,
+  `spelling`) manually.
 - Run each command in the foreground with a timeout you set for it, and read
   its result before the next step.
 - A command you expect to pass the foreground limit, or one the harness moves
