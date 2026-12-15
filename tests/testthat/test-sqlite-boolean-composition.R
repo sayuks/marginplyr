@@ -604,7 +604,8 @@ test_that("SQLite Boolean word renamed from another right word keeps rows", {
 # plan and sort. `input` takes the column's name and returns the input
 # carrying it.
 expect_boolean_twin_summary <- function(input, info, twin = "word2",
-                                        words = c("TRUE", "fAlSe")) {
+                                        words = c("TRUE", "fAlSe"),
+                                        share = FALSE) {
   sorted <- function(rows) {
     rows <- as.data.frame(rows)
     rows <- rows[order(rows[[1L]], rows[[2L]]), , drop = FALSE]
@@ -612,14 +613,29 @@ expect_boolean_twin_summary <- function(input, info, twin = "word2",
     rows
   }
   # Quoted, since the columns they name exist only in the input.
-  plans <- list(quote(rollup(g, h)), quote(grouping_set(g, h)))
+  plans <- if (share) {
+    list(quote(rollup(g, h)))
+  } else {
+    list(quote(rollup(g, h)), quote(grouping_set(g, h)))
+  }
+  sorts <- if (share) "none" else c("none", "last")
   sum_v <- quote(sum(v, na.rm = TRUE))
+  share_s <- quote(share_of_total(s))
   for (plan in plans) {
-    for (sort in c("none", "last")) {
-      summarise <- function(data) {
-        rlang::inject(summarize_with_margins(
-          data, s = !!sum_v, .grouping = !!plan, .sort = sort
-        ))
+    for (sort in sorts) {
+      summarise <- if (share) {
+        function(data) {
+          rlang::inject(summarize_with_margins(
+            data, s = !!sum_v, p = !!share_s, .grouping = !!plan,
+            .sort = sort, .check_share_source = FALSE
+          ))
+        }
+      } else {
+        function(data) {
+          rlang::inject(summarize_with_margins(
+            data, s = !!sum_v, .grouping = !!plan, .sort = sort
+          ))
+        }
       }
       # `tbl()` reads its columns, so each input is built before counting.
       twin_input <- input(twin)
@@ -882,11 +898,14 @@ test_that("SQLite bare-table right or full join beneath a layer keeps rows", {
       }, info = paste(join_name, "both_words", layer))
     }
   }
-  sorted <- function(rows) {
-    rows <- as.data.frame(rows)
-    rows <- rows[order(rows[[1L]], rows[[2L]]), , drop = FALSE]
-    rownames(rows) <- NULL
-    rows
+  # Directly under the verb, bare-table right and full joins stay unbound.
+  for (join_name in names(rf_joins)) {
+    direct <- rf_joins[[join_name]](dplyr::tbl(con, "facts_TRUE"), o, by = "g")
+    rendered <- paste(dbplyr::sql_render(summarize_with_margins(
+      direct, s = sum(v, na.rm = TRUE), .grouping = rollup(g, h)
+    )), collapse = " ")
+    expect_no_match(rendered, "marginplyr_boolean_source_2", fixed = TRUE,
+                    info = paste(join_name, "direct"))
   }
   share_inputs <- list(
     left_mutate = function(join, word) {
@@ -917,27 +936,11 @@ test_that("SQLite bare-table right or full join beneath a layer keeps rows", {
   for (join_name in names(rf_joins)) {
     join <- rf_joins[[join_name]]
     for (shape in names(share_inputs)) {
-      summarise_share <- function(data) {
-        summarize_with_margins(
-          data, s = sum(v, na.rm = TRUE), p = share_of_total(s),
-          .grouping = rollup(g, h), .check_share_source = FALSE
-        )
-      }
-      twin_input <- share_inputs[[shape]](join, "word2")
-      twin_built <- count_statements(summarise_share(twin_input))
-      expected <- count_statements(dplyr::collect(twin_built$value))
-      expect_gt(nrow(expected$value), 0L)
-      for (word in c("TRUE", "fAlSe")) {
-        label <- paste("share", join_name, shape, word)
-        word_input <- share_inputs[[shape]](join, word)
-        built <- count_statements(summarise_share(word_input))
-        expect_identical(built$count, twin_built$count, info = label)
-        sent <- count_statements(dplyr::collect(built$value))
-        expect_identical(sent$count, expected$count, info = label)
-        expect_equal(sorted(sent$value), sorted(expected$value), info = label)
-        computed <- dplyr::collect(dplyr::compute(built$value))
-        expect_equal(sorted(computed), sorted(expected$value), info = label)
-      }
+      expect_boolean_twin_summary(
+        function(word) share_inputs[[shape]](join, word),
+        info = paste("share", join_name, shape),
+        share = TRUE
+      )
     }
   }
 })

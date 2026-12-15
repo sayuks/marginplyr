@@ -132,9 +132,8 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 # Two stops end the walk early:
 # - a `lazy_rf_join_query` (right and full joins): answers TRUE when reached
 #   beneath another layer or join and its left input is a bare named table
-#   (#2011), and FALSE otherwise. Directly under the verb the join's own select
-#   list reads bare tables, and over a non-bare left input native dbplyr fails
-#   too (#1940);
+#   (#2011), and FALSE otherwise. Directly under the verb the join is already
+#   outermost, and non-bare left inputs stay unbound (#1940);
 # - a `lazy_multi_join_query` whose select list takes a Boolean-word column
 #   from a right input that is not a bare table and names it there, which
 #   answers FALSE. Native dbplyr fails over that name too, so binding would
