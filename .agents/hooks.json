@@ -1,0 +1,15 @@
+{
+  "check-outbound-text": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "Rscript ../tools/check-outbound-text.R"
+          }
+        ]
+      }
+    ]
+  }
+}

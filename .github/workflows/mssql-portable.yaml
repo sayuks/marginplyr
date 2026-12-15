@@ -52,6 +52,7 @@ on:
       - 'jarl.toml'
       - 'cran-comments.md'
       - 'data-raw/**'
+      - '.agents/**'
       - '.claude/**'
       - '.codex/**'
       - 'AGENTS.md'

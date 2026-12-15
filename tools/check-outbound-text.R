@@ -1,18 +1,29 @@
 # Refuses tracker text that cites a full SHA naming no commit of this
 # repository.
 #
-# `.claude/settings.json` runs this as a PreToolUse hook on Bash calls whose
-# input contains `gh ` and on the T3 tracker tools named in `tracker_tools`.
-# The hook's JSON arrives on standard input; exit status 2 refuses the call and
-# hands standard error to the agent, and 0 lets it through. Passing one or more
-# file paths on the command line checks those files directly without reading
-# standard input, applying `outbound-check: skip` per file: exit status is 0
-# when all full SHAs resolve, 2 when any is unresolved, and 1 if any path does
-# not exist or is not a readable regular file. The check is a hook
-# rather than a rule an agent has to remember because a record citing a
-# mistyped full SHA reads exactly like one citing a real commit.
+# Three invocation modes are supported:
+# 1. Claude Code PreToolUse hook (JSON on stdin with `tool_name` and
+#    `tool_input`): checks `Bash` calls whose command posts through `gh` and
+#    the T3 tracker tools named in `tracker_tools`. Exit status 2 refuses the
+#    call and writes the reason to stderr; exit status 0 lets it through.
+# 2. Antigravity PreToolUse hook (`.agents/hooks.json`, JSON on stdin with
+#    `toolCall` or `hookEventName == "PreToolUse"`): checks `run_command`
+#    (`args.CommandLine`) and `call_mcp_tool` for `ServerName == "t3-code"`
+#    (unwrapping `ToolName == "tool_call"` as well as direct tracker tool
+#    names). Because Antigravity fails open on non-zero exit codes, every
+#    decision exits 0 and writes JSON to stdout:
+#    `{"decision":"deny","reason":"..."}` to refuse, or `{}` to allow.
+# 3. CLI file arguments: passing one or more file paths on the command line
+#    checks those files directly without reading stdin, applying
+#    `outbound-check: skip` per file. Exit status is 0 when all full SHAs
+#    resolve, 2 when any is unresolved, and 1 if any path does not exist or is
+#    not a readable regular file.
 #
-# A Bash command is read when `publishes()` takes it to post through `gh`.
+# The check is a hook rather than a rule an agent has to remember because a
+# record citing a mistyped full SHA reads exactly like one citing a real
+# commit.
+#
+# A shell command is read when `publishes()` takes it to post through `gh`.
 # What is read is the command's own text and every non-empty regular file
 # under 1 MB it names by an absolute path, a path under `~`, `$HOME` or
 # `$TMPDIR` (as this process sees them), or a path given to `--body-file`,
@@ -30,16 +41,18 @@
 # Git resolves against the hook's `cwd`; outside a GitHub
 # checkout this repository is the one holding this script. An error in this
 # script exits 1, which lets the call through; a missing script makes
-# `Rscript` exit 2, which refuses every call the hook matches until the
-# registration or the file is restored.
+# `Rscript` exit 2, which refuses Claude Code hook calls until the
+# registration or the file is restored (Antigravity fails open on non-zero
+# exit).
 #
 # `OUTBOUND_CHECK_OFFLINE=1` skips the GitHub lookup, so a SHA has to resolve
 # locally; `tools/test-check-outbound-text.R` sets it.
 
-tracker_tools <- paste0("mcp__t3-code__", c(
+tracker_tool_names <- c(
   "comment_on_issue", "create_issue", "pull_request_create",
   "pull_request_update", "pull_request_respond", "pull_request_review"
-))
+)
+tracker_tools <- paste0("mcp__t3-code__", tracker_tool_names)
 
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
@@ -235,18 +248,67 @@ publishes <- function(command) {
   any(grepl(verbs, calls, perl = TRUE, ignore.case = TRUE) | (api & writes))
 }
 
-# The texts a hook call is checked against, the call's own first, or NULL when
-# the call is not read.
-hook_text <- function(tool, input) {
-  if (identical(tool, "Bash")) {
-    command <- input$command %||% ""
-    if (!publishes(command)) return(NULL)
-    return(c(command, read_text(named_files(command))))
+# The texts a shell command is checked against, the command itself first, or
+# NULL when the command does not post through `gh`.
+command_texts <- function(command) {
+  if (!is.character(command) || length(command) != 1L || !publishes(command)) {
+    return(NULL)
   }
-  if (!tool %in% tracker_tools) return(NULL)
+  c(command, read_text(named_files(command)))
+}
+
+# The combined text fields of a T3 tracker tool call, or NULL for non-list
+# input.
+tracker_texts <- function(input) {
+  if (!is.list(input)) return(NULL)
   paste(c(input$title, input$body, vapply(
     input$comments %||% list(), function(x) x$body %||% "", character(1)
   )), collapse = "\n")
+}
+
+# The texts a Claude Code hook call is checked against, the call's own first,
+# or NULL when the call is not read.
+hook_text <- function(tool, input) {
+  if (identical(tool, "Bash")) {
+    return(command_texts(input$command %||% ""))
+  }
+  if (!tool %in% tracker_tools) return(NULL)
+  tracker_texts(input)
+}
+
+# Whether `hook` is an Antigravity PreToolUse payload.
+is_antigravity_hook <- function(hook) {
+  is.list(hook) && (
+    identical(hook$hookEventName, "PreToolUse") ||
+      (is.list(hook$toolCall) && !is.null(hook$toolCall$name))
+  )
+}
+
+# The texts an Antigravity PreToolUse `toolCall` object is checked against,
+# or NULL when the call is not read.
+antigravity_hook_text <- function(tool_call) {
+  if (!is.list(tool_call)) return(NULL)
+  tool <- tool_call$name %||% ""
+  args <- tool_call$args %||% list()
+  if (!is.list(args)) return(NULL)
+  if (identical(tool, "run_command")) {
+    return(command_texts(args$CommandLine %||% ""))
+  }
+  if (identical(tool, "call_mcp_tool")) {
+    if (!identical(args$ServerName, "t3-code")) return(NULL)
+    mcp_tool <- args$ToolName %||% ""
+    mcp_args <- args$Arguments %||% list()
+    if (!is.list(mcp_args)) return(NULL)
+    if (identical(mcp_tool, "tool_call")) {
+      inner_name <- mcp_args$name %||% ""
+      if (!inner_name %in% tracker_tool_names) return(NULL)
+      return(tracker_texts(mcp_args$arguments %||% list()))
+    }
+    if (mcp_tool %in% tracker_tool_names) {
+      return(tracker_texts(mcp_args))
+    }
+  }
+  NULL
 }
 
 # The 40-hex SHAs in `text` that belong to this repository: those left once
@@ -315,13 +377,13 @@ unresolved <- function(shas, own, dir) {
   }, shas)
 }
 
-# Check `texts` for unresolved full SHAs of this repository, skipping any
-# element carrying `outbound-check: skip`. Returns 2 when any is unresolved
-# and 0 otherwise.
-check_texts <- function(texts) {
+# Return the refusal message when `texts` contains any unresolved full SHA of
+# this repository, skipping any element carrying `outbound-check: skip`, or
+# NULL when all resolve.
+unresolved_reason <- function(texts) {
   marked <- grepl("outbound-check: skip", texts, fixed = TRUE)
   remaining <- texts[!marked]
-  if (!length(remaining)) return(0L)
+  if (!length(remaining)) return(NULL)
   dir <- "."
   own <- own_repo(dir)
   if (is.na(own)) {
@@ -333,14 +395,23 @@ check_texts <- function(texts) {
     own,
     dir
   )
-  if (!length(bad)) return(0L)
-  message(
+  if (!length(bad)) return(NULL)
+  paste0(
     "These full SHAs name no commit of ", own, ": ",
     paste(bad, collapse = ", "),
     ". Take each from `git rev-parse` rather than from memory; cite another ",
     "repository's commit as `owner/repo@sha` or by a permalink. If the text ",
     "has to quote a wrong SHA, add `outbound-check: skip` to it."
   )
+}
+
+# Check `texts` for unresolved full SHAs of this repository, skipping any
+# element carrying `outbound-check: skip`. Returns 2 when any is unresolved
+# and 0 otherwise.
+check_texts <- function(texts) {
+  reason <- unresolved_reason(texts)
+  if (is.null(reason)) return(0L)
+  message(reason)
   2L
 }
 
@@ -388,12 +459,42 @@ check_files <- function(paths) {
   check_texts(texts)
 }
 
-# The exit status for the hook call in `json`: 2 to refuse, 0 to let it run.
+# The exit status for the hook call in `json`: for Claude Code, 2 to refuse and
+# 0 to let it run; for Antigravity, 0 with JSON on stdout (`decision: "deny"`
+# to refuse, `{}` to allow).
 main <- function(json) {
   hook <- jsonlite::fromJSON(json, simplifyVector = FALSE)
-  if (!is.null(hook$cwd) && dir.exists(hook$cwd)) {
+  if (
+    is.character(hook$cwd) &&
+      length(hook$cwd) == 1L &&
+      nzchar(hook$cwd) &&
+      dir.exists(hook$cwd)
+  ) {
     old <- setwd(hook$cwd)
     on.exit(setwd(old))
+  }
+  if (is_antigravity_hook(hook)) {
+    read <- antigravity_hook_text(hook$toolCall %||% list())
+    if (
+      !length(read) || grepl("outbound-check: skip", read[[1]], fixed = TRUE)
+    ) {
+      cat("{}\n")
+      return(0L)
+    }
+    reason <- unresolved_reason(read)
+    if (is.null(reason)) {
+      cat("{}\n")
+      return(0L)
+    }
+    cat(
+      jsonlite::toJSON(
+        list(decision = "deny", reason = reason),
+        auto_unbox = TRUE
+      ),
+      "\n",
+      sep = ""
+    )
+    return(0L)
   }
   read <- hook_text(hook$tool_name %||% "", hook$tool_input %||% list())
   if (!length(read) || grepl("outbound-check: skip", read[[1]], fixed = TRUE)) {
