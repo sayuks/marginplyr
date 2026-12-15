@@ -1154,7 +1154,7 @@ name_rewritten_summary_dots <- function(original, resolved,
 # a named one, an injected one, a spliced one, one reading `pick()`, which
 # dplyr expands itself and names after the expansion, and one no rewrite
 # reached. A `data.frame()` call is handed to `labelled_frame_head()`, whose
-# header says where it names none. Any other constructor's argument is wrapped
+# header says how it names them. Any other constructor's argument is wrapped
 # in `named_frame_argument()`, since whether its value is a frame is known only
 # when it is evaluated (ADR 0028).
 # The caller is the local branch (#1972), and holds the position of `resolved`
@@ -1238,8 +1238,9 @@ is_rewritten_frame_argument <- function(original, resolved) {
 # argument order.
 # data.frame() itself then evaluates, converts and names every argument, and it
 # names an unnamed one-column argument by deparsing what it receives, which for
-# a symbol is its name. A symbol's name is at most 10000 bytes, and where an
-# unnamed argument's would be longer, the call is evaluated as it came.
+# a symbol is its name. A symbol's name is at most 10000 bytes, so an unnamed
+# argument whose would be longer is bound to a placeholder symbol instead, and
+# the column named after it is renamed by `rename_frame_placeholders()`.
 labelled_frame_head <- function(labels) {
   force(labels)
   function(frame) {
@@ -1254,12 +1255,18 @@ labelled_frame_head <- function(labels) {
     symbols <- labels
     spelled <- which(supplied & is.na(labels) & !nzchar(arg_names))
     symbols[spelled] <- vapply(args[spelled], data_frame_spelling, character(1))
-    if (any(nchar(symbols, "bytes") > 10000L, na.rm = TRUE)) {
-      return(eval(frame, caller))
-    }
+    long <- which(nchar(symbols, "bytes") > 10000L)
+    spellings <- symbols[long]
     for (j in which(supplied & nzchar(arg_names))) {
       symbol <- paste0("..marginplyr_frame_argument_", j)
       while (symbol %in% symbols) symbol <- paste0(symbol, "_")
+      symbols[[j]] <- symbol
+    }
+    # The space makes a symbol no deparsed call spells, and one `make.names()`
+    # changes, which is how `rename_frame_placeholders()` sees `check.names`.
+    for (j in long) {
+      symbol <- paste0("..marginplyr frame argument ", j)
+      while (symbol %in% symbols) symbol <- paste0(symbol, " ")
       symbols[[j]] <- symbol
     }
     scope <- new.env(parent = caller)
@@ -1274,8 +1281,43 @@ labelled_frame_head <- function(labels) {
       bind(symbol, args[at[symbols[at] == symbol]])
     }
     args[at] <- lapply(symbols[at], as.name)
-    eval(rebuild_static_call(frame, args), scope)
+    value <- eval(rebuild_static_call(frame, args), scope)
+    if (length(long) == 0L) {
+      return(value)
+    }
+    rename_frame_placeholders(value, symbols[long], spellings)
   }
+}
+
+# `value`, a `data.frame()` result, with each column `data.frame()` named
+# after a symbol of `placeholders` renamed as it would have named the argument
+# spelled by the same element of `spellings`. A column named after the
+# placeholder's `make.names()` form shows that `check.names` applied.
+rename_frame_placeholders <- function(value, placeholders, spellings) {
+  spellings <- ifelse(
+    startsWith(spellings, "I(") & endsWith(spellings, ")"),
+    substr(spellings, 3L, nchar(spellings, "c") - 1L),
+    spellings
+  )
+  value_names <- names(value)
+  checked <- FALSE
+  for (k in seq_along(placeholders)) {
+    at <- match(placeholders[[k]], value_names)
+    spelling <- spellings[[k]]
+    if (is.na(at)) {
+      at <- match(make.names(placeholders[[k]]), value_names)
+      spelling <- make.names(spelling)
+      checked <- checked || !is.na(at)
+    }
+    if (!is.na(at)) {
+      value_names[[at]] <- spelling
+    }
+  }
+  if (checked) {
+    value_names <- make.unique(value_names)
+  }
+  names(value) <- value_names
+  value
 }
 
 data_frame_spelling <- function(arg) deparse(arg, nlines = 1L)[[1L]]
