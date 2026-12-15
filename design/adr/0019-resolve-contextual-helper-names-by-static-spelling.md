@@ -193,9 +193,7 @@ two paths the dot reached. Measured against dplyr 1.2.1 and recorded in
 
 **The fix is to qualify the recognized head.** A recognized `across`, `if_any`,
 `if_all`, or `pick` is rebuilt as `dplyr::across` and so on, so the call that
-executes names the function the analysis read. A head the caller wrote
-parenthesized is rebuilt as `(dplyr::across)`, keeping one pair (*a rebuilt
-call keeps the caller's pair*). Qualification is chosen because
+executes names the function the analysis read. Qualification is chosen because
 it is the smallest change that closes every position at once: it settles the
 runtime lookup in the data mask, and it does not disturb dplyr's own static
 expansion, which accepts an absent or `dplyr` qualifier alike. dbplyr's
@@ -848,10 +846,7 @@ SQL, so dropping the pair around `(base::as.integer)(2.7)` changes the value a
 lazy SQL summary returns, or refuses a call native dplyr returns. A head the
 caller wrote parenthesized that the rebuild returns as a bare `::` or `:::`
 call keeps one pair. That includes a recognized selection helper, whose head
-the rebuild qualifies (#2024): dplyr's static expansion, dbplyr's
-`partial_eval()` and dtplyr each expand `dplyr::pick(v)` and leave
-`(dplyr::pick)(v)` to run as written, so dropping the pair let a summary
-return that native dplyr refuses. No `across()` `.fns` stands in either
+the rebuild qualifies (#2024). No `across()` `.fns` stands in either
 position, so #1602's output names are unaffected.
 
 Restoring the pair only for a lazy SQL input is rejected: the rebuild does not

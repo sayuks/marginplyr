@@ -87,6 +87,7 @@ cases <- list(
   ),
   c_across_head = case(s = sum((dplyr::c_across)(c(v, w)))),
   bare_across_head = case((across)(c(v, w), ~ sum(.x, na.rm = TRUE))),
+  nested_across_head = case(n = ncol((across)(c(v, w), sum))),
   share_if_any_head = case(
     s = sum((dplyr::if_any)(c(v, w), ~ .x > 1)), sh = share_of_total(s),
     native = FALSE

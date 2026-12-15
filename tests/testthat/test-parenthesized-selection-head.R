@@ -1,8 +1,6 @@
 # A selection helper whose head the caller parenthesized keeps that pair once
-# its head is qualified, and the pair takes it off the static expansion each
-# consumer gives an unparenthesized helper (#2024). Native `dplyr::summarise()`
-# then refuses every case here at each grain, so the expected outcome is that
-# refusal; on a local data frame the expected values are native's.
+# its head is qualified (#2024). On a local data frame the expected values are
+# native's.
 
 selection_head_input <- function() {
   data.frame(g = c("a", "a", "b"), v = c(1, 2, 4), w = c(10, 20, 40))
