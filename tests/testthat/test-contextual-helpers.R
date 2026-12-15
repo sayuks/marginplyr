@@ -140,7 +140,11 @@ contextual_writing <- function(head, wrap = FALSE) {
     }
     call
   }
-  list(label = rlang::as_label(spell(list(quote(...)))), spell = spell)
+  list(
+    label = rlang::as_label(spell(list(quote(...)))),
+    spell = spell,
+    head_pair = rlang::is_call(head, "(")
+  )
 }
 
 # Every writing of the head spellings it is given. Derived from the parenthesis
@@ -548,6 +552,16 @@ test_that("a caller binding never changes a helper on a lazy input", {
       # the rewrite reached locally has reached the backend's re-analysis too.
       # dtplyr has no translation of `c_across()`, natively or here.
       if (identical(entry$name, "c_across")) next
+      # A pair around the head keeps the helper off dtplyr's translation, so
+      # it reaches dplyr outside a data mask, as it does natively (#2024).
+      if (identical(entry$family, "selection") && writing$head_pair) {
+        expect_match(
+          contextual_probe_outcome(expr, dtplyr::lazy_dt(data))$error,
+          "Must only be used inside data-masking verbs",
+          info = paste("lazy", entry$family, writing$label)
+        )
+        next
+      }
       expect_identical(
         contextual_probe_outcome(expr, dtplyr::lazy_dt(data)),
         contextual_probe_outcome(expr, data),
