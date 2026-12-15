@@ -508,10 +508,10 @@ test_that("an argument whose spelling cannot be a symbol is named natively", {
 })
 
 test_that("an over-long argument's placeholder skips a symbol the call holds", {
-  assign("..marginplyr frame argument 3", 7)
+  placeholder <- "..marginplyr frame argument 3"
+  assign(placeholder, 7)
   summary <- rlang::call2(
-    quote(data.frame), quote(sum(dplyr::c_across(v))),
-    as.name("..marginplyr frame argument 3"),
+    quote(data.frame), quote(sum(dplyr::c_across(v))), as.name(placeholder),
     rlang::call2(quote(nchar), strrep("x", 10001L))
   )
   for (data in frame_inner_inputs()) {
