@@ -329,7 +329,7 @@ Follow `design/agents/triage.md`.
 
 ### Domain docs
 
-This is a single-context repo. Read the root `CONTEXT.md` and relevant ADRs under `design/adr/`. See `design/agents/domain.md`.
+This is a single-context repo. When changing package code, public behaviour, or domain docs, read `CONTEXT.md` and relevant ADRs under `design/adr/`. See `design/agents/domain.md`.
 
 ### Code review
 

@@ -74,6 +74,8 @@ What was measured:
 ## Standards
 
 - The standards sources: <STANDARDS-SOURCES>.
+- Smell baseline (paste from mattpocock-skills:code-review step 3):
+  <SMELL-BASELINE>.
 - Report per file or hunk, documented-standard violations first, then
   baseline smells.
 - Mark each finding hard or judgement, and Important or Nit.
