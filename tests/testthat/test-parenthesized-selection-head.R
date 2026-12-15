@@ -57,7 +57,7 @@ selection_head_queries <- function(source, cases) {
   )
 }
 
-expect_native_selection_head_refusal <- function(source, cases, label) {
+expect_head_refusal <- function(source, cases, label) {
   expect_error(
     dplyr::collect(dplyr::summarise(
       source, !!!cases, .by = dplyr::all_of("g")
@@ -77,9 +77,9 @@ expect_native_selection_head_refusal <- function(source, cases, label) {
   }
 }
 
-expect_native_selection_head_refusals <- function(source, omit = character()) {
+expect_head_refusals <- function(source, omit = character()) {
   for (name in setdiff(names(selection_head_cases), omit)) {
-    expect_native_selection_head_refusal(
+    expect_head_refusal(
       source, selection_head_cases[[name]], name
     )
   }
@@ -90,7 +90,7 @@ test_that("DuckDB refuses a parenthesized helper head as native does", {
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   source <- dplyr::copy_to(con, selection_head_input(), "selection_head")
-  expect_native_selection_head_refusals(source)
+  expect_head_refusals(source)
 })
 
 test_that("SQLite refuses a parenthesized helper head as native does", {
@@ -98,14 +98,14 @@ test_that("SQLite refuses a parenthesized helper head as native does", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   source <- dplyr::copy_to(con, selection_head_input(), "selection_head")
-  expect_native_selection_head_refusals(source)
+  expect_head_refusals(source)
 })
 
 test_that("dtplyr refuses a parenthesized helper head as native does", {
   skip_if_suggest_absent("dtplyr")
   # Native dtplyr refuses the lambda case with an error of its own, that `w`
   # refers to a variable created earlier in the summary.
-  expect_native_selection_head_refusals(
+  expect_head_refusals(
     eval(quote(dtplyr::lazy_dt(selection_head_input())), selection_head_env),
     omit = "lambda"
   )
