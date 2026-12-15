@@ -1,5 +1,6 @@
 # The base-R CI job checks the public command's argument rejection contract.
-# Real check, lock, process, retention and progress fixtures run in the lint job.
+# Real check, lock, process, retention and progress fixtures run in
+# `.github/workflows/review-ready-runner.yaml`.
 local({
   entry <- normalizePath("tools/review-ready.R", mustWork = TRUE)
   for (args in list(character(), c("--scope", "source"),

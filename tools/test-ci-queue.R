@@ -17,7 +17,7 @@ names(workflows) <- sort(list.files(".github/workflows", pattern = "[.]yaml$"))
 routine <- c(
   "R-CMD-check.yaml", "altdoc.yaml", "document.yaml", "lint.yaml",
   "mssql-portable.yaml", "postgres-transactions.yaml", "release-matrix.yaml",
-  "test-coverage.yaml"
+  "review-ready-runner.yaml", "test-coverage.yaml"
 )
 for (path in routine) {
   workflow <- workflows[[path]]
@@ -58,13 +58,41 @@ expect(
     all(vapply(ignored, identical, logical(1), ignored[[1L]])),
   "The filtered workflows must share one pull-request path filter"
 )
-for (path in setdiff(routine, filtered)) {
+for (path in setdiff(routine, c(filtered, "review-ready-runner.yaml"))) {
   trigger <- workflows[[path]]$on$pull_request
   expect(
     is.null(trigger$paths) && is.null(trigger$`paths-ignore`),
     paste(path, "runs for every pull request")
   )
 }
+runner_workflow <- workflows[["review-ready-runner.yaml"]]
+expect(!is.null(runner_workflow), "The Review-ready runner workflow must exist")
+expect(
+  identical(
+    runner_workflow$on$push$branches,
+    c("main", "master")
+  ) &&
+    "workflow_dispatch" %in% names(runner_workflow$on) &&
+    is.null(runner_workflow$on$pull_request$`paths-ignore`) &&
+    identical(
+      runner_workflow$on$pull_request$paths,
+      c(
+        "tools/**",
+        ".github/workflows/**",
+        ".github/scripts/cran-note-policy.R",
+        "inst/suggests/guard.R",
+        "tests/testthat.R",
+        "tests/testthat/helper-review-timing.R",
+        "design/agents/pr.md",
+        "DESCRIPTION"
+      )
+    ),
+  "review-ready-runner.yaml uses the exact push, manual, and PR path triggers"
+)
+expect(
+  identical(runner_workflow$jobs$runner$`runs-on`, "macos-latest"),
+  "Review-ready process contracts run on macOS"
+)
 full_tier <- paste0(
   "${{ github.event_name != 'pull_request' ",
   "|| contains(github.event.pull_request.labels.*.name, 'full-ci') }}"
@@ -208,8 +236,8 @@ expect(
   "Hygiene is independent of package installation"
 )
 expect(
-  identical(workflows[["lint.yaml"]]$jobs$lint$`runs-on`, "macos-latest"),
-  "Package-aware lint stays separate on macOS"
+  identical(workflows[["lint.yaml"]]$jobs$lint$`runs-on`, "ubuntu-latest"),
+  "Package-aware lint stays separate on Ubuntu"
 )
 expect(
   identical(

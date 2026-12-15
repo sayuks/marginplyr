@@ -336,8 +336,15 @@ its recurrence rather than repeatedly applying the same patch.
 
 Routine invocation runs the baseline and chosen heavy portion only. It does
 not run infrastructure self-tests or regenerate the real README/site, including
-on a branch with no earlier result. CI runs the retained runner and dedicated
-progress regression suites on macOS for every PR without path conditions:
+on a branch with no earlier result. CI runs the retained runner, progress and priority regression suites on macOS
+in `.github/workflows/review-ready-runner.yaml` (separate from
+`.github/workflows/lint.yaml`, which runs on `ubuntu-latest`). The workflow
+runs on every push to `main`/`master`, on manual `workflow_dispatch`, and on
+pull requests touching any path the three suites read (`tools/**`,
+`.github/workflows/**`, `.github/scripts/cran-note-policy.R`,
+`inst/suggests/guard.R`, `tests/testthat.R`,
+`tests/testthat/helper-review-timing.R`, `design/agents/pr.md`,
+`DESCRIPTION`):
 
 ```sh
 Rscript tools/test-review-ready-runner.R
@@ -347,7 +354,9 @@ Rscript tools/test-review-ready-priority.R
 
 Pass `--source-only` to `tools/test-review-ready-runner.R` to run its
 repository contract, priority and `source`/baseline fixtures without the `full`
-source-tarball `R CMD check` fixtures (which require `pdflatex`).
+source-tarball `R CMD check` fixtures (which require `pdflatex`). Pass
+`--baseline-only` to run only the `source`/baseline and pre-admission fixtures,
+skipping the repository contract, priority and `full` `R CMD check` fixtures.
 
 The command/process boundary is the approved test seam: tiny disposable
 repositories/packages establish pinned inputs, scopes, admission, failure,

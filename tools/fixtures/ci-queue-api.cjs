@@ -22,7 +22,7 @@ for (const [path, workflow] of Object.entries(lifetimes)) {
     group('refs/heads/main', 'workflow_dispatch', 2));
   const prefix = path === 'altdoc.yaml' ? 'altdoc-build' : workflow.name;
   const dispatched = ['altdoc.yaml', 'mssql-portable.yaml', 'postgres-transactions.yaml',
-    'release-matrix.yaml'].includes(path);
+    'release-matrix.yaml', 'review-ready-runner.yaml'].includes(path);
   const automatic = dispatched ? `${prefix}-auto` : prefix;
   assert.equal(pr, `${automatic}-refs/pull/42/merge`);
   assert.equal(group('refs/heads/main', 'push'), `${automatic}-refs/heads/main`);
@@ -115,8 +115,9 @@ async function scenario(options = {}) {
     run(9, {head_repository: {id: 30}}),
     run(10, {created_at: '2026-11-09T06:00:00Z'}),
     run(11, {repository: {id: 30}}), run(15, {status: 'waiting'}),
-    run(16, {status: 'pending'}), run(17, {status: 'requested'})]});
-  assert.deepEqual(isolated.cancelled, [1, 2, 15, 16, 17]);
+    run(16, {status: 'pending'}), run(17, {status: 'requested'}),
+    run(19, {path: '.github/workflows/review-ready-runner.yaml'})]});
+  assert.deepEqual(isolated.cancelled, [1, 19, 2, 15, 16, 17]);
   assert.deepEqual(isolated.failures, []);
   console.log('Other PRs, main, manual release, completed runs, handler and later runs are isolated.');
   for (const state of [closed, {...closed, head: {...closed.head, repo: {id: 30, owner: {login: 'forker'}}}}]) {

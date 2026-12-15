@@ -54,8 +54,7 @@ jobs:
         run: Rscript .github/scripts/verify-review-ready-check.R
 
   lint:
-    # Review-ready process contracts target the maintainer's Mac workflow.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     # Includes R and dependency setup before either linter can run.
     timeout-minutes: 60
     env:
@@ -67,16 +66,6 @@ jobs:
 
       - uses: r-lib/actions/setup-r@v2
 
-      # Match R-CMD-check.yaml's macOS binary preinstall before pak resolution.
-      - name: Preinstall Zstandard-compressed macOS dependencies
-        run: |
-          install.packages(
-            c("knitr", "xfun"),
-            dependencies = NA,
-            type = "binary"
-          )
-        shell: Rscript {0}
-
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::lintr, any::pkgload, any::spelling, local::., any::testthat, any::yaml, any::jsonlite, any::processx, any::ps, any::filelock, any::R6, any::rcmdcheck, any::roxygen2, any::digest
@@ -84,10 +73,6 @@ jobs:
 
       - name: Verify committed test priority registration
         run: Rscript tools/verify-test-priority.R
-
-      - uses: r-lib/actions/setup-tinytex@v2
-        env:
-          TINYTEX_INSTALLER: TinyTeX
 
       - name: Verify suite-coverage worker execution
         run: Rscript tools/test-suite-coverage-workers.R
@@ -112,15 +97,6 @@ jobs:
           Rscript tools/test-ci-artifacts.R
           Rscript tools/test-ci-queue.R
           Rscript tools/test-interruption-supervisors.R
-
-      - name: Verify R runner process contracts
-        run: Rscript tools/test-review-ready-runner.R
-
-      - name: Verify Review-ready progress and worker diagnostics
-        run: Rscript tools/test-review-ready-progress.R
-
-      - name: Verify local test priority proposals
-        run: Rscript tools/test-review-ready-priority.R
 
       - name: Verify the outbound-text hook
         run: Rscript tools/test-check-outbound-text.R

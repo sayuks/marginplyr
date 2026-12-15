@@ -26,7 +26,11 @@ writeLines(paste("Fixed in", fake_sha), faked)
 marker <- file.path(dir, "marker.txt")
 writeLines("outbound-check: skip", marker)
 # Files read through `$TMPDIR` live in R's session directory under it, which R
-# removes on exit, a failing run included.
+# removes on exit, a failing run included. On Linux runners `TMPDIR` may be
+# unset, so default it to `dirname(tempdir())` for `$TMPDIR` fixture cases.
+if (!nzchar(Sys.getenv("TMPDIR"))) {
+  Sys.setenv(TMPDIR = dirname(tempdir()))
+}
 under_tmpdir <- function(prefix) {
   file.path(basename(tempdir()), basename(tempfile(prefix)))
 }
