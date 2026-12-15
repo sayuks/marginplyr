@@ -46,10 +46,17 @@ applied to a scratch copy of the base it will be built on. The replay runs the
 issue's shapes, and `tools/hunt/regression-sweep.R` from that base against the
 mutant over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
 Where no probe file covers a verb the change reaches, the lane writes one in
-its scratch directory first and sweeps it too.
+its scratch directory first and sweeps it too. It also runs the whole
+`tests/testthat/` suite against the mutant. A brief that lists test files
+the mutant passes lists them from that run, and never from a chosen subset.
+On #2024, the brief named the test files that passed.
+`test-contextual-helpers.R`, which names no function the change edits, was
+not among them and failed against the change, on a shape the brief's
+Acceptance said was unchanged; the implementation found it instead.
 
-The replay is done when every sweep has run to completion and every miss is
-either listed in the brief as an intended change or has changed the decision.
+The replay is done when every sweep and the suite have run to completion, and
+every miss and every test failure is either listed in the brief as an
+intended change or has changed the decision.
 A lane hands back only then, because its background processes end with it. On
 #1955, the sweep a lane left running at hand-back would have reported 696 new
 errors in the change its brief adopted.
@@ -75,3 +82,10 @@ sorts by ([*Waves*](implement-spec.md#waves)):
   another ticket in the batch introduces, are never `none` toward each other:
   record that one follows the other, or that they share one change. *Waves*
   schedules what is recorded.
+
+A brief that asks for an ADR edit names the section it goes in, and that
+section is one the ADR lets be edited. Where the ADR says a section records
+its date's decision and is not rewritten, the edit goes in an amendment. On
+#2024, the brief asked for a sentence in ADR 0019's *The fix is to qualify the
+recognized head*, which the ADR's `c_across` amendment says is not rewritten.
+Review raised the sentence, and it was deleted.
