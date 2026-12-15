@@ -528,6 +528,7 @@ run_cli <- function(
   if (is.null(code)) code <- 0L
   list(
     status = as.integer(code),
+    stdout = paste(res, collapse = "\n"),
     stderr = paste(readLines(err_file, warn = FALSE), collapse = "\n")
   )
 }
@@ -745,5 +746,246 @@ expect(
     r_stdin_ok$stderr
   )
 )
+
+# Antigravity PreToolUse hook mode via stdin JSON.
+run_ag <- function(payload, script = "tools/check-outbound-text.R") {
+  json <- jsonlite::toJSON(payload, auto_unbox = TRUE)
+  res <- run_cli(character(), input = json, script = script)
+  expect(
+    res$status == 0L,
+    sprintf(
+      "Antigravity hook must always exit 0 (got %d: %s)",
+      res$status,
+      res$stderr
+    )
+  )
+  parsed <- tryCatch(
+    jsonlite::fromJSON(res$stdout, simplifyVector = FALSE),
+    error = function(e) {
+      stop(
+        sprintf(
+          "Antigravity hook stdout must be valid JSON (got %s): %s",
+          res$stdout,
+          conditionMessage(e)
+        ),
+        call. = FALSE
+      )
+    }
+  )
+  list(status = res$status, stdout = res$stdout, json = parsed)
+}
+
+expect_ag_deny <- function(
+  payload,
+  label,
+  script = "tools/check-outbound-text.R"
+) {
+  res <- run_ag(payload, script = script)
+  expect(
+    identical(res$json$decision, "deny") &&
+      is.character(res$json$reason) &&
+      grepl(fake_sha, res$json$reason, fixed = TRUE),
+    sprintf("%s: expected deny with fake SHA, got %s", label, res$stdout)
+  )
+}
+
+expect_ag_allow <- function(
+  payload,
+  label,
+  script = "tools/check-outbound-text.R"
+) {
+  res <- run_ag(payload, script = script)
+  expect(
+    is.null(res$json$decision) || identical(res$json$decision, "allow"),
+    sprintf("%s: expected allow/{}, got %s", label, res$stdout)
+  )
+}
+
+ag_mcp_tool_call <- function(name, arguments, cwd = root) {
+  list(
+    hookEventName = "PreToolUse",
+    cwd = cwd,
+    toolCall = list(
+      id = "toolu_01",
+      name = "call_mcp_tool",
+      args = list(
+        ServerName = "t3-code",
+        ToolName = "tool_call",
+        Arguments = list(name = name, arguments = arguments)
+      )
+    )
+  )
+}
+
+ag_mcp_cases <- list(
+  list(
+    "pull_request_create",
+    list(title = "PR", body = paste("Fix", fake_sha))
+  ),
+  list("pull_request_update", list(title = paste("Fix", fake_sha), body = "b")),
+  list("pull_request_respond", list(body = paste("Reviewed", fake_sha))),
+  list(
+    "pull_request_review",
+    list(
+      verdict = "comment",
+      comments = list(list(path = "R/share.R", line = 1L, body = fake_sha))
+    )
+  ),
+  list("comment_on_issue", list(key = "2083", body = paste("See", fake_sha))),
+  list("create_issue", list(title = paste("Bug at", fake_sha), body = "b"))
+)
+for (mc in ag_mcp_cases) {
+  expect_ag_deny(
+    ag_mcp_tool_call(mc[[1L]], mc[[2L]]),
+    paste("Antigravity tool_call ->", mc[[1L]])
+  )
+}
+
+expect_ag_deny(
+  list(
+    hookEventName = "PreToolUse",
+    cwd = root,
+    toolCall = list(
+      name = "call_mcp_tool",
+      args = list(
+        ServerName = "t3-code",
+        ToolName = "comment_on_issue",
+        Arguments = list(body = paste("Direct", fake_sha))
+      )
+    )
+  ),
+  "Antigravity direct t3-code tracker tool"
+)
+
+expect_ag_allow(
+  list(
+    hookEventName = "PreToolUse",
+    cwd = root,
+    toolCall = list(
+      name = "call_mcp_tool",
+      args = list(
+        ServerName = "other-server",
+        ToolName = "tool_call",
+        Arguments = list(
+          name = "comment_on_issue",
+          arguments = list(body = fake_sha)
+        )
+      )
+    )
+  ),
+  "Antigravity non-t3-code MCP server"
+)
+
+expect_ag_allow(
+  ag_mcp_tool_call("read_issue", list(key = "2083", body = fake_sha)),
+  "Antigravity non-tracker tool via tool_call"
+)
+
+expect_ag_allow(
+  ag_mcp_tool_call(
+    "pull_request_create",
+    list(title = "PR", body = paste("Commit", head_sha))
+  ),
+  "Antigravity clean pull_request_create"
+)
+
+expect_ag_allow(
+  ag_mcp_tool_call(
+    "comment_on_issue",
+    list(body = paste("Quoted", fake_sha, "outbound-check: skip"))
+  ),
+  "Antigravity skip-marked comment_on_issue"
+)
+
+ag_cmd <- function(cmd, cwd = root) {
+  list(
+    hookEventName = "PreToolUse",
+    cwd = cwd,
+    toolCall = list(
+      id = "toolu_02",
+      name = "run_command",
+      args = list(CommandLine = cmd)
+    )
+  )
+}
+
+expect_ag_deny(
+  ag_cmd(paste("gh pr comment 1 --body", fake_sha)),
+  "Antigravity run_command gh pr comment"
+)
+expect_ag_deny(
+  ag_cmd(paste("gh issue create --title t --body", fake_sha)),
+  "Antigravity run_command gh issue create"
+)
+expect_ag_deny(
+  ag_cmd("gh pr comment 1 --body-file fake.md", cwd = dir),
+  "Antigravity run_command honoring payload cwd"
+)
+expect_ag_allow(
+  ag_cmd(paste("gh pr comment 1 --body", head_sha)),
+  "Antigravity run_command clean SHA"
+)
+expect_ag_allow(
+  ag_cmd(paste("git log", fake_sha)),
+  "Antigravity run_command non-publishing command"
+)
+expect_ag_allow(
+  ag_cmd(paste("gh pr comment 1 --body", fake_sha, "# outbound-check: skip")),
+  "Antigravity run_command outbound-check: skip"
+)
+expect_ag_allow(
+  list(hookEventName = "PreToolUse", cwd = root),
+  "Antigravity PreToolUse without toolCall"
+)
+
+# Validate .agents/hooks.json schema and end-to-end execution from .agents/.
+hooks_path <- file.path(root, ".agents", "hooks.json")
+expect(file.exists(hooks_path), ".agents/hooks.json must exist")
+hooks_cfg <- jsonlite::read_json(hooks_path, simplifyVector = FALSE)
+entry <- hooks_cfg[["check-outbound-text"]]
+expect(
+  is.list(entry) && is.list(entry$PreToolUse) && length(entry$PreToolUse) >= 1L,
+  ".agents/hooks.json must register a check-outbound-text PreToolUse hook"
+)
+group <- entry$PreToolUse[[1L]]
+expect(
+  is.character(group$matcher) &&
+    grepl(group$matcher, "run_command", perl = TRUE) &&
+    grepl(group$matcher, "call_mcp_tool", perl = TRUE) &&
+    !grepl(group$matcher, "read_file", perl = TRUE),
+  ".agents/hooks.json matcher must match run_command and call_mcp_tool"
+)
+handler <- group$hooks[[1L]]
+expect(
+  identical(handler$type, "command") && is.character(handler$command),
+  ".agents/hooks.json handler must be a command hook"
+)
+hook_script <- sub("^Rscript\\s+", "", handler$command)
+old_wd <- setwd(dirname(hooks_path))
+tryCatch({
+  expect(
+    file.exists(hook_script),
+    paste(
+      ".agents/hooks.json command target must exist from .agents/:",
+      hook_script
+    )
+  )
+  expect_ag_deny(
+    ag_mcp_tool_call(
+      "pull_request_respond",
+      list(body = paste("Bad", fake_sha))
+    ),
+    "End-to-end .agents/hooks.json deny",
+    script = hook_script
+  )
+  expect_ag_allow(
+    ag_mcp_tool_call(
+      "pull_request_respond",
+      list(body = paste("Ok", head_sha))
+    ),
+    "End-to-end .agents/hooks.json allow",
+    script = hook_script
+  )
+}, finally = setwd(old_wd))
 
 cat("Outbound-text hook contracts passed.\n")

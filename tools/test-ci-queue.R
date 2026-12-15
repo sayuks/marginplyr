@@ -153,6 +153,7 @@ for (sample in c(
   "tools/ci-queue.md",
   "tools/fixtures/ci-queue-api.cjs",
   "altdoc/quarto_website.yml",
+  ".agents/hooks.json",
   ".lintr.R",
   "jarl.toml"
 )) {
