@@ -347,7 +347,9 @@ Rscript tools/test-review-ready-priority.R
 
 Pass `--source-only` to `tools/test-review-ready-runner.R` to run its
 repository contract, priority and `source`/baseline fixtures without the `full`
-source-tarball `R CMD check` fixtures (which require `pdflatex`).
+source-tarball `R CMD check` fixtures (which require `pdflatex`). Pass
+`--baseline-only` to run only the `source`/baseline and pre-admission fixtures,
+skipping the repository contract, priority and `full` `R CMD check` fixtures.
 
 The command/process boundary is the approved test seam: tiny disposable
 repositories/packages establish pinned inputs, scopes, admission, failure,

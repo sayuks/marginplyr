@@ -131,6 +131,7 @@ local({
     "}"
   ), "roxygenise")
   args <- commandArgs(trailingOnly = TRUE)
+  baseline_only <- "--baseline-only" %in% args
   bin <- file.path(workspace, "bin")
   dir.create(bin)
   writeLines(
@@ -143,7 +144,7 @@ local({
     file.path(bin, "quarto")
   )
   Sys.chmod(file.path(bin, "quarto"), "0755")
-  if ("--source-only" %in% args) {
+  if ("--source-only" %in% args || baseline_only) {
     writeLines(
       c("#!/bin/sh", "echo 'fixture pdflatex 99.0.0'"),
       file.path(bin, "pdflatex")
@@ -440,7 +441,9 @@ local({
   source("tools/fixtures/workflow-contract-cases.R", local = TRUE)
   source("tools/fixtures/review-dependency-contract-cases.R", local = TRUE)
   source("tools/fixtures/patch-leftover-cases.R", local = TRUE)
-  cases <- if ("--dependency-contracts-only" %in% args) {
+  cases <- if (baseline_only) {
+    list()
+  } else if ("--dependency-contracts-only" %in% args) {
     review_dep_contract_cases()
   } else if ("--workflow-contracts-only" %in% args) {
     workflow_contract_cases()
@@ -545,81 +548,83 @@ local({
     cat("Repository contract public-command fixtures passed.\n")
     return(invisible(NULL))
   }
-  missing_repo <- make_repo("missing-priority")
-  writeLines(
-    'test_that("new file", expect_true(TRUE))',
-    file.path(missing_repo, "tests", "testthat", "test-new.R")
-  )
-  git(missing_repo, "add", ".")
-  git(missing_repo, "commit", "-qm", "unregistered test")
-  for (scope in c("source", "full")) {
-    rejected <- finish(start(missing_repo, scope), 1L)
-    expect(
-      grepl("missing registrations: new", rejected, fixed = TRUE) &&
-        !grepl(
-          paste0(
-            "==> Test dependency syntax|Waiting for heavy|",
-            "Source-tarball R CMD check"
+  if (!baseline_only) {
+    missing_repo <- make_repo("missing-priority")
+    writeLines(
+      'test_that("new file", expect_true(TRUE))',
+      file.path(missing_repo, "tests", "testthat", "test-new.R")
+    )
+    git(missing_repo, "add", ".")
+    git(missing_repo, "commit", "-qm", "unregistered test")
+    for (scope in c("source", "full")) {
+      rejected <- finish(start(missing_repo, scope), 1L)
+      expect(
+        grepl("missing registrations: new", rejected, fixed = TRUE) &&
+          !grepl(
+            paste0(
+              "==> Test dependency syntax|Waiting for heavy|",
+              "Source-tarball R CMD check"
+            ),
+            rejected
           ),
-          rejected
-        ),
-      "both scopes reject missing registration before baseline or admission"
-    )
-    # The record helpers are defined with the first source run below.
-    missing_record <- readLines(
-      file.path(artifact_directory(rejected), "record.md")
-    )
-    expect(
-      sum(grepl(": not run$", missing_record)) == 7L &&
-        any(missing_record == "Terminal outcome: failed (exit 1)"),
-      paste(
-        "a run rejected before any check records the contract and six checks",
-        "as not run"
+        "both scopes reject missing registration before baseline or admission"
       )
+      # The record helpers are defined with the first source run below.
+      missing_record <- readLines(
+        file.path(artifact_directory(rejected), "record.md")
+      )
+      expect(
+        sum(grepl(": not run$", missing_record)) == 7L &&
+          any(missing_record == "Terminal outcome: failed (exit 1)"),
+        paste(
+          "a run rejected before any check records the contract and six checks",
+          "as not run"
+        )
+      )
+      expect(
+        identical(git(missing_repo, "status", "--porcelain"), ""),
+        "registration validation never repairs submitted source"
+      )
+    }
+    duplicate_repo <- make_repo("duplicate-priority")
+    writeLines(
+      review_ready_priority_desc(
+        readLines(file.path(duplicate_repo, "DESCRIPTION")),
+        c("revision", "additional-1", "revision")
+      ),
+      file.path(duplicate_repo, "DESCRIPTION")
     )
-    expect(
-      identical(git(missing_repo, "status", "--porcelain"), ""),
-      "registration validation never repairs submitted source"
-    )
-  }
-  duplicate_repo <- make_repo("duplicate-priority")
-  writeLines(
-    review_ready_priority_desc(
-      readLines(file.path(duplicate_repo, "DESCRIPTION")),
-      c("revision", "additional-1", "revision")
-    ),
-    file.path(duplicate_repo, "DESCRIPTION")
-  )
-  git(duplicate_repo, "add", "DESCRIPTION")
-  git(duplicate_repo, "commit", "-qm", "concurrent duplicate registrations")
-  duplicate_sha <- git(duplicate_repo, "rev-parse", "HEAD")
-  for (scope in c("source", "full")) {
-    rejected <- finish(start(duplicate_repo, scope), 1L)
-    expect(
-      grepl("revision (positions 1, 3)", rejected, fixed = TRUE) &&
-        grepl(duplicate_sha, rejected, fixed = TRUE) &&
-        identical(result_record(rejected)$status, "failed") &&
-        !grepl(
-          paste0(
-            "Waiting for heavy|Source-tarball R CMD check|",
-            "fixture spelling executed"
+    git(duplicate_repo, "add", "DESCRIPTION")
+    git(duplicate_repo, "commit", "-qm", "concurrent duplicate registrations")
+    duplicate_sha <- git(duplicate_repo, "rev-parse", "HEAD")
+    for (scope in c("source", "full")) {
+      rejected <- finish(start(duplicate_repo, scope), 1L)
+      expect(
+        grepl("revision (positions 1, 3)", rejected, fixed = TRUE) &&
+          grepl(duplicate_sha, rejected, fixed = TRUE) &&
+          identical(result_record(rejected)$status, "failed") &&
+          !grepl(
+            paste0(
+              "Waiting for heavy|Source-tarball R CMD check|",
+              "fixture spelling executed"
+            ),
+            rejected
           ),
-          rejected
-        ),
-      paste(
-        "both scopes reject duplicate submitted metadata before heavy",
-        "admission without source edits"
+        paste(
+          "both scopes reject duplicate submitted metadata before heavy",
+          "admission without source edits"
+        )
       )
-    )
-    expect(
-      identical(git(duplicate_repo, "status", "--porcelain"), "") &&
-        identical(git(duplicate_repo, "rev-parse", "HEAD"), duplicate_sha),
-      "duplicate preflight preserves the committed source and SHA"
-    )
-  }
+      expect(
+        identical(git(duplicate_repo, "status", "--porcelain"), "") &&
+          identical(git(duplicate_repo, "rev-parse", "HEAD"), duplicate_sha),
+        "duplicate preflight preserves the committed source and SHA"
+      )
+    }
 
-  if ("--priority-only" %in% commandArgs(trailingOnly = TRUE)) {
-    return(invisible(NULL))
+    if ("--priority-only" %in% commandArgs(trailingOnly = TRUE)) {
+      return(invisible(NULL))
+    }
   }
   check_test_timeout <- function(repo) {
     writeLines(
@@ -1413,6 +1418,10 @@ local({
     identical(readRDS(queue_state), before_baselines),
     "source and failed baselines never register"
   )
+  if (baseline_only) {
+    cat("Baseline and pre-admission public-command fixtures passed.\n")
+    return(invisible(NULL))
+  }
   if ("--source-only" %in% args) {
     cat(
       "Repository contract, priority and source public-command fixtures ",
