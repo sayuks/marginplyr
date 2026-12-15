@@ -444,6 +444,94 @@ test_that("an argument whose spelling cannot be a symbol keeps its value", {
   }
 })
 
+# The margin result and dplyr's for `summary`, unnamed when `name` is empty,
+# over `data` holding a column named after the label of `sum(c_across(v))`,
+# or the error each raised.
+long_frame_results <- function(data, summary, name = "") {
+  data[["sum(dplyr::c_across(v))"]] <- -data[["v"]]
+  summary <- rlang::set_names(list(summary), name)
+  by <- if (dplyr::is_grouped_df(data)) list() else list(.by = "g")
+  margins <- caught(rlang::inject(summarize_with_margins(
+    data, !!!summary, !!!by, .grouping = grouping_set("h")
+  )))
+  native <- caught(rlang::inject(dplyr::summarise(
+    dplyr::ungroup(data), !!!summary, .by = c("g", "h")
+  )))
+  arrange <- function(result) {
+    if (inherits(result, "error")) {
+      return(result)
+    }
+    as.list(dplyr::arrange(dplyr::ungroup(result), .data$g, .data$h))
+  }
+  list(margins = arrange(margins), native = arrange(native))
+}
+
+test_that("an argument whose spelling cannot be a symbol is named natively", {
+  long <- strrep("x", 10001L)
+  long_arg <- rlang::call2(quote(nchar), long)
+  rewritten <- quote(sum(dplyr::c_across(v)))
+  frame <- function(...) rlang::call2(quote(data.frame), ...)
+  shapes <- list(
+    frame(rewritten, long_arg),
+    frame(long_arg, rewritten),
+    frame(rewritten, rlang::call2(
+      quote(`+`), quote(sum(get("sum(dplyr::c_across(v))"))), long_arg
+    )),
+    frame(rewritten, rlang::call2(
+      quote(`+`),
+      quote(nrow(dplyr::pick(dplyr::all_of("sum(dplyr::c_across(v))")))),
+      long_arg
+    )),
+    frame(rewritten, rlang::call2(quote(I), long_arg)),
+    frame(rewritten, long_arg, long_arg),
+    frame(rewritten, long_arg, long_arg, check.names = FALSE),
+    frame(rewritten, rewritten, long_arg, check.names = FALSE),
+    frame(rewritten, long_arg, fix.empty.names = FALSE),
+    frame(rewritten, n = long_arg),
+    frame(rewritten, frame(a = long_arg))
+  )
+  for (data in frame_inner_inputs()) {
+    for (summary in shapes) {
+      results <- long_frame_results(data, summary, "out")
+      expect_identical(names(results$margins$out), names(results$native$out))
+      expect_identical(
+        unname(as.list(results$margins$out)),
+        unname(as.list(results$native$out))
+      )
+    }
+  }
+  # Unnamed, the nested frame's column is named by the inner call.
+  results <- long_frame_results(
+    frame_inner_data(), frame(rewritten, frame(a = long_arg))
+  )
+  expect_identical(results$margins, results$native)
+})
+
+test_that("an over-long label is the column name dplyr would give", {
+  long <- strrep("x", 10001L)
+  label <- rlang::call2(quote(nchar), rlang::call2(
+    quote(paste0), quote(sum(dplyr::c_across(v))), long
+  ))
+  shapes <- list(
+    rlang::call2(quote(data.frame), label),
+    rlang::call2(quote(data.frame), label, quote(sum(dplyr::c_across(w))))
+  )
+  for (summary in shapes) {
+    results <- long_frame_results(frame_inner_data(), summary, "out")
+    expect_identical(names(results$margins$out), names(results$native$out))
+    expect_identical(
+      unname(as.list(results$margins$out)), unname(as.list(results$native$out))
+    )
+    # Unnamed, dplyr refuses the column name as a symbol.
+    results <- long_frame_results(frame_inner_data(), summary)
+    expect_s3_class(results$native, "error")
+    expect_s3_class(results$margins, "error")
+    cause <- function(cnd) conditionMessage(cnd$parent %||% cnd)
+    expect_match(cause(results$native), "limited to 10000 bytes")
+    expect_identical(cause(results$margins), cause(results$native))
+  }
+})
+
 test_that("a condition raised outside the wrapped argument's call is dplyr's", {
   summary <- quote(tibble::tibble(sum(dplyr::c_across(v)) + stop("boom")))
   margins <- rlang::catch_cnd(rlang::inject(summarize_with_margins(
