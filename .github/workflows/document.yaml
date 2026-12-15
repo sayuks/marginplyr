@@ -34,7 +34,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::roxygen2, any::devtools, local::.
+          extra-packages: any::roxygen2, any::quarto, local::.
           install-pandoc: false
 
       - name: Record README renderer versions
@@ -63,8 +63,10 @@ jobs:
       # instruction edited into one half alone is invisible until a reader
       # follows it.
       #
-      # `devtools::build_readme()` installs the working tree before rendering,
-      # as the site build does, so its chunks read that package revision.
+      # Install the working tree into `R_LIBS_USER` before rendering so its
+      # chunks read that package revision, then render directly with
+      # `quarto::quarto_render()`, avoiding `devtools::build_readme()`'s
+      # `pak::local_dev_deps()` re-check against fresh CRAN metadata (#2088).
       #
       # Both regenerations run before either check, because this one writes
       # into `man/` as well: `README.qmd` sets `fig.path` to
@@ -72,7 +74,9 @@ jobs:
       # the check below does not look at and the `man/` check would already
       # have passed.
       - name: Regenerate README.md
-        run: devtools::build_readme(quiet = TRUE)
+        run: |
+          stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "--no-multiarch", ".")) == 0L)
+          quarto::quarto_render("README.qmd", quiet = TRUE)
         shell: Rscript {0}
 
       # The committed help pages and NAMESPACE must be what the roxygen

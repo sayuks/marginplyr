@@ -510,7 +510,7 @@
           {
             "uses": "r-lib/actions/setup-r-dependencies@v2",
             "with": {
-              "extra-packages": "any::roxygen2, any::devtools, local::.",
+              "extra-packages": "any::roxygen2, any::quarto, local::.",
               "install-pandoc": "false"
             }
           },
@@ -525,7 +525,7 @@
           },
           {
             "name": "Regenerate README.md",
-            "run": "devtools::build_readme(quiet = TRUE)",
+            "run": "stopifnot(system2(file.path(R.home(\"bin\"), \"R\"), c(\"CMD\", \"INSTALL\", \"--no-multiarch\", \".\")) == 0L)\nquarto::quarto_render(\"README.qmd\", quiet = TRUE)\n",
             "shell": "Rscript {0}"
           },
           {
