@@ -129,19 +129,24 @@ sqlite_margin_input <- function(.data, backend, data_vars) {
 # select layers ending at a bare named table it is FALSE: the alias rewrite
 # reaches that table already.
 #
-# Two stops answer FALSE:
-# - a `lazy_rf_join_query` (right and full joins), outside #1940's scope;
+# Two stops end the walk early:
+# - a `lazy_rf_join_query` (right and full joins): answers TRUE when reached
+#   beneath another layer or join and its left input is a bare named table
+#   (#2011), and FALSE otherwise. Directly under the verb the join's own select
+#   list reads bare tables, and over a non-bare left input native dbplyr fails
+#   too (#1940);
 # - a `lazy_multi_join_query` whose select list takes a Boolean-word column
-#   from a right input that is not a bare table and names it there. Native
-#   dbplyr fails over that name too, so binding would only change the SQL of
-#   a call that fails either way (#1940). dbplyr 2.6.0's unexported
-#   `join_can_use_star()` decides whether it writes that input's star
-#   instead, which names nothing.
+#   from a right input that is not a bare table and names it there, which
+#   answers FALSE. Native dbplyr fails over that name too, so binding would
+#   only change the SQL of a call that fails either way (#1940). dbplyr 2.6.0's
+#   unexported `join_can_use_star()` decides whether it writes that input's
+#   star instead, which names nothing.
 sqlite_unbound_subquery_input <- function(query) {
   joined <- FALSE
+  above <- FALSE
   repeat {
     if (inherits(query, "lazy_rf_join_query")) {
-      return(FALSE)
+      return(above && sqlite_bare_table(query$x))
     }
     if (inherits(query, "lazy_multi_join_query")) {
       if (sqlite_join_names_right_word(query)) {
@@ -153,6 +158,7 @@ sqlite_unbound_subquery_input <- function(query) {
     } else if (!inherits(query, "lazy_select_query")) {
       break
     }
+    above <- TRUE
     query <- query$x
   }
   joined || inherits(query, c("lazy_union_query", "lazy_set_op_query")) ||

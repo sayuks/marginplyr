@@ -616,22 +616,25 @@ expect_boolean_twin_summary <- function(input, info, twin = "word2",
   sum_v <- quote(sum(v, na.rm = TRUE))
   for (plan in plans) {
     for (sort in c("none", "last")) {
-      summarise <- function(word) {
+      summarise <- function(data) {
         rlang::inject(summarize_with_margins(
-          input(word), s = !!sum_v, .grouping = !!plan, .sort = sort
+          data, s = !!sum_v, .grouping = !!plan, .sort = sort
         ))
       }
-      # `tbl()` reads its columns, so every call is built before counting.
-      twin_query <- summarise(twin)
-      expected <- count_statements(dplyr::collect(twin_query))
+      # `tbl()` reads its columns, so each input is built before counting.
+      twin_input <- input(twin)
+      twin_built <- count_statements(summarise(twin_input))
+      expected <- count_statements(dplyr::collect(twin_built$value))
       expect_gt(nrow(expected$value), 0L)
       for (word in words) {
         label <- paste(info, word, deparse(plan), sort)
-        query <- summarise(word)
-        sent <- count_statements(dplyr::collect(query))
+        word_input <- input(word)
+        built <- count_statements(summarise(word_input))
+        expect_identical(built$count, twin_built$count, info = label)
+        sent <- count_statements(dplyr::collect(built$value))
         expect_identical(sent$count, expected$count, info = label)
         expect_equal(sorted(sent$value), sorted(expected$value), info = label)
-        computed <- dplyr::collect(dplyr::compute(query))
+        computed <- dplyr::collect(dplyr::compute(built$value))
         expect_equal(sorted(computed), sorted(expected$value), info = label)
       }
     }
@@ -825,5 +828,116 @@ test_that("SQLite Boolean word under a select layer naming it keeps rows", {
       t <- dplyr::tbl(con, paste0("facts2_", word))
       layers[[layer]](dplyr::union_all(t, t), second[[word]])
     }, info = paste("second word", layer))
+  }
+})
+
+# A right or full join whose left input is a bare named table, with a layer or
+# further join above it, is bound by position (#2011).
+test_that("SQLite bare-table right or full join beneath a layer keeps rows", {
+  skip_if_suggest_absent("RSQLite", "DBI")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  boolean_twin_tables(con, words = c("TRUE", "fAlSe", "word", "word2"))
+  for (word in c("TRUE", "fAlSe", "word2", "word3")) {
+    right <- data.frame(g = "a", x = 10L)
+    names(right)[2L] <- word
+    DBI::dbWriteTable(con, paste0("right_", word), right)
+  }
+  o <- dplyr::tbl(con, "o")
+  o2 <- dplyr::tbl(con, "o2")
+  other_word <- c(`TRUE` = "fAlSe", fAlSe = "TRUE", word2 = "word3")
+  rf_joins <- list(right = dplyr::right_join, full = dplyr::full_join)
+  above_all <- list(
+    mutate = function(x) dplyr::mutate(x, u = v * 2L),
+    filter = function(x) dplyr::filter(x, v > 0L),
+    left = function(x) dplyr::left_join(x, o2, by = "h"),
+    semi = function(x) dplyr::semi_join(x, o2, by = "h"),
+    mutate_left = function(x) {
+      dplyr::left_join(dplyr::mutate(x, u = v * 2L), o2, by = "h")
+    }
+  )
+  above_subset <- above_all[c("mutate", "left")]
+  for (join_name in names(rf_joins)) {
+    join <- rf_joins[[join_name]]
+    for (layer in names(above_all)) {
+      expect_boolean_twin_summary(function(word) {
+        t <- dplyr::tbl(con, paste0("facts_", word))
+        above_all[[layer]](join(t, o, by = "g"))
+      }, info = paste(join_name, "left", layer))
+    }
+    for (layer in names(above_subset)) {
+      expect_boolean_twin_summary(function(word) {
+        t <- dplyr::tbl(con, paste0("facts_", word))
+        above_subset[[layer]](join(t, dplyr::filter(o, w > 0L), by = "g"))
+      }, info = paste(join_name, "filtered_right", layer))
+      expect_boolean_twin_summary(function(word) {
+        t <- dplyr::tbl(con, "facts_word")
+        r <- dplyr::tbl(con, paste0("right_", word))
+        above_subset[[layer]](join(t, r, by = "g"))
+      }, info = paste(join_name, "right_word", layer))
+      expect_boolean_twin_summary(function(word) {
+        t <- dplyr::tbl(con, paste0("facts_", word))
+        r <- dplyr::tbl(con, paste0("right_", other_word[[word]]))
+        above_subset[[layer]](join(t, r, by = "g"))
+      }, info = paste(join_name, "both_words", layer))
+    }
+  }
+  sorted <- function(rows) {
+    rows <- as.data.frame(rows)
+    rows <- rows[order(rows[[1L]], rows[[2L]]), , drop = FALSE]
+    rownames(rows) <- NULL
+    rows
+  }
+  share_inputs <- list(
+    left_mutate = function(join, word) {
+      dplyr::mutate(join(dplyr::tbl(con, paste0("facts_", word)), o, by = "g"),
+                    u = v * 2L)
+    },
+    left_left = function(join, word) {
+      dplyr::left_join(
+        join(dplyr::tbl(con, paste0("facts_", word)), o, by = "g"),
+        o2, by = "h"
+      )
+    },
+    right_word_mutate = function(join, word) {
+      dplyr::mutate(
+        join(dplyr::tbl(con, "facts_word"),
+             dplyr::tbl(con, paste0("right_", word)), by = "g"),
+        u = v * 2L
+      )
+    },
+    both_words_left = function(join, word) {
+      dplyr::left_join(
+        join(dplyr::tbl(con, paste0("facts_", word)),
+             dplyr::tbl(con, paste0("right_", other_word[[word]])), by = "g"),
+        o2, by = "h"
+      )
+    }
+  )
+  for (join_name in names(rf_joins)) {
+    join <- rf_joins[[join_name]]
+    for (shape in names(share_inputs)) {
+      summarise_share <- function(data) {
+        summarize_with_margins(
+          data, s = sum(v, na.rm = TRUE), p = share_of_total(s),
+          .grouping = rollup(g, h), .check_share_source = FALSE
+        )
+      }
+      twin_input <- share_inputs[[shape]](join, "word2")
+      twin_built <- count_statements(summarise_share(twin_input))
+      expected <- count_statements(dplyr::collect(twin_built$value))
+      expect_gt(nrow(expected$value), 0L)
+      for (word in c("TRUE", "fAlSe")) {
+        label <- paste("share", join_name, shape, word)
+        word_input <- share_inputs[[shape]](join, word)
+        built <- count_statements(summarise_share(word_input))
+        expect_identical(built$count, twin_built$count, info = label)
+        sent <- count_statements(dplyr::collect(built$value))
+        expect_identical(sent$count, expected$count, info = label)
+        expect_equal(sorted(sent$value), sorted(expected$value), info = label)
+        computed <- dplyr::collect(dplyr::compute(built$value))
+        expect_equal(sorted(computed), sorted(expected$value), info = label)
+      }
+    }
   }
 })
