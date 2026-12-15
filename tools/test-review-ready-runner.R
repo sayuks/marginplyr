@@ -130,6 +130,7 @@ local({
     '  if (mode == "source") writeLines("changed <- TRUE", "R/fixture.R")',
     "}"
   ), "roxygenise")
+  args <- commandArgs(trailingOnly = TRUE)
   bin <- file.path(workspace, "bin")
   dir.create(bin)
   writeLines(
@@ -137,6 +138,18 @@ local({
     file.path(bin, "jarl")
   )
   Sys.chmod(file.path(bin, "jarl"), "0755")
+  writeLines(
+    c("#!/bin/sh", "echo '99.0.0'"),
+    file.path(bin, "quarto")
+  )
+  Sys.chmod(file.path(bin, "quarto"), "0755")
+  if ("--source-only" %in% args) {
+    writeLines(
+      c("#!/bin/sh", "echo 'fixture pdflatex 99.0.0'"),
+      file.path(bin, "pdflatex")
+    )
+    Sys.chmod(file.path(bin, "pdflatex"), "0755")
+  }
   account <- file.path(workspace, "account")
   dir.create(account)
   # LANGUAGE keeps base R diagnostics untranslated, so a case may pin their
@@ -344,6 +357,7 @@ local({
     )
     flush.console()
     values <- Sys.getenv()
+    values <- values[names(values) != "QUARTO_PATH"]
     values[names(env)] <- env
     values[names(extra)] <- extra
     run <- processx::process$new(
@@ -426,7 +440,6 @@ local({
   source("tools/fixtures/workflow-contract-cases.R", local = TRUE)
   source("tools/fixtures/review-dependency-contract-cases.R", local = TRUE)
   source("tools/fixtures/patch-leftover-cases.R", local = TRUE)
-  args <- commandArgs(trailingOnly = TRUE)
   cases <- if ("--dependency-contracts-only" %in% args) {
     review_dep_contract_cases()
   } else if ("--workflow-contracts-only" %in% args) {
@@ -1167,6 +1180,207 @@ local({
   queue_state <- file.path(dirname(shared), "review-ready-fifo", "state.rds")
   before_baselines <- readRDS(queue_state)
   finish(start(repo))
+  lib_env <- new.env(parent = globalenv())
+  sys.source(
+    file.path(root, "tools", "review-ready-check-lib.R"),
+    envir = lib_env
+  )
+  expect_full_prereq_error <- function(expr, expected, absent = character()) {
+    err <- tryCatch(
+      {
+        force(expr)
+        NULL
+      },
+      error = function(cnd) conditionMessage(cnd)
+    )
+    expect(
+      is.character(err) &&
+        grepl("--scope full", err, fixed = TRUE) &&
+        all(vapply(expected, grepl, logical(1), x = err, fixed = TRUE)) &&
+        !any(vapply(absent, grepl, logical(1), x = err, fixed = TRUE)),
+      paste("full prerequisite error names:", paste(expected, collapse = ", "))
+    )
+  }
+  expect_full_prereq_error(
+    lib_env$review_ready_full_tools(
+      find_quarto = function() "",
+      find_command = function(cmd) "/fixture/pdflatex",
+      probe_command = function(cmd, runner) TRUE
+    ),
+    expected = "quarto",
+    absent = "pdflatex"
+  )
+  expect_full_prereq_error(
+    lib_env$review_ready_full_tools(
+      find_quarto = function() "/fixture/quarto",
+      find_command = function(cmd) "/fixture/pdflatex",
+      runner = function(command, args, directory, capture = TRUE) {
+        if (identical(command, "/fixture/quarto")) {
+          stop("Operation not permitted")
+        }
+        list(status = 0L, output = "ok")
+      }
+    ),
+    expected = "quarto",
+    absent = "pdflatex"
+  )
+  expect_full_prereq_error(
+    lib_env$review_ready_full_tools(
+      find_quarto = function() "/fixture/quarto",
+      find_command = function(cmd) "",
+      probe_command = function(cmd, runner) TRUE
+    ),
+    expected = "pdflatex",
+    absent = "quarto"
+  )
+  expect_full_prereq_error(
+    lib_env$review_ready_full_tools(
+      find_quarto = function() "/fixture/quarto",
+      find_command = function(cmd) "/fixture/pdflatex",
+      runner = function(command, args, directory, capture = TRUE) {
+        status <- if (identical(command, "/fixture/pdflatex")) 126L else 0L
+        list(status = status, output = character())
+      }
+    ),
+    expected = "pdflatex",
+    absent = "quarto"
+  )
+  expect_full_prereq_error(
+    lib_env$review_ready_full_tools(
+      find_quarto = function() NULL,
+      find_command = function(cmd) "",
+      probe_command = function(cmd, runner) TRUE
+    ),
+    expected = c("quarto", "pdflatex")
+  )
+  found_full <- lib_env$review_ready_full_tools(
+    find_quarto = function() "/fixture/quarto",
+    find_command = function(cmd) "/fixture/pdflatex",
+    runner = function(command, args, directory, capture = TRUE) {
+      expect(identical(args, "--version"), "probe runs --version")
+      list(status = 0L, output = "ok")
+    }
+  )
+  expect(
+    identical(
+      found_full,
+      list(quarto = "/fixture/quarto", pdflatex = "/fixture/pdflatex")
+    ),
+    "full prerequisites return located quarto and pdflatex paths"
+  )
+  make_restricted_bin <- function(name, quarto_mode, pdflatex_mode) {
+    dir_path <- file.path(workspace, paste0("restricted-", name))
+    dir.create(dir_path)
+    expect(
+      file.symlink(actual_git, file.path(dir_path, "git")),
+      "restricted bin links git"
+    )
+    expect(
+      file.symlink(file.path(bin, "jarl"), file.path(dir_path, "jarl")),
+      "restricted bin links jarl"
+    )
+    write_tool <- function(tool, mode) {
+      if (identical(mode, "missing")) return(invisible(NULL))
+      script <- if (identical(mode, "ok")) {
+        c("#!/bin/sh", paste0("echo 'fixture ", tool, " ok'"))
+      } else {
+        c(
+          "#!/bin/sh",
+          paste0("echo 'fixture ", tool, " blocked' >&2"),
+          "exit 126"
+        )
+      }
+      target <- file.path(dir_path, tool)
+      writeLines(script, target)
+      Sys.chmod(target, "0755")
+    }
+    write_tool("quarto", quarto_mode)
+    write_tool("pdflatex", pdflatex_mode)
+    dir_path
+  }
+  full_prereq_cases <- list(
+    list(
+      name = "missing-quarto",
+      quarto = "missing",
+      pdflatex = "ok",
+      expected = "Missing or inaccessible --scope full prerequisites: quarto."
+    ),
+    list(
+      name = "inaccessible-quarto",
+      quarto = "fail",
+      pdflatex = "ok",
+      expected = "Missing or inaccessible --scope full prerequisites: quarto."
+    ),
+    list(
+      name = "missing-pdflatex",
+      quarto = "ok",
+      pdflatex = "missing",
+      expected = "Missing or inaccessible --scope full prerequisites: pdflatex."
+    ),
+    list(
+      name = "inaccessible-pdflatex",
+      quarto = "ok",
+      pdflatex = "fail",
+      expected = "Missing or inaccessible --scope full prerequisites: pdflatex."
+    ),
+    list(
+      name = "missing-both",
+      quarto = "missing",
+      pdflatex = "missing",
+      expected = paste0(
+        "Missing or inaccessible --scope full prerequisites: ",
+        "quarto, pdflatex."
+      )
+    )
+  )
+  for (case in full_prereq_cases) {
+    restricted <- make_restricted_bin(case$name, case$quarto, case$pdflatex)
+    rejected <- finish(start(repo, "full", c(PATH = restricted)), 1L)
+    expect(
+      grepl(case$expected, rejected, fixed = TRUE) &&
+        !grepl(
+          paste0(
+            "==> Test dependency syntax|fixture spelling executed|",
+            "Prepare DuckDB JSON|Waiting for heavy|Source-tarball R CMD check"
+          ),
+          rejected
+        ),
+      paste("full fails fast before baseline/admission for", case$name)
+    )
+    rejected_lines <- record_lines(rejected)
+    expect_outcomes(
+      rejected_lines,
+      "passed",
+      rep("not run", 6L),
+      paste("full prerequisite failure for", case$name)
+    )
+    expect(
+      identical(
+        record_value(rejected_lines, "Heavy verification"),
+        "no check result"
+      ) &&
+        identical(
+          record_value(rejected_lines, "Terminal outcome"),
+          "failed (exit 1)"
+        ),
+      paste("full prerequisite failure writes failed record for", case$name)
+    )
+  }
+  source_without_full_tools <- finish(
+    start(
+      repo,
+      "source",
+      c(PATH = file.path(workspace, "restricted-missing-both"))
+    )
+  )
+  expect(
+    grepl(
+      "Six mandatory checks passed",
+      source_without_full_tools,
+      fixed = TRUE
+    ),
+    "source succeeds when quarto and pdflatex are absent"
+  )
   file.create(file.path(repo, "jarl-failure"))
   git(repo, "add", ".")
   git(repo, "commit", "--quiet", "-m", "failing preflight")
