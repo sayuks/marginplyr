@@ -187,24 +187,10 @@ main <- function() {
       "  repository-hygiene:\n",
       "  repository-hygiene:\n    if: github.event_name == 'push'\n"
     ),
-    c("Rscript tools/test-review-ready-progress.R", "echo skipped"),
-    c("Rscript tools/test-review-ready-priority.R", "echo skipped"),
-    c("Rscript tools/test-review-ready-runner.R", "echo skipped"),
     c("any::roxygen2, ", ""),
     c("Rscript tools/verify-ci-artifacts.R", "echo skipped"),
     c("Rscript tools/test-ci-artifacts.R", "echo skipped"),
     c("Rscript tools/test-interruption-supervisors.R", "echo skipped"),
-    c(
-      paste0(
-        "      - uses: r-lib/actions/setup-tinytex@v2\n",
-        "        env:\n",
-        "          TINYTEX_INSTALLER: TinyTeX\n\n"
-      ),
-      ""
-    ),
-    c("TINYTEX_INSTALLER: TinyTeX", "TINYTEX_INSTALLER: TinyTeX-0"),
-    c("runs-on: macos-latest", "runs-on: ubuntu-latest"),
-    c('c("knitr", "xfun")', 'c("knitr")'),
     c("LINTR_ERROR_ON_LINT: true", "LINTR_ERROR_ON_LINT: false"),
     c("LINTR_ERROR_ON_LINT: true", "LINTR_ERROR_ON_LINT: yes"),
     c("branches: [main, master]", "branches: [main]"),
@@ -218,6 +204,40 @@ main <- function() {
     write(sub(change[[1L]], change[[2L]], original, fixed = TRUE), workflow)
     check(1L, "Workflow executable contract changed")
   }
+  write(original, workflow)
+  runner_workflow <- file.path(
+    repo,
+    ".github/workflows/review-ready-runner.yaml"
+  )
+  runner_original <- read(runner_workflow)
+  runner_changes <- list(
+    c("Rscript tools/test-review-ready-progress.R", "echo skipped"),
+    c("Rscript tools/test-review-ready-priority.R", "echo skipped"),
+    c("Rscript tools/test-review-ready-runner.R", "echo skipped"),
+    c(
+      paste0(
+        "      - uses: r-lib/actions/setup-tinytex@v2\n",
+        "        env:\n",
+        "          TINYTEX_INSTALLER: TinyTeX\n\n"
+      ),
+      ""
+    ),
+    c("TINYTEX_INSTALLER: TinyTeX", "TINYTEX_INSTALLER: TinyTeX-0"),
+    c("runs-on: macos-latest", "runs-on: ubuntu-latest"),
+    c('c("knitr", "xfun")', 'c("knitr")')
+  )
+  for (change in runner_changes) {
+    expect(
+      grepl(change[[1L]], runner_original, fixed = TRUE),
+      paste("Missing runner mutation target", change[[1L]])
+    )
+    write(
+      sub(change[[1L]], change[[2L]], runner_original, fixed = TRUE),
+      runner_workflow
+    )
+    check(1L, "Workflow executable contract changed")
+  }
+  write(runner_original, runner_workflow)
   write(paste0(original, "\ninvalid: [\n"), workflow)
   check(1L, "Parser error")
   write(original, workflow)
