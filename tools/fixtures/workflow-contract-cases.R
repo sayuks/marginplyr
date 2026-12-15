@@ -144,6 +144,22 @@ workflow_contract_cases <- function() {
       ),
       diagnostic = mismatch
     ),
+    runner_path_filter = list(
+      edit = edit_workflow(
+        "      - 'DESCRIPTION'\n",
+        "",
+        "review-ready-runner.yaml"
+      ),
+      diagnostic = mismatch
+    ),
+    close_known_runner = list(
+      edit = edit_workflow(
+        "'review-ready-runner.yaml', ",
+        "",
+        "retire-pr-ci.yaml"
+      ),
+      diagnostic = mismatch
+    ),
     queue_fixtures = list(
       edit = edit_workflow("Rscript tools/test-ci-queue.R", "echo skipped"),
       diagnostic = mismatch

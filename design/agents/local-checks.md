@@ -219,7 +219,8 @@ handling and where adoption stops after validation.
 The shared slot covers this heavy check, not every R process. Additional
 focused executions follow the recipe below. Routine Review-ready does not run
 infrastructure regression suites or regenerate the real README/site. Retained
-runner and progress suites run in CI on every PR; change-specific development
+runner, progress and priority suites run in CI via
+`.github/workflows/review-ready-runner.yaml`; change-specific development
 verification remains appropriate when those tools change.
 
 ### Observing one invocation

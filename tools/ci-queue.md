@@ -53,8 +53,15 @@ step, script under `.github/scripts/`, or test reads it from the working
 tree. `tools/` as a whole is not on it, because `tools/coverage-check.R` and
 `tools/duckdb-json.R` are read there; `tools/hunt/` and
 `tools/test-regression-sweep.R` are, and `lint.yaml` runs the hunt fixtures.
-GitHub evaluates the filter over the pull request's whole diff from its
-merge-base, so one package change anywhere in the branch runs them.
+`review-ready-runner.yaml` uses a positive `paths:` filter on pull requests
+instead, running its macOS Review-ready process suites only when a pull
+request touches a path those suites read (`tools/**`, `.github/workflows/**`,
+`.github/scripts/cran-note-policy.R`, `inst/suggests/guard.R`,
+`tests/testthat.R`, `tests/testthat/helper-review-timing.R`,
+`design/agents/pr.md`, `DESCRIPTION`); it is dispatch-enabled and uses the
+`auto-<ref>` / `manual-<run_id>` concurrency namespace.
+GitHub evaluates both path filters over the pull request's whole diff from its
+merge-base, so one matching change anywhere in the branch runs the workflow.
 A push to main is not filtered.
 
 Nothing gates a merge on the full tier, so its failure on main is read by
