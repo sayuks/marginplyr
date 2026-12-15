@@ -307,7 +307,7 @@ copies for investigation while an invocation is active.
 | Detection point | Action before review readiness |
 | --- | --- |
 | Before invocation or in failed preflight | Collect the failed terminal result, repair and commit, then check the new clean SHA at the scope its implementation requires. An incomplete full run supplies no successful full evidence. |
-| While waiting or checking | Follow *Required fix confirmed* in local checks: cancel through the retained original handle and collect terminal completion and owned children before editing, committing or resubmitting. |
+| While waiting or checking | Follow *Required fix confirmed* in [bounded work while waiting or checking](../design/agents/local-checks-waiting.md): cancel through the retained original handle and collect terminal completion and owned children before editing, committing or resubmitting. |
 | After a successful full invocation | Collect and preserve that terminal success for its SHA, record proposal failure separately, repair and commit metadata, and revalidate the repaired SHA under local checks. Full success does not certify the later repair. |
 | Only in archived measurement metadata | With valid target metadata, recalculate the proposal through the historical reader, inspect its disposition and report normalization. Historical duplication alone needs no source edit or suite. |
 | In a proposed patch or integration result | Reject the invalid state, repair the target and recalculate using still-eligible evidence and the assessed current main. Validate the resulting SHA before review readiness. |

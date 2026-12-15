@@ -63,7 +63,7 @@ exempt <- data.frame(
     ".github/workflows/R-CMD-check.yaml",
     "design/agents/code-review.md",
     "design/agents/code-review.md",
-    "design/agents/local-checks.md",
+    "design/agents/local-checks-waiting.md",
     rep("tools/cran-release.md", 3L)
   ),
   path = c(
