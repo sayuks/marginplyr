@@ -507,6 +507,28 @@ test_that("an argument whose spelling cannot be a symbol is named natively", {
   expect_identical(results$margins, results$native)
 })
 
+test_that("an over-long argument's placeholder skips a symbol the call holds", {
+  assign("..marginplyr frame argument 3", 7)
+  summary <- rlang::call2(
+    quote(data.frame), quote(sum(dplyr::c_across(v))),
+    as.name("..marginplyr frame argument 3"),
+    rlang::call2(quote(nchar), strrep("x", 10001L))
+  )
+  for (data in frame_inner_inputs()) {
+    by <- if (dplyr::is_grouped_df(data)) list() else list(.by = quote(g))
+    margins <- dplyr::arrange(dplyr::ungroup(rlang::inject(
+      summarize_with_margins(
+        data, out = !!summary, !!!by, .grouping = grouping_set(h)
+      )
+    )), g, h)
+    native <- dplyr::arrange(rlang::inject(dplyr::summarise(
+      dplyr::ungroup(data), out = !!summary, .by = c(g, h)
+    )), g, h)
+    expect_identical(names(margins$out), names(native$out))
+    expect_identical(unname(as.list(margins$out)), unname(as.list(native$out)))
+  }
+})
+
 test_that("an over-long label is the column name dplyr would give", {
   long <- strrep("x", 10001L)
   label <- rlang::call2(quote(nchar), rlang::call2(
