@@ -510,7 +510,7 @@
           {
             "uses": "r-lib/actions/setup-r-dependencies@v2",
             "with": {
-              "extra-packages": "any::roxygen2, any::devtools, local::.",
+              "extra-packages": "any::roxygen2, any::quarto, any::withr, local::.",
               "install-pandoc": "false"
             }
           },
@@ -525,7 +525,7 @@
           },
           {
             "name": "Regenerate README.md",
-            "run": "devtools::build_readme(quiet = TRUE)",
+            "run": "lib <- tempfile(\"readme-lib-\")\ndir.create(lib)\non.exit(unlink(lib, recursive = TRUE), add = TRUE)\nstatus <- system2(\n  file.path(R.home(\"bin\"), \"R\"),\n  c(\"CMD\", \"INSTALL\", \"--no-multiarch\", \"-l\", lib, \".\")\n)\nif (!identical(status, 0L)) {\n  stop(\"R CMD INSTALL failed with status \", status, \".\", call. = FALSE)\n}\nwithr::with_envvar(\n  c(R_LIBS_USER = paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),\n  quarto::quarto_render(\"README.qmd\", quiet = TRUE)\n)\n",
             "shell": "Rscript {0}"
           },
           {
