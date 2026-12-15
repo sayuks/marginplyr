@@ -47,8 +47,8 @@ issue's shapes, and `tools/hunt/regression-sweep.R` from that base against the
 mutant over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
 Where no probe file covers a verb the change reaches, the lane writes one in
 its scratch directory first and sweeps it too. It also runs the whole
-`tests/testthat/` suite against the mutant. A brief that lists test files
-the mutant passes lists them from that run, and never from a chosen subset.
+`tests/testthat/` suite against the mutant. A brief cites test results from
+that run.
 On #2024, the brief named the test files that passed.
 `test-contextual-helpers.R`, which names no function the change edits, was
 not among them and failed against the change, on a shape the brief's
