@@ -34,7 +34,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::roxygen2, any::quarto, any::withr, local::.
+          extra-packages: any::roxygen2, any::quarto, local::.
           install-pandoc: false
 
       - name: Record README renderer versions
@@ -63,10 +63,10 @@ jobs:
       # instruction edited into one half alone is invisible until a reader
       # follows it.
       #
-      # Install the working tree into a temporary library and render directly
-      # with `quarto::quarto_render()`, as `devtools::build_readme()` does, but
-      # without `devtools:::local_install()` re-querying fresh CRAN metadata
-      # via `pak::local_dev_deps()` against a cached RSPM library (#2088).
+      # Install the working tree into `R_LIBS_USER` before rendering so its
+      # chunks read that package revision, then render directly with
+      # `quarto::quarto_render()`, avoiding `devtools::build_readme()`'s
+      # `pak::local_dev_deps()` re-check against fresh CRAN metadata (#2088).
       #
       # Both regenerations run before either check, because this one writes
       # into `man/` as well: `README.qmd` sets `fig.path` to
@@ -75,20 +75,8 @@ jobs:
       # have passed.
       - name: Regenerate README.md
         run: |
-          lib <- tempfile("readme-lib-")
-          dir.create(lib)
-          on.exit(unlink(lib, recursive = TRUE), add = TRUE)
-          status <- system2(
-            file.path(R.home("bin"), "R"),
-            c("CMD", "INSTALL", "--no-multiarch", "-l", lib, ".")
-          )
-          if (!identical(status, 0L)) {
-            stop("R CMD INSTALL failed with status ", status, ".", call. = FALSE)
-          }
-          withr::with_envvar(
-            c(R_LIBS_USER = paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),
-            quarto::quarto_render("README.qmd", quiet = TRUE)
-          )
+          stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "--no-multiarch", ".")) == 0L)
+          quarto::quarto_render("README.qmd", quiet = TRUE)
         shell: Rscript {0}
 
       # The committed help pages and NAMESPACE must be what the roxygen
