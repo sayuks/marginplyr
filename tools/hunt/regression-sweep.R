@@ -31,9 +31,16 @@
 #
 # `run` shares the probes among worker processes when there are 100 or more,
 # one per physical core and no more than there are execution units (each
-# standalone probe and each `probe_groups` entry is one indivisible unit). Each
-# worker sources the probe file itself, so it owns the connections the file
-# opens, and the parent reassembles the results in the probe file's order. Set
+# standalone probe and each `probe_groups` entry is one indivisible unit).
+# Where R cannot count the cores, the count is the online CPUs `getconf`
+# reports, and where that fails too `run` stops and names
+# `MARGINPLYR_SWEEP_WORKERS`. Each worker is a new R process
+# that sources the probe file itself, so it owns the connections the file
+# opens, and the parent reassembles the results in the probe file's order.
+# Where R can fork, each worker is `Rscript regression-sweep.R worker TASK
+# RESULT` started from a forked child, which execs at once and so touches none
+# of the state the parent built by sourcing the file; the two exchange files,
+# not a socket. Elsewhere the workers are a PSOCK cluster. Set
 # `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count: `1`
 # runs every probe in the parent, and `2` or more shares them even when there
 # are fewer than 100. A probe file whose probes share a resource its workers
@@ -138,15 +145,20 @@ probes_digest <- function(probes) {
   unname(tools::md5sum(serialized))
 }
 
+# The path this script was started from.
+script_path <- function() {
+  script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+  # Rscript writes each space in the path as `~+~`.
+  gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
+}
+
 # `context` is the probe file's `context`, NULL when it leaves none.
 result_path <- function(key, probes, context) {
   env <- Sys.getenv()
   env <- env[startsWith(names(env), "MARGINPLYR_") &
                names(env) != "MARGINPLYR_SWEEP_WORKERS"]
   key_file <- tempfile()
-  script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  # Rscript writes each space in the path as `~+~`.
-  script <- gsub("~+~", " ", sub("^--file=", "", script), fixed = TRUE)
+  script <- script_path()
   writeLines(c(key, probes_digest(probes), unname(tools::md5sum(script)),
                R.version.string, paste0(names(env), "=", env), "context:",
                as.character(context)),
@@ -311,11 +323,40 @@ plan_workers <- function(probe_env, requested) {
   if (n_probes < parallel_threshold) {
     return(1L)
   }
+  max(1L, min(core_count(), n_units))
+}
+
+# The physical cores, else the logical ones, else the online CPUs `getconf`
+# reports: on macOS `detectCores()` runs the `sysctl` command, which a sandbox
+# can deny while `getconf` still answers.
+core_count <- function() {
   cores <- parallel::detectCores(logical = FALSE)
   if (is.na(cores)) {
     cores <- parallel::detectCores()
   }
-  max(1L, min(cores, n_units), na.rm = TRUE)
+  if (is.na(cores)) {
+    cores <- online_cpus()
+  }
+  if (is.na(cores)) {
+    stop("Could not count this machine's cores to share the probes among ",
+         "workers. Set `MARGINPLYR_SWEEP_WORKERS` to the number of worker ",
+         "processes, `1` to run them all in this one.", call. = FALSE)
+  }
+  cores
+}
+
+# `getconf _NPROCESSORS_ONLN` as a positive integer, NA when it fails.
+online_cpus <- function() {
+  out <- tryCatch(
+    suppressWarnings(system2("getconf", "_NPROCESSORS_ONLN", stdout = TRUE,
+                             stderr = FALSE)),
+    error = function(cnd) NULL
+  )
+  if (!is.null(attr(out, "status")) || length(out) != 1L ||
+        !grepl("^[0-9]{1,9}$", out) || as.integer(out) < 1L) {
+    return(NA_integer_)
+  }
+  as.integer(out)
 }
 
 sweep_error <- function(cnd) {
@@ -448,6 +489,70 @@ start_cluster <- function(workers) {
   )
 }
 
+# Whether the workers start from forked children rather than as a PSOCK
+# cluster. The option `marginplyr.sweep_fork = FALSE` takes the PSOCK route
+# where R can fork, which is how `tools/test-regression-sweep.R` reaches it.
+fork_workers <- function() {
+  .Platform$OS.type == "unix" &&
+    !isFALSE(getOption("marginplyr.sweep_fork"))
+}
+
+# Runs `sweep_worker()` over each of `shards` in a PSOCK cluster of as many
+# workers, and returns their results in `shards`' order.
+run_psock_workers <- function(shards, probes) {
+  cluster <- start_cluster(length(shards))
+  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  parallel::clusterExport(
+    cluster,
+    c("load_probes", "record_backend_kinds", "run_shard", "sweep_error",
+      "unit_names", "validate_probes"),
+    envir = environment(run_probes)
+  )
+  parallel::clusterApply(cluster, shards, sweep_worker,
+                         libraries = .libPaths(), probes = probes)
+}
+
+# As `run_psock_workers()`, each worker this script run as `worker TASK
+# RESULT` by a forked child, which only waits for it.
+run_forked_workers <- function(shards, probes) {
+  exchange <- tempfile("sweep-workers-")
+  dir.create(exchange)
+  on.exit(unlink(exchange, recursive = TRUE), add = TRUE)
+  rscript <- file.path(R.home("bin"), "Rscript")
+  script <- normalizePath(script_path())
+  slots <- seq_along(shards)
+  tasks <- file.path(exchange, paste0("task-", slots, ".rds"))
+  results <- file.path(exchange, paste0("result-", slots, ".rds"))
+  logs <- file.path(exchange, paste0("log-", slots, ".txt"))
+  # A finalizer the child's garbage collector ran would act on the child's
+  # copy of an object the probe file left unreachable, such as a database
+  # connection, so the parent runs every pending one first.
+  gc()
+  jobs <- lapply(slots, function(i) {
+    saveRDS(list(shard = shards[[i]], libraries = .libPaths(),
+                 probes = probes), tasks[[i]])
+    parallel::mcparallel(
+      system2(rscript, c(shQuote(script), "worker", shQuote(tasks[[i]]),
+                         shQuote(results[[i]])),
+              stdout = FALSE, stderr = logs[[i]])
+    )
+  })
+  statuses <- parallel::mccollect(jobs)
+  for (i in slots) {
+    if (!identical(statuses[[i]], 0L) || !file.exists(results[[i]])) {
+      stop("Sweep worker ", i, " of ", length(slots), " failed",
+           if (is.numeric(statuses[[i]])) {
+             paste0(" with exit status ", statuses[[i]])
+           },
+           ":\n", if (file.exists(logs[[i]])) {
+             paste(readLines(logs[[i]]), collapse = "\n")
+           },
+           call. = FALSE)
+    }
+  }
+  lapply(results, readRDS)
+}
+
 # Runs every probe in `probe_env`, as `load_probes()` returns it, in `workers`
 # processes: the parent alone for 1, otherwise that many workers, each given
 # every `workers`th execution unit and the same `probes` file `probe_env` came
@@ -462,18 +567,11 @@ run_probes <- function(probe_env, probes, workers = 1L) {
   if (workers > 1L) {
     shards <- unname(split(seq_len(n_units), rep_len(seq_len(workers),
                                                      n_units)))
-    cluster <- start_cluster(workers)
-    on.exit(parallel::stopCluster(cluster), add = TRUE)
-    parallel::clusterExport(
-      cluster,
-      c("load_probes", "record_backend_kinds", "run_shard", "sweep_error",
-        "unit_names", "validate_probes"),
-      envir = environment(run_probes)
-    )
-    results <- parallel::clusterApply(
-      cluster, shards, sweep_worker, libraries = .libPaths(),
-      probes = normalizePath(probes)
-    )
+    results <- if (fork_workers()) {
+      run_forked_workers(shards, normalizePath(probes))
+    } else {
+      run_psock_workers(shards, normalizePath(probes))
+    }
     for (result in results) {
       if (!identical(result$context, probe_env$context)) {
         stop("`context` differs between worker processes: ",
@@ -545,6 +643,9 @@ if (identical(args[[1L]], "run")) {
     file.rename(partial, cached)
   }
   report(outcomes, if (workers > 1L) paste0(" (", workers, " workers)"))
+} else if (identical(args[[1L]], "worker")) {
+  task <- readRDS(args[[2L]])
+  saveRDS(sweep_worker(task$shard, task$libraries, task$probes), args[[3L]])
 } else if (identical(args[[1L]], "compare")) {
   base <- readRDS(args[[2L]])
   head <- readRDS(args[[3L]])
