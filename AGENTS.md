@@ -325,7 +325,7 @@ GitHub Issues tracks issues and tickets; see `design/agents/issue-tracker.md`.
 
 ### Triage
 
-Follow `design/agents/triage.md`.
+Triage a `needs-triage` issue before implementing it: `design/agents/triage.md`.
 
 ### Domain docs
 

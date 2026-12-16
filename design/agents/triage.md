@@ -54,9 +54,19 @@ On #2024, the brief named the test files that passed.
 not among them and failed against the change, on a shape the brief's
 Acceptance said was unchanged; the implementation found it instead.
 
-The replay is done when every sweep and the suite have run to completion, and
-every miss and every test failure is either listed in the brief as an
-intended change or has changed the decision.
+A change that
+[*Package-unaffected infrastructure changes*](local-checks.md#package-unaffected-infrastructure-changes)
+lets use `source` cannot change a suite result, so its replay runs the
+fixtures that exercise the changed tool in place of the suite. A change to
+`tools/hunt/regression-sweep.R` itself holds the build fixed and varies the
+script: the base's script and the mutant's each sweep every probe file over
+one library BUILD, and `compare` reads the two outputs. A whole-file
+`identical()` would also compare error messages, and on #2098, 420 of them
+carried a `tempfile()` name, which differs between any two processes.
+
+The replay is done when every sweep and the suite, or the fixtures in its
+place, have run to completion, and every miss and every test failure is either
+listed in the brief as an intended change or has changed the decision.
 A lane hands back only then, because its background processes end with it. On
 #1955, the sweep a lane left running at hand-back would have reported 696 new
 errors in the change its brief adopted.
