@@ -575,8 +575,9 @@ test_that("a STRUCT field named like a grouping column is not a key read", {
   expect_true(any(omitted$portable$x %in% 3L))
 })
 
-# dbplyr combines the arguments of `c()` as R values, so a grouping column
-# there is the caller's own spelling and no read of the column.
+# A grouping column under `c()` is no read of the column, whichever way
+# `dbplyr_evaluates_c()` says dbplyr takes it: the caller's spelling, or a
+# variable of the caller's that the test binds to the same text.
 test_that("a grouping column under c() is the caller's text on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
@@ -585,6 +586,7 @@ test_that("a grouping column under c() is the caller's text on DuckDB", {
     k = c("pq", "p", "pq"), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
   )
   source <- dplyr::copy_to(con, input, "c_key_reads")
+  if (dbplyr_evaluates_c()) k <- "k"
 
   held <- expect_key_reads_agree(
     source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"),
@@ -604,6 +606,7 @@ test_that("a grouping column under c() renders as text on PostgreSQL", {
   source <- dbplyr::lazy_frame(
     k = "p", g = "a", v = 1, con = dbplyr::simulate_postgres()
   )
+  if (dbplyr_evaluates_c()) k <- "k"
   for (query in list(
     summarize_with_margins(
       source, s = sum(v), x = c(k), .by = k, .grouping = rollup(g),
@@ -621,9 +624,10 @@ test_that("a grouping column under c() renders as text on PostgreSQL", {
   }
 })
 
-# dbplyr translates each argument of a `c()` on a `case_match()` arm's left
-# side, and an arm's right side, as a value, so a grouping column in either is
-# a read like any other.
+# An arm's right side is a value, and so is each argument of a `c()` on its
+# left side where `dbplyr_evaluates_c()` is false, so a grouping column in
+# either is a read like any other. Where it is true, such a `c()` reads a
+# variable the test binds as `k`, and no column.
 arm_key_input <- function() {
   data.frame(
     k = c("a", "p", "b", "q"), g = c("a", "b", "b", NA), v = c(1L, 2L, 4L, 8L)
@@ -634,11 +638,18 @@ arm_key_input <- function() {
 # `g` is the held `k`, else the default. A row that omits either is not a
 # match, whichever label it displays. `w` reads `k` on the right side of the
 # arm for `g == "b"`: the held `k`, NA where `k` is omitted, else "z".
-expect_arm_reads <- function(rows, held_k) {
+# `local_k`, when given, is the bound `k` that the `c()` arms `x` and `y` match
+# instead.
+expect_arm_reads <- function(rows, held_k, local_k = NULL) {
   matched <- !is.na(rows$g) & rows$g != "Total" & rows$g == rows$k
   if (!held_k) matched <- matched & rows$k != "Total"
   for (column in intersect(c("x", "y", "z"), names(rows))) {
-    expect_identical(as.integer(rows[[column]]), as.integer(matched))
+    expected <- if (is.null(local_k) || column == "z") {
+      matched
+    } else {
+      rows$g %in% local_k
+    }
+    expect_identical(as.integer(rows[[column]]), as.integer(expected))
   }
   read <- if (held_k) rows$k else ifelse(rows$k == "Total", NA, rows$k)
   expect_identical(rows$w, ifelse(rows$g %in% "b", read, "z"))
@@ -649,6 +660,8 @@ test_that("a case_match() arm's column on either side is a read on DuckDB", {
   con <- duckdb_test_connection()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   source <- dplyr::copy_to(con, arm_key_input(), "arm_key_reads")
+  local_k <- if (dbplyr_evaluates_c()) "b"
+  if (!is.null(local_k)) k <- local_k
 
   bare <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, k ~ 1L, .default = 0L),
@@ -662,14 +675,14 @@ test_that("a case_match() arm's column on either side is a read on DuckDB", {
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )$portable
-  expect_arm_reads(held, held_k = TRUE)
+  expect_arm_reads(held, held_k = TRUE, local_k = local_k)
   omitted <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .grouping = rollup(g, k)
   )$portable
-  expect_arm_reads(omitted, held_k = FALSE)
+  expect_arm_reads(omitted, held_k = FALSE, local_k = local_k)
 })
 
 test_that("a case_match() arm's column on either side is a read on SQLite", {
@@ -677,6 +690,8 @@ test_that("a case_match() arm's column on either side is a read on SQLite", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   source <- dplyr::copy_to(con, arm_key_input(), "arm_key_reads")
+  local_k <- if (dbplyr_evaluates_c()) "b"
+  if (!is.null(local_k)) k <- local_k
 
   rows <- function(..., .by = NULL, .grouping) {
     collected_row_bag(summarize_with_margins(
@@ -691,7 +706,7 @@ test_that("a case_match() arm's column on either side is a read on SQLite", {
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )
-  expect_arm_reads(held, held_k = TRUE)
+  expect_arm_reads(held, held_k = TRUE, local_k = local_k)
   # An omitted `k` is a NULL, which `g IN (NULL)` never matches, where
   # `g IS NULL` would match every row whose `g` is NULL or omitted.
   omitted <- rows(
@@ -701,25 +716,34 @@ test_that("a case_match() arm's column on either side is a read on SQLite", {
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .grouping = rollup(g, k)
   )
-  expect_arm_reads(omitted, held_k = FALSE)
+  expect_arm_reads(omitted, held_k = FALSE, local_k = local_k)
 })
 
 test_that("a case_match() arm's left-side column is a read on PostgreSQL", {
   source <- dbplyr::lazy_frame(
     k = "p", g = "a", v = 1, con = dbplyr::simulate_postgres()
   )
-  held <- as.character(dbplyr::sql_render(summarize_with_margins(
-    source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
-    .by = k, .grouping = rollup(g), .id = "sid", .duplicates = "keep"
-  )))
-  expect_match(held, 'IN ("..marginplyr_key_1")', fixed = TRUE)
-  expect_false(grepl("IN ('k')", held, fixed = TRUE))
-  omitted <- as.character(dbplyr::sql_render(summarize_with_margins(
-    source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
-    .grouping = rollup(g, k), .id = "sid", .duplicates = "keep"
-  )))
-  expect_match(omitted, 'IN ("..marginplyr_key_2")', fixed = TRUE)
-  expect_match(omitted, 'IN ((SELECT "k" FROM', fixed = TRUE)
+  evaluates_c <- dbplyr_evaluates_c()
+  if (evaluates_c) k <- "b"
+  render <- function(...) {
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
+      ..., .id = "sid", .duplicates = "keep"
+    )))
+  }
+  held <- render(.by = k, .grouping = rollup(g))
+  omitted <- render(.grouping = rollup(g, k))
+  if (evaluates_c) {
+    for (sql in list(held, omitted)) {
+      expect_match(sql, "IN ('b')", fixed = TRUE)
+      expect_false(grepl('IN ("..marginplyr_key', sql, fixed = TRUE))
+    }
+  } else {
+    expect_match(held, 'IN ("..marginplyr_key_1")', fixed = TRUE)
+    expect_false(grepl("IN ('k')", held, fixed = TRUE))
+    expect_match(omitted, 'IN ("..marginplyr_key_2")', fixed = TRUE)
+    expect_match(omitted, 'IN ((SELECT "k" FROM', fixed = TRUE)
+  }
 })
 
 test_that("an omitted key's typed read is cast like a held one on PostgreSQL", {
