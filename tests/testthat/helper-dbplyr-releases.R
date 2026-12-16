@@ -11,11 +11,6 @@ postgres_cast <- function(expr, type) {
   }
 }
 
-# dbplyr 2.6.1 evaluates a `c()` that is not under `remote()` as R while it
-# captures a verb's expressions (dbplyr #1870), so a name there is a variable
-# of the caller's environment. A `c()` it leaves, and every `c()` on 2.6.0,
-# reaches translation, which reads a name in one on a `case_match()` arm's
-# left side as a column and takes any other's as the caller's text.
 dbplyr_evaluates_c <- function() {
   utils::packageVersion("dbplyr") >= "2.6.1"
 }
