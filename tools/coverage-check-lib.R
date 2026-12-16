@@ -300,20 +300,12 @@ coverage_shard_files <- function(index, count, root = ".") {
   files[shard == index]
 }
 
-# Measures one shard and saves the raw covr result for coverage_merge(). The
-# shard runs from a copy of `root` whose tests/testthat.R passes test_check()
-# a filter naming the shard's files. Every test file stays in the copy, since
-# suite scans read test files they do not run. The same rewrite wraps its
-# reporter so the result also records each test file's seconds.
-coverage_check_shard <- function(index, count, output, root = ".") {
-  files <- coverage_shard_files(index, count, root)
-  copy <- file.path(tempfile("coverage-shard-"), basename(normalizePath(root)))
-  dir.create(copy, recursive = TRUE)
-  on.exit(unlink(dirname(copy), recursive = TRUE), add = TRUE)
-  entries <- setdiff(list.files(root, all.files = TRUE, no.. = TRUE), ".git")
-  if (!all(file.copy(file.path(root, entries), copy, recursive = TRUE))) {
-    stop("Coverage shard could not copy ", root, call. = FALSE)
-  }
+# Parses tests/testthat.R under `copy` and gives its one top-level
+# test_check() call a filter that runs only `files`. Every test file stays in
+# the copy, since suite scans read test files they do not run. Returns the
+# script's path, its expressions and the call's position in them, for the
+# caller to amend further and write back.
+coverage_filter_test_check <- function(copy, files) {
   script <- file.path(copy, "tests", "testthat.R")
   expressions <- as.list(parse(script, keep.source = FALSE))
   check <- which(vapply(expressions, function(expression) {
@@ -321,7 +313,7 @@ coverage_check_shard <- function(index, count, output, root = ".") {
   }, logical(1)))
   if (length(check) != 1L) {
     stop(
-      "Coverage shard needs one top-level test_check() call in ",
+      "Coverage filtering needs one top-level test_check() call in ",
       "tests/testthat.R.",
       call. = FALSE
     )
@@ -331,7 +323,7 @@ coverage_check_shard <- function(index, count, output, root = ".") {
   names <- sub("^test[-_]?", "", sub("[.][Rr]$", "", files))
   if (!all(grepl("^[A-Za-z0-9._-]+$", names))) {
     stop(
-      "Coverage shard cannot filter test file names outside [A-Za-z0-9._-].",
+      "Coverage cannot filter test file names outside [A-Za-z0-9._-].",
       call. = FALSE
     )
   }
@@ -340,6 +332,26 @@ coverage_check_shard <- function(index, count, output, root = ".") {
     paste(gsub(".", "[.]", names, fixed = TRUE), collapse = "|"),
     ")$"
   )
+  list(script = script, expressions = expressions, check = check)
+}
+
+# Measures one shard and saves the raw covr result for coverage_merge(). The
+# shard runs from a copy of `root` that coverage_filter_test_check() limits to
+# the shard's files; the same rewrite wraps its reporter so the result also
+# records each test file's seconds.
+coverage_check_shard <- function(index, count, output, root = ".") {
+  files <- coverage_shard_files(index, count, root)
+  copy <- file.path(tempfile("coverage-shard-"), basename(normalizePath(root)))
+  dir.create(copy, recursive = TRUE)
+  on.exit(unlink(dirname(copy), recursive = TRUE), add = TRUE)
+  entries <- setdiff(list.files(root, all.files = TRUE, no.. = TRUE), ".git")
+  if (!all(file.copy(file.path(root, entries), copy, recursive = TRUE))) {
+    stop("Coverage shard could not copy ", root, call. = FALSE)
+  }
+  filtered <- coverage_filter_test_check(copy, files)
+  script <- filtered$script
+  expressions <- filtered$expressions
+  check <- filtered$check
   timing <- file.path(dirname(copy), "durations.tsv")
   reporter <- as.list(expressions[[check]])[["reporter"]]
   if (is.null(reporter)) reporter <- quote(testthat::check_reporter())
@@ -491,4 +503,125 @@ coverage_merge <- function(directory, root = ".") {
   package$path <- normalizePath(root)
   attr(merged, "package") <- package
   merged
+}
+
+# Runs git in `root` and returns its output, stopping with that output when
+# git fails.
+coverage_git <- function(root, ...) {
+  output <- suppressWarnings(system2(
+    "git", shQuote(c("-C", root, ...)), stdout = TRUE, stderr = TRUE
+  ))
+  if (!is.null(attr(output, "status"))) {
+    stop(
+      "git ", paste(c(...), collapse = " "), " failed:\n",
+      paste(output, collapse = "\n"),
+      call. = FALSE
+    )
+  }
+  output
+}
+
+# The `R/` lines the diff from `base` to `head` adds, as covr's
+# "R/<file>.R:<line>" keys at `head`. Renames are detected, so a moved file
+# contributes only the lines it changed. The prefixes and the inter-hunk
+# context are given, so `diff.noprefix` and `diff.interHunkContext` cannot
+# change the headers or hunks read here.
+coverage_added_lines <- function(base, head, root = ".") {
+  diff <- coverage_git(
+    root, "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-color",
+    "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head,
+    "--", "R/"
+  )
+  added <- character()
+  file <- NA_character_
+  for (line in diff) {
+    if (startsWith(line, "+++ ")) {
+      file <- if (startsWith(line, "+++ b/")) substring(line, 7L) else NA
+      next
+    }
+    hunk <- regmatches(
+      line, regexec("^@@ -[0-9,]+ \\+([0-9]+)(,([0-9]+))? @@", line)
+    )[[1L]]
+    if (length(hunk) == 0L || is.na(file)) next
+    start <- as.integer(hunk[[2L]])
+    count <- if (nzchar(hunk[[4L]])) as.integer(hunk[[4L]]) else 1L
+    # paste0() would turn a deletion hunk's empty line range into "<file>:".
+    if (count == 0L) next
+    added <- c(added, paste0(file, ":", start + seq_len(count) - 1L))
+  }
+  added
+}
+
+# The test files the diff from `base` to `head` adds, modifies or renames
+# into, by file name.
+coverage_changed_tests <- function(base, head, root = ".") {
+  paths <- coverage_git(
+    root, "diff", "--name-only", "-M", "--diff-filter=AMR", base, head,
+    "--", "tests/testthat/"
+  )
+  paths <- paths[dirname(paths) == "tests/testthat"]
+  sort(basename(paths)[grepl("^test.*[.][Rr]$", basename(paths))])
+}
+
+# Lists the `R/` lines the change from the merge-base of `base` and `head` to
+# `head` adds that the test files it edits leave at zero hits. It measures a
+# copy of the committed `head`, never the working tree, and runs no covr when
+# the change adds no `R/` line or edits no test file. A listed line may run
+# under a test file the change did not edit, so the list is advice and the
+# result is 0 whether or not it is empty.
+coverage_check_changed <- function(base, head, root = ".") {
+  commit <- function(revision) {
+    coverage_git(
+      root, "rev-parse", "--verify", "--quiet", paste0(revision, "^{commit}")
+    )
+  }
+  head <- commit(head)
+  base <- coverage_git(root, "merge-base", commit(base), head)
+  range <- paste0(substr(base, 1L, 12L), "..", substr(head, 1L, 12L))
+  added <- coverage_added_lines(base, head, root)
+  if (length(added) == 0L) {
+    cat("No R/ line was added in ", range, "; nothing to measure.\n", sep = "")
+    return(0L)
+  }
+  tests <- coverage_changed_tests(base, head, root)
+  if (length(tests) == 0L) {
+    cat(
+      range, " has ", length(added), " added R/ lines, but no test file was ",
+      "added or modified, so none was measured; test-coverage in CI gives ",
+      "the verdict.\n",
+      sep = ""
+    )
+    return(0L)
+  }
+  copy <- file.path(
+    tempfile("coverage-changed-"), basename(normalizePath(root))
+  )
+  dir.create(copy, recursive = TRUE)
+  on.exit(unlink(dirname(copy), recursive = TRUE), add = TRUE)
+  archive <- file.path(dirname(copy), "head.tar")
+  coverage_git(root, "archive", "--format=tar", "--output", archive, head)
+  if (utils::untar(archive, exdir = copy) != 0L) {
+    stop("Coverage could not extract ", head, call. = FALSE)
+  }
+  filtered <- coverage_filter_test_check(copy, tests)
+  writeLines(
+    unlist(lapply(filtered$expressions, deparse)), filtered$script
+  )
+  cov <- coverage_measure(copy, copy)
+  lines <- covr::tally_coverage(cov, by = "line")
+  zero <- paste0(lines$filename, ":", lines$line)[lines$value == 0L]
+  missed <- added[added %in% zero]
+  cat("Changed test files: ", paste(tests, collapse = ", "), "\n", sep = "")
+  if (length(missed) == 0L) {
+    cat("Every added R/ line covr measures ran under them.\n")
+    return(0L)
+  }
+  cat("Added R/ lines the changed test files leave unexecuted:\n")
+  writeLines(missed)
+  cat(
+    "A listed line may still run under a test file this change did not ",
+    "edit; test-coverage in CI gives the verdict.\n",
+    sep = ""
+  )
+  0L
 }

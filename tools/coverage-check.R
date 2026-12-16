@@ -8,6 +8,9 @@
 # durations and reaches the verdict the unsharded run would; its durations
 # output is the shard-balancing table's format, so refreshing that table is a
 # copy of it. A repeat prints again the verdict a saved log of a run holds.
+# A changed-lines run reaches no verdict: it lists the R/ lines a change adds
+# that the test files the change edits leave unexecuted, and exits 0 either
+# way.
 
 args <- commandArgs(trailingOnly = TRUE)
 usage <- paste0(
@@ -15,14 +18,28 @@ usage <- paste0(
   "       coverage-check.R --shard <index>/<count> --output <result.rds>\n",
   "       coverage-check.R --merge <directory> [--cobertura <output>]",
   " [--durations <output.tsv>]\n",
-  "       coverage-check.R --repeat-verdict <log>"
+  "       coverage-check.R --repeat-verdict <log>\n",
+  "       coverage-check.R --changed-lines [--base <revision>]",
+  " [--head <revision>]"
 )
+changed <- length(args) > 0L && identical(args[[1L]], "--changed-lines")
+pairs <- if (changed) args[-1L] else args
 option <- function(name) {
-  position <- match(name, args)
-  if (is.na(position)) NULL else args[[position + 1L]]
+  position <- match(name, pairs)
+  if (is.na(position)) NULL else pairs[[position + 1L]]
 }
-flags <- if (length(args) %% 2L == 0L) sort(args[c(TRUE, FALSE)]) else NA
-mode <- if (identical(flags, character()) || identical(flags, "--cobertura")) {
+flags <- if (length(pairs) %% 2L == 0L) sort(pairs[c(TRUE, FALSE)]) else NA
+mode <- if (changed) {
+  if (
+    anyNA(flags) || !all(flags %in% c("--base", "--head")) ||
+      anyDuplicated(flags)
+  ) {
+    stop(usage, call. = FALSE)
+  }
+  "changed"
+} else if (
+  identical(flags, character()) || identical(flags, "--cobertura")
+) {
   "check"
 } else if (
   identical(flags, c("--output", "--shard")) &&
@@ -60,6 +77,10 @@ status <- switch(mode,
     }
     coverage_verdict(cov, option("--cobertura"))
   },
-  `repeat` = coverage_repeat_verdict(option("--repeat-verdict"))
+  `repeat` = coverage_repeat_verdict(option("--repeat-verdict")),
+  changed = coverage_check_changed(
+    if (is.null(option("--base"))) "origin/main" else option("--base"),
+    if (is.null(option("--head"))) "HEAD" else option("--head")
+  )
 )
 quit(status = status, save = "no")

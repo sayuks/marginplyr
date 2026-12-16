@@ -2,7 +2,9 @@
 # merged shard results must reproduce the unsharded verdict, uncovered lines
 # and per-line hits, the merge refuses an incomplete set of shards, legs are
 # assigned from the duration table, and each leg and the merge report every
-# test file's duration.
+# test file's duration. The changed-lines mode, on a git history of the same
+# package, lists exactly the added R/ lines its edited test files leave at
+# zero hits.
 source_root <- normalizePath(".")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -148,6 +150,172 @@ line_hits <- function(path) {
       sep = ":"
     )
   })))
+}
+
+git <- function(root, ...) {
+  output <- suppressWarnings(system2(
+    "git",
+    shQuote(c(
+      "-C", root, "-c", "user.name=fixture",
+      "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+      ...
+    )),
+    stdout = TRUE, stderr = TRUE
+  ))
+  expect(is.null(attr(output, "status")), paste(output, collapse = "\n"))
+  output
+}
+
+commit <- function(root, message) {
+  git(root, "add", "-A")
+  git(root, "commit", "-q", "-m", message)
+  git(root, "rev-parse", "HEAD")
+}
+
+# Lines a changed-lines run prints, without covr's own installation output.
+report <- function(output) {
+  lines <- strsplit(output, "\n", fixed = TRUE)[[1L]]
+  start <- grep("^Changed test files:", lines)
+  expect(length(start) == 1L, paste("No changed-lines report in:", output))
+  lines[start:length(lines)]
+}
+
+check_changed_lines <- function(workspace) {
+  root <- file.path(workspace, "history")
+  write_fixture(root)
+  git(root, "init", "-q")
+  base <- commit(root, "base")
+  # A measured run would refuse this exclusion file, so a run that exits 0
+  # with it present never reached covr.
+  writeLines("R/gamma.R", file.path(root, ".covrignore"))
+  writeLines(
+    c("gamma <- function(x) {", "  y <- x * 2", "  y", "}"),
+    file.path(root, "R", "gamma.R")
+  )
+  untested <- commit(root, "R lines and no test file")
+  skipped <- in_root(
+    root, c("--changed-lines", "--base", base, "--head", untested)
+  )
+  expect(
+    skipped$status == 0L &&
+      grepl(
+        "2 added R/ lines, but no test file was added or modified",
+        skipped$output,
+        fixed = TRUE
+      ),
+    skipped$output
+  )
+  writeLines(
+    c("test_that(\"fixture\", {", "  expect_equal(gamma(3), 6)", "})"),
+    file.path(root, "tests/testthat", "test-g.R")
+  )
+  writeLines(
+    c("gamma <- function(x) {", "  y <- x * 2", "}"),
+    file.path(root, "R", "gamma.R")
+  )
+  git(root, "rm", "-q", "R/alpha.R")
+  untouched <- commit(root, "a test file and no R line")
+  # Neither a line deleted within gamma.R nor alpha.R's deletion adds one.
+  none <- in_root(
+    root, c("--changed-lines", "--base", untested, "--head", untouched)
+  )
+  expect(
+    none$status == 0L &&
+      grepl("No R/ line was added", none$output, fixed = TRUE),
+    none$output
+  )
+
+  git(root, "reset", "-q", "--hard", base)
+  # A new function only one branch of which the new test file reaches.
+  writeLines(
+    c(
+      "delta <- function(x) {", "  if (x) {", "    \"yes\"", "  } else {",
+      "    \"no\"", "  }", "}"
+    ),
+    file.path(root, "R", "delta.R")
+  )
+  writeLines("export(alpha, beta, delta, gamma)", file.path(root, "NAMESPACE"))
+  # The measured copy keeps the test files it does not run.
+  writeLines(
+    c(
+      "test_that(\"fixture\", {", "  expect_equal(delta(TRUE), \"yes\")",
+      "  expect_true(file.exists(test_path(\"test-b.R\")))", "})"
+    ),
+    file.path(root, "tests/testthat", "test-e.R")
+  )
+  # Two lines replace one and the unused function is deleted: a hunk adding
+  # lines that only an unedited test file (test-c.R) executes, and a hunk
+  # adding none.
+  writeLines(
+    c("gamma <- function(x) {", "  y <- x * 2", "  y", "}"),
+    file.path(root, "R", "gamma.R")
+  )
+  # A renamed source file contributes only the lines it changed, and a
+  # renamed test file is selected: test-dd.R reaches alpha()'s line 2 but no
+  # line of beta(), whose line 6 is listed. The configured inter-hunk context
+  # would join the two hunks and add the unchanged line 5.
+  git(root, "mv", "R/alpha.R", "R/aa.R")
+  writeLines(
+    c(
+      "alpha <- function(x) {", "  x + 1L", "}",
+      "beta <- function(x) {", "  if (x > 0) {",
+      "    return(paste0(\"posi\", \"tive\"))", "  }", "  \"other\"", "}"
+    ),
+    file.path(root, "R", "aa.R")
+  )
+  git(root, "mv", "tests/testthat/test-d.R", "tests/testthat/test-dd.R")
+  commit(root, "head")
+  git(root, "update-ref", "refs/remotes/origin/main", base)
+  git(root, "config", "diff.interHunkContext", "3")
+
+  # Defaults: merge-base with origin/main, and HEAD.
+  measured <- in_root(root, "--changed-lines")
+  expect(measured$status == 0L, measured$output)
+  # test-c.R alone executes gamma()'s new lines, and it is not run.
+  expect(
+    identical(
+      report(measured$output),
+      c(
+        "Changed test files: test-dd.R, test-e.R",
+        "Added R/ lines the changed test files leave unexecuted:",
+        "R/aa.R:6",
+        "R/delta.R:5",
+        "R/gamma.R:2",
+        "R/gamma.R:3",
+        paste(
+          "A listed line may still run under a test file this change did",
+          "not edit; test-coverage in CI gives the verdict."
+        )
+      )
+    ),
+    measured$output
+  )
+
+  writeLines(
+    c(
+      "test_that(\"fixture\", {", "  expect_equal(delta(FALSE), \"yes\")",
+      "})"
+    ),
+    file.path(root, "tests/testthat", "test-f.R")
+  )
+  failing <- commit(root, "a failing test")
+  failed <- in_root(
+    root, c("--changed-lines", "--base", base, "--head", failing)
+  )
+  expect(failed$status != 0L, failed$output)
+
+  for (bad in list(
+    c("--changed-lines", "--base"),
+    c("--changed-lines", "--base", base, "--base", base),
+    c("--changed-lines", "--shard", "1/2"),
+    c("--changed-lines", "--head", "no-such-revision")
+  )) {
+    refused <- in_root(root, bad)
+    expect(
+      refused$status != 0L,
+      paste("Accepted", paste(bad, collapse = " "), refused$output)
+    )
+  }
 }
 
 main <- function() {
@@ -337,6 +505,7 @@ main <- function() {
     stale$status != 0L && grepl("test files", stale$output, fixed = TRUE),
     stale$output
   )
+  check_changed_lines(workspace)
   cat("Coverage shard command fixtures passed.\n")
 }
 main()
