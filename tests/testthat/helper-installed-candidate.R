@@ -12,14 +12,14 @@ installed_candidate_library <- local({
     if (is.null(installed)) {
       target <- tempfile("marginplyr-candidate-")
       dir.create(target)
-      status <- system2(
+      log <- system2(
         file.path(R.home("bin"), "R"),
         c("CMD", "INSTALL", "--no-docs", "--no-multiarch", "--no-test-load",
           "-l", shQuote(target), shQuote(path)),
-        stdout = FALSE, stderr = FALSE
+        stdout = TRUE, stderr = TRUE
       )
-      if (status != 0L) {
-        stop("Installing the loaded marginplyr source failed.", call. = FALSE)
+      if (!is.null(attr(log, "status"))) {
+        stop(paste(log, collapse = "\n"), call. = FALSE)
       }
       installed <<- target
     }

@@ -1,5 +1,5 @@
 # Native fallback and configured hooks require independent top-level processes.
-# The installed candidate runs under coverage/check, without source helpers.
+# The installed candidate runs without source helpers.
 # The bounded deadline includes namespace loading on busy CI runners.
 competing_condition_process <- function(route, handler, hooks, timeout = 60,
                                         script = testthat::test_path(
