@@ -61,9 +61,9 @@ the changed tool in place of the suite. A change to
 `tools/hunt/regression-sweep.R` itself holds the build fixed and varies the
 script: the base's script and the mutant's each sweep every probe file over
 one BUILD, and `compare` reads the two outputs. A whole-file `identical()`
-would also compare error messages: on #2098, 420 of the 35,844 in
-`sqlite-boolean-join-probes.R` carried a `tempfile()` name, which differs
-between any two processes.
+would also compare error messages: on #2098, 420 of the 35,844 outcomes in
+`sqlite-boolean-join-probes.R` were errors carrying a `tempfile()` name, which
+differs between any two processes.
 
 The replay is done when every sweep and the suite, or the fixtures in its
 place, have run to completion, and every miss and every test failure is either
