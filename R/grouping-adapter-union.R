@@ -1572,11 +1572,9 @@ order_after_dot_outputs <- function(grouped_order,
 # as a column's value in the SQL, and only there. A symbol in any other
 # position stays as the caller wrote it: the field name after `$`, which dbplyr
 # reads unevaluated, and the arguments of a `c()` that dbplyr combines as R
-# values. dbplyr 2.6.0 does that everywhere but on a `case_match()` arm's left
-# side, where it translates each as a value; dbplyr 2.6.1 evaluates every
-# `c()` when the verb captures it (dbplyr #1870), so none reaches this walk
-# there. Another translation that does not carry a column's SQL through
-# belongs to that class, and nothing here recognises it.
+# values, which it does everywhere but on a `case_match()` arm's left side,
+# where it translates each as a value. Another translation that does not carry
+# a column's SQL through belongs to that class, and nothing here recognises it.
 # The branch groups by the private copies in `key_names`, which leaves the
 # caller's own column ungrouped.
 #
@@ -1715,9 +1713,8 @@ reads_operand_as_text <- function(expr, index) {
 
 # `arm`, a `case_match()` argument, with each value dbplyr translates on its
 # left side rewritten by `rewrite_part(operand, context)`: the argument of a
-# `c()` there, which only dbplyr 2.6.0 leaves for this walk, or the whole side.
-# Its right side is a value as well. Anything but a two-sided formula is
-# rewritten whole.
+# `c()` there, or the whole side. Its right side is a value as well. Anything
+# but a two-sided formula is rewritten whole.
 rewrite_case_match_arm <- function(arm, rewrite_part, context) {
   if (!rlang::is_call(arm, "~", n = 2L)) {
     return(rewrite_part(arm, context))

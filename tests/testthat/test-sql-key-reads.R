@@ -577,7 +577,8 @@ test_that("a STRUCT field named like a grouping column is not a key read", {
 
 # A grouping column under `c()` is no read of the column, whichever way
 # `dbplyr_evaluates_c()` says dbplyr takes it: the caller's spelling, or a
-# variable of the caller's that the test binds to the same text.
+# variable of the caller's that the test binds to the same text. Under
+# `remote()` it is the caller's spelling on either release.
 test_that("a grouping column under c() is the caller's text on DuckDB", {
   skip_if_suggest_absent("duckdb", "DBI")
   con <- duckdb_test_connection()
@@ -589,17 +590,19 @@ test_that("a grouping column under c() is the caller's text on DuckDB", {
   if (dbplyr_evaluates_c()) k <- "k"
 
   held <- expect_key_reads_agree(
-    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"),
+    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"), r = remote(c(k)),
     .by = k, .grouping = rollup(g)
   )$portable
   expect_true(all(held$x == "k"))
   expect_true(all(held$y))
+  expect_true(all(held$r == "k"))
   omitted <- expect_key_reads_agree(
-    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"),
+    source, s = sum(v), x = c(k), y = "k" %in% c(k, "x"), r = remote(c(k)),
     .grouping = rollup(g, k)
   )$portable
   expect_true(all(omitted$x == "k"))
   expect_true(all(omitted$y))
+  expect_true(all(omitted$r == "k"))
 })
 
 test_that("a grouping column under c() renders as text on PostgreSQL", {
@@ -625,9 +628,9 @@ test_that("a grouping column under c() renders as text on PostgreSQL", {
 })
 
 # An arm's right side is a value, and so is each argument of a `c()` on its
-# left side where `dbplyr_evaluates_c()` is false, so a grouping column in
-# either is a read like any other. Where it is true, such a `c()` reads a
-# variable the test binds as `k`, and no column.
+# left side where `dbplyr_evaluates_c()` is false or the `c()` is under
+# `remote()`, so a grouping column in either is a read like any other.
+# Otherwise such a `c()` reads a variable the test binds as `k`, and no column.
 arm_key_input <- function() {
   data.frame(
     k = c("a", "p", "b", "q"), g = c("a", "b", "b", NA), v = c(1L, 2L, 4L, 8L)
@@ -639,12 +642,12 @@ arm_key_input <- function() {
 # match, whichever label it displays. `w` reads `k` on the right side of the
 # arm for `g == "b"`: the held `k`, NA where `k` is omitted, else "z".
 # `local_k`, when given, is the bound `k` that the `c()` arms `x` and `y` match
-# instead.
+# instead; `u`, under `remote()`, matches the held `k` either way.
 expect_arm_reads <- function(rows, held_k, local_k = NULL) {
   matched <- !is.na(rows$g) & rows$g != "Total" & rows$g == rows$k
   if (!held_k) matched <- matched & rows$k != "Total"
-  for (column in intersect(c("x", "y", "z"), names(rows))) {
-    expected <- if (is.null(local_k) || column == "z") {
+  for (column in intersect(c("x", "y", "z", "u"), names(rows))) {
+    expected <- if (is.null(local_k) || column %in% c("z", "u")) {
       matched
     } else {
       rows$g %in% local_k
@@ -672,6 +675,7 @@ test_that("a case_match() arm's column on either side is a read on DuckDB", {
   held <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+    u = dplyr::case_match(g, remote(c(k)) ~ 1L, .default = 0L),
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .by = k, .grouping = rollup(g)
   )$portable
@@ -679,6 +683,7 @@ test_that("a case_match() arm's column on either side is a read on DuckDB", {
   omitted <- expect_key_reads_agree(
     source, s = sum(v), x = dplyr::case_match(g, c(k) ~ 1L, .default = 0L),
     y = dplyr::case_match(g, c("z", k) ~ 1L, .default = 0L),
+    u = dplyr::case_match(g, remote(c(k)) ~ 1L, .default = 0L),
     w = dplyr::case_match(g, "b" ~ k, .default = "z"),
     .grouping = rollup(g, k)
   )$portable
