@@ -489,30 +489,95 @@ refused(
 )
 
 # Without the setting, a probe file under 100 probes runs in the parent; from
-# 100, in as many workers as there are cores when that is more than one.
-sized <- function(n) {
-  file <- path(paste0("sized-", n, ".R"))
+# 100, in one worker per core. The probe file, sourced before the count is
+# planned, fixes what `parallel::detectCores()` answers, `cores` giving the
+# physical count then the logical one, NA standing for a sandbox that denies
+# `sysctl`; `getconf`, which the count falls back to, is a stand-in placed
+# first on PATH.
+sized <- function(n, cores = NULL) {
+  file <- path(paste0("sized-", n, "-", paste(cores, collapse = "-"), ".R"))
+  counted <- if (!is.null(cores)) {
+    c("ns <- asNamespace(\"parallel\")",
+      "unlockBinding(\"detectCores\", ns)",
+      sprintf(
+        paste0("assign(\"detectCores\", function(all.tests = FALSE, ",
+               "logical = TRUE) if (logical) %s else %s, envir = ns)"),
+        deparse(cores[[2L]]), deparse(cores[[1L]])
+      ),
+      "lockBinding(\"detectCores\", ns)")
+  }
   writeLines(
-    c(sprintf("probes <- lapply(seq_len(%d), function(i) {", n),
+    c(counted,
+      sprintf("probes <- lapply(seq_len(%d), function(i) {", n),
       "  force(i); function() twice(i)", "})",
       "names(probes) <- paste0(\"p\", seq_along(probes))"),
     file
   )
   file
 }
+stand_in_getconf <- function(name, body) {
+  dir <- path(name)
+  dir.create(dir)
+  writeLines(c("#!/usr/bin/env Rscript", body), file.path(dir, "getconf"))
+  Sys.chmod(file.path(dir, "getconf"), "0755")
+  dir
+}
+with_path_first <- function(dir, ...) {
+  previous <- Sys.getenv("PATH")
+  Sys.setenv(PATH = paste(dir, previous, sep = .Platform$path.sep))
+  on.exit(Sys.setenv(PATH = previous), add = TRUE)
+  with_workers(NA_character_, ...)
+}
 small <- with_workers(
   NA_character_, "run", parallel_library, sized(99L), path("sized-99.rds")
 )
 expect(small$status == 0L && !ran_in_workers(small), small$output)
-cores <- parallel::detectCores(logical = FALSE)
-if (is.na(cores)) cores <- parallel::detectCores()
-large <- with_workers(
-  NA_character_, "run", parallel_library, sized(100L), path("sized-100.rds")
+physical <- with_workers(
+  NA_character_, "run", parallel_library, sized(100L, c(3L, 6L)),
+  path("sized-physical.rds")
 )
 expect(
-  large$status == 0L &&
-    identical(ran_in_workers(large), isTRUE(cores >= 2L)),
-  large$output
+  physical$status == 0L &&
+    grepl("100 probes, 0 errors (3 workers)", physical$output, fixed = TRUE),
+  physical$output
+)
+logical_only <- with_workers(
+  NA_character_, "run", parallel_library, sized(100L, c(NA, 2L)),
+  path("sized-logical.rds")
+)
+expect(
+  logical_only$status == 0L &&
+    grepl("(2 workers)", logical_only$output, fixed = TRUE),
+  logical_only$output
+)
+four_cpus <- stand_in_getconf("getconf-four", "cat(\"4\\n\")")
+uncounted <- with_path_first(
+  four_cpus, "run", parallel_library, sized(100L, c(NA, NA)),
+  path("sized-getconf.rds")
+)
+expect(
+  uncounted$status == 0L &&
+    grepl("(4 workers)", uncounted$output, fixed = TRUE),
+  uncounted$output
+)
+expect(
+  identical(readRDS(path("sized-getconf.rds")),
+            readRDS(path("sized-physical.rds"))),
+  "The run on the online CPU count differs"
+)
+# Where nothing counts the cores, the run stops and names the setting rather
+# than running every probe in the parent.
+failing_getconf <- stand_in_getconf("getconf-failing", "quit(status = 1L)")
+refused(
+  with_path_first(
+    failing_getconf, "run", parallel_library, sized(100L, c(NA, NA)),
+    path("sized-none.rds")
+  ),
+  "Set `MARGINPLYR_SWEEP_WORKERS`"
+)
+expect(
+  !file.exists(path("sized-none.rds")),
+  "A run that could not count the cores wrote a result"
 )
 
 # A probe returning a lazy value is refused whichever way it ran, naming every
@@ -806,11 +871,11 @@ for (workers in c("1", "2")) {
   )
 }
 
-# Cluster startup passes an explicit short `setup_timeout` and points to
-# `MARGINPLYR_SWEEP_WORKERS=1` when `parallel::makePSOCKcluster()` fails.
+# Where R can fork, workers start without a PSOCK cluster, so a run that
+# cannot open a local socket still shares its probes. The probe file makes
+# `parallel::makePSOCKcluster()` fail and record that it was called.
 cluster_args <- path("cluster-args.rds")
-failing_cluster_probes <- path("failing-cluster.R")
-writeLines(c(
+psock_failure <- c(
   "ns <- asNamespace(\"parallel\")",
   "unlockBinding(\"makePSOCKcluster\", ns)",
   "assign(\"makePSOCKcluster\", function(names, ...) {",
@@ -820,7 +885,54 @@ writeLines(c(
   ),
   "  stop(\"simulated socket bind failure\")",
   "}, envir = ns)",
-  "lockBinding(\"makePSOCKcluster\", ns)",
+  "lockBinding(\"makePSOCKcluster\", ns)"
+)
+socketless_probes <- path("socketless.R")
+writeLines(c(psock_failure, readLines(kind_probes)), socketless_probes)
+socketless <- with_workers(
+  "2", "run", parallel_library, socketless_probes, path("socketless.rds")
+)
+expect(
+  socketless$status == 0L &&
+    grepl("(2 workers)", socketless$output, fixed = TRUE),
+  socketless$output
+)
+expect(
+  !file.exists(cluster_args),
+  "makePSOCKcluster() was called where R can fork"
+)
+expect(
+  identical(serial_result, readRDS(path("socketless.rds"))),
+  "The forked run differs from the serial one"
+)
+
+# A worker that fails stops the run with its own diagnostic. The probe file
+# stops when sourced by any process after the parent, which leaves a marker.
+worker_marker <- path("worker-marker")
+failing_worker <- path("failing-worker.R")
+writeLines(c(
+  sprintf("if (file.exists(%s)) stop(\"worker boom\")", deparse(worker_marker)),
+  sprintf("invisible(file.create(%s))", deparse(worker_marker)),
+  "probes <- list(a = function() 1, b = function() 2)"
+), failing_worker)
+worker_failure <- with_workers(
+  "2", "run", parallel_library, failing_worker, path("failing-worker.rds")
+)
+refused(worker_failure, "worker boom")
+expect(
+  grepl("Sweep worker", worker_failure$output, fixed = TRUE) &&
+    !file.exists(path("failing-worker.rds")),
+  worker_failure$output
+)
+
+# The PSOCK route, which is the one where R cannot fork, passes an explicit
+# short `setup_timeout` to cluster startup and points to
+# `MARGINPLYR_SWEEP_WORKERS=1` when `parallel::makePSOCKcluster()` fails. The
+# option `marginplyr.sweep_fork = FALSE` reaches it here.
+failing_cluster_probes <- path("failing-cluster.R")
+writeLines(c(
+  "options(marginplyr.sweep_fork = FALSE)",
+  psock_failure,
   "probes <- list(a = function() twice(1), b = function() twice(2))"
 ), failing_cluster_probes)
 cluster_fail <- with_workers(
