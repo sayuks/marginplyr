@@ -1,5 +1,5 @@
 # Native fallback and configured hooks require independent top-level processes.
-# The installed candidate runs under coverage/check, without source helpers.
+# The installed candidate runs without source helpers.
 # The bounded deadline includes namespace loading on busy CI runners.
 competing_condition_process <- function(route, handler, hooks, timeout = 60,
                                         script = testthat::test_path(
@@ -8,10 +8,7 @@ competing_condition_process <- function(route, handler, hooks, timeout = 60,
                                         )) {
   output <- tempfile(fileext = ".rds")
   on.exit(unlink(output), add = TRUE)
-  libraries <- .libPaths()
-  installed <- libraries[file.exists(file.path(
-    libraries, "marginplyr", "Meta", "package.rds"
-  ))][[1L]]
+  installed <- installed_candidate_library()
   process_warnings <- character()
   started <- proc.time()[["elapsed"]]
   log <- withCallingHandlers(
