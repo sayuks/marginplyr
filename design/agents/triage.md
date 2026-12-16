@@ -54,15 +54,16 @@ On #2024, the brief named the test files that passed.
 not among them and failed against the change, on a shape the brief's
 Acceptance said was unchanged; the implementation found it instead.
 
-A change that
+A change that may be checked with `source` under
 [*Package-unaffected infrastructure changes*](local-checks.md#package-unaffected-infrastructure-changes)
-lets use `source` cannot change a suite result, so its replay runs the
-fixtures that exercise the changed tool in place of the suite. A change to
+cannot change a suite result, so its replay runs the fixtures that exercise
+the changed tool in place of the suite. A change to
 `tools/hunt/regression-sweep.R` itself holds the build fixed and varies the
 script: the base's script and the mutant's each sweep every probe file over
-one library BUILD, and `compare` reads the two outputs. A whole-file
-`identical()` would also compare error messages, and on #2098, 420 of them
-carried a `tempfile()` name, which differs between any two processes.
+one BUILD, and `compare` reads the two outputs. A whole-file `identical()`
+would also compare error messages: on #2098, 420 of the 35,844 in
+`sqlite-boolean-join-probes.R` carried a `tempfile()` name, which differs
+between any two processes.
 
 The replay is done when every sweep and the suite, or the fixtures in its
 place, have run to completion, and every miss and every test failure is either
