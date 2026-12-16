@@ -41,13 +41,13 @@ eight; the full set had one that did, and review had to re-measure it.
 
 ## Replaying a decision
 
-A decision that changes behaviour is replayed as a mutant: the adopted change,
-applied to a scratch copy of the base it will be built on. The replay runs the
-issue's shapes, and `tools/hunt/regression-sweep.R` from that base against the
-mutant over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
+A decision that changes behaviour is replayed with the adopted change applied
+to a scratch copy of the base it will be built on. The replay runs the issue's
+shapes, and `tools/hunt/regression-sweep.R` from that base against the copy
+over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
 Where no probe file covers a verb the change reaches, the lane writes one in
 its scratch directory first and sweeps it too. It also runs the whole
-`tests/testthat/` suite against the mutant. A brief cites test results from
+`tests/testthat/` suite against the copy. A brief cites test results from
 that run.
 On #2024, the brief named the test files that passed.
 `test-contextual-helpers.R`, which names no function the change edits, was
@@ -59,7 +59,7 @@ A change that may be checked with `source` under
 cannot change a suite result, so its replay runs the fixtures that exercise
 the changed tool in place of the suite. A change to
 `tools/hunt/regression-sweep.R` itself holds the build fixed and varies the
-script: the base's script and the mutant's each sweep every probe file over
+script: the base's script and the copy's each sweep every probe file over
 one BUILD, and `compare` reads the two outputs. A whole-file `identical()`
 would also compare error messages: on #2098, 420 of the 35,844 outcomes in
 `sqlite-boolean-join-probes.R` were errors carrying a `tempfile()` name, which
