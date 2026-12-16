@@ -209,9 +209,13 @@ check_changed_lines <- function(workspace) {
     c("test_that(\"fixture\", {", "  expect_equal(gamma(3), 6)", "})"),
     file.path(root, "tests/testthat", "test-g.R")
   )
-  git(root, "rm", "-q", "R/gamma.R")
+  writeLines(
+    c("gamma <- function(x) {", "  y <- x * 2", "}"),
+    file.path(root, "R", "gamma.R")
+  )
+  git(root, "rm", "-q", "R/alpha.R")
   untouched <- commit(root, "a test file and no R line")
-  # gamma.R's deletion adds no line.
+  # Neither a line deleted within gamma.R nor alpha.R's deletion adds one.
   none <- in_root(
     root, c("--changed-lines", "--base", untested, "--head", untouched)
   )

@@ -522,10 +522,10 @@ coverage_git <- function(root, ...) {
 }
 
 # The `R/` lines the diff from `base` to `head` adds, as covr's
-# "R/<file>.R:<line>" keys at `head`, in file and line order. Renames are
-# detected, so a moved file contributes only the lines it changed. The
-# prefixes and the inter-hunk context are given, so `diff.noprefix` and
-# `diff.interHunkContext` cannot change the headers or hunks read here.
+# "R/<file>.R:<line>" keys at `head`. Renames are detected, so a moved file
+# contributes only the lines it changed. The prefixes and the inter-hunk
+# context are given, so `diff.noprefix` and `diff.interHunkContext` cannot
+# change the headers or hunks read here.
 coverage_added_lines <- function(base, head, root = ".") {
   diff <- coverage_git(
     root, "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-color",
@@ -545,6 +545,8 @@ coverage_added_lines <- function(base, head, root = ".") {
     if (length(hunk) == 0L || is.na(file)) next
     start <- as.integer(hunk[[2L]])
     count <- if (nzchar(hunk[[4L]])) as.integer(hunk[[4L]]) else 1L
+    # paste0() would turn a deletion hunk's empty line range into "<file>:".
+    if (count == 0L) next
     added <- c(added, paste0(file, ":", start + seq_len(count) - 1L))
   }
   added

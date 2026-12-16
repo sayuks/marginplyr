@@ -328,10 +328,10 @@ committed change adds that the test files it edits leave unexecuted. It is
 development feedback too: it never supplies the Review-ready outcome or the
 coverage verdict, and a run counts as the worktree's one additional execution
 under the [focused-test recipe](local-checks-waiting.md#focused-test-recipe).
-The release matrix owns
-minimal-dependency, suite-coverage, library-isolation, optional-backend,
-other-R-version and other-OS verification. The CRAN release playbook owns
-exact-candidate preflight, remote checks and external-clock evidence.
+The release matrix owns minimal-dependency, suite-coverage, library-isolation,
+optional-backend, other-R-version and other-OS verification. The CRAN release
+playbook owns exact-candidate preflight, remote checks and external-clock
+evidence.
 
 The local command uses the developer's provisioned library. Dependency changes
 still follow *Dependency metadata* in `AGENTS.md`; unused-Suggests review is
