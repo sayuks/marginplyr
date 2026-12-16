@@ -279,8 +279,10 @@ verify_case_key_reads <- function(con) {
   }
 }
 
-# A grouping column under `c()` (#1930): dbplyr combines the arguments as R
-# values, so both adapters give the caller's own spelling, held or omitted.
+# A grouping column under `c()` (#1930) is no read of the column, held or
+# omitted: dbplyr 2.6.0 combines the arguments as the caller's own spelling,
+# and dbplyr 2.6.1 evaluates them as R (dbplyr #1870), here against a `k` bound
+# to that same text.
 verify_c_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads")
   on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS c_key_reads"), add = TRUE)
@@ -288,6 +290,7 @@ verify_c_key_reads <- function(con) {
     k = c(5L, 7L, 5L), g = c("a", "b", "b"), v = c(1L, 2L, 4L)
   ), temporary = TRUE)
   source <- dplyr::tbl(con, "c_key_reads")
+  if (utils::packageVersion("dbplyr") >= "2.6.1") k <- "k"
   for (held in c(TRUE, FALSE)) {
     mode <- if (held) "held" else "omitted"
     run <- function(duplicates) {
@@ -316,10 +319,11 @@ verify_c_key_reads <- function(con) {
   }
 }
 
-# A grouping column on a `case_match()` arm (#1930): dbplyr translates each
-# argument of its left side, and its right side, as a value, so it is a read,
-# held or omitted. An omitted one is a NULL that no left side matches and that
-# a right side returns.
+# A grouping column on a `case_match()` arm (#1930): dbplyr translates its
+# right side, and on 2.6.0 each argument of a `c()` on its left side, as a
+# value, so it is a read, held or omitted. An omitted one is a NULL that no
+# left side matches and that a right side returns. dbplyr 2.6.1 evaluates that
+# `c()` as R (dbplyr #1870), so there it reads a bound `k` and no column.
 verify_arm_key_reads <- function(con) {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads")
   on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS arm_key_reads"), add = TRUE)
@@ -328,6 +332,8 @@ verify_arm_key_reads <- function(con) {
     v = c(1L, 2L, 4L, 8L)
   ), temporary = TRUE)
   source <- dplyr::tbl(con, "arm_key_reads")
+  local_k <- if (utils::packageVersion("dbplyr") >= "2.6.1") "b"
+  if (!is.null(local_k)) k <- local_k
   for (held in c(TRUE, FALSE)) {
     mode <- if (held) "held" else "omitted"
     run <- function(duplicates) {
@@ -360,8 +366,13 @@ verify_arm_key_reads <- function(con) {
       portable$g == portable$k
     if (!held) matched <- matched & portable$k != "Total"
     for (column in c("x", "y", "z")) {
+      expected <- if (is.null(local_k) || column == "z") {
+        matched
+      } else {
+        portable$g %in% local_k
+      }
       testthat::expect_identical(
-        as.integer(portable[[column]]), as.integer(matched),
+        as.integer(portable[[column]]), as.integer(expected),
         info = paste(mode, column)
       )
     }

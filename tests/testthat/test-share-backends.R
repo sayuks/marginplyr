@@ -1331,9 +1331,10 @@ test_that("PostgreSQL shares multiply both ratio operands before the cast", {
 
   expect_match(
     dbplyr::sql_render(query),
-    paste0(
-      'CAST("s" * 1 AS NUMERIC) / ',
-      'CAST("..marginplyr_denominator_of_s_1" * 1 AS NUMERIC)'
+    paste(
+      postgres_cast('"s" * 1', "NUMERIC"),
+      postgres_cast('"..marginplyr_denominator_of_s_1" * 1', "NUMERIC"),
+      sep = " / "
     ),
     fixed = TRUE
   )
@@ -1384,7 +1385,9 @@ test_that("PostgreSQL shares reuse one staged summary for all measures", {
     share_query_count(one_sql, "GROUP BY GROUPING SETS")
   )
   expect_match(many_sql, "PARTITION BY", fixed = TRUE)
-  expect_match(many_sql, "CAST(", fixed = TRUE)
+  expect_match(
+    many_sql, postgres_cast('"units" * 1', "NUMERIC"), fixed = TRUE
+  )
 })
 
 test_that("DuckDB bounds staged summaries across Parent rollups", {

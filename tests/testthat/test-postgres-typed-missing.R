@@ -26,7 +26,7 @@ test_that("PostgreSQL missing dimensions retain a lazy type witness", {
       expect_match(sql, "UNION ALL", fixed = TRUE)
       expect_match(sql, '(SELECT "g" FROM (', fixed = TRUE)
       expect_match(sql, "WHERE (FALSE)", fixed = TRUE)
-      expect_match(sql, "AS DATE", fixed = TRUE)
+      expect_match(sql, postgres_cast('"g"', "DATE"), fixed = TRUE)
       expect_s3_class(query, "tbl_lazy")
     }
   }
@@ -67,7 +67,8 @@ test_that("PostgreSQL native order reads a labelled cast missingness", {
   }
   # dbplyr parenthesises the cast and the test, so the opening ones are free.
   missing_cast <- function(column) {
-    sprintf('CAST\\("%s" AS TEXT\\)\\)* IS NULL', column)
+    cast <- postgres_cast(sprintf('"%s"', column), "TEXT")
+    paste0(gsub("([().*])", "\\\\\\1", cast), "\\)* IS NULL")
   }
   cast_g <- missing_cast("g")
   for (sort in c("last", "first")) {
@@ -79,14 +80,14 @@ test_that("PostgreSQL native order reads a labelled cast missingness", {
   clause <- order_by(
     .grouping = rollup(g), .sort = "last", .margin_label = NULL
   )
-  expect_false(grepl("CAST", clause, fixed = TRUE))
+  expect_false(grepl("TEXT", clause, fixed = TRUE))
   # A fixed key is in every grouping set and is never relabelled.
   clause <- order_by(.grouping = rollup(g), .sort = "last", .by = k)
-  expect_false(grepl('CAST("k"', clause, fixed = TRUE))
+  expect_false(grepl(postgres_cast('"k"', "TEXT"), clause, fixed = TRUE))
   expect_match(clause, cast_g)
   # The portable adapter orders over the union's own character column.
   clause <- order_by(
     .grouping = rollup(g), .sort = "last", .duplicates = "keep"
   )
-  expect_false(grepl("CAST", clause, fixed = TRUE))
+  expect_false(grepl("TEXT", clause, fixed = TRUE))
 })

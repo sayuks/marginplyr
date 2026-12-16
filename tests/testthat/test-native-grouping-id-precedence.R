@@ -125,7 +125,10 @@ test_that("a bit operator on an integer-cast mask matches the local result", {
     dbplyr::tbl_lazy(input, con = dbplyr::simulate_postgres())
   )))
   expect_match(
-    sql, "CAST((GROUPING(\"a\") * 2.0 + GROUPING(\"b\")) AS INTEGER) & 1",
+    sql,
+    paste(
+      postgres_cast('(GROUPING("a") * 2.0 + GROUPING("b"))', "INTEGER"), "& 1"
+    ),
     fixed = TRUE
   )
 
