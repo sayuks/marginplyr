@@ -1715,8 +1715,9 @@ reads_operand_as_text <- function(expr, index) {
 
 # `arm`, a `case_match()` argument, with each value dbplyr translates on its
 # left side rewritten by `rewrite_part(operand, context)`: the argument of a
-# `c()` there, which only dbplyr 2.6.0 leaves for this walk, or the whole side. Its right side is a value as well. Anything
-# but a two-sided formula is rewritten whole.
+# `c()` there, which only dbplyr 2.6.0 leaves for this walk, or the whole side.
+# Its right side is a value as well. Anything but a two-sided formula is
+# rewritten whole.
 rewrite_case_match_arm <- function(arm, rewrite_part, context) {
   if (!rlang::is_call(arm, "~", n = 2L)) {
     return(rewrite_part(arm, context))

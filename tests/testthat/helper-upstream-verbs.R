@@ -1149,7 +1149,7 @@ upstream_verb_native_failures <- function() {
     )
     data.frame(
       family = family, generic = rows$generic, direction = rows$direction,
-      fragment = dbplyr_unsupported_verb_fragment(),
+      fragment = unsupported_verb_fragment(),
       reason = "dbplyr does not translate this verb to SQL.",
       stringsAsFactors = FALSE
     )

@@ -23,7 +23,7 @@ dbplyr_evaluates_c <- function() {
 
 # dbplyr 2.6.1 refuses an untranslated verb through `stop_unsupported_verb()`
 # (dbplyr #1865), which words the refusal differently from 2.6.0.
-dbplyr_unsupported_verb_fragment <- function() {
+unsupported_verb_fragment <- function() {
   if (utils::packageVersion("dbplyr") >= "2.6.1") {
     "isn't supported on this backend"
   } else {
