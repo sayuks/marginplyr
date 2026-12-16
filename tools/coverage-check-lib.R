@@ -524,12 +524,13 @@ coverage_git <- function(root, ...) {
 # The `R/` lines the diff from `base` to `head` adds, as covr's
 # "R/<file>.R:<line>" keys at `head`, in file and line order. Renames are
 # detected, so a moved file contributes only the lines it changed. The
-# prefixes are fixed so a user's diff configuration cannot change the headers
-# read here.
+# prefixes and the inter-hunk context are given, so `diff.noprefix` and
+# `diff.interHunkContext` cannot change the headers or hunks read here.
 coverage_added_lines <- function(base, head, root = ".") {
   diff <- coverage_git(
-    root, "diff", "-U0", "-M", "--no-color", "--no-ext-diff",
-    "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", "R/"
+    root, "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-color",
+    "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head,
+    "--", "R/"
   )
   added <- character()
   file <- NA_character_

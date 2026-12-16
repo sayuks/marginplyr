@@ -246,21 +246,23 @@ check_changed_lines <- function(workspace) {
     c("gamma <- function(x) {", "  y <- x * 2", "  y", "}"),
     file.path(root, "R", "gamma.R")
   )
-  # A renamed source file with one changed line contributes that line alone,
-  # and a renamed test file is selected: test-dd.R reaches alpha() but no
-  # line of beta().
+  # A renamed source file contributes only the lines it changed, and a
+  # renamed test file is selected: test-dd.R reaches alpha()'s line 2 but no
+  # line of beta(), whose line 6 is listed. The configured inter-hunk context
+  # would join the two hunks and add the unchanged line 5.
   git(root, "mv", "R/alpha.R", "R/aa.R")
   writeLines(
     c(
       "alpha <- function(x) {", "  x + 1L", "}",
-      "beta <- function(x) {", "  if (x > 0) {", "    return(\"positive\")",
-      "  }", "  \"other\"", "}"
+      "beta <- function(x) {", "  if (x > 0) {",
+      "    return(paste0(\"posi\", \"tive\"))", "  }", "  \"other\"", "}"
     ),
     file.path(root, "R", "aa.R")
   )
   git(root, "mv", "tests/testthat/test-d.R", "tests/testthat/test-dd.R")
   commit(root, "head")
   git(root, "update-ref", "refs/remotes/origin/main", base)
+  git(root, "config", "diff.interHunkContext", "3")
 
   # Defaults: merge-base with origin/main, and HEAD.
   measured <- in_root(root, "--changed-lines")
@@ -272,6 +274,7 @@ check_changed_lines <- function(workspace) {
       c(
         "Changed test files: test-dd.R, test-e.R",
         "Added R/ lines the changed test files leave unexecuted:",
+        "R/aa.R:6",
         "R/delta.R:5",
         "R/gamma.R:2",
         "R/gamma.R:3",
