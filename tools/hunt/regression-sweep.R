@@ -38,9 +38,8 @@
 # that sources the probe file itself, so it owns the connections the file
 # opens, and the parent reassembles the results in the probe file's order.
 # Where R can fork, each worker is `Rscript regression-sweep.R worker TASK
-# RESULT` started from a forked child, which execs at once and so touches none
-# of the state the parent built by sourcing the file; the two exchange files,
-# not a socket. Elsewhere the workers are a PSOCK cluster. Set
+# RESULT` started from a forked child; the two exchange files, not a socket.
+# Elsewhere the workers are a PSOCK cluster. Set
 # `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count: `1`
 # runs every probe in the parent, and `2` or more shares them even when there
 # are fewer than 100. A probe file whose probes share a resource its workers
