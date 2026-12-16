@@ -85,8 +85,8 @@ What was measured:
 - The spec is issue #<SPEC>, including its comments, saved at <SPEC-FILE>.
   Read that file; a reviewer's sandbox may not reach GitHub.
 - Check in particular: <CHECKS>.
-- An Acceptance item that asks for a test is met only when a mutant of the
-  behaviour it names fails that test. Report the mutant and its result.
+- An Acceptance item that asks for a test is met only when a mutant of each
+  behaviour it names fails that test. Report each mutant and its result.
 - Report requirements missing or partial, behaviour nobody requested, and
   requirements implemented wrongly. Quote the spec line and give Important or
   Nit for each.
