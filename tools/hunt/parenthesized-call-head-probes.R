@@ -1,7 +1,8 @@
 # Probes for `regression-sweep.R`: a summary whose call head the caller wrote
-# parenthesized, `(base::as.integer)(2.7)`, beside the parenthesized shapes
-# earlier decisions fixed (#1970, #1582, #1602, #1826), on DuckDB, SQLite, a
-# local data frame, dtplyr and Arrow.
+# parenthesized, `(base::as.integer)(2.7)` or a selection helper's
+# `(dplyr::if_any)(...)` (#2024), beside the parenthesized shapes earlier
+# decisions fixed (#1970, #1582, #1602, #1826), on DuckDB, SQLite, a local
+# data frame, dtplyr and Arrow.
 #
 # `rows` is the collected Margin rows of one adapter: `rollup` is
 # `rollup(g)` on the default adapter, `portable` the same call with `.id` and
@@ -70,6 +71,30 @@ cases <- list(
     native = FALSE
   ),
   pick_head = case(s = nrow((dplyr::pick)(v))),
+  bare_pick_head = case(s = nrow((pick)(v))),
+  if_any_head = case(s = sum((dplyr::if_any)(c(v, w), ~ .x > 1))),
+  bare_if_any_head = case(s = sum((if_any)(c(v, w), ~ .x > 1))),
+  if_all_head = case(s = sum((dplyr::if_all)(c(v, w), ~ .x > 1))),
+  bare_if_all_head = case(s = sum((if_all)(c(v, w), ~ .x > 1))),
+  pick_column_head = case(s = sum((dplyr::pick)(v)$v)),
+  bare_pick_column_head = case(s = sum((pick)(v)$v)),
+  doubled_if_any_head = case(s = sum(((dplyr::if_any))(c(v, w), ~ .x > 1))),
+  lambda_if_any_head = case(across(
+    c(v, w), ~ sum((dplyr::if_any)(c(v, w), ~ .x > 1))
+  )),
+  if_else_if_all_head = case(
+    s = sum(if_else((dplyr::if_all)(c(v, w), ~ .x > 1), 1, 0))
+  ),
+  c_across_head = case(s = sum((dplyr::c_across)(c(v, w)))),
+  bare_across_head = case((across)(c(v, w), ~ sum(.x, na.rm = TRUE))),
+  nested_across_head = case(n = ncol((across)(c(v, w), sum))),
+  share_if_any_head = case(
+    s = sum((dplyr::if_any)(c(v, w), ~ .x > 1)), sh = share_of_total(s),
+    native = FALSE
+  ),
+  grouping_id_pick_head = case(
+    s = nrow((dplyr::pick)(v)) + grouping_id(), native = FALSE
+  ),
   n_distinct_head = case(s = (dplyr::n_distinct)(v)),
   first_head = case(s = (dplyr::first)(v)),
   cur_group_id_head = case(s = (dplyr::cur_group_id)()),

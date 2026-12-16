@@ -62,7 +62,10 @@ Initial CRAN release.
 * In a summary on a SQL input, `(base::as.integer)(2.7)` returns what
   `dplyr::summarise()` returns for it. `(base::sum)(v)` on a SQL input and
   `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
-  refuses them.
+  refuses them. So is a selection helper whose head is parenthesized,
+  qualified or bare, such as `(dplyr::pick)(v)`, `(if_any)(...)` or
+  `(if_all)(...)` on a dtplyr input and `(if_any)(...)`, `(if_all)(...)` or
+  `(dplyr::pick)(v)$v` on a SQL input, each with dplyr's own error.
 
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.
