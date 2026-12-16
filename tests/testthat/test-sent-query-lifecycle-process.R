@@ -4,10 +4,7 @@ sent_query_lifecycle_process <- function(case, audited, warning_level,
                                          verbosity = "unset") {
   output <- tempfile(fileext = ".rds")
   on.exit(unlink(output), add = TRUE)
-  libraries <- .libPaths()
-  installed <- libraries[file.exists(file.path(
-    libraries, "marginplyr", "Meta", "package.rds"
-  ))][[1L]]
+  installed <- installed_candidate_library()
   args <- c(
     "--vanilla",
     shQuote(testthat::test_path("fixtures", "sent-query-lifecycle.R")),

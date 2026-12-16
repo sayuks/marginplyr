@@ -7,10 +7,7 @@ sent_query_warning_process <- function(case, audited) {
   script <- testthat::test_path("fixtures", "sent-query-warning.R")
   helper <- testthat::test_path("helper-duckdb.R")
   command <- file.path(R.home("bin"), "Rscript")
-  libraries <- .libPaths()
-  installed <- libraries[file.exists(file.path(
-    libraries, "marginplyr", "Meta", "package.rds"
-  ))][[1L]]
+  installed <- installed_candidate_library()
   args <- c(
     "--vanilla", shQuote(script), case,
     if (audited) "true" else "false",
