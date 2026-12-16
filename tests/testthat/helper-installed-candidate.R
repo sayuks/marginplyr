@@ -1,7 +1,7 @@
 # The library a child process loads marginplyr from: the one this session
 # loaded it from, or, under `pkgload::load_all()`, a private install of that
-# source made once per test process, since a copy installed elsewhere on
-# `.libPaths()` can predate the source under test.
+# source, since a copy installed elsewhere on `.libPaths()` can predate the
+# source under test.
 installed_candidate_library <- local({
   installed <- NULL
   function() {
