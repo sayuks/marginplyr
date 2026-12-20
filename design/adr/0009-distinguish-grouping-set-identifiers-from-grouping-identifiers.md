@@ -219,8 +219,7 @@ helper that reaches the SQL stays native.
 
 That render decides only when it returns. A translation that raises keeps
 raising from the native adapter with the diagnostic it had, so the positions
-#1978 refuses stay refused. The render sends no query (ADR 0020), runs none of
-the caller's code, which dbplyr evaluated when it captured the summaries, and
+#1978 refuses stay refused. The render sends no query (ADR 0020) and
 reports no condition but R's time limit. A summary it sends to the portable
 adapter was already captured once, so its conditions are reported as ADR 0021's
 #1976 amendment states.

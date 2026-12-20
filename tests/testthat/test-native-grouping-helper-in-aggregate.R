@@ -236,6 +236,15 @@ test_that("one helper that does not reach the SQL sends the whole summary", {
       v, list(kept = ~ grouping_bit(b), lost = ~ c(grouping_bit(b)))
     )),
     unnamed = rendered(c(grouping_bit(b))),
+    aggregate = rendered(
+      y = round(quantile(v, 0.5, na.rm = TRUE), grouping_bit(b))
+    ),
+    ten = rendered(
+      lost = c(grouping_bit(b)),
+      !!!rlang::set_names(
+        rep(list(quote(grouping_bit(b))), 9L), paste0("kept", 1:9)
+      )
+    ),
     # A plan with one set has no union, and its helper is the constant.
     one_set = rendered(y = c(grouping_bit(b)), .grouping = grouping_set(a, b))
   )
@@ -327,6 +336,12 @@ test_that("choosing the adapter reports and evaluates nothing of its own", {
     source, y = sum(v) * grouping_bit(b), .grouping = rollup(a, b)
   ))
   expect_warning(dbplyr::sql_render(query), "Missing values are always removed")
+  query <- expect_silent(summarize_with_margins(
+    source,
+    y = str_like(max(a, na.rm = TRUE), "x", ignore_case = TRUE),
+    z = grouping_bit(b), .grouping = rollup(a, b)
+  ))
+  expect_warning(dbplyr::sql_render(query), "ignore_case")
 })
 
 test_that("a summary's warning is reported once when a helper picks portable", {
