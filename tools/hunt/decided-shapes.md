@@ -441,3 +441,68 @@ Rejected, so not findings:
   function other than dplyr's that forwards its dots to a verb given as a
   value, such as `lapply()` or `purrr::map()`, is beyond the static walk
   (#1652).
+
+## The hunt of 2026-12-20
+
+`investigation/ninth-workflow-hunt-2026-12-20.md`. Each line is decided in the
+issue it names; the shape is not a finding while that issue is open either.
+
+- #2118 closes three holes of #1969's dtplyr check together: a `function`
+  literal entry of `across()`'s `list()`, a value whose first extent is 1
+  (`t(g)`, `rbind(g)`, `matrix(g, nrow = 1)`), and a one-argument `first()` or
+  `last()` over something other than a column. What stays unchecked is what
+  no static predicate sees (#1652): a function held as a value, `get("g")`,
+  a spliced `.data[[name]]`. `tools/hunt/dtplyr-key-read-sweep.R` sweeps this
+  family, so one more spelling of a visible read is a miss of the sweep and
+  not a lane.
+- #2120 a Grouping helper that does not reach the rendered SQL as SQL (under
+  `c()`, as PostgreSQL `round()` digits, DuckDB `str_pad()` width or DuckDB
+  `grepl()` pattern) takes the portable adapter. A translation that raises
+  keeps raising: #1978's three positions stay refused. A non-constant the
+  caller could write natively in such an argument (`round(x, bit + 1L)`) is
+  dbplyr's own.
+- #2115 a grouped Arrow Table or RecordBatch keeps its groups: the Margin
+  verbs and `inspect_grouping()` ungroup a fresh handle, where Arrow's own
+  verbs ungroup the caller's object.
+- #2108 a grouped Arrow input whose `select()` dropped a grouping column is
+  refused with a Package condition and not rescued, as native Arrow's
+  `summarise()` fails on it.
+- #2109 an Arrow query ordered on a key Arrow cannot sort, with no `head()` or
+  `tail()` beside the order, loses the order under a summary as Arrow's
+  `summarise()` drops it. The same order under an expansion, or beside
+  `head()`, fails natively too.
+- #2110 an unnamed frame-constructor argument injected as a quosure is named
+  as a written one is (#1972).
+- #2111 on a data-frame-backed sf the nesting verbs take a cell's column
+  order from `names()`; sf's `select()` moving geometry last is sf's own and
+  stays for every other reader.
+- #2116 on dtplyr a one-entry `list()` given to `across()` with `.names`
+  stays a list, with the template `"{.col}"`; the entry may be a function
+  literal or a string. A bare literal the caller wrote fails as native dtplyr
+  fails.
+- #2119 on dtplyr an `across()` whose `.names` expands to an empty name is
+  left to dtplyr's own refusal.
+- #2117 tests that put a local name inside a dtplyr summary depend on the
+  global environment not binding it: dtplyr resolves the name there, natively
+  alike. It is test isolation, not a package defect.
+- #2112 documentation: PostgreSQL refuses `distinct()` directly after a
+  sorted lazy result, as it refuses the aggregates of #1816. #2113
+  documentation: a later verb on a lazy result hands `grouping_id()` to the
+  database, and DuckDB answers with its own function. #2114 documentation:
+  #1976's scan is not extended; an `OVER` behind an `E'...'` literal with an
+  escaped quote, a dollar-quoted literal or a nested comment keeps the native
+  adapter and spans every grouping set.
+
+Rejected, so not findings:
+
+- A filtered, `head()`-limited Arrow Dataset whose scan stalls when Arrow's IO
+  thread pool is short stalls without the Margin verb and under a native
+  `union_all()` of the same summaries. It is Arrow's (#1875's rule).
+- A driver that leaves `f` or `i` in the global environment before
+  `testthat::test_file()` fails the dtplyr tests #2117 names. A hunt's driver
+  binds nothing there.
+
+Reported changed: the dbplyr 2.6.1 lane found limit 6 of PR #1799 above not
+holding on 2026-12-20, with an expansion without `.id` rendering, collecting
+and computing under `sql_options(cte = TRUE)` on DuckDB, SQLite and
+PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
