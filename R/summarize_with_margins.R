@@ -1038,10 +1038,10 @@ stage_margin_summaries <- function(operation,
   # Which adapter runs stays a function of the duplicate policy, of an
   # identifier that has to number occurrences, of a Grouping helper that has
   # to be a literal, and of a window clause in a `sql()` fragment that has to
-  # run within one grouping set (ADR 0009). The last is read from dbplyr's
-  # translation, inside the `tryCatch()` below. A Margin order needs Grouping
-  # bits rather than occurrences, so the identifier it may add below never
-  # changes it.
+  # run within one grouping set (ADR 0009). The window, and a helper that does
+  # not reach the SQL, are read from dbplyr's translation, inside the
+  # `tryCatch()` below. A Margin order needs Grouping bits rather than
+  # occurrences, so the identifier it may add below never changes it.
   use_native <- supports_grouping_sets(
     operation$data,
     plan,
@@ -1096,7 +1096,7 @@ stage_margin_summaries <- function(operation,
         # (ADR 0022). The handlers only record, so every condition reaches the
         # caller as it is raised.
         raised <- list()
-        summary_select <- withCallingHandlers(
+        native <- withCallingHandlers(
           translate_native_summaries(
             operation$data, summaries, plan, operation$call
           ),
@@ -1109,15 +1109,17 @@ stage_margin_summaries <- function(operation,
         )
         # Evaluated in this frame, so the assignment reaches `cast_dimensions`
         # below.
-        use_native <- length(plan$sets) < 2L ||
-          !sql_has_window(select_sql_fragments(summary_select))
+        use_native <- native$helpers_reach_sql && (
+          length(plan$sets) < 2L ||
+            !sql_has_window(select_sql_fragments(native$select))
+        )
         if (!use_native) translated <- raised
       }
       if (use_native) {
         summarize_margin_native(
           operation$data,
           summaries = summaries,
-          summary_select = summary_select,
+          summary_select = native$select,
           plan = plan,
           margin_labels = operation$margin_labels,
           reserved_names = reserved_names,

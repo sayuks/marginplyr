@@ -126,7 +126,10 @@ Native \code{GROUPING()} is emitted only for a helper outside every aggregate:
 SQL does not allow it as an aggregate's argument. A summary with a helper
 inside an aggregate, such as \code{sum(v * grouping_bit(b))}, or inside any
 call the SQL dialect of the backend does not translate as a plain scalar,
-takes the portable \verb{UNION ALL} path, where the helper is the literal.
+takes the portable \verb{UNION ALL} path, where the helper is the literal. So
+does one with a helper dbplyr does not carry into the SQL because it
+evaluates that argument in R, as under \code{c()} or, on PostgreSQL, as the
+digits of \code{round()}.
 
 Where a database runs \verb{GROUP BY GROUPING SETS}, a helper written as a start
 or end position of \code{substr()}, \code{substring()} or \code{stringr::str_sub()} is

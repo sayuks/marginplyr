@@ -198,6 +198,44 @@ rejected because
 `?margin_verbs` promises the same result from both adapters and the split is
 silent.
 
+## Amendment: a Grouping helper the translation does not carry into the SQL takes the portable adapter (#2120)
+
+A call in the dialect's scalar table can still evaluate an argument in R
+before it renders it. A helper there is a SQL fragment the native adapter
+substituted, and it stops being SQL: `c(grouping_bit(h))` was the text
+`GROUPING(h)`, PostgreSQL's `round(sum(v), grouping_bit(h))` rounded to `NULL`
+digits, and DuckDB's `str_pad()` width and `grepl(ignore.case = TRUE)` pattern
+were lost likewise, with no condition from marginplyr.
+
+A summary with a helper the translation does not carry into the SQL takes the
+portable adapter, where the helper is a constant dbplyr translates as it
+translates one the caller wrote. The calls above a helper cannot answer that,
+so the translation is asked: the native summaries, as dbplyr captured them,
+are rendered once more with a marker in place of each written helper, and the
+native adapter is kept only when every marker is in the rendered text outside
+a single-quoted literal, a comment and a double-quoted identifier. The literal
+forms the window scan above does not model are not modelled here either. A
+helper that reaches the SQL stays native.
+
+That render decides only when it returns. A translation that raises keeps
+raising from the native adapter with the diagnostic it had, so the positions
+#1978 refuses stay refused. The render sends no query (ADR 0020), runs none of
+the caller's code, which dbplyr evaluated when it captured the summaries, and
+reports no condition. A summary it sends to the portable adapter was already
+captured once, so its conditions are reported as ADR 0021's #1976 amendment
+states.
+
+What it costs: one more translation for each native call that writes a helper,
+and one read of the input per grouping set for a summary it sends to the
+portable adapter. An argument that is an expression around the helper, such as
+PostgreSQL's `round(x, grouping_bit(h) + 1L)`, is not a constant on the
+portable adapter either, and what dbplyr makes of it there is unchanged.
+
+Listing the calls, `c()`, `round()`, `str_pad()` and `grepl()`, was rejected:
+the list cannot be derived from `dbplyr::sql_translation()`, so each spelling
+it lacked would stay silent. Refusing them was rejected because the portable
+adapter returns the value.
+
 ## Amendment: an aggregate over a helper alone aggregates a constant
 
 The promise that a helper returns the same value on every backend covers the

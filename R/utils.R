@@ -1446,25 +1446,15 @@ cut_language <- function(expr, depth) {
     }
     list(
       map = function(rewrite) {
-        if (rlang::is_quosure(expr)) {
-          return(rlang::quo_set_expr(expr, rewrite(parts[[1L]], level + 1L)))
-        }
-        rebuilt <- lapply(parts, rewrite, level + 1L)
-        rebuilt <- if (is.pairlist(expr)) {
-          as.pairlist(rebuilt)
-        } else {
-          as.call(rebuilt)
-        }
-        attributes(rebuilt) <- attributes(expr)
-        rebuilt
+        rebuild_label_parts(expr, lapply(parts, rewrite, level + 1L))
       },
       finish = identity
     )
   }, state = 0L)
 }
 
-# What `cut_language()` reads beneath a node: a quosure's expression, and
-# a call's or pairlist's elements.
+# What `cut_language()` and `replace_marked_helpers()` read beneath a node: a
+# quosure's expression, and a call's or pairlist's elements.
 label_parts <- function(expr) {
   if (rlang::is_quosure(expr)) {
     return(list(rlang::quo_get_expr(expr)))
@@ -1473,6 +1463,16 @@ label_parts <- function(expr) {
     return(as.list(expr))
   }
   list()
+}
+
+# `expr` with `parts` in place of what `label_parts(expr)` read.
+rebuild_label_parts <- function(expr, parts) {
+  if (rlang::is_quosure(expr)) {
+    return(rlang::quo_set_expr(expr, parts[[1L]]))
+  }
+  rebuilt <- if (is.pairlist(expr)) as.pairlist(parts) else as.call(parts)
+  attributes(rebuilt) <- attributes(expr)
+  rebuilt
 }
 
 # Where a rewrite may open a capture: the argument an `eval()` runs, and only

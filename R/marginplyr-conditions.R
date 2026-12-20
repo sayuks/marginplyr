@@ -58,9 +58,10 @@
 #' function of that name.
 #'
 #' One case reports less. When a call would run as one native
-#' `GROUPING SETS` query but a window clause in a `sql()` fragment sends it to
-#' the portable adapter, code dbplyr runs in R while it translates, such as
-#' `local()`, runs once more than there are grouping sets.
+#' `GROUPING SETS` query but a window clause in a `sql()` fragment, or a
+#' [grouping_bit()] or [grouping_id()] in an argument dbplyr evaluates in R,
+#' sends it to the portable adapter, code dbplyr runs in R while it
+#' translates, such as `local()`, runs once more than there are grouping sets.
 #' A warning that extra run raises is reported once, without saying how many
 #' grouping sets raised it, and a message it prints stands for the same
 #' message from one grouping set.

@@ -3,6 +3,12 @@
 # (ADR 0009, #1587). Expected values are the local data frame's result, which
 # substitutes the literal; `rollup(a, b)` fixes the bit of `b` at 0 in the
 # `(a, b)` rows and at 1 in every margin row.
+#
+# A helper in an argument dbplyr's translation evaluates in R rather than
+# renders as SQL takes the same route (ADR 0009, #2120). Expected values there
+# are written out from the plan: the label sorts first, so `ordered_result()`
+# gives the rows (), (x), (x, p), (x, q), (y), (y, p), where the bit of `b` is
+# 1, 1, 0, 0, 1, 0 and `grouping_id(a, b)` is 3, 1, 0, 0, 1, 0.
 
 aggregate_input <- function() {
   data.frame(a = c("x", "x", "y"), b = c("p", "q", "p"), v = c(1, 2, 4))
@@ -151,4 +157,166 @@ test_that("an aggregate over a helper alone follows its backend's sum(1)", {
   ))
   expect_equal(local, c(3, 1))
   expect_equal(sql, c(9, 2))
+})
+
+test_that("a helper under c() is the flag on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, aggregate_input(), "helper_under_c")
+
+  result <- ordered_result(summarize_with_margins(
+    source,
+    bit = c(grouping_bit(b)),
+    id = c(grouping_id(a, b)),
+    member = 1L %in% c(grouping_bit(b), 5L),
+    branch = dplyr::if_else(c(grouping_bit(b)) == 1L, "m", "d"),
+    dplyr::across(v, ~ c(grouping_bit(b))),
+    .grouping = rollup(a, b)
+  ))
+  expect_equal(result$bit, c(1, 1, 0, 0, 1, 0))
+  expect_equal(result$id, c(3, 1, 0, 0, 1, 0))
+  expect_identical(result$member, c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_identical(result$branch, c("m", "m", "d", "d", "m", "d"))
+  expect_equal(result$v, c(1, 1, 0, 0, 1, 0))
+})
+
+test_that("a helper dbplyr evaluates as an argument is the flag on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, aggregate_input(), "helper_as_argument")
+
+  result <- ordered_result(summarize_with_margins(
+    source,
+    padded = str_pad("", grouping_id(a, b), side = "right", pad = "*"),
+    # The pattern is the bit of `b`, so it is found in "1" where that is 1.
+    found = grepl(grouping_bit(b), "1", ignore.case = TRUE),
+    .grouping = rollup(a, b)
+  ))
+  expect_identical(result$padded, c("***", "*", "", "", "*", ""))
+  expect_identical(result$found, c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE))
+})
+
+test_that("a helper as PostgreSQL round() digits is each set's constant", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  digits <- function(helper) {
+    sql <- as.character(dbplyr::sql_render(summarize_with_margins(
+      source, y = round(sum(v, na.rm = TRUE), !!helper),
+      .grouping = rollup(a, b)
+    )))
+    expect_no_match(sql, "GROUPING", fixed = TRUE)
+    rounded <- regmatches(sql, gregexpr("numeric, [^)]*\\)", sql))[[1L]]
+    gsub("numeric, |\\)", "", rounded)
+  }
+  # The sets of `rollup(a, b)` in plan order: (a, b), (a), ().
+  expect_identical(digits(quote(grouping_bit(b))), c("0", "1", "1"))
+  expect_identical(digits(quote(grouping_id(a, b))), c("0", "1", "3"))
+})
+
+test_that("one helper that does not reach the SQL sends the whole summary", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  rendered <- function(..., .grouping = rollup(a, b)) {
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      source, ..., .grouping = {{ .grouping }}
+    )))
+  }
+  portable <- list(
+    beside = rendered(kept = grouping_bit(a), lost = c(grouping_bit(b))),
+    within = rendered(y = grouping_bit(a) + c(grouping_bit(b))),
+    across = rendered(dplyr::across(
+      v, list(kept = ~ grouping_bit(b), lost = ~ c(grouping_bit(b)))
+    )),
+    unnamed = rendered(c(grouping_bit(b))),
+    # A plan with one set has no union, and its helper is the constant.
+    one_set = rendered(y = c(grouping_bit(b)), .grouping = grouping_set(a, b))
+  )
+  for (sql in portable) {
+    expect_no_match(sql, "GROUPING", fixed = TRUE)
+  }
+})
+
+test_that("a helper that reaches the SQL stays on one grouping-sets query", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  rendered <- function(...) {
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      source, ..., .grouping = rollup(a, b)
+    )))
+  }
+  native <- list(
+    flag = rendered(y = grouping_bit(b)),
+    plus = rendered(y = grouping_bit(b) + 1L),
+    subject = rendered(y = dplyr::case_match(
+      grouping_bit(b), 1L ~ "m", .default = "d"
+    )),
+    across = rendered(dplyr::across(
+      v, list(flag = ~ grouping_bit(b), twice = ~ grouping_bit(b) * 2L)
+    )),
+    literal = rendered(y = paste0("it's '", grouping_bit(b), "' /*")),
+    # `c()` around constants alone holds no helper to lose.
+    constant = rendered(y = grouping_bit(b) %in% c(0L, 5L)),
+    rounded = rendered(y = round(grouping_bit(b) / 4, 1L))
+  )
+  for (sql in native) {
+    expect_length(gregexpr("GROUPING SETS", sql, fixed = TRUE)[[1L]], 1L)
+    expect_match(sql, "GROUPING SETS", fixed = TRUE)
+    expect_match(sql, "GROUPING(\"b\")", fixed = TRUE)
+    expect_no_match(sql, "UNION ALL", fixed = TRUE)
+    expect_no_match(sql, "marginplyr_helper", fixed = TRUE)
+  }
+})
+
+test_that("a summary whose translation raises keeps the native diagnostic", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  # A position of `substr()` is refused whether or not another helper in the
+  # call fails to reach the SQL (#1978).
+  for (dots in list(
+    rlang::exprs(y = substr(max(a), 1L, grouping_bit(b))),
+    rlang::exprs(y = substr(max(a), 1L, grouping_bit(b)),
+                 z = c(grouping_bit(b)))
+  )) {
+    query <- summarize_with_margins(source, !!!dots, .grouping = rollup(a, b))
+    expect_error(
+      dbplyr::sql_render(query), "`stop` must be a whole number", fixed = TRUE
+    )
+  }
+})
+
+test_that("choosing the adapter reports and evaluates nothing of its own", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  # The translation coerces the digits to `NA` with a warning where the helper
+  # is SQL; the query the caller gets holds constants and raises none.
+  expect_silent(summarize_with_margins(
+    source, y = round(sum(v, na.rm = TRUE), grouping_bit(b)),
+    .grouping = rollup(a, b)
+  ))
+
+  evaluated <- 0L
+  count <- function() {
+    evaluated <<- evaluated + 1L
+    2
+  }
+  summarize_with_margins(
+    source, y = grouping_bit(b) * local(count()), .grouping = rollup(a, b)
+  )
+  expect_identical(evaluated, 1L)
+
+  # dbplyr reports a dropped missing value once a session, as it renders, and
+  # not at all where `TESTTHAT` is set.
+  withr::local_envvar(TESTTHAT = "")
+  rlang::reset_warning_verbosity("dbplyr_check_na_rm")
+  expect_silent(query <- summarize_with_margins(
+    source, y = sum(v) * grouping_bit(b), .grouping = rollup(a, b)
+  ))
+  expect_warning(dbplyr::sql_render(query), "Missing values are always removed")
 })

@@ -8,15 +8,19 @@
 # optional argument nothing omits is one the reader has to establish is never
 # omitted.
 #
-# The select rows it returns are the caller's summaries as dbplyr translated
-# them, which `stage_margin_summaries()` reads before choosing this adapter and
-# then hands to `summarize_margin_native()`.
+# `select` is the caller's summaries as dbplyr translated them, which
+# `stage_margin_summaries()` reads before choosing this adapter and then hands
+# to `summarize_margin_native()`. `helpers_reach_sql` is
+# `grouping_helpers_reach_sql()`'s answer for them.
 translate_native_summaries <- function(.data, summaries, plan, call) {
+  con <- dbplyr::remote_con(.data)
+  helpers <- new.env(parent = emptyenv())
   dots <- rewrite_grouping_dots(
     summaries$dots,
     plan = plan,
     sql = TRUE,
-    con = dbplyr::remote_con(.data)
+    con = con,
+    helpers = helpers
   )
   # After the rewrite, because the rewritten dots are the expressions dplyr
   # will quote.
@@ -30,7 +34,7 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
   # one Condition context (CONTEXT.md). It is assigned after the restatement
   # rather than inside it, because that function returns the condition
   # untouched when the map is empty, and this half is owed either way.
-  tryCatch(
+  select <- tryCatch(
     native_summary_select(.data, dots),
     error = function(cnd) {
       cnd <- restate_condition_arguments(cnd, restatements)
@@ -38,10 +42,20 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
       stop(cnd)
     }
   )
+  if (length(helpers$markers) == 0L) {
+    return(list(select = select, helpers_reach_sql = TRUE))
+  }
+  reached <- grouping_helpers_reach_sql(select$expr, helpers$markers, con)
+  select$expr <- lapply(
+    select$expr, replace_marked_helpers, function(fragment, marker) {
+      structure(fragment, marginplyr_helper = NULL)
+    }
+  )
+  list(select = select, helpers_reach_sql = reached)
 }
 
-# `summary_select` is what `translate_native_summaries()` returned for the
-# same `.data`, `summaries` and `plan`.
+# `summary_select` is the `select` `translate_native_summaries()` returned for
+# the same `.data`, `summaries` and `plan`.
 summarize_margin_native <- function(.data,
                                     summaries,
                                     summary_select,
