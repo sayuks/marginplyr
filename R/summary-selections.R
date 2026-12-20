@@ -3755,20 +3755,28 @@ rewrite_across_selection <- function(expr,
       output_names <- known_across_output_names(
         rebuild_static_call(expr, call_args), env, data_proxy
       )
-      if (length(output_names) == length(selected)) {
+      # An empty name keeps `.names`, for dtplyr to answer: `all_of()` would
+      # give the output its source column's name.
+      if (length(output_names) == length(selected) &&
+            all(nzchar(output_names))) {
         names(selected) <- output_names
         call_args[[selection_index]] <- summary_all_of_expr(
           selected,
           data_proxy
         )
 
+        # The selection carries the output names, so a bare `.fns` drops
+        # `.names`. A `list()` stays one, with `"{.col}"` against dtplyr's
+        # function-name suffix: unwrapped, a function literal that reads another
+        # column fails.
         if (
           rlang::is_call(parsed$fns, "list") &&
             length(parsed$fns) == 2L
         ) {
-          call_args[[parsed$fns_index]] <- parsed$fns[[2L]]
+          call_args[[parsed$names_index]] <- "{.col}"
+        } else {
+          call_args <- call_args[-parsed$names_index]
         }
-        call_args <- call_args[-parsed$names_index]
       }
     }
   }
