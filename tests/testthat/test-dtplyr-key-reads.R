@@ -205,6 +205,9 @@ test_that("a checked literal in across()'s list() computes as written", {
     across(v, list(a = function(x) {
       paste0(unique(g), deparse(substitute(x)))
     })),
+    across(v, list(a = function(x) paste(deparse(match.call()$x), max(g)))),
+    across(v, list(a = function(x) paste(deparse(sys.call()[[2]]), max(g)))),
+    across(v, list(a = function(x) paste("v" %in% ls(parent.frame()), max(g)))),
     across(v, list(a = function(x, y) paste0(max(g), sum(x), y), m = max), 2),
     across(v, list(a = function(x, ...) paste0(max(g), sum(x), ...)), .x),
     across(v, list(a = function(x, g = "k") paste0(x, g))),

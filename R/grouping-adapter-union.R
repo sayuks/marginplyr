@@ -1440,7 +1440,10 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       # to record the calls behind the refusal.
       return(call(
         "function", as.pairlist(alist(... = )),
-        check_call(rlang::call2(fn, quote(...))), NULL
+        check_call(rlang::call2(
+          marginplyr_private_call("call_dtplyr_literal"), call("quote", fn),
+          quote(sys.call()), quote(parent.frame())
+        )), NULL
       ))
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
@@ -1485,6 +1488,13 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     args <- args[-setdiff(seq_along(args), recognized)]
   }
   rebuild_static_call(expr, args)
+}
+
+# `call` is a call whose head `literal` replaces, and `env` the frame it was
+# made from.
+call_dtplyr_literal <- function(literal, call, env) {
+  call[[1L]] <- literal
+  eval(call, env)
 }
 
 # Return one summary value for one grouped row of a dtplyr branch. data.table

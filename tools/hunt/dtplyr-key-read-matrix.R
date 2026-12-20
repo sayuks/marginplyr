@@ -121,6 +121,15 @@ positions <- list(
     text = "k = max(g), across(v, list(a = function(value, key = g) %b))",
     column = "value", key = "key"
   ),
+  list_literal_call = list(
+    text = paste0(
+      "across(v, list(a = function(value) { ",
+      "label <- paste(deparse(match.call()$value), deparse(sys.call()[[2]]), ",
+      "'v' %in% ls(parent.frame())); ",
+      "value <- paste0(label, max(value)); %b }))"
+    ),
+    column = "value", key = "g"
+  ),
   dots = list(
     text = "across(v, list(a = function(value, key) %b), g)",
     column = "value", key = "key"

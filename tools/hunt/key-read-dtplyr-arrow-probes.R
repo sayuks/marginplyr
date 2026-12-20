@@ -146,7 +146,24 @@ dt_summaries <- list(
     across(c(v, i), list(m = max, a = function(x) paste0(max(x), g)),
            .names = "{.fn}_{.col}")
   ),
-  across_literal = rlang::exprs(across(v, function(x) paste0(max(x), g)))
+  across_literal = rlang::exprs(across(v, function(x) paste0(max(x), g))),
+  across_entry_literal_match_call = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(match.call()$x), max(g))))
+  ),
+  across_entry_literal_sys_call = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(sys.call()[[2]]), max(g))))
+  ),
+  across_entry_literal_parent_frame = rlang::exprs(
+    across(v, list(a = function(x) paste("v" %in% ls(parent.frame()), max(g))))
+  ),
+  across_entry_literal_substitute = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(substitute(x)), max(g))))
+  ),
+  across_entry_literal_match_arg = rlang::exprs(
+    across(v, list(a = function(x, y = c("p", "q")) {
+      paste(match.arg(y), missing(y), max(g))
+    }))
+  )
 )
 for (input in names(dt_inputs)) {
   for (grouping in names(dt_groupings)) {
