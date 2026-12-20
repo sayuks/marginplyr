@@ -326,7 +326,11 @@ gives the key, and [Pivot a lazy result after
 collecting](https://sayuks.github.io/marginplyr/vignettes/recipes.html#pivot-a-lazy-result-after-collecting)
 and [The same join against a lazy
 table](https://sayuks.github.io/marginplyr/vignettes/recipes.html#the-same-join-against-a-lazy-table)
-work it through for a pivot and a join.
+work it through for a pivot and a join. PostgreSQL can also refuse a
+`distinct()` after a sorted summary or expansion, with *for SELECT DISTINCT,
+ORDER BY expressions must appear in select list*. Call `collect()` or
+`compute()` on the result first, or call `arrange()` yourself over columns that
+`distinct()` keeps, as in `arrange(region) |> distinct(region)`.
 
 Arrow refuses such a join instead of dropping the order. A join with a sorted
 Arrow result as `x`, or a `union()` or `union_all()` with it as the first
@@ -532,9 +536,17 @@ translates, as in `sum(revenue * year)`, keeps the source column on both
 queries. An omitted Margin dimension read inside a call the dialect does not
 translate, and any grouping column read inside `sql()`, are left to the
 database. A window in `sql()` is recognized by the word `OVER` outside a
-single-quoted literal, a comment or a double-quoted identifier. On the portable
-query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)` in it,
-as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
+single-quoted literal, a comment or a double-quoted identifier. That reading
+does not model an `E'...'` literal with a backslash-escaped quote, a
+dollar-quoted literal such as `$$it's$$`, or a comment nested in a comment. On
+DuckDB and PostgreSQL, one of these can hide a window that follows it in the
+same fragment. The summary then stays on `GROUPING SETS`, and the window runs
+over the rows of every grouping set rather than within each, with no error or
+warning. Write the window in a `sql()` call of its own, as in
+`paste0(sql("$$it's $$"), sql("SUM(SUM(revenue)) OVER ()"))`, or set `.id`
+together with `.duplicates = "keep"`, which takes the portable query. On the
+portable query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)`
+in it, as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
 fragment that names any other column called `TRUE` or `FALSE`, in any case,
 is refused instead: SQLite reads that name above the summary's derived table
 as a Boolean literal or a string, not as the column. Read such a column
@@ -1177,9 +1189,10 @@ data they represent.
   one. Ask for a Margin order with `.sort`, or call `arrange()` for any other
   presentation order. On a database, a later `mutate()`, join, or aggregate
   drops a Margin order or is refused, so `collect()` first or `arrange()`
-  last. On Arrow, a join or a union that reads a sorted result as its first
-  table is refused, so `compute()` or `collect()` it first. See *Execute in
-  DuckDB* above.
+  last. PostgreSQL can also refuse `distinct()` on a sorted result, so
+  `collect()` or `compute()` it first, or `arrange()` by columns `distinct()`
+  keeps. On Arrow, a join or a union that reads a sorted result as its first
+  table is refused, so `compute()` or `collect()` it first. See *Execute in DuckDB* above.
 
 - Lazy inputs default to `.check_margin_label = FALSE`; see
   *`.check_margin_label` on lazy inputs* above.

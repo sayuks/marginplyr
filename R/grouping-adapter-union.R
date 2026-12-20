@@ -1780,17 +1780,9 @@ summarize_margin_union <- function(.data,
                                    input_window_order = list(),
                                    parent_key_names = character(),
                                    sqlite_fragment_words = character()) {
-  if (identical(backend$kind, "arrow") &&
-        inherits(.data, "arrow_dplyr_query") &&
-        length(.data$arrange_vars) > 0L) {
-    # Source sort keys belong below the private grouping-key projection.
-    # collapse() keeps their relation lazy without inheriting their metadata.
-    # Only an ordered query is collapsed: over a FileSystemDataset scan, the
-    # projection above an unordered collapse reads a partition field's stored
-    # value even where the caller redefined that name, while the ordering
-    # node drops the partition guarantee (#1875).
-    .data <- dplyr::collapse(.data)
-  }
+  # Sealing the input's order with `collapse()` instead would make each branch
+  # sort by the caller's keys, and Arrow cannot sort every key.
+  .data <- drop_unlimited_arrow_order(.data)
   source_data <- .data
   # Private dtplyr factor keys cross funion() without factor restoration.
   # Original codes keep a declared NA level distinct from a missing code.

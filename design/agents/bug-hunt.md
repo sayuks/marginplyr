@@ -114,9 +114,10 @@ Done when every cause group has a verdict from the model assigned to it.
 ### 7. Decide and file
 
 For each surviving claim, replay it once more and read the cause code. Where
-the decision rests on a remedy, replay that remedy in memory or in a scratch
-copy, on the claim and on every test file that pins the code it changes. The
-spec's `replayed` section names the files run and what each returned, and a
+the decision rests on a remedy, replay that remedy in memory, with
+`Rscript tools/hunt/replay.R <private library> --patch PATCH.R FILE...`, or in
+a scratch copy, on the claim and on every test file that pins the code it
+changes. The spec's `replayed` section names the files run and what each returned, and a
 remedy that was not replayed says so there. Then decide:
 
 - a defect becomes `bug` with `ready-for-agent`;
@@ -204,11 +205,9 @@ needs it.
   does not outlive its Bash call.
 - dtplyr resolves a symbol in a summary against an environment chain that
   reaches the global environment (#2117), so a variable a driver leaves there
-  changes what a test or a script run after it returns. Run each of step 2's
-  test files in a process of its own, from the repository root:
-  `R_LIBS=<private library> Rscript -e 'testthat::test_file("<file>", package = "marginplyr", load_package = "installed")'`.
-  A driver that runs several files, or applies a remedy first, does its work
-  inside `local()`.
+  changes what a test or a script run after it returns. Run step 2's test files,
+  from the repository root, with
+  `Rscript tools/hunt/replay.R <private library> FILE...`.
 - An older DuckDB and the DuckDB json extension may be in the package's R cache
   directory, `tools::R_user_dir("marginplyr", "cache")`: look under
   `duckdb-2-compatibility/` and `duckdb-json/` before writing that an engine

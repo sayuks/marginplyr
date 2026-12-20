@@ -9,6 +9,13 @@
 #' store the helper as a summary column and filter on that column, as the
 #' first example does.
 #'
+#' On a database table, a later verb is dbplyr's, which hands the name to the
+#' database. A database with a function of that name answers with its own
+#' meaning. DuckDB has a `grouping_id()` of its own: in a later `summarise()`
+#' grouped by the column it names, it returns `0` in every row, Margin rows
+#' included. Read a Margin result's grouping from the column `.id` names or from
+#' a column written inside the Margin summary.
+#'
 #' [grouping_bit()] corresponds to SQL `GROUPING(x)`: it returns `1L` when
 #' `x` is absent from the grouping set and `0L` otherwise.
 #' [grouping_id()] combines those flags as a bit mask; its last argument is
