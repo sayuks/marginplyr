@@ -183,6 +183,16 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
     ),
     list(
       dots = rlang::exprs(m = max(g), x = (function(k = g) k)()), name = "x"
+    ),
+    list(
+      dots = rlang::exprs(m = max(g), x = (function(k = g, l = k) l)()),
+      name = "x"
+    ),
+    list(
+      dots = rlang::exprs(
+        m = max(g), x = (function(k = g) (function(l = k) l)())()
+      ),
+      name = "x"
     )
   ))
 })
@@ -224,6 +234,30 @@ test_that("a checked literal in across()'s list() computes as written", {
     ))
     expect_equal(
       as.data.frame(observed), as.data.frame(native), info = deparse(dot)
+    )
+  }
+})
+
+test_that("dtplyr checks no literal whose key-reading default is unread", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  for (dots in list(
+    rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, "!")))),
+    rlang::exprs(
+      across(v, list(a = function(x, k = g, l = k) paste0(x, "!")))
+    ),
+    rlang::exprs(x = (function(y, k = g) y * 2)(v)),
+    rlang::exprs(x = (function(y, k = g) (function(l = k) y * 2)())(v)),
+    rlang::exprs(x = (function(y, k = g) (function(k) k * 2)(y))(v))
+  )) {
+    native <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!!dots, .by = g)
+    )
+    expect_equal(
+      as.data.frame(observed), as.data.frame(native), info = deparse(dots)
     )
   }
 })

@@ -139,6 +139,28 @@ dt_summaries <- list(
     t = max(g), across(v, list(a = function(x, k = g) paste0(max(x), k)))
   ),
   summary_literal_default = rlang::exprs(t = max(g), x = (function(k = g) k)()),
+  across_entry_literal_default_unread = rlang::exprs(
+    across(v, list(a = function(x, k = g) paste0(x, "!")))
+  ),
+  summary_literal_default_unread = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) y * 2)(v)
+  ),
+  across_entry_literal_default_chain = rlang::exprs(
+    t = max(g),
+    across(v, list(a = function(x, k = g, l = k) paste0(max(x), l)))
+  ),
+  across_entry_literal_default_chain_unread = rlang::exprs(
+    across(v, list(a = function(x, k = g, l = k) paste0(x, "!")))
+  ),
+  summary_literal_default_nested_unread = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) (function(l = k) y * 2)())(v)
+  ),
+  summary_literal_default_shadowed = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) (function(k) k * 2)(y))(v)
+  ),
+  summary_literal_default_nested = rlang::exprs(
+    t = max(g), x = (function(k = g) (function(l = k) l)())()
+  ),
   across_entry_literal_names = rlang::exprs(
     across(v, list(a = function(x) paste0(max(x), g)), .names = "m_{.col}")
   ),

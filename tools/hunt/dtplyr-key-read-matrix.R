@@ -121,6 +121,24 @@ positions <- list(
     text = "k = max(g), across(v, list(a = function(value, key = g) %b))",
     column = "value", key = "key"
   ),
+  list_literal_default_unread = list(
+    text = "across(v, list(a = function(value, key = g, other = key) %b))",
+    column = "value", key = "value"
+  ),
+  list_literal_default_chain = list(
+    text = paste0(
+      "k = max(g), ",
+      "across(v, list(a = function(value, key = g, other = key) %b))"
+    ),
+    column = "value", key = "other"
+  ),
+  list_literal_default_nested = list(
+    text = paste0(
+      "k = max(g), across(v, list(a = function(value, key = g) ",
+      "(function(inner = key) %b)()))"
+    ),
+    column = "value", key = "inner"
+  ),
   list_literal_call = list(
     text = paste0(
       "across(v, list(a = function(value) { ",
@@ -129,6 +147,14 @@ positions <- list(
       "value <- paste0(label, max(value)); %b }))"
     ),
     column = "value", key = "g"
+  ),
+  summary_default = list(
+    text = "k = max(g), x = (function(value, key = g) %b)(v)",
+    column = "value", key = "key"
+  ),
+  summary_default_unread = list(
+    text = "x = (function(value, key = g) %b)(v)",
+    column = "value", key = "value"
   ),
   dots = list(
     text = "across(v, list(a = function(value, key) %b), g)",
@@ -180,7 +206,10 @@ cell_table <- function() {
     (cells$attached |
        (cells$companion %in% c("sum", "median") &
           cells$grouping == "by_rollup")) &
-    !(pronoun & cells$position %in% c("dots", "list_literal_default"))
+    !(pronoun & cells$position %in% c(
+      "dots", "list_literal_default", "list_literal_default_chain",
+      "list_literal_default_nested", "summary_default"
+    ))
   others <- expand.grid(
     read = names(reads),
     position = c("summary", "list_lambda", "list_literal"),

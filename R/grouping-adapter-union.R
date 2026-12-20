@@ -1324,20 +1324,32 @@ reads_dtplyr_key <- function(expr, keys, env) {
     expr, rlang::set_names(rep(marker, length(keys)), keys), env,
     defaults = TRUE
   )
-  reads <- function(part) {
-    if (rlang::is_symbol(part, marker)) {
-      return(TRUE)
+  named_symbols <- function(part) {
+    if (rlang::is_symbol(part)) {
+      return(rlang::as_string(part))
     }
     if (!is.call(part) && !is.pairlist(part)) {
-      return(FALSE)
+      return(character())
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
-      return(rlang::is_string(name) && name %in% keys)
+      return(c(marker[rlang::is_string(name, keys)], named_symbols(name)))
     }
-    any(vapply(as.list(part), reads, logical(1)))
+    if (!rlang::is_call(part, "function")) {
+      return(unlist(lapply(as.list(part), named_symbols)))
+    }
+    defaults <- as.list(part[[2L]])
+    found <- named_symbols(part[[3L]])
+    repeat {
+      named <- names(defaults) %in% found
+      if (!any(named)) {
+        return(setdiff(found, names(part[[2L]])))
+      }
+      found <- c(found, unlist(lapply(defaults[named], named_symbols)))
+      defaults <- defaults[!named]
+    }
   }
-  reads(rewritten)
+  marker %in% named_symbols(rewritten)
 }
 
 # `held` spells each key as the branch's summaries read it, so a special key is
