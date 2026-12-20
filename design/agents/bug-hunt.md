@@ -52,7 +52,10 @@ the oracle its expectations come from. Count the things a lane brief names
 (handlers, call sites, exports) with a script before writing the count down.
 
 Size the hunt by [the budget](#budget), and split it so that each phase fits
-one usage window: finders, then verification, then a second round.
+one usage window: finders, then verification, then a second round. A request
+that names no size gets the lane counts of the latest hunt note, and one that
+names no focus is planned from what changed after that note's repository
+snapshot.
 
 Done when each lane brief names its starting point, its oracle, the notes it
 must not repeat and the optional engines it may use, and `<scratch>/plan.md`
@@ -151,10 +154,14 @@ Write the dated note and its script directory under `investigation/`, following
 and the directory is ready when
 `Rscript tools/hunt/port-scripts.R check <directory>` passes. Read
 each count, model name and lookup result the note states from
-`Rscript tools/hunt/hunt-records.R <scratch>` as you write it.
+`Rscript tools/hunt/hunt-records.R <scratch>` as you write it. Write each
+*Not covered* line from a `not_covered` line that command prints under a lane,
+or from something the coordinator itself left unrun.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
 Review-ready with the scope [Local checks](local-checks.md) selects, push, and
-open the pull request under [PR preparation](pr.md).
+open the pull request under [PR preparation](pr.md). That pull request runs no
+code review, and its review record says none ran, as *Code review* in
+`AGENTS.md` asks of a branch that ran none.
 
 Report a verdict table (confirmed, decided here, rejected) with issue numbers,
 the agents run against the plan, the lanes not run, and each decision that
@@ -195,6 +202,13 @@ needs it.
   port, the role and the database from the user and give them as `PGHOST`,
   `PGPORT`, `PGUSER` and `PGDATABASE` in front of each command: a variable
   does not outlive its Bash call.
+- dtplyr resolves a symbol in a summary against an environment chain that
+  reaches the global environment (#2117), so a variable a driver leaves there
+  changes what a test or a script run after it returns. Run each of step 2's
+  test files in a process of its own, from the repository root:
+  `R_LIBS=<private library> Rscript -e 'testthat::test_file("<file>", package = "marginplyr", load_package = "installed")'`.
+  A driver that runs several files, or applies a remedy first, does its work
+  inside `local()`.
 - An older DuckDB and the DuckDB json extension may be in the package's R cache
   directory, `tools::R_user_dir("marginplyr", "cache")`: look under
   `duckdb-2-compatibility/` and `duckdb-json/` before writing that an engine
