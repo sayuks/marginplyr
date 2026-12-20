@@ -1780,9 +1780,8 @@ summarize_margin_union <- function(.data,
                                    input_window_order = list(),
                                    parent_key_names = character(),
                                    sqlite_fragment_words = character()) {
-  # No branch needs the input's ordering: Arrow's `summarise()` discards one
-  # that has no limit beside it. Sealing it with `collapse()` instead would
-  # make each branch sort by the caller's keys, and Arrow cannot sort every key.
+  # Sealing the input's order with `collapse()` instead would make each branch
+  # sort by the caller's keys, and Arrow cannot sort every key.
   .data <- drop_unlimited_arrow_order(.data)
   source_data <- .data
   # Private dtplyr factor keys cross funion() without factor restoration.

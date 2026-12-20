@@ -480,16 +480,16 @@ issue it names; the shape is not a finding while that issue is open either.
   order from `names()`; sf's `select()` moving geometry last is sf's own and
   stays for every other reader.
 - #2116 on dtplyr a one-entry `list()` given to `across()` with `.names`
-  stays a list, with the template `"{.col}"`; the entry may be a function
-  literal or a string. A bare literal the caller wrote fails as native dtplyr
+  stays a list, with the template `"{.col}"`, where dtplyr accepts its entry
+  inside a list, and is unwrapped elsewhere. A bare literal the caller wrote fails as native dtplyr
   fails.
 - #2119 on dtplyr an `across()` whose `.names` expands to an empty name is
   left to dtplyr's own refusal.
 - #2117 tests that put a local name inside a dtplyr summary depend on the
   global environment not binding it: dtplyr resolves the name there, natively
   alike. It is test isolation, not a package defect.
-- #2112 documentation: PostgreSQL refuses `distinct()` directly after a
-  sorted lazy result, as it refuses the aggregates of #1816. #2113
+- #2112 documentation: PostgreSQL can refuse `distinct()` after a sorted lazy
+  result, as it refuses the aggregates of #1816. #2113
   documentation: a later verb on a lazy result hands `grouping_id()` to the
   database, and DuckDB answers with its own function. #2114 documentation:
   #1976's scan is not extended, as the #1976 line says.
