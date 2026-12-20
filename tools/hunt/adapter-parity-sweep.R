@@ -20,7 +20,14 @@
 # parallel. Run the whole set as shards: a process prints its counts in its
 # last line, which a time limit that ends it never reaches.
 # `--probes=REGEX` keeps the probes whose text matches, such as `%in%` for a
-# focused rerun.
+# focused rerun, and `--types=REGEX` the key types whose name matches.
+#
+# `--probe-file=FILE` replaces the probes with those of an R file, which leaves
+# `parity_shapes`, put under every head as `shapes` is, and `parity_probes`,
+# the texts written out. Its helper calls are read as the constant `1L` where a
+# shape is tried against the dialect. Numbers compare as doubles then, since a
+# Grouping helper may be an integer on one adapter and a double on the other
+# (`?grouping_bit`).
 args <- commandArgs(trailingOnly = TRUE)
 .libPaths(c(args[[1L]], .libPaths()))
 backend <- args[[2L]]
@@ -30,6 +37,8 @@ option <- function(name, default) {
 }
 shard <- as.integer(strsplit(option("shard", "1/1"), "/", fixed = TRUE)[[1L]])
 pattern <- option("probes", "")
+type_pattern <- option("types", "")
+probe_file <- option("probe-file", "")
 options(duckdb.home = file.path(tempdir(), "duckdb"), warn = -1)
 Sys.setenv(LANGUAGE = "en")
 suppressMessages(library(marginplyr))
@@ -79,6 +88,7 @@ types <- if (backend == "duckdb") {
     "text[]" = "ARRAY['p','q']", bytea = "'ab'::bytea"
   )
 }
+types <- types[grep(type_pattern, names(types))]
 tables <- list()
 for (i in seq_along(types)) {
   name <- paste0("parity_", i)
@@ -114,18 +124,24 @@ shapes <- c(
   "f(k)", "f(k, 1L)", "f(k, 'a')", "f(k, 'month')", "f(k, 1L, 2L)",
   "f(k, 'a', 'b')", "f(k, k)", "f(1L, k)", "f('a', k)", "f('a', 'b', k)"
 )
+if (nzchar(probe_file)) {
+  given <- new.env()
+  sys.source(probe_file, envir = given)
+  shapes <- given$parity_shapes
+}
 probes <- list()
 for (head in heads) {
   for (shape in shapes) {
     text <- sub("^f", paste0("`", head, "`"), shape)
+    constant <- gsub("grouping_(bit|id)\\([^()]*\\)", "1L", text)
     translates <- tryCatch({
-      dbplyr::translate_sql(!!rlang::parse_expr(text), con = con)
+      dbplyr::translate_sql(!!rlang::parse_expr(constant), con = con)
       TRUE
     }, error = function(cnd) FALSE)
     if (translates) probes[[text]] <- text
   }
 }
-probes <- c(probes, list(
+written <- list(
   "k", "k$g", "k$b", "k$g %in% c(1L, 2L)", "paste0(k$b, 'x')", "c(k)",
   "'k' %in% c(k, 'x')", "g %in% c(k, 'a')", "c(k + 1L)",
   "c(coalesce(k, 0L), 'a')", "c(g, k)", "paste0(c(k), 'x')", "c(is.na(k))",
@@ -154,7 +170,9 @@ probes <- c(probes, list(
   "case_match(k, NA ~ 1L, .default = 0L)",
   "case_when(g == 'a' ~ 'a', .default = case_match(g, c(k) ~ 'k'))",
   "case_match(g, c(k$g) ~ 1L, .default = 0L)"
-))
+)
+if (nzchar(probe_file)) written <- given$parity_probes
+probes <- c(probes, written)
 probes <- unname(unlist(probes))
 probes <- probes[seq_along(probes) %% shard[[2L]] == shard[[1L]] %% shard[[2L]]]
 probes <- grep(pattern, probes, value = TRUE)
@@ -175,6 +193,10 @@ canonical <- function(result) {
   value <- as.data.frame(dplyr::collect(result))
   value$sid <- NULL
   value[] <- lapply(value, as_text)
+  if (nzchar(probe_file)) {
+    numbers <- vapply(value, is.numeric, NA)
+    value[numbers] <- lapply(value[numbers], as.numeric)
+  }
   key <- lapply(value, function(column) {
     text <- as.character(column)
     text[is.na(text)] <- "\001"
