@@ -771,15 +771,16 @@ test_that("dtplyr computes a one-entry `.fns` list it would refuse as a list", {
   )
 })
 
-# The step is made in this test's frame, which binds `g`, `z` and `last`, and
-# each call in a frame of its own, which binds `k`, `h`, `o` and what a check
-# passes.
+# The step is made in this test's frame, which binds `g`, `p`, `z` and `last`,
+# and each call in a frame of its own, which binds `k`, `h`, `o` and what a
+# check passes.
 test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(
     g = c(1, 1, 2, 2), v = c(1, 2, 4, 9), w = c(1, 3, 1, 2)
   ))
-  g <- 0
+  g <- 3
+  p <- "k"
   z <- 0
   last <- function(y) 0
   check <- function(fn, expected, ...) {
@@ -798,6 +799,7 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   check(quote(function(x) sum(x * o$w)), c(12, 52))
   check(quote(function(x) sum(vapply(x, function(w) w * k, 1))), c(30, 130))
   check(quote(function(x) sum(x * z)), c(30, 130), z = 10)
+  check(quote(function(x) sum(x * get(p))), c(30, 130), p = "k")
   # dtplyr cannot compute these in a `list()`, so `w` is the caller's.
   check(quote(function(x) sum(x * w * k)), c(60, 260), w = 2)
   check(quote(function(x, y = k) sum(x * w * y)), c(60, 260), w = 2)
@@ -830,10 +832,12 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   check(quote(function(x) paste0(sum(x * w), "")), c("7", "22"))
   # The literal's own `k`, and a field of that name.
   check(quote(function(x) {
+    stopifnot(length(x) == 2)
     k <- list(k = sum(w))
     sum(x) / k$k
   }), c(3 / 4, 13 / 3))
   check(quote(function(x) sum(x * w) * list(k = 2)$k), c(14, 44))
+  check(quote(function(x, h = max) h(x) * sum(w)), c(8, 27))
   check(quote(function(x) sum(vapply(w, function(y) y * sum(x), 1))),
         c(12, 39), x = 0)
 })
