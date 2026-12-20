@@ -666,11 +666,6 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
           operation$data
         } else {
           NULL
-        },
-        step_env = if (identical(operation$backend$kind, "dtplyr")) {
-          operation$data$env
-        } else {
-          emptyenv()
         }
       )
       summaries <- summary_plan$summaries

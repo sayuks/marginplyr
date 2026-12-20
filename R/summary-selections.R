@@ -1431,8 +1431,7 @@ plan_summary_expressions <- function(dots,
                                      backend_kind,
                                      set_id_name,
                                      call,
-                                     local_data = NULL,
-                                     step_env = emptyenv()) {
+                                     local_data = NULL) {
   stopifnot(inherits(plan, "margin_grouping_plan"))
   group_vars <- c(plan$by, plan$dimensions)
   refuse_empty_across_names(dots, data_proxy, data_vars, group_vars)
@@ -1699,7 +1698,6 @@ plan_summary_expressions <- function(dots,
     group_vars = group_vars,
     caller_labels = caller_labels,
     across_backend = backend_kind,
-    step_env = step_env,
     shield_independent_masks = shield_independent_masks,
     exempt_pick_input = exempt_pick_input,
     defer_local = deferred,
@@ -2619,14 +2617,12 @@ summary_selection_proxy <- function(data_proxy, data_vars, group_vars) {
 # rewrote, whose labels are marginplyr's spelling and not the caller's
 # (ADR 0022).
 # The final resolution supplies `across_backend` for backend-specific
-# rewrites after the planning pass has read the selection aliases, and for a
-# dtplyr step `step_env`, the frame the step was made in.
+# rewrites after the planning pass has read the selection aliases.
 resolve_summary_selections <- function(dots,
                                        group_vars,
                                        caller_labels,
                                        selection_proxy,
                                        across_backend = NULL,
-                                       step_env = emptyenv(),
                                        shield_independent_masks = TRUE,
                                        exempt_pick_input = FALSE,
                                        skip_shares = FALSE,
@@ -2673,7 +2669,6 @@ resolve_summary_selections <- function(dots,
           env = rlang::quo_get_env(dot),
           data_proxy = selection_proxy,
           across_backend = across_backend,
-          step_env = step_env,
           shield_independent_masks = shield_independent_masks,
           exempt_pick_input = exempt_pick_input,
           defer_local = defer_local[[i]],
@@ -2700,7 +2695,6 @@ rewrite_summary_selections <- function(expr,
                                        env,
                                        data_proxy,
                                        across_backend = NULL,
-                                       step_env = emptyenv(),
                                        shield_independent_masks = TRUE,
                                        exempt_pick_input = FALSE,
                                        defer_local = FALSE,
@@ -2717,7 +2711,6 @@ rewrite_summary_selections <- function(expr,
         expr, state,
         data_proxy = data_proxy,
         across_backend = across_backend,
-        step_env = step_env,
         shield_independent_masks = shield_independent_masks,
         exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
@@ -2742,7 +2735,6 @@ summary_selection_rewrite_step <- function(expr,
                                            state,
                                            data_proxy,
                                            across_backend,
-                                           step_env,
                                            shield_independent_masks,
                                            exempt_pick_input,
                                            group_vars,
@@ -2809,7 +2801,6 @@ summary_selection_rewrite_step <- function(expr,
         expr, state,
         data_proxy = data_proxy,
         across_backend = across_backend,
-        step_env = step_env,
         shield_independent_masks = shield_independent_masks,
         exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
@@ -2827,7 +2818,6 @@ finish_selection_rewrite <- function(expr,
                                      state,
                                      data_proxy,
                                      across_backend,
-                                     step_env,
                                      shield_independent_masks,
                                      exempt_pick_input,
                                      group_vars,
@@ -2900,9 +2890,7 @@ finish_selection_rewrite <- function(expr,
       env,
       data_proxy,
       call_name = call_name,
-      across_backend = across_backend,
-      group_vars = group_vars,
-      step_env = step_env
+      across_backend = across_backend
     ))
   }
   if (identical(call_name, "pick")) {
@@ -3678,9 +3666,7 @@ rewrite_across_selection <- function(expr,
                                      env,
                                      data_proxy,
                                      call_name,
-                                     across_backend = NULL,
-                                     group_vars = character(),
-                                     step_env = emptyenv()) {
+                                     across_backend = NULL) {
   parsed <- parse_across_arguments(expr)
   call_args <- parsed$call_args
   selection_index <- parsed$cols_index
@@ -3779,13 +3765,13 @@ rewrite_across_selection <- function(expr,
           data_proxy
         )
 
-        # The selection carries the output names, so `"{.col}"` keeps dtplyr
-        # from suffixing the name of a `list()` entry, and a bare `.fns`
-        # needs no `.names`.
+        # The selection carries the output names, so a bare `.fns` drops
+        # `.names`, and a `list()` takes `"{.col}"` against dtplyr's
+        # function-name suffix.
         one_entry <- rlang::is_call(parsed$fns, "list") &&
           length(parsed$fns) == 2L
         if (one_entry && is_dtplyr_list_function(
-          parsed$fns[[2L]], env, names(data_proxy), group_vars, step_env
+          parsed$fns[[2L]], names(data_proxy), env
         )) {
           call_args[[parsed$names_index]] <- "{.col}"
         } else {
@@ -3801,119 +3787,24 @@ rewrite_across_selection <- function(expr,
   rebuild_static_call(expr, call_args)
 }
 
-# Whether `entry`, the one entry of an `across()` `list()`, goes to dtplyr in
-# that `list()`. There dtplyr takes a string, and evaluates a function literal
-# among the columns and then from `step_env`, the frame the step was made in.
-# As a bare `.fns` it evaluates the literal in `env`, the caller's frame, where
-# no column is visible. So a literal stays in the `list()` where it reads a
-# column, of `columns` or of the grouping keys `group_vars`, `env` binds no key
-# it reads, and any other name it finds from `env` finds the same from
-# `step_env`.
-is_dtplyr_list_function <- function(entry, env, columns, group_vars,
-                                    step_env) {
+# Whether dtplyr computes `entry`, the one entry of an `across()` `list()`, only
+# inside it: a string, or a function literal that reads one of `columns`. As a
+# bare `.fns`, dtplyr evaluates a literal in `env`, the caller's frame, where no
+# column is visible. Inside the `list()` it looks past the columns in the frame
+# the step was made in, so a literal that reads none of them goes bare.
+is_dtplyr_list_function <- function(entry, columns, env) {
   if (!rlang::is_call(entry, "function")) {
     return(rlang::is_string(entry))
   }
-  names <- literal_free_names(entry)
-  values <- union(names$value, names$default)
-  # data.table looks in no formal's default for the columns a summary reads.
-  columns <- setdiff(columns, setdiff(names$default, names$value))
-  if (!any(values %in% c(columns, group_vars))) {
-    return(FALSE)
-  }
-  # A held key is every row of its group in a Margin branch, where the caller's
-  # binding of the name gives a summary.
-  from_caller <- function(name, called) {
-    binding <- literal_name_binding(name, env, called)
-    !is.null(binding) && (
-      (!called && name %in% group_vars) ||
-        !identical(binding, literal_name_binding(name, step_env, called))
-    )
-  }
-  !any(
-    vapply(setdiff(values, columns), from_caller, logical(1), called = FALSE),
-    vapply(names$call, from_caller, logical(1), called = TRUE)
+  marker <- new_margin_internal_names(
+    1L, all.names(entry), prefix = "..marginplyr_column_read_"
   )
-}
-
-# What `name` finds from `env`, in function position where it is `called`: its
-# value in a list, `NULL` where nothing binds it, and the environment holding
-# it where reading it would run a caller's promise or active binding.
-literal_name_binding <- function(name, env, called) {
-  repeat {
-    env <- selection_binding_env(env, name)
-    if (identical(env, emptyenv())) {
-      return(NULL)
-    }
-    if (bindingIsActive(name, env) ||
-          (rlang::env_binding_are_lazy(env, name) &&
-             !identical(env, baseenv()) && !is_package_environment(env))) {
-      return(env)
-    }
-    # `get()` raises for an argument the caller was not given.
-    value <- unname(mget(name, envir = env))
-    if (!called || is.function(value[[1L]])) {
-      return(value)
-    }
-    env <- parent.env(env)
-  }
-}
-
-# The names a function literal leaves free: those its code reads as a `value`,
-# those a formal's `default` reads, and those either `call`s. A string that can
-# name a binding counts as a read, since `get("w")` makes one.
-literal_free_names <- function(literal) {
-  found <- search_language(literal, function(expr, state) {
-    if (is_name_part(expr) || (rlang::is_string(expr) &&
-                                 nchar(expr, "bytes") %in% 1:10000)) {
-      free <- setdiff(rlang::as_string(expr), state$bound)
-      return(list(
-        value = rlang::set_names(free, rep(state$read, length(free)))
-      ))
-    }
-    if (is.pairlist(expr)) {
-      state$read <- "default"
-      return(list(parts = as.list(expr), state = state))
-    }
-    if (!rlang::is_call(expr) || rlang::is_call(expr, c("::", ":::"))) {
-      return(NULL)
-    }
-    if (rlang::is_call(expr, "function")) {
-      state$bound <- c(state$bound, names(expr[[2L]]))
-      return(list(parts = as.list(expr)[2:3], state = state))
-    }
-    if (rlang::is_call(expr, "{") && length(expr) > 2L) {
-      return(list(parts = block_parts(expr)))
-    }
-    head <- static_call_head(expr)
-    called <- if (is_name_part(head)) rlang::as_string(head)
-    args <- as.list(expr)[-1L]
-    list(
-      value = c(call = setdiff(called, state$bound)),
-      parts = c(
-        if (is.null(called)) list(head),
-        if (any(called %in% c("$", "@"))) args[1L] else args
-      )
-    )
-  }, state = list(bound = character(), read = "value"))
-  found <- unlist(found)
-  lapply(
-    rlang::set_names(c("value", "default", "call")),
-    function(kind) unique(unname(found[names(found) == kind]))
+  read <- rewrite_key_read(
+    entry, rlang::set_names(rep(marker, length(columns)), columns), env
   )
-}
-
-# The first statement of a `{` block and the rest of it. Where the first
-# assigns a name, the rest is the body of a function that binds it.
-block_parts <- function(expr) {
-  first <- expr[[2L]]
-  rest <- expr[-2L]
-  if (rlang::is_call(first, c("<-", "="), n = 2L) &&
-        is_name_part(first[[2L]])) {
-    bound <- rlang::set_names(list(NULL), rlang::as_string(first[[2L]]))
-    return(list(first[[3L]], call("function", as.pairlist(bound), rest)))
-  }
-  list(first, rest)
+  # `all.names()` skips a formal's default, as data.table does when it looks
+  # for the columns a summary reads.
+  marker %in% all.names(read)
 }
 
 rewrite_pick_selection <- function(expr, env, data_proxy) {

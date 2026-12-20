@@ -771,102 +771,39 @@ test_that("dtplyr computes a one-entry `.fns` list it would refuse as a list", {
   )
 })
 
-# The step is made in this test's frame, which binds `g`, `p`, `z` and `last`,
-# and each call in a frame of its own, which binds `k`, `h`, `o` and what a
-# check passes.
+# The step is made in this test's frame and each call in a frame of its own,
+# which alone binds `k`, `h`, `o` and what a check passes.
 test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(
     g = c(1, 1, 2, 2), v = c(1, 2, 4, 9), w = c(1, 3, 1, 2)
   ))
-  g <- 3
-  p <- "k"
-  z <- 0
-  last <- function(y) 0
-  check <- function(fn, expected, ...) {
+  run <- function(fn, ...) {
     caller <- rlang::env(k = 10, h = function(y) y * 3, o = list(w = 4), ...)
     call <- rlang::expr(dplyr::across(v, list(!!fn), .names = "s_{.col}"))
-    result <- summarize_with_margins(
+    as.data.frame(dplyr::collect(summarize_with_margins(
       data, !!rlang::new_quosure(call, caller), .by = g
-    )
-    expect_equal(
-      as.data.frame(dplyr::collect(result)),
-      data.frame(g = c(1, 2), s_v = expected)
-    )
+    )))
+  }
+  check <- function(fn, expected, ...) {
+    expect_equal(run(fn, ...), data.frame(g = c(1, 2), s_v = expected))
   }
   check(quote(function(x) sum(x * k)), c(30, 130))
   check(quote(function(x) sum(h(x))), c(9, 39))
   check(quote(function(x) sum(x * o$w)), c(12, 52))
+  # `w` is a formal here, and the column only as a formal's default.
   check(quote(function(x) sum(vapply(x, function(w) w * k, 1))), c(30, 130))
-  check(quote(function(x) sum(x * z)), c(30, 130), z = 10)
-  check(quote(function(x) sum(x * get(p))), c(30, 130), p = "k")
-  # dtplyr cannot compute these in a `list()`, so `w` is the caller's.
-  check(quote(function(x) sum(x * w * k)), c(60, 260), w = 2)
-  check(quote(function(x, y = k) sum(x * w * y)), c(60, 260), w = 2)
   check(quote(function(x, y = w) sum(x * y)), c(6, 26), w = 2)
-  check(quote(function(x) sum(h(x) * w)), c(18, 78), w = 2)
-  check(quote(function(x) sum((h)(x) * w)), c(18, 78), w = 2)
-  # A name of the caller's that is another binding where the step is made.
-  check(quote(function(x) sum(x * w * scale)), c(60, 260), w = 2, scale = 10)
-  check(quote(function(x) sum(last(x) * w)), c(18, 78), w = 2,
-        last = function(y) y * 3)
-  # An argument the call never evaluates stays unevaluated.
-  branch <- function(unread, w) {
-    summarize_with_margins(data, dplyr::across(
-      v, list(function(x) if (length(x) > 9) unread else sum(x * w)),
-      .names = "s_{.col}"
-    ))
-  }
-  expect_equal(
-    as.data.frame(dplyr::collect(branch(stop("evaluated"), 2))),
-    data.frame(s_v = 32)
-  )
-  expect_equal(
-    as.data.frame(dplyr::collect(branch(w = 2))), data.frame(s_v = 32)
-  )
-  # A held key is every row of its group in a Margin branch.
+  # A pair around the name of a column in a braced body.
+  check(quote(function(v) {
+    (v)
+    sum(v)
+  }), c(3, 13))
+  # A grouping key is no column, so this is the caller's `g`.
   check(quote(function(x) sum(x * g)), c(9, 39), g = 3)
 
-  # The column, as native dtplyr reads it: v weighted by w.
-  check(quote(function(x) stats::weighted.mean(x, w)), c(1.75, 22 / 3),
-        w = 2, stats = 0)
-  check(quote(function(x) sum(x * get("w"))), c(7, 22), sum = 0)
-  check(quote(function(x) sum(x * w * z)), c(0, 0), z = 0)
-  check(quote(function(x) paste0(sum(x * w), "")), c("7", "22"))
-  # The literal's own `k`, and a field of that name.
-  check(quote(function(x) {
-    stopifnot(length(x) == 2)
-    k <- list(k = sum(w))
-    sum(x) / k$k
-  }), c(3 / 4, 13 / 3))
-  check(quote(function(x) sum(x * w) * list(k = 2)$k), c(14, 44))
-  check(quote(function(x, h = max) h(x) * sum(w)), c(8, 27))
-  check(quote(function(x) sum(vapply(w, function(y) y * sum(x), 1))),
-        c(12, 39), x = 0)
-})
-
-test_that("dtplyr reads a one-entry `.fns` list's names in its step's frame", {
-  skip_if_suggest_absent("dtplyr")
-  k <- 10
-  h <- function(y) y * 3
-  data <- dtplyr::lazy_dt(data.frame(v = c(1, 2, 4), w = c(1, 3, 1)))
-  result <- summarize_with_margins(data, dplyr::across(
-    v, list(function(x) sum(h(x) * w * k)), .names = "s_{.col}"
-  ))
-  # v weighted by w sums to 11.
-  expect_equal(as.data.frame(dplyr::collect(result)), data.frame(s_v = 11 * 30))
-})
-
-test_that("dtplyr computes a one-entry `.fns` list that reads a held key", {
-  skip_if_suggest_absent("dtplyr")
-  data <- dtplyr::lazy_dt(data.frame(g = c(2, 2, 3), v = c(1, 2, 4)))
-  result <- summarize_with_margins(
-    data,
-    dplyr::across(v, list(function(x) sum(x) * max(g)), .names = "s_{.col}"),
-    .by = g
-  )
-  expect_equal(
-    as.data.frame(dplyr::collect(result)),
-    data.frame(g = c(2, 3), s_v = c(6, 12))
-  )
+  # A column is read before the caller's binding of its name, as natively, and
+  # dtplyr then looks for `k` where the step was made.
+  check(quote(function(x) sum(x * w)), c(7, 22), w = 2)
+  expect_error(run(quote(function(x) sum(x * w * k)), w = 2), "k")
 })
