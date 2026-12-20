@@ -2085,7 +2085,8 @@ test_that("an Arrow input that dropped a grouping column is refused", {
         expect_identical(
           conditionMessage(refusal),
           paste0(
-            "Grouping column `region` is not a column of `.data`.\n",
+            "Grouping column of `.data` is not among its columns:\n",
+            "i `region`.\n",
             "i Keep it in `dplyr::select()`, or call `dplyr::ungroup()` first."
           )
         )
@@ -2110,7 +2111,8 @@ test_that("an Arrow input that dropped a grouping column is refused", {
   expect_identical(
     conditionMessage(plural),
     paste0(
-      "Grouping columns `year` and `region` are not columns of `.data`.\n",
+      "Grouping columns of `.data` are not among its columns:\n",
+      "i `year` and `region`.\n",
       "i Keep them in `dplyr::select()`, or call `dplyr::ungroup()` first."
     )
   )
@@ -2140,6 +2142,17 @@ test_that("a call leaves a grouped Arrow table its groups", {
       expect_identical(dplyr::group_vars(table), "year")
       expect_identical(nrow(dplyr::collect(expansion)), 8L)
     }
+  }
+})
+
+test_that("a grouped Arrow table is separated with all of its metadata", {
+  skip_if_suggest_absent("arrow")
+  data <- grouped_lazy_data()
+  attr(data$value, "label") <- "A label"
+  data <- dplyr::group_by(data, year, .drop = FALSE)
+  for (create in list(arrow::arrow_table, arrow::record_batch)) {
+    table <- create(data)
+    expect_identical(separate_arrow_groups(table)$metadata, table$metadata)
   }
 })
 

@@ -465,8 +465,7 @@ issue it names; the shape is not a finding while that issue is open either.
   verbs and `inspect_grouping()` ungroup a fresh handle, where Arrow's own
   verbs ungroup the caller's object.
 - #2108 a grouped Arrow input whose `select()` dropped a grouping column is
-  refused with a Package condition and not rescued, as native Arrow's
-  `summarise()` fails on it.
+  refused with a Package condition and not rescued.
 - #2109 an Arrow query ordered on a key Arrow cannot sort, with no `head()` or
   `tail()` beside the order, loses the order under a summary as Arrow's
   `summarise()` drops it. The same order under an expansion, or beside

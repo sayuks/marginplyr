@@ -285,8 +285,8 @@ normalize_grouping_input <- function(.data, by_quo) {
 }
 
 # An Arrow query keeps a grouping column its `select()` left out in
-# `group_vars()` and not in `names()`, and Arrow's own `summarise()` over that
-# group fails (#2108). Called before `ungroup()`, which discards the group.
+# `group_vars()` and not in `names()` (#2108). Called before `ungroup()`, which
+# discards the group.
 check_dropped_arrow_groups <- function(.data, groups) {
   if (!inherits(.data, arrow_input_classes())) {
     return(invisible(NULL))
@@ -295,9 +295,11 @@ check_dropped_arrow_groups <- function(.data, groups) {
   if (length(dropped) > 0L) {
     abort_marginplyr(c(
       paste0(
-        "{cli::qty(length(dropped))}Grouping column{?s} {.var {dropped}} ",
-        "{?is not a column/are not columns} of {.arg .data}."
+        "{cli::qty(length(dropped))}Grouping column{?s} of {.arg .data} ",
+        "{?is/are} not among its columns:"
       ),
+      # Alone in an `i` bullet, per ADR 0023's condition 2.
+      i = "{.var {dropped}}.",
       i = paste0(
         "Keep {cli::qty(length(dropped))}{?it/them} in {.fun dplyr::select}, ",
         "or call {.fun dplyr::ungroup} first."
