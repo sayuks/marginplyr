@@ -7,9 +7,10 @@
 #   Rscript tools/hunt/dtplyr-key-read-matrix.R BASE_LIBRARY HEAD_LIBRARY
 #
 # Each library holds one build. Every cell is one `summarize_with_margins()`
-# call, run on both builds, and on a dtplyr step its oracle is native
-# `summarise()` at each grouping set's keys, bound (ADR 0044). `unattached`
-# cells run in a process that never attaches dplyr.
+# call, run on both builds. On a dtplyr step its oracle is native `summarise()`
+# at each grouping set's keys, bound (ADR 0044), and a `share` cell, which has
+# no native call, is compared between the builds alone. `unattached` cells run
+# in a process that never attaches dplyr.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE

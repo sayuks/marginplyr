@@ -176,6 +176,33 @@ dt_summaries <- list(
   summary_literal_default_nested = rlang::exprs(
     t = max(g), x = (function(k = g) (function(l = k) l)())()
   ),
+  across_entry_literal_inner_default_unread = rlang::exprs(
+    across(v, list(a = function(x) {
+      (function(y, k = g) {
+        g <- y * 2
+        g
+      })(x)
+    }))
+  ),
+  across_entry_literal_inner_default_supplied = rlang::exprs(
+    across(v, list(a = function(x) {
+      (function(y, k = g) {
+        g <- paste0(y, k)
+        g
+      })(x, 2)
+    }))
+  ),
+  across_entry_literal_inner_default_read = rlang::exprs(
+    t = max(g), across(v, list(a = function(x) {
+      (function(k = g) {
+        g <- paste0(k, "!")
+        g
+      })()
+    }))
+  ),
+  across_entry_literal_inner_body = rlang::exprs(
+    across(v, list(a = function(x) (function(y, k = 1) paste0(y, g))(x)))
+  ),
   across_entry_literal_names = rlang::exprs(
     across(v, list(a = function(x) paste0(max(x), g)), .names = "m_{.col}")
   ),
@@ -537,6 +564,44 @@ for (input in names(dt_unattached_inputs)) {
           }
         })
       }
+    }
+  }
+}
+dt_bound_list_entries <- list(
+  literal = alist(across(v, list(a = function(x) paste0(max(x), g)))),
+  lambda = alist(across(v, list(a = ~ paste0(max(.x), g)))),
+  dots = alist(across(v, list(a = paste0), g)),
+  literal_reduced = alist(
+    across(v, list(a = function(x) paste0(max(x), max(g))))
+  ),
+  lambda_reduced = alist(across(v, list(a = ~ paste0(max(.x), max(g))))),
+  no_key = alist(across(v, list(a = function(x) paste0(x, "!"))))
+)
+for (binding in c("promise", "function")) {
+  for (grouping in grep("^group", names(dt_groupings), value = TRUE,
+                        invert = TRUE)) {
+    for (summary in names(dt_bound_list_entries)) {
+      local({
+        bound <- binding
+        args <- dt_groupings[[grouping]]
+        entry <- dt_bound_list_entries[[summary]]
+        probes[[paste(
+          "dtplyr:plain", grouping, "bound_list",
+          paste(bound, summary, sep = "_"), sep = ":"
+        )]] <<- function() {
+          caller <- new.env(parent = globalenv())
+          if (bound == "promise") {
+            delayedAssign("list", NULL, assign.env = caller)
+          } else {
+            caller$list <- function(...) base::list(...)
+          }
+          call <- rlang::call2(
+            quote(marginplyr::summarize_with_margins), dtplyr::lazy_dt(d),
+            s = quote(sum(v)), !!!entry, !!!args
+          )
+          sorted(eval(call, caller))
+        }
+      })
     }
   }
 }

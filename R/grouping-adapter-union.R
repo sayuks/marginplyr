@@ -1324,6 +1324,9 @@ reads_dtplyr_key <- function(expr, keys, env) {
       name <- part[[2L]]
       return(rlang::is_string(name) && name %in% keys)
     }
+    if (rlang::is_call(part, "function")) {
+      return(reads(part[[3L]]))
+    }
     any(vapply(as.list(part), reads, logical(1)))
   }
   reads(rewritten)
@@ -1381,7 +1384,8 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
   fns <- unparenthesized_value(parsed$fns)
-  is_list <- is_known_function_list_call(fns, env)
+  # dtplyr takes `list` by name, whatever the caller binds to it.
+  is_list <- rlang::is_call(fns, "list")
   entries <- if (is_list) static_call_args(fns) else list(fns)
   present <- !vapply(entries, rlang::is_missing, logical(1))
   # A key forwarded through `...` is read inside the function, which only a
@@ -1421,12 +1425,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       # The literal is called whole, so a `return()` in it is checked too. It
       # stays out of a `~` lambda, where dtplyr replaces every `.x` and `.`,
       # those of a function nested in the literal included. Outside `list()`
-      # dtplyr evaluates a literal first, so its body reads no column. The walk
-      # reaches a formal's default only beside a key or `.data` in the body, so
-      # none is asked about.
-      without_defaults <- fn
-      without_defaults[[2L]][] <- list(quote(expr = ))
-      if (!reads_dtplyr_key(without_defaults, held, env)) {
+      # dtplyr evaluates a literal first, so its body reads no column.
+      if (!reads_dtplyr_key(fn, held, env)) {
         return(NULL)
       }
       # Without the trailing `NULL`, which the parser writes too, rlang fails

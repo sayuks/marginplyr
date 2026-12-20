@@ -559,7 +559,8 @@ so marginplyr refuses the call on an in-memory table and Arrow refuses it on a
 Dataset. Any other read of a grouping column is not checked and can return
 extra rows on dtplyr or a missing value on Arrow: `get("region")`,
 `with(.data, paste0(region, "!"))`, a read made by a function defined outside
-the call, or on dtplyr a `.data[[name]]` spliced with `!!`.
+the call, or on dtplyr a formal's default, as in `\(x, k = region)`, or a
+`.data[[name]]` spliced with `!!`.
 
 A portable summary with a Margin dimension or a `.by` column reads its input
 through a derived table. There, SQLite, DuckDB, and PostgreSQL refuse a `sql()`

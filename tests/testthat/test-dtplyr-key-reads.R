@@ -125,6 +125,13 @@ test_that("dtplyr refuses a held key read whose first extent alone is one", {
       name = "across(v, ~matrix(g, nrow = 1))"
     )
   ))
+  # A data frame of one column has a length of one.
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(dtplyr_key_read_data()), x = data.frame(a = g), .by = g
+    )),
+    class = "marginplyr_key_read_cardinality_error"
+  )
   # A matrix of one element is one value.
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(dtplyr_key_read_data()), x = matrix(max(g), 1, 1), .by = g
@@ -140,6 +147,9 @@ test_that("dtplyr refuses first() or last() of more than a held column", {
     list(dots = rlang::exprs(x = dplyr::last(list(g))), name = "x"),
     list(dots = rlang::exprs(x = dplyr::first(list(.data$g))), name = "x"),
     list(dots = rlang::exprs(x = dplyr::first(t(g))), name = "x"),
+    list(
+      dots = rlang::exprs(x = dplyr::first(list(v = list(g))$v)), name = "x"
+    ),
     list(
       dots = rlang::exprs(x = dplyr::first(lapply(v, paste, g))), name = "x"
     ),
@@ -172,6 +182,12 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
       .names = "{.fn}_{.col}"
     )
   ), case))
+  # dtplyr reads `list()` by its name, so a caller's `list` hides no entry.
+  caller <- rlang::env(list = function(...) base::list(...))
+  expect_key_read_refusals(lapply(rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), g))),
+    across(v, list(a = ~ paste0(max(.x), g)))
+  ), function(dot) case(rlang::new_quosure(dot, caller))))
 })
 
 test_that("a checked literal in across()'s list() computes as written", {
@@ -227,6 +243,12 @@ test_that("dtplyr leaves a key read in a formal's default unchecked", {
       own <- function(g) g
       own(x)
     }))),
+    rlang::exprs(across(v, list(a = function(x) {
+      (function(y, k = g) {
+        g <- y * 2
+        g
+      })(x)
+    }))),
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, k)), 2)),
     rlang::exprs(x = (function(y, k = g) paste0(y, k, max(g)))(v[[1]], 2)),
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(max(x), max(k)))))
@@ -246,6 +268,10 @@ test_that("dtplyr leaves a key read in a formal's default unchecked", {
   # A default that does reach the value gives one row per input row.
   for (dots in list(
     rlang::exprs(x = (function(k = g) k)()),
+    rlang::exprs(x = (function(k = g) {
+      own <- function(g) g
+      own(k)
+    })()),
     rlang::exprs(across(v, list(a = function(x, k = g) k)))
   )) {
     observed <- dplyr::collect(
