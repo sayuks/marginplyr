@@ -158,8 +158,8 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
   expect_key_read_refusals(lapply(rlang::exprs(
     across(v, list(a = function(x) paste0(max(x), g))),
     across(v, list(m = max, function(x) paste0(max(x), g))),
-    # The explicit return() is what the case tests.
     across(v, list(a = function(x) {
+      # The explicit return() is what the case tests.
       return(paste0(max(x), g)) # nolint: return_linter.
     })),
     across(v, list(a = function(x) {
