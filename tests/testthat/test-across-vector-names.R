@@ -655,8 +655,8 @@ test_that("calls the name proof declines keep dplyr's own diagnostic", {
   expect_false(inherits(actual, "marginplyr_error"))
 })
 
-# A one-entry `list()` reaches dtplyr as a list, because dtplyr cannot evaluate
-# a bare function literal that reads another column.
+# A one-entry `list()` of a function literal reaches dtplyr as a list, because
+# dtplyr cannot evaluate a bare literal that reads another column.
 test_that("dtplyr computes a one-entry `.fns` list that reads another column", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(
@@ -751,4 +751,22 @@ test_that("dtplyr refuses an empty across name as its own summarise does", {
       )
     }
   }
+})
+
+test_that("dtplyr computes a one-entry `.fns` list it would refuse as a list", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(v = c(1, 2, 4)))
+  run <- function(call) {
+    as.data.frame(dplyr::collect(summarize_with_margins(data, !!call)))
+  }
+  expect_equal(
+    run(rlang::expr(
+      dplyr::across(v, list(base::max), .names = "m_{.col}")
+    )),
+    data.frame(m_v = 4)
+  )
+  expect_equal(
+    run(rlang::expr(dplyr::across(v, list((mean)), .names = "m_{.col}"))),
+    data.frame(m_v = 7 / 3)
+  )
 })

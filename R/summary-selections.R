@@ -3766,15 +3766,17 @@ rewrite_across_selection <- function(expr,
         )
 
         # The selection carries the output names, so a bare `.fns` drops
-        # `.names`. A `list()` stays one, with `"{.col}"` against dtplyr's
-        # function-name suffix: unwrapped, a function literal that reads another
-        # column fails.
-        if (
-          rlang::is_call(parsed$fns, "list") &&
-            length(parsed$fns) == 2L
-        ) {
+        # `.names`. A `list()` stays one where dtplyr accepts its entry, with
+        # `"{.col}"` against dtplyr's function-name suffix: unwrapped, a
+        # function literal that reads another column fails.
+        one_entry <- rlang::is_call(parsed$fns, "list") &&
+          length(parsed$fns) == 2L
+        if (one_entry && is_dtplyr_list_entry(parsed$fns[[2L]])) {
           call_args[[parsed$names_index]] <- "{.col}"
         } else {
+          if (one_entry) {
+            call_args[[parsed$fns_index]] <- parsed$fns[[2L]]
+          }
           call_args <- call_args[-parsed$names_index]
         }
       }
@@ -3782,6 +3784,12 @@ rewrite_across_selection <- function(expr,
   }
 
   rebuild_static_call(expr, call_args)
+}
+
+# The entries dtplyr's `across()` accepts inside a `list()`.
+is_dtplyr_list_entry <- function(entry) {
+  rlang::is_symbol(entry) || rlang::is_string(entry) ||
+    rlang::is_function(entry) || rlang::is_call(entry, c("function", "~"))
 }
 
 rewrite_pick_selection <- function(expr, env, data_proxy) {
