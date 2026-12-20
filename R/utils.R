@@ -83,8 +83,8 @@ margin_ungroup <- function(data) {
 }
 
 # A grouped Arrow Table or RecordBatch as a new handle on the same data, and
-# every other input as it is. An Arrow verb such as `select()` removes the groups
-# of the handle it is given in place (#2115).
+# every other input as it is. An Arrow verb such as `select()` removes the
+# groups of the handle it is given in place (#2115).
 separate_arrow_groups <- function(data) {
   if (!inherits(data, "ArrowTabular") ||
         length(dplyr::group_vars(data)) == 0L) {
