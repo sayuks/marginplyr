@@ -15,7 +15,8 @@
 # frames binds the names, and `shadows` whether the caller also binds the names
 # of a payload column and a key. Among the names are `q`, `scale` and `range`,
 # which the search path binds too. Both frames enclose the global environment,
-# and this script binds there no name a cell reads.
+# and this script binds there no name a cell reads. `unset` is an argument the
+# caller was not given.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE
@@ -71,6 +72,7 @@ literals <- c(
   base_name = "function(x) sum(x * w * scale)",
   base_function = "function(x) range(x)[1] * sum(w)",
   base_name_argument = "function(x) sum(x * scale)",
+  column_argument = "function(x) if (length(x) > 9) unset else sum(x * w)",
   column_head = "function(x) sum(w(x))",
   row_count = "function(x) sum(x * w) / .N",
   key = "function(x) sum(x) + nchar(max(g))",
@@ -170,6 +172,7 @@ cell_frames <- function(frame, shadow) {
   if (frame %in% c("caller", "one", "other")) bind_names(caller)
   if (identical(frame, "step")) bind_names(step)
   if (identical(frame, "other")) bind_names(step, scale = 7)
+  caller$unset <- quote(expr = )
   if (shadow) {
     caller$w <- 100
     caller$g <- "caller"

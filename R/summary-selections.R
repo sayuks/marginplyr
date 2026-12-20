@@ -3806,8 +3806,9 @@ rewrite_across_selection <- function(expr,
 # among the columns and then from `step_env`, the frame the step was made in.
 # As a bare `.fns` it evaluates the literal in `env`, the caller's frame, where
 # no column is visible. So a literal stays in the `list()` where it reads a
-# column, of `columns` or of the grouping keys `group_vars`, and every other
-# name it finds from `env` is the same binding from `step_env`.
+# column, of `columns` or of the grouping keys `group_vars`, `env` binds no key
+# it reads, and any other name it finds from `env` finds the same from
+# `step_env`.
 is_dtplyr_list_function <- function(entry, env, columns, group_vars,
                                     step_env) {
   if (!rlang::is_call(entry, "function")) {
@@ -3815,7 +3816,7 @@ is_dtplyr_list_function <- function(entry, env, columns, group_vars,
   }
   names <- literal_free_names(entry)
   values <- union(names$value, names$default)
-  # data.table hands a summary no column it names only in a formal's default.
+  # data.table looks in no formal's default for the columns a summary reads.
   columns <- setdiff(columns, setdiff(names$default, names$value))
   if (!any(values %in% c(columns, group_vars))) {
     return(FALSE)
@@ -3849,9 +3850,10 @@ literal_name_binding <- function(name, env, called) {
              !identical(env, baseenv()) && !is_package_environment(env))) {
       return(env)
     }
-    value <- get(name, envir = env, inherits = FALSE)
-    if (!called || is.function(value)) {
-      return(list(value))
+    # `get()` raises for an argument the caller was not given.
+    value <- unname(mget(name, envir = env))
+    if (!called || is.function(value[[1L]])) {
+      return(value)
     }
     env <- parent.env(env)
   }

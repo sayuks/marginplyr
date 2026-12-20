@@ -821,6 +821,9 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
     as.data.frame(dplyr::collect(branch(stop("evaluated"), 2))),
     data.frame(s_v = 32)
   )
+  expect_equal(
+    as.data.frame(dplyr::collect(branch(w = 2))), data.frame(s_v = 32)
+  )
   # A held key is every row of its group in a Margin branch.
   check(quote(function(x) sum(x * g)), c(9, 39), g = 3)
 
