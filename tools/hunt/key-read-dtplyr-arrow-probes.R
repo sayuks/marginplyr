@@ -81,7 +81,67 @@ dt_summaries <- list(
   eval_name = rlang::exprs(s = sum(v), x = paste0(eval(as.name("g")), "!")),
   sd = rlang::exprs(s = sum(v), x = paste0(.SD$g, "!")),
   unnamed = rlang::exprs(s = sum(v), paste0(g, "!")),
-  grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g))
+  grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g)),
+  t = rlang::exprs(s = sum(v), x = t(g)),
+  rbind = rlang::exprs(s = sum(v), x = rbind(g)),
+  matrix_row = rlang::exprs(s = sum(v), x = matrix(g, nrow = 1)),
+  matrix_one = rlang::exprs(s = sum(v), x = matrix(max(g), 1, 1)),
+  matrix_constant = rlang::exprs(
+    s = sum(v), x = matrix(c(first(g), "z"), nrow = 1)
+  ),
+  t_other = rlang::exprs(s = sum(v), x = t(v)),
+  first_list = rlang::exprs(s = sum(v), x = first(list(g))),
+  last_list = rlang::exprs(s = sum(v), x = last(list(g))),
+  first_t = rlang::exprs(s = sum(v), x = first(t(g))),
+  first_lapply = rlang::exprs(
+    s = sum(v), x = first(lapply(v, function(x) paste(g, x)))
+  ),
+  first_paste = rlang::exprs(s = sum(v), x = first(paste0(g, "!"))),
+  first_other_list = rlang::exprs(s = sum(v), x = first(list(v))),
+  median_first = rlang::exprs(m = median(i), t = first(g)),
+  across_t = rlang::exprs(across(v, ~ t(g))),
+  across_first_list = rlang::exprs(across(v, ~ first(list(g)))),
+  across_entry_literal = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), g)))
+  ),
+  across_entry_literal_return = rlang::exprs(
+    across(v, list(a = function(x) {
+      if (max(x) > 0) return(paste0(max(x), g))
+      "none"
+    }))
+  ),
+  across_entry_literal_reduced = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), max(g)), m = max))
+  ),
+  across_entry_literal_pronoun = rlang::exprs(
+    across(v, list(a = function(x) {
+      paste0(max(g), sum(vapply(x, function(.x) .x * 2, 1)))
+    }))
+  ),
+  across_entry_literal_dots = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), g, y), m = max), 2)
+  ),
+  across_entry_literal_dots_reduced = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), max(g), y), m = max), 2)
+  ),
+  across_entry_literal_dots_lambda = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), g, y), m = ~ max(.x)), 2)
+  ),
+  across_entry_literal_formal = rlang::exprs(
+    across(v, list(a = function(x, g = "k") paste0(max(x), g)))
+  ),
+  across_entry_literal_default = rlang::exprs(
+    t = max(g), across(v, list(a = function(x, k = g) paste0(max(x), k)))
+  ),
+  summary_literal_default = rlang::exprs(t = max(g), x = (function(k = g) k)()),
+  across_entry_literal_names = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), g)), .names = "m_{.col}")
+  ),
+  across_entry_literal_names_two = rlang::exprs(
+    across(c(v, i), list(m = max, a = function(x) paste0(max(x), g)),
+           .names = "{.fn}_{.col}")
+  ),
+  across_literal = rlang::exprs(across(v, function(x) paste0(max(x), g)))
 )
 for (input in names(dt_inputs)) {
   for (grouping in names(dt_groupings)) {
@@ -386,7 +446,13 @@ dt_unattached_reads <- list(
   across_first = alist(across(v, ~ first(g))),
   across_list_last = alist(across(v, list(a = ~ last(g)))),
   first_quo = alist(x = first(!!rlang::quo(g))),
-  first_index_var = alist(x = first(.data[[nm]]))
+  first_index_var = alist(x = first(.data[[nm]])),
+  first_list = alist(x = first(list(g))),
+  first_parenthesized = alist(x = first((g))),
+  median_first = alist(m = stats::median(i), x = first(g)),
+  entry_literal_reduced = alist(
+    across(v, list(a = function(x) paste0(max(x), max(g))))
+  )
 )
 for (input in names(dt_unattached_inputs)) {
   for (grouping in names(dt_groupings)) {
