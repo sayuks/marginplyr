@@ -174,3 +174,53 @@ test_that("sf label checks reject observed collisions before aggregation", {
     expect_identical(serialize(source, NULL), before)
   }
 })
+
+test_that("data-frame-backed sf cells keep input order around geometry", {
+  skip_if_suggest_absent("sf")
+  geom <- sf::st_sfc(
+    sf::st_point(c(0, 0)), sf::st_point(c(1, 0)), sf::st_point(c(0, 1)),
+    crs = 3857
+  )
+  source <- sf::st_sf(
+    geom = geom,
+    data.frame(region = c("a", "a", "b"), sub = c("x", "y", "x"), v = 1:3)
+  )[c("geom", "region", "sub", "v")]
+  expect_identical(class(source), c("sf", "data.frame"))
+  expect_named(source, c("geom", "region", "sub", "v"))
+
+  for (verb in list(nest_with_margins, nest_by_with_margins)) {
+    for (keep in c(FALSE, TRUE)) {
+      result <- verb(source, .grouping = rollup(region), .keep = keep)
+      for (cell in result$data) {
+        expect_named(cell, if (keep) {
+          c("region", "geom", "sub", "v")
+        } else {
+          c("geom", "sub", "v")
+        })
+      }
+      expect_identical(result$data[[1L]]$geom, source$geom[1:2])
+    }
+    expect_named(verb(source)$data[[1L]], c("geom", "region", "sub", "v"))
+  }
+})
+
+test_that("data-frame-backed sf cells keep two geometry columns in place", {
+  skip_if_suggest_absent("sf")
+  source <- sf::st_sf(
+    g2 = sf::st_sfc(sf::st_point(c(1, 1)), crs = 4326),
+    region = "a",
+    geom = sf::st_sfc(sf::st_point(c(0, 0)), crs = 3857),
+    v = 1,
+    sf_column_name = "geom"
+  )[c("g2", "region", "geom", "v")]
+  expect_identical(class(source), c("sf", "data.frame"))
+
+  for (verb in list(nest_with_margins, nest_by_with_margins)) {
+    result <- verb(source, .grouping = rollup(region))
+    for (cell in result$data) {
+      expect_named(cell, c("g2", "geom", "v"))
+      expect_identical(cell$g2, source$g2)
+      expect_identical(cell$geom, source$geom)
+    }
+  }
+})
