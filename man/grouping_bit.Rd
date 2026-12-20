@@ -34,6 +34,13 @@ in a later \code{\link[dplyr:filter]{dplyr::filter()}} of its result. To keep or
 store the helper as a summary column and filter on that column, as the
 first example does.
 
+On a database table, a later verb is dbplyr's, which hands the name to the
+database. A database with a function of that name answers with its own
+meaning. DuckDB has a \code{grouping_id()} of its own: in a later \code{summarise()}
+grouped by the column it names, it returns \code{0} in every row, Margin rows
+included. Read a Margin result's grouping from the column \code{.id} names or from
+a column written inside the Margin summary.
+
 \code{\link[=grouping_bit]{grouping_bit()}} corresponds to SQL \code{GROUPING(x)}: it returns \code{1L} when
 \code{x} is absent from the grouping set and \code{0L} otherwise.
 \code{\link[=grouping_id]{grouping_id()}} combines those flags as a bit mask; its last argument is

@@ -1035,6 +1035,13 @@ retail_sales |>
   filter(grouping_bit(channel) == 1L)
 ```
 
+On a database table, a later verb is dbplyr's, which hands the name to the
+database. A database with a function of that name answers with its own meaning.
+DuckDB has a `grouping_id()` of its own: in a later `summarise()` grouped by the
+column it names, it returns `0` in every row, Margin rows included. Read a
+Margin result's grouping from the column `.id` names or from a column written
+inside the Margin summary, as `absence` is above.
+
 For a single dimension, `grouping_bit()` avoids the bit arithmetic altogether:
 retain one flag column per dimension and filter on the flags. The
 [`grouping_bit()`
