@@ -484,7 +484,7 @@ execute_margin_nest <- function(operation, .key, .keep, rowwise = FALSE) {
           operation$data_proxy, operation$data_vars, plan,
           operation$backend$kind, rowwise, .keep
         )
-        # `names()`, not `data_vars`: sf's `select()`, which `data_vars` was
+        # `names()`, not `data_vars`: sf's `select()`, which `data_vars` is
         # read through, puts a data-frame-backed sf's geometry columns last.
         payload <- setdiff(names(operation$data), group_cols)
         if (.keep) {
