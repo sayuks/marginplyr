@@ -249,6 +249,32 @@ test_that("a literal outside list() reads its caller's name on dtplyr", {
   expect_identical(observed$v, c("2caller", "1caller"))
 })
 
+test_that("dtplyr inlines no forwarded first() into a lambda", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  # A lambda would replace the `.x` of the function nested in the entry.
+  observed <- dplyr::collect(summarize_with_margins(
+    data,
+    across(
+      v, function(x, k) sum(sapply(x, function(.x) .x * 2)) + nchar(k),
+      dplyr::first(rev(g))
+    ),
+    .by = g
+  ))
+  expect_identical(observed$v, c(7, 9))
+  # A `list()` the caller rebinds is not one dtplyr's lambda path reads alike.
+  caller <- rlang::env(list = function(...) base::list(...))
+  dot <- rlang::new_quosure(quote(across(
+    v,
+    list(a = function(x, k) {
+      sum(sapply(x, function(.x) .x * 2)) + nchar(k[[1]])
+    }),
+    g
+  )), caller)
+  observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
+  expect_identical(observed[[2L]], c(7, 9))
+})
+
 test_that("dtplyr leaves a key read in a formal's default unchecked", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()

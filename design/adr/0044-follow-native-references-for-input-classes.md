@@ -343,8 +343,9 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   `length(value)` rows of a value such as `t(g)`. The summary is accepted for
   every read of a held key the static walk sees, such as `paste0(g, "!")` or
   `.data[[nm]]`, except `first()` or `last()` of the column alone, which
-  a check would take out of GForce; `first(list(g))` is checked. In a top-level `across()` the
-  walk is asked of a `~` lambda body, of a `function` literal in `list()`, and
+  a check would take out of GForce; `first(list(g))` is checked, except as an
+  argument `across()` forwards through `...` (#2129). In a top-level
+  `across()` the walk is asked of a `~` lambda body, of a `function` literal in `list()`, and
   of a function given the key through `...`, such as `across(v, paste0, g)`,
   that `wrap_dtplyr_across_key_reads()` inlines into a lambda. The literal's
   call is checked and not its body, so a body that ends in `return()` is

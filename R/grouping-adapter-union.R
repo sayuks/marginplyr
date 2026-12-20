@@ -1321,7 +1321,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
     if (!is.call(part)) {
       return(FALSE)
     }
-    if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
+    if (identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
       return(rlang::is_string(name) && name %in% keys)
     }
@@ -1394,11 +1394,17 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
   # present entry is a name, a function, a `function` literal, a string inside
   # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
-  # entry is read through its parentheses.
+  # entry is read through its parentheses. The lambda replaces each `.x` of a
+  # function nested in the entry too (#2129), so a forwarded `first()` or
+  # `last()` of one argument, and a `list()` the caller rebinds, are not
+  # inlined.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
+    (!is_list || is_known_function_list_call(fns, env)) &&
     any(vapply(forwarded, function(arg) {
-      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
+      !rlang::is_missing(arg) &&
+        !rlang::is_call(arg, c("first", "last"), n = 1L) &&
+        reads_dtplyr_key(arg, held, env)
     }, logical(1))) &&
     all(vapply(entries[present], function(fn) {
       if (!is_list) {
