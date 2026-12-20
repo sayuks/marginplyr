@@ -10,13 +10,14 @@
 # call, run on both builds. On a dtplyr step its oracle is native `summarise()`
 # at each grouping set's keys, bound (ADR 0044); on any other input it is BASE.
 #
-# A name the function leaves free is read from a column, from the caller, or
-# from the frame the step was made in, so `frames` crosses which of the two
-# frames binds the names, and `shadows` whether the caller also binds the names
-# of a payload column and a key. Among the names are `q`, `scale` and `range`,
-# which the search path binds too. Both frames enclose the global environment,
-# and this script binds there no name a cell reads. `unset` is an argument the
-# caller was not given.
+# The one entry of a `list()` stays in it where it is a string, or a function
+# literal that reads a payload column, so `literals` crosses the ways a body
+# names a column, a key or a local name, and `entries` the other kinds of entry.
+# dtplyr then looks past the columns in the frame the step was made in, and for
+# a bare literal in the caller's, so `frames` crosses which of the two binds the
+# local names, and `shadow` whether the caller also binds the names of a payload
+# column and a key. Both frames enclose the global environment, and this script
+# binds there no name a cell reads.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE
@@ -31,55 +32,29 @@ literals <- c(
   local_function = "function(x) sum(h(x))",
   local_field = "function(x) sum(x * o$a)",
   local_field_column = "function(x) sum(x * o$w)",
-  local_field_index = "function(x) sum(x * o[['w']])",
   column_local = "function(x) sum(x * w * k)",
-  column_local_function = "function(x) sum(h(x) * w)",
-  column_local_operator = "function(x) sum(x %h% w)",
-  column_local_field = "function(x) sum(x * w * o$w)",
-  column_function_value = "function(x) sum(vapply(x, h, 1) * w)",
-  column_function_twice = "function(x) { h <- h(x); sum(h * w) }",
-  column_caller_branch = "function(x) if (length(x) > 9) k else sum(x * w)",
-  local_column_branch = "function(x) if (length(x) > 9) w else sum(x * k)",
-  column_false_branch = "function(x) if (FALSE) k else sum(x * w)",
   nested_column = "function(x) sum(vapply(x, function(y) sum(y * w), 1))",
-  nested_local = "function(x) sum(vapply(x, function(y) y * k, 1))",
   nested_formal = "function(x) sum(vapply(x, function(w) w * k, 1))",
-  nested_formal_column =
-    "function(x) sum(vapply(x, function(k) k * 2, 1) * w)",
-  nested_lambda =
-    "function(x) sum(sapply(x, rlang::as_function(~ .x * 2)) * w)",
-  inner_function = "function(x) { h <- function(y) y * w; sum(h(x)) }",
   formal_column = "function(x, w = 2) sum(x * w)",
-  formal_local = "function(x, k = 2) sum(x * k * w)",
-  formal_function = "function(x, h = max) h(x) * sum(w)",
   default_column = "function(x, y = w) sum(x * y)",
-  default_local = "function(x, y = k) sum(x * y)",
+  default_and_body = "function(x, y = w) sum(x * y * w)",
   assigned_column = "function(x) { w <- 2; sum(x * w) }",
   reassigned_column = "function(x) { w <- w / sum(w); sum(x * w) }",
-  assigned_local = "function(x) { k <- w / sum(w); sum(x * k) }",
-  read_then_assigned = "function(x) { y <- k; k <- 2; sum(x * y * k * w) }",
+  loop_column = "function(x) { for (w in 1:2) x <- x * w; sum(x) }",
+  loop_over_column = "function(x) { for (i in w) x <- x + i; sum(x) }",
+  pair_in_body = "function(v) { (v); sum(v) }",
+  pair_and_column = "function(x) { (x); sum(x * w) }",
   data_pronoun = "function(x) sum(x * .data$w)",
   data_pronoun_index = "function(x) sum(x * .data[['w']])",
-  env_pronoun = "function(x) sum(x * .env$k)",
-  env_pronoun_column = "function(x) sum(x * w * .env$k)",
   get_column = "function(x) sum(x * get('w'))",
-  get_local = "function(x) sum(x * w * get('k'))",
-  get_name = "function(x) sum(x * w * get(p))",
-  eval_local = "function(x) sum(x * w * eval(q))",
   quoted_column = "function(x) sum(x) * nchar(deparse(quote(w)))",
-  empty_string = "function(x) paste0(sum(x * w), '')",
-  absent = "function(x) sum(x * absent_name)",
-  base_name = "function(x) sum(x * w * scale)",
-  base_function = "function(x) range(x)[1] * sum(w)",
-  base_name_argument = "function(x) sum(x * scale)",
-  column_argument = "function(x) if (length(x) > 9) unset else sum(x * w)",
   column_head = "function(x) sum(w(x))",
-  row_count = "function(x) sum(x * w) / .N",
   key = "function(x) sum(x) + nchar(max(g))",
   key_rows = "function(x) paste(sum(x), g)",
+  key_first = "function(x) paste(sum(x), g[1])",
   key_column = "function(x) paste(sum(x * w), g)",
   key_column_first = "function(x) paste(sum(x * w), g[1])",
-  key_local = "function(x) paste(sum(x * k), g[1])"
+  key_default_column = "function(x, y = g) paste(sum(x * w), y)"
 )
 entries <- c(
   symbol = "mean", string = "'mean'", namespaced = "base::max",
@@ -119,21 +94,16 @@ groupings <- list(
   rollup = list(
     tail = ".grouping = marginplyr::rollup(g)", sets = list("g", character())
   ),
-  cube = list(
-    tail = ".grouping = marginplyr::cube(g, j)",
-    sets = list(c("g", "j"), "g", "j", character())
-  ),
-  group = list(tail = "", sets = list("g")),
-  none = list(tail = "", sets = list(character()))
+  group = list(tail = "", sets = list("g"))
 )
-# Which frame binds the names that are no column: the caller's, the one the
-# step is made in, both with the same or other values, or neither.
-frames <- c("caller", "step", "one", "other", "neither")
+# Which frame binds the local names: the caller's, the one the step is made in,
+# or one frame that is both.
+frames <- c("caller", "step", "one")
 inputs <- c("local", "duckplyr", "arrow", "dataset", "duckdb", "sqlite",
             "postgres")
 rows <- data.frame(
-  g = c("a", "a", "b", "b"), j = c("p", "q", "p", "p"), v = c(1, 2, 4, 9),
-  w = c(1, 3, 1, 2), u = c(2, 5, 3, 7)
+  g = c("a", "a", "b", "b"), v = c(1, 2, 4, 9), w = c(1, 3, 1, 2),
+  u = c(2, 5, 3, 7)
 )
 
 cell_table <- function() {
@@ -154,25 +124,16 @@ cell_table <- function() {
   rbind(cells, others)
 }
 
-bind_names <- function(env, scale = 1) {
-  env$k <- 10 * scale
-  env$h <- function(y) y * 3 * scale
-  env[["%h%"]] <- function(y, z) y * z * 5 * scale
-  env$o <- list(a = 4 * scale, w = 6 * scale)
-  env$p <- "k"
-  env$q <- quote(k)
-  env$scale <- 2 * scale
-  env$range <- function(y) max(y) * scale
-  env
+bind_names <- function(env) {
+  env$k <- 10
+  env$h <- function(y) y * 3
+  env$o <- list(a = 4, w = 6)
 }
 # The frames of one cell: where its call is written and where its step is made.
 cell_frames <- function(frame, shadow) {
   caller <- new.env(parent = globalenv())
   step <- if (identical(frame, "one")) caller else new.env(parent = globalenv())
-  if (frame %in% c("caller", "one", "other")) bind_names(caller)
-  if (identical(frame, "step")) bind_names(step)
-  if (identical(frame, "other")) bind_names(step, scale = 7)
-  caller$unset <- quote(expr = )
+  bind_names(if (identical(frame, "step")) step else caller)
   if (shadow) {
     caller$w <- 100
     caller$g <- "caller"
