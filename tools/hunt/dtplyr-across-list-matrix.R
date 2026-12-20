@@ -18,7 +18,8 @@
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE
-# and returns something else than the oracle on HEAD.
+# and returns something else than the oracle on HEAD. Violations print one line
+# per function, kind of form and outcome, with their count and their first cell.
 
 literals <- c(
   argument = "function(x) sum(x)",
@@ -43,7 +44,8 @@ literals <- c(
   nested_formal = "function(x) sum(vapply(x, function(w) w * k, 1))",
   nested_formal_column =
     "function(x) sum(vapply(x, function(k) k * 2, 1) * w)",
-  nested_lambda = "function(x) sum(sapply(x, rlang::as_function(~ .x * 2)) * w)",
+  nested_lambda =
+    "function(x) sum(sapply(x, rlang::as_function(~ .x * 2)) * w)",
   inner_function = "function(x) { h <- function(y) y * w; sum(h(x)) }",
   formal_column = "function(x, w = 2) sum(x * w)",
   formal_local = "function(x, k = 2) sum(x * k * w)",
@@ -63,6 +65,7 @@ literals <- c(
   get_name = "function(x) sum(x * w * get(p))",
   eval_local = "function(x) sum(x * w * eval(q))",
   quoted_column = "function(x) sum(x) * nchar(deparse(quote(w)))",
+  empty_string = "function(x) paste0(sum(x * w), '')",
   absent = "function(x) sum(x * absent_name)",
   column_head = "function(x) sum(w(x))",
   row_count = "function(x) sum(x * w) / .N",
@@ -215,7 +218,7 @@ run_cells <- function(cells) {
     keys <- unique(unlist(grouping$sets))
     list(
       margin = attempt(run(margin_call, if (cell$grouping == "group") {
-        dplyr::group_by(step, g)
+        dplyr::group_by(step, .data$g)
       } else {
         step
       })),
@@ -335,13 +338,19 @@ outcomes <- vapply(seq_len(nrow(cells)), function(i) {
   if (failed(before)) return("VIOLATION: returned, not the oracle's")
   "VIOLATION: another value"
 }, "")
-for (i in grep("^VIOLATION", outcomes)) {
+violations <- grep("^VIOLATION", outcomes)
+family <- paste(
+  cells$fn, ifelse(startsWith(cells$form, "empty"), "empty name", "named"),
+  ifelse(cells$shadow, "shadowed", "unshadowed"), outcomes, sep = " | "
+)
+for (members in split(violations, family[violations])) {
+  i <- members[[1L]]
   cell <- cells[i, ]
   cat(sprintf(
-    "%s | %s | base %s | head %s | oracle %s\n",
-    paste(c(cell$input, cell$fn, cell$form, cell$grouping, cell$frame,
-            if (cell$shadow) "shadow"), collapse = ":"),
-    outcomes[[i]], describe(base[[i]]$margin), describe(head[[i]]$margin),
+    "%s | %d cells\n  %s\n    base %s\n    head %s\n    oracle %s\n",
+    family[[i]], length(members),
+    paste(c(cell$input, cell$form, cell$grouping, cell$frame), collapse = ":"),
+    describe(base[[i]]$margin), describe(head[[i]]$margin),
     describe(head[[i]]$oracle %||% base[[i]]$margin)
   ))
 }
