@@ -65,9 +65,10 @@ it raises no R warning, and collecting fails where the database has no
 function of that name.
 
 One case reports less. When a call would run as one native
-\verb{GROUPING SETS} query but a window clause in a \code{sql()} fragment sends it to
-the portable adapter, code dbplyr runs in R while it translates, such as
-\code{local()}, runs once more than there are grouping sets.
+\verb{GROUPING SETS} query but a window clause in a \code{sql()} fragment, or a
+\code{\link[=grouping_bit]{grouping_bit()}} or \code{\link[=grouping_id]{grouping_id()}} in an argument dbplyr evaluates in R,
+sends it to the portable adapter, code dbplyr runs in R while it
+translates, such as \code{local()}, runs once more than there are grouping sets.
 A warning that extra run raises is reported once, without saying how many
 grouping sets raised it, and a message it prints stands for the same
 message from one grouping set.

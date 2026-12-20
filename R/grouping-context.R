@@ -118,7 +118,11 @@
 #' SQL does not allow it as an aggregate's argument. A summary with a helper
 #' inside an aggregate, such as `sum(v * grouping_bit(b))`, or inside any
 #' call the SQL dialect of the backend does not translate as a plain scalar,
-#' takes the portable `UNION ALL` path, where the helper is the literal.
+#' takes the portable `UNION ALL` path, where the helper is the literal. So
+#' does one with a helper dbplyr does not carry into the SQL because it
+#' evaluates that argument in R, as under `c()` or, on PostgreSQL, as the
+#' digits of `round()`, where that evaluation returns. An error it raises
+#' stands, as for `c(grouping_bit(b) + 1L)`.
 #'
 #' Where a database runs `GROUP BY GROUPING SETS`, a helper written as a start
 #' or end position of `substr()`, `substring()` or `stringr::str_sub()` is
@@ -199,12 +203,15 @@ grouping_id <- function(...) {
   )
 }
 
+# `helpers`, an environment or `NULL`, collects the marker of each helper
+# rewritten, for `grouping_helpers_reach_sql()`.
 rewrite_grouping_dots <- function(dots,
                                   plan,
                                   grouping_set = NULL,
                                   sql = FALSE,
                                   con = NULL,
-                                  mark_outputs = FALSE) {
+                                  mark_outputs = FALSE,
+                                  helpers = NULL) {
   stopifnot(is.list(dots), inherits(plan, "margin_grouping_plan"))
 
   rewritten <- lapply(
@@ -212,7 +219,8 @@ rewrite_grouping_dots <- function(dots,
     function(quo) {
       expr <- rlang::quo_get_expr(quo)
       rewritten <- rewrite_grouping_expr(
-        expr, plan = plan, grouping_set = grouping_set, sql = sql, con = con
+        expr, plan = plan, grouping_set = grouping_set, sql = sql, con = con,
+        helpers = helpers
       )
       if (mark_outputs) {
         rewritten <- mark_grouping_output_values(
@@ -260,16 +268,21 @@ rewrite_grouping_expr <- function(expr,
                                   plan,
                                   grouping_set,
                                   sql,
-                                  con) {
+                                  con,
+                                  helpers = NULL) {
   rewrite_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(list(value = expr))
     }
     helper <- grouping_helper_name(expr)
     if (!is.null(helper)) {
-      return(list(value = compile_grouping_helper(
+      compiled <- compile_grouping_helper(
         expr, helper, plan, grouping_set, sql, con
-      )))
+      )
+      if (!is.null(helpers)) {
+        compiled <- mark_grouping_helper(compiled, helpers)
+      }
+      return(list(value = compiled))
     }
     # A helper the caller quoted is language data rather than a request to
     # compile, so the rewrite descends past it: `deparse1(quote(
@@ -368,7 +381,8 @@ contains_grouping_helper <- function(expr) {
 # replace, because a call between it and the top of its expression is not one
 # `con`'s dialect translates as a plain scalar. Such a summary takes the
 # portable adapter (ADR 0009). The caller holds a connection on a native
-# grouping-sets backend.
+# grouping-sets backend. A helper under plain scalars alone may still not reach
+# the SQL, which `grouping_helpers_reach_sql()` asks of the translation.
 grouping_helper_needs_literal <- function(dots, con) {
   translation <- dbplyr::sql_translation(con)
   plain_scalar_call <- function(expr) {
@@ -414,6 +428,71 @@ grouping_helper_under_call <- function(expr,
     plain_scalar_call = plain_scalar_call,
     in_fns = selection
   ))
+}
+
+# `fragment`, the SQL a written Grouping helper compiles to, carrying a marker
+# no other helper in `helpers` has. DuckDB and PostgreSQL allow no `@` in an
+# unquoted identifier, so a marker is neither a name of the caller's nor the
+# start of another marker.
+mark_grouping_helper <- function(fragment, helpers) {
+  marker <- paste0("@marginplyr_helper_", length(helpers$markers) + 1L, "@")
+  helpers$markers <- c(helpers$markers, marker)
+  structure(fragment, marginplyr_helper = marker)
+}
+
+# `expr` with each fragment `mark_grouping_helper()` marked replaced by what
+# `replace` returns for its marker.
+replace_marked_helpers <- function(expr, replace) {
+  rewrite_language(expr, function(expr, state) {
+    if (is.call(expr)) {
+      return(list(
+        map = function(rewrite) {
+          rebuilt <- as.call(lapply(as.list(expr), rewrite))
+          attributes(rebuilt) <- attributes(expr)
+          rebuilt
+        },
+        finish = identity
+      ))
+    }
+    marker <- attr(expr, "marginplyr_helper", exact = TRUE)
+    list(value = if (is.null(marker)) expr else replace(expr, marker))
+  })
+}
+
+# Whether every Grouping helper in `markers` is SQL in the query of the native
+# summaries dbplyr captured as `exprs`. Where dbplyr evaluates an argument in
+# R, a fragment there becomes `NULL`, a string literal or nothing, so `exprs`
+# is rendered with each fragment's marker in its place and the markers are
+# looked for (ADR 0009, #2120). A render that raises anything but R's time
+# limit answers `TRUE`: the native query raises the same error when it is
+# rendered.
+grouping_helpers_reach_sql <- function(exprs, markers, con) {
+  marked <- lapply(
+    exprs, replace_marked_helpers, function(fragment, marker) {
+      dbplyr::sql(marker)
+    }
+  )
+  # The options keep this render from using up a condition dbplyr reports once
+  # a session, which the caller's own query is still to report.
+  render <- function() {
+    old <- options(
+      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
+      rlib_message_verbosity = "quiet"
+    )
+    on.exit(options(old), add = TRUE)
+    suppressMessages(suppressWarnings(dbplyr::translate_sql_(
+      marked, con = con, window = FALSE, context = list(clause = "SELECT")
+    )))
+  }
+  rendered <- tryCatch(
+    suspendInterrupts(render()),
+    error = function(cnd) unless_time_limit(cnd, NULL)
+  )
+  if (is.null(rendered)) {
+    return(TRUE)
+  }
+  text <- paste(sql_outside_quotes(rendered), collapse = " ")
+  all(vapply(markers, grepl, logical(1), text, fixed = TRUE))
 }
 
 # The columns a Grouping helper call names, refusing the call where it is

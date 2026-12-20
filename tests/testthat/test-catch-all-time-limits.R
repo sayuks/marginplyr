@@ -178,6 +178,22 @@ test_that("a limit raised inside an audited render is recorded propagated", {
   expect_identical(record$rows$conditions[[1L]]$handling, "propagated")
 })
 
+test_that("a limit raised placing a Grouping helper reaches the caller", {
+  local_mocked_bindings(
+    translate_sql_ = function(...) stop(time_limit_message()),
+    .package = "dbplyr"
+  )
+
+  error <- tryCatch(
+    grouping_helpers_reach_sql(
+      list(quote(round(v, 1L))), "@marker@", dbplyr::simulate_postgres()
+    ),
+    error = identity
+  )
+
+  expect_true(is_time_limit_error(error))
+})
+
 test_that("a limit raised probing a SQLite name is not read as resolving", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
