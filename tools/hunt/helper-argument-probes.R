@@ -7,11 +7,12 @@
 # in both builds, and `context` reports which happened.
 #
 # For `regression-sweep.R` the file leaves a crossed matrix: every `cases`
-# entry under every `plans` entry on every `inputs` entry, four probes a cell.
-# `rows` is the collected default call, `portable` the same call forced onto
-# the portable adapter with `.id` and `.duplicates = "keep"`, `render` the
-# query of an SQL input, and `agree` stops unless `rows` and `portable` hold
-# the same values, so a repair shows there and a new disagreement is a miss.
+# entry, the summary dots of one call, under every `plans` entry, its grouping
+# arguments, on every `inputs` entry. `rows` is the collected default call,
+# `portable` the same call forced onto the portable adapter with `.id` and
+# `.duplicates = "keep"`, `render` the query of an SQL input, and `agree`
+# stops unless `rows` and `portable` hold the same values, so a repair shows
+# there and a new disagreement is a miss.
 #
 # For `adapter-parity-sweep.R --probe-file` it leaves `parity_shapes` and
 # `parity_probes`, texts over that sweep's columns `k`, `g` and `v`.
@@ -71,7 +72,6 @@ inputs <- list(
 )
 sql_inputs <- c("duckdb", "postgres", "sqlite", "sql_other")
 
-# Each entry is the summary dots of one call.
 cases <- list(
   c_bit = rlang::exprs(y = c(grouping_bit(h))),
   c_id = rlang::exprs(y = c(grouping_id(g, h))),
@@ -163,7 +163,6 @@ cases <- list(
   no_helper = rlang::exprs(y = round(sum(v), 1L), z = c("text"))
 )
 
-# Each entry is the grouping arguments of one call.
 plans <- list(
   rollup = rlang::exprs(.grouping = rollup(g, h)),
   cube = rlang::exprs(.grouping = cube(g, h)),
@@ -181,10 +180,10 @@ plans <- list(
 
 margin <- function(input, case, plan, portable = FALSE) {
   arguments <- plans[[plan]]
-  # `repeated` keeps its own duplicate policy, which is what it crosses.
   if (portable) {
     arguments$.id <- "set"
     arguments$.duplicates <- "keep"
+    # The default call drops the repeated set, so the kept one is not written.
     if (plan == "repeated") {
       arguments$.grouping <- quote(
         grouping_sets(grouping_set(g, h), grouping_set(g))

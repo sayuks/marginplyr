@@ -320,3 +320,30 @@ test_that("choosing the adapter reports and evaluates nothing of its own", {
   ))
   expect_warning(dbplyr::sql_render(query), "Missing values are always removed")
 })
+
+test_that("a summary's warning is reported once when a helper picks portable", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  evaluated <- 0L
+  warn <- function() {
+    evaluated <<- evaluated + 1L
+    warning("raised by every evaluation", call. = FALSE)
+    1
+  }
+  messages <- character()
+  withCallingHandlers(
+    summarize_with_margins(
+      source, s = sum(v, na.rm = TRUE) * local(warn()), y = c(grouping_bit(b)),
+      .grouping = rollup(a, b)
+    ),
+    warning = function(cnd) {
+      messages <<- c(messages, conditionMessage(cnd))
+      invokeRestart("muffleWarning")
+    }
+  )
+  # The translation that picks the adapter evaluates the summary once, and
+  # each of the three sets once more (ADR 0021).
+  expect_identical(messages, "raised by every evaluation")
+  expect_identical(evaluated, 4L)
+})
