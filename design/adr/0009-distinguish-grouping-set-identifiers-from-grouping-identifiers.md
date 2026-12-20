@@ -183,7 +183,11 @@ in it, in any ASCII case, outside a single-quoted literal, a comment and a
 double-quoted identifier. Brackets hide nothing, since DuckDB and PostgreSQL
 read them as list literals and subscripts. Literal forms other than the plain
 single-quoted one, such as PostgreSQL's `E'...'` with a backslash-escaped
-quote, are not modelled.
+quote or a dollar-quoted literal, are not modelled, and neither is a comment
+nested in a comment. Behind one of these a window can go unseen: the summary
+stays native and the window spans every grouping set, with no condition. The
+scan is not extended to them, since each lexical form added to it is a place
+where a mistake changes a value rather than speed (#2114).
 
 What it costs: such a summary reads its input once per grouping set, and a
 caller-written `OVER (PARTITION BY GROUPING(g))`, which the native statement

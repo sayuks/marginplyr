@@ -410,7 +410,10 @@ Filed, open on that date:
 - #1976 a `sql()` fragment holding `OVER` as a token outside a single-quoted
   literal takes the portable adapter, so a caller's window runs per grain on
   both adapters. Decided with it: a caller-written `PARTITION BY GROUPING(g)`
-  becomes the database's error.
+  becomes the database's error. The limit (#2114): the scan does not model an
+  `E'...'` literal with a backslash-escaped quote, a dollar-quoted literal or a
+  nested comment, so an `OVER` behind one can stay native and span every
+  grouping set.
 - #1975 documentation: ADR 0019's "R evaluates the rebuilt tree the same
   either way" holds for the value and not for a function reading its
   argument's text. #1977 documentation: on the portable query a `sql()`
@@ -489,9 +492,7 @@ issue it names; the shape is not a finding while that issue is open either.
   sorted lazy result, as it refuses the aggregates of #1816. #2113
   documentation: a later verb on a lazy result hands `grouping_id()` to the
   database, and DuckDB answers with its own function. #2114 documentation:
-  #1976's scan is not extended; an `OVER` behind an `E'...'` literal with an
-  escaped quote, a dollar-quoted literal or a nested comment keeps the native
-  adapter and spans every grouping set.
+  #1976's scan is not extended, as the #1976 line says.
 
 Rejected, so not findings:
 
