@@ -285,8 +285,7 @@ normalize_grouping_input <- function(.data, by_quo) {
 }
 
 # An Arrow query keeps a grouping column its `select()` left out in
-# `group_vars()` and not in `names()` (#2108). Called before `ungroup()`, which
-# discards the group.
+# `group_vars()` and not in `names()` (#2108).
 check_dropped_arrow_groups <- function(.data, groups) {
   if (!inherits(.data, arrow_input_classes())) {
     return(invisible(NULL))
