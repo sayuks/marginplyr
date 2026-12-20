@@ -118,6 +118,11 @@ dt_summaries <- list(
       paste0(max(g), sum(vapply(x, function(.x) .x * 2, 1)))
     }))
   ),
+  across_entry_literal_parenthesized = rlang::exprs(
+    across(v, list(a = function(x) {
+      max((g))
+    }))
+  ),
   across_entry_literal_dots = rlang::exprs(
     across(v, list(a = function(x, y) paste0(max(x), g, y), m = max), 2)
   ),
