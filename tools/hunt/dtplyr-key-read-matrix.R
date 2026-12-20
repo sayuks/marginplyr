@@ -17,9 +17,6 @@
 # #1969's refusal, and its line says whether BASE returned the oracle's rows:
 # where it did not, the refusal is the rule. On an input that is no dtplyr
 # step the oracle is BASE.
-#
-# dtplyr resolves a name a summary leaves free against the caller, so no cell
-# leaves free a name this script binds.
 
 # `%s` is the key as the position spells it, `%v` the position's column.
 reads <- c(

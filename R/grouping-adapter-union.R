@@ -1509,8 +1509,7 @@ call_dtplyr_literal <- function(literal, call, env) {
   eval(call, env)
 }
 
-# Return one summary value for one grouped row of a dtplyr branch. data.table
-# makes `length(value)` rows of a value, whatever its dimensions.
+# Return one summary value for one grouped row of a dtplyr branch.
 check_dtplyr_key_read <- function(value, summary, call_text) {
   if (NROW(value) != 1L || length(value) != 1L) {
     abort_marginplyr(
