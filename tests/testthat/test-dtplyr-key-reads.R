@@ -185,6 +185,9 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
       dots = rlang::exprs(m = max(g), x = (function(k = g) k)()), name = "x"
     ),
     list(
+      dots = rlang::exprs(m = max(g), x = ((function(k = g) k)())), name = "x"
+    ),
+    list(
       dots = rlang::exprs(m = max(g), x = (function(k = g, l = k) l)()),
       name = "x"
     ),
@@ -192,6 +195,24 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
       dots = rlang::exprs(
         m = max(g), x = (function(k = g) (function(l = k) l)())()
       ),
+      name = "x"
+    ),
+    list(
+      dots = rlang::exprs(m = max(g), x = (function() {
+        f <- function(k = g) k
+        f()
+      })()),
+      name = "x"
+    ),
+    list(
+      dots = rlang::exprs(m = max(g), x = (function() {
+        for (i in 1) f <- function(k = g) k
+        f()
+      })()),
+      name = "x"
+    ),
+    list(
+      dots = rlang::exprs(m = max(g), x = (function(k = g) list(a = k))()$a),
       name = "x"
     )
   ))
