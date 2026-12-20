@@ -179,3 +179,52 @@ test_that("the observed label check reads an Arrow input with a repeated key", {
     }
   }
 })
+
+test_that("an Arrow summary does not sort by the input's arrange() key", {
+  skip_if_suggest_absent("arrow")
+  path <- tempfile(fileext = ".parquet")
+  on.exit(unlink(path))
+  data <- data.frame(
+    f = factor(c("b", "a", "b", "c")), g = c("p", "q", "p", "q"), v = 1:4
+  )
+  data$l <- list(2L, 1L, 2L, 3L)
+  arrow::write_parquet(data, path)
+  sources <- list(table = arrow::arrow_table(data),
+                  dataset = arrow::open_dataset(path))
+  for (shape in names(sources)) {
+    # Arrow sorts neither a dictionary nor a list key.
+    for (key in c("f", "l")) {
+      info <- paste(shape, key)
+      arranged <- dplyr::arrange(sources[[shape]], .data[[key]])
+      rolled <- dplyr::collect(summarize_with_margins(
+        arranged, s = sum(v), .grouping = rollup(g), .sort = "last"
+      ))
+      expect_identical(as.character(rolled$g), c("p", "q", "Total"),
+                       info = info)
+      expect_identical(rolled$s, c(4L, 6L, 10L), info = info)
+      by_g <- dplyr::collect(
+        summarize_with_margins(arranged, s = sum(v), .by = g)
+      )
+      expect_identical(
+        arrow_partition_bag(by_g),
+        arrow_partition_bag(data.frame(g = c("p", "q"), s = c(4L, 6L))),
+        info = info
+      )
+      total <- dplyr::collect(summarize_with_margins(arranged, s = sum(v)))
+      expect_identical(total$s, 10L, info = info)
+    }
+  }
+})
+
+test_that("an Arrow summary reads the rows a limited arrange() selects", {
+  skip_if_suggest_absent("arrow")
+  data <- data.frame(g = c("p", "q", "p", "q"), v = c(3L, 1L, 4L, 2L))
+  selected <- head(dplyr::arrange(arrow::arrow_table(data), v), 3L)
+  for (input in list(selected, dplyr::arrange(selected, dplyr::desc(g)))) {
+    rolled <- dplyr::collect(summarize_with_margins(
+      input, s = sum(v), .grouping = rollup(g), .sort = "last"
+    ))
+    expect_identical(as.character(rolled$g), c("p", "q", "Total"))
+    expect_identical(rolled$s, c(3L, 3L, 6L))
+  }
+})
