@@ -3806,8 +3806,8 @@ rewrite_across_selection <- function(expr,
 # among the columns and then from `step_env`, the frame the step was made in.
 # As a bare `.fns` it evaluates the literal in `env`, the caller's frame, where
 # no column is visible. So a literal stays in the `list()` where it reads a
-# column, of `columns` or of the grouping keys `group_vars`, and no name only
-# the caller's frame answers.
+# column, of `columns` or of the grouping keys `group_vars`, and every other
+# name it finds from `env` is the same binding from `step_env`.
 is_dtplyr_list_function <- function(entry, env, columns, group_vars,
                                     step_env) {
   if (!rlang::is_call(entry, "function")) {
@@ -3822,19 +3822,39 @@ is_dtplyr_list_function <- function(entry, env, columns, group_vars,
   }
   # A held key is every row of its group in a Margin branch, where the caller's
   # binding of the name gives a summary.
-  from_caller <- vapply(setdiff(values, columns), function(name) {
-    exists(name, envir = env) &&
-      (name %in% group_vars || !exists(name, envir = step_env))
-  }, logical(1))
-  calls_caller <- vapply(names$call, function(name) {
-    calls_binding(name, env) && !calls_binding(name, step_env)
-  }, logical(1))
-  !any(from_caller, calls_caller)
+  from_caller <- function(name, called) {
+    binding <- literal_name_binding(name, env, called)
+    !is.null(binding) && (
+      (!called && name %in% group_vars) ||
+        !identical(binding, literal_name_binding(name, step_env, called))
+    )
+  }
+  !any(
+    vapply(setdiff(values, columns), from_caller, logical(1), called = FALSE),
+    vapply(names$call, from_caller, logical(1), called = TRUE)
+  )
 }
 
-# Whether a call of `name` from `env` may find a function.
-calls_binding <- function(name, env) {
-  !isFALSE(ordinary_function_binding(name, env, absent = FALSE))
+# What `name` finds from `env`, in function position where it is `called`: its
+# value in a list, `NULL` where nothing binds it, and the environment holding
+# it where reading it would run a caller's promise or active binding.
+literal_name_binding <- function(name, env, called) {
+  repeat {
+    env <- selection_binding_env(env, name)
+    if (identical(env, emptyenv())) {
+      return(NULL)
+    }
+    if (bindingIsActive(name, env) ||
+          (rlang::env_binding_are_lazy(env, name) &&
+             !identical(env, baseenv()) && !is_package_environment(env))) {
+      return(env)
+    }
+    value <- get(name, envir = env, inherits = FALSE)
+    if (!called || is.function(value)) {
+      return(list(value))
+    }
+    env <- parent.env(env)
+  }
 }
 
 # The names a function literal leaves free: those its code reads as a `value`,

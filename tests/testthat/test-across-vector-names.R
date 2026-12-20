@@ -771,8 +771,9 @@ test_that("dtplyr computes a one-entry `.fns` list it would refuse as a list", {
   )
 })
 
-# The step is made in this test's frame, which binds `g` and `z`, and each call
-# in a frame of its own, which binds `k`, `h`, `o` and what a check passes.
+# The step is made in this test's frame, which binds `g`, `z` and `last`, and
+# each call in a frame of its own, which binds `k`, `h`, `o` and what a check
+# passes.
 test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(
@@ -780,6 +781,7 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   ))
   g <- 0
   z <- 0
+  last <- function(y) 0
   check <- function(fn, expected, ...) {
     caller <- rlang::env(k = 10, h = function(y) y * 3, o = list(w = 4), ...)
     call <- rlang::expr(dplyr::across(v, list(!!fn), .names = "s_{.col}"))
@@ -802,13 +804,29 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   check(quote(function(x, y = w) sum(x * y)), c(6, 26), w = 2)
   check(quote(function(x) sum(h(x) * w)), c(18, 78), w = 2)
   check(quote(function(x) sum((h)(x) * w)), c(18, 78), w = 2)
+  # A name of the caller's that is another binding where the step is made.
+  check(quote(function(x) sum(x * w * scale)), c(60, 260), w = 2, scale = 10)
+  check(quote(function(x) sum(last(x) * w)), c(18, 78), w = 2,
+        last = function(y) y * 3)
+  # An argument the call never evaluates stays unevaluated.
+  branch <- function(unread, w) {
+    summarize_with_margins(data, dplyr::across(
+      v, list(function(x) if (length(x) > 9) unread else sum(x * w)),
+      .names = "s_{.col}"
+    ))
+  }
+  expect_equal(
+    as.data.frame(dplyr::collect(branch(stop("evaluated"), 2))),
+    data.frame(s_v = 32)
+  )
   # A held key is every row of its group in a Margin branch.
   check(quote(function(x) sum(x * g)), c(9, 39), g = 3)
 
   # The column, as native dtplyr reads it: v weighted by w.
   check(quote(function(x) stats::weighted.mean(x, w)), c(1.75, 22 / 3),
         w = 2, stats = 0)
-  check(quote(function(x) sum(x * get("w"))), c(7, 22))
+  check(quote(function(x) sum(x * get("w"))), c(7, 22), sum = 0)
+  check(quote(function(x) sum(x * w * z)), c(0, 0), z = 0)
   check(quote(function(x) paste0(sum(x * w), "")), c("7", "22"))
   # The literal's own `k`, and a field of that name.
   check(quote(function(x) {

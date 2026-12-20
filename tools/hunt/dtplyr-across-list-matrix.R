@@ -13,8 +13,9 @@
 # A name the function leaves free is read from a column, from the caller, or
 # from the frame the step was made in, so `frames` crosses which of the two
 # frames binds the names, and `shadows` whether the caller also binds the names
-# of a payload column and a key. Both frames enclose the global environment:
-# this script binds there no name a cell reads.
+# of a payload column and a key. Among the names are `q`, `scale` and `range`,
+# which the search path binds too. Both frames enclose the global environment,
+# and this script binds there no name a cell reads.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE
@@ -67,6 +68,9 @@ literals <- c(
   quoted_column = "function(x) sum(x) * nchar(deparse(quote(w)))",
   empty_string = "function(x) paste0(sum(x * w), '')",
   absent = "function(x) sum(x * absent_name)",
+  base_name = "function(x) sum(x * w * scale)",
+  base_function = "function(x) range(x)[1] * sum(w)",
+  base_name_argument = "function(x) sum(x * scale)",
   column_head = "function(x) sum(w(x))",
   row_count = "function(x) sum(x * w) / .N",
   key = "function(x) sum(x) + nchar(max(g))",
@@ -155,6 +159,8 @@ bind_names <- function(env, scale = 1) {
   env$o <- list(a = 4 * scale, w = 6 * scale)
   env$p <- "k"
   env$q <- quote(k)
+  env$scale <- 2 * scale
+  env$range <- function(y) max(y) * scale
   env
 }
 # The frames of one cell: where its call is written and where its step is made.
