@@ -227,7 +227,33 @@ dt_summaries <- list(
     across(v, list(a = function(x, y = c("p", "q")) {
       paste(match.arg(y), missing(y), max(g))
     }))
-  )
+  ),
+  across_entry_literal_null_loop = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (z in NULL) g
+      max(x)
+    }))
+  ),
+  across_entry_literal_null_loop_bound = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (g in NULL) 1
+      max(x)
+    }))
+  ),
+  across_entry_literal_empty_loop = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (z in c()) g
+      max(x)
+    }))
+  ),
+  across_null_loop = rlang::exprs(across(v, ~ {
+    for (z in NULL) g
+    max(.x)
+  })),
+  summary_null_loop = rlang::exprs(x = {
+    for (z in NULL) g
+    max(v)
+  })
 )
 for (input in names(dt_inputs)) {
   for (grouping in names(dt_groupings)) {

@@ -1223,7 +1223,8 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   }
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
-    expr[[3L]] <- rewrite(expr[[3L]])
+    # `[[<-` would drop the sequence of `for (i in NULL)`.
+    expr[3L] <- list(rewrite(expr[[3L]]))
     expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
     return(expr)
   }
@@ -1301,8 +1302,8 @@ is_dtplyr_column_read <- function(expr) {
 }
 
 reads_dtplyr_key <- function(expr, keys, env) {
-  # This is one value per group, and a check around it would take it out of
-  # GForce, which computes it where no `first` or `last` is bound.
+  # A check around this call would take it out of GForce, which computes it
+  # where no `first` or `last` is bound.
   if (rlang::is_call(expr, c("first", "last"), n = 1L) &&
         is_dtplyr_column_read(expr[[2L]])) {
     return(FALSE)
@@ -1317,7 +1318,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
     if (rlang::is_symbol(part, marker)) {
       return(TRUE)
     }
-    if (!is.call(part) && !is.pairlist(part)) {
+    if (!is.call(part)) {
       return(FALSE)
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
@@ -1429,8 +1430,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       if (!reads_dtplyr_key(fn, held, env)) {
         return(NULL)
       }
-      # Without the trailing `NULL`, which the parser writes too, rlang fails
-      # to record the calls behind the refusal.
+      # Without the trailing `NULL`, rlang fails to record the calls behind the
+      # refusal.
       return(call(
         "function", as.pairlist(alist(... = )),
         check_call(rlang::call2(

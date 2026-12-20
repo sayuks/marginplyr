@@ -151,6 +151,9 @@ test_that("dtplyr refuses first() or last() of more than a held column", {
       dots = rlang::exprs(x = dplyr::first(list(v = list(g))$v)), name = "x"
     ),
     list(
+      dots = rlang::exprs(x = dplyr::first(!!rlang::quo(list(g)))), name = "x"
+    ),
+    list(
       dots = rlang::exprs(x = dplyr::first(lapply(v, paste, g))), name = "x"
     ),
     list(
@@ -214,6 +217,10 @@ test_that("a checked literal in across()'s list() computes as written", {
     across(v, list(a = function(x, y) paste0(max(g), sum(x), y), m = max), 2),
     across(v, list(a = function(x, ...) paste0(max(g), sum(x), ...)), .x),
     across(v, list(a = function(x, g = "k") paste0(x, g))),
+    across(v, list(a = function(x) {
+      for (g in NULL) 1
+      max(x)
+    })),
     across(
       c(v, i), list(m = max, a = function(x) paste0(max(x), max(g))),
       .names = "{.fn}_{.col}"
@@ -229,6 +236,17 @@ test_that("a checked literal in across()'s list() computes as written", {
       as.data.frame(observed), as.data.frame(native), info = deparse(dot)
     )
   }
+})
+
+test_that("a literal outside list() reads its caller's name on dtplyr", {
+  skip_if_suggest_absent("dtplyr")
+  g <- "caller"
+  # `t` has data.table supply `g` to the summaries beside it.
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(dtplyr_key_read_data()),
+    t = max(g), across(v, function(x) paste0(length(x), max(g))), .by = g
+  ))
+  expect_identical(observed$v, c("2caller", "1caller"))
 })
 
 test_that("dtplyr leaves a key read in a formal's default unchecked", {

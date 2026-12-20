@@ -450,9 +450,9 @@ issue it names; the shape is not a finding while that issue is open either.
 - #2118 closes three holes of #1969's dtplyr check together: a `function`
   literal entry of `across()`'s `list()`, a value whose first extent is 1
   (`t(g)`, `rbind(g)`, `matrix(g, nrow = 1)`), and a one-argument `first()` or
-  `last()` over something other than a column. What stays unchecked is what
-  no static predicate sees (#1652): a function held as a value, `get("g")`,
-  a spliced `.data[[name]]`. `tools/hunt/dtplyr-key-read-sweep.R` sweeps this
+  `last()` over something other than a column. What stays unchecked is a
+  function held as a value, `get("g")`, a formal's default and a spliced
+  `.data[[name]]` (#1652). `tools/hunt/dtplyr-key-read-sweep.R` sweeps this
   family, so one more spelling of a visible read is a miss of the sweep and
   not a lane.
 - #2120 a Grouping helper that does not reach the rendered SQL as SQL (under
