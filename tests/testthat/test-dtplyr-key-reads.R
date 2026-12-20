@@ -223,6 +223,10 @@ test_that("dtplyr leaves a key read in a formal's default unchecked", {
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, "!")))),
     rlang::exprs(x = (function(y, k = g) y * 2)(v)),
     rlang::exprs(across(v, list(a = function(x = g) paste0(x, "!")))),
+    rlang::exprs(across(v, list(a = function(x, k = g) {
+      own <- function(g) g
+      own(x)
+    }))),
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, k)), 2)),
     rlang::exprs(x = (function(y, k = g) paste0(y, k, max(g)))(v[[1]], 2)),
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(max(x), max(k)))))
@@ -242,10 +246,6 @@ test_that("dtplyr leaves a key read in a formal's default unchecked", {
   # A default that does reach the value gives one row per input row.
   for (dots in list(
     rlang::exprs(x = (function(k = g) k)()),
-    rlang::exprs(x = (function(k = g) {
-      own <- function(g) g
-      own(k)
-    })()),
     rlang::exprs(across(v, list(a = function(x, k = g) k)))
   )) {
     observed <- dplyr::collect(
