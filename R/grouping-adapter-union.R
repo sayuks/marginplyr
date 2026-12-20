@@ -1396,8 +1396,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
   # entry is read through its parentheses. The lambda replaces each `.x` of a
   # function nested in the entry too (#2129), so a forwarded `first()` or
-  # `last()` of one argument, and a `list()` the caller rebinds, are not
-  # inlined.
+  # `last()` of one argument is not by itself a read that inlines, and a
+  # `list()` the caller rebinds is not inlined.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
     (!is_list || is_known_function_list_call(fns, env)) &&

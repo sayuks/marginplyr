@@ -157,6 +157,10 @@ positions <- list(
   dots = list(
     text = "across(v, list(a = function(value, key) %b), g)",
     column = "value", key = "key"
+  ),
+  dots_first = list(
+    text = "across(v, list(a = function(value, key) %b), first(rev(g)))",
+    column = "value", key = "key"
   )
 )
 companions <- c(
@@ -205,7 +209,8 @@ cell_table <- function() {
        (cells$companion %in% c("sum", "median") &
           cells$grouping == "by_rollup")) &
     !(pronoun & cells$position %in% c(
-      "dots", "list_literal_default", "list_literal_default_chain",
+      "dots", "dots_first", "list_literal_default",
+      "list_literal_default_chain",
       "list_literal_default_nested", "summary_default"
     ))
   others <- expand.grid(

@@ -65,6 +65,44 @@ dt_summaries <- list(
   across_dots_reduced = rlang::exprs(
     across(v, function(x, k) paste0(first(k), sum(x)), g)
   ),
+  across_dots_inner_pronoun_first_reversed = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first(rev(g)))
+  ),
+  across_dots_inner_pronoun_first_parenthesized = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first((g)))
+  ),
+  across_dots_inner_pronoun_last_paste = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, last(paste0(g, "!")))
+  ),
+  across_dots_inner_pronoun_first = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first(g))
+  ),
+  across_dots_inner_pronoun_max = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, max(g))
+  ),
+  across_dots_inner_first_reversed = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(z) z * 2)))
+    }, first(rev(g)))
+  ),
+  across_dots_entry_inner_pronoun_first_reversed = rlang::exprs(
+    across(v, list(a = function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, m = max), first(rev(g)))
+  ),
+  across_dots_first_list_read = rlang::exprs(
+    across(v, function(x, k) k, first(list(g)))
+  ),
   across_dots_string = rlang::exprs(across(v, "max", g)),
   across_dots_literal = rlang::exprs(across(v, 1L, g)),
   across_paren_reduced = rlang::exprs(
@@ -597,6 +635,9 @@ dt_bound_list_entries <- list(
   literal = alist(across(v, list(a = function(x) paste0(max(x), g)))),
   lambda = alist(across(v, list(a = ~ paste0(max(.x), g)))),
   dots = alist(across(v, list(a = paste0), g)),
+  dots_inner_pronoun = alist(across(v, list(a = function(x, k) {
+    paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+  }), g)),
   literal_reduced = alist(
     across(v, list(a = function(x) paste0(max(x), max(g))))
   ),
@@ -629,6 +670,31 @@ for (binding in c("promise", "function")) {
         }
       })
     }
+  }
+}
+dt_bound_pronoun_dots <- list(
+  first_reversed = alist(across(v, function(x, k) paste0(max(x), k),
+                                first(rev(g)))),
+  first = alist(across(v, function(x, k) paste0(max(x), k), first(g)))
+)
+for (grouping in grep("^group", names(dt_groupings), value = TRUE,
+                      invert = TRUE)) {
+  for (summary in names(dt_bound_pronoun_dots)) {
+    local({
+      args <- dt_groupings[[grouping]]
+      dots <- dt_bound_pronoun_dots[[summary]]
+      probes[[paste(
+        "dtplyr:plain", grouping, "bound_pronoun", summary, sep = ":"
+      )]] <<- function() {
+        caller <- new.env(parent = globalenv())
+        caller$.x <- 100
+        call <- rlang::call2(
+          quote(marginplyr::summarize_with_margins), dtplyr::lazy_dt(d),
+          s = quote(sum(v)), !!!dots, !!!args
+        )
+        sorted(eval(call, caller))
+      }
+    })
   }
 }
 arrow_spliced <- list(

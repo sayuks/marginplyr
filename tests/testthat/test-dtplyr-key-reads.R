@@ -249,7 +249,7 @@ test_that("a literal outside list() reads its caller's name on dtplyr", {
   expect_identical(observed$v, c("2caller", "1caller"))
 })
 
-test_that("dtplyr inlines no forwarded first() into a lambda", {
+test_that("dtplyr inlines nothing for a forwarded first() alone", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
   # A lambda would replace the `.x` of the function nested in the entry.
@@ -262,7 +262,14 @@ test_that("dtplyr inlines no forwarded first() into a lambda", {
     .by = g
   ))
   expect_identical(observed$v, c(7, 9))
-  # A `list()` the caller rebinds is not one dtplyr's lambda path reads alike.
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      data,
+      across(v, function(x, k) paste0(max(x), k), dplyr::first(list(g), NULL)),
+      .by = g
+    )),
+    class = "marginplyr_key_read_cardinality_error"
+  )
   caller <- rlang::env(list = function(...) base::list(...))
   dot <- rlang::new_quosure(quote(across(
     v,
@@ -585,6 +592,16 @@ test_that("dtplyr checks no summary that reads no held key", {
   ))
   expect_identical(nrow(median), 5L)
   # first() of a held key is not checked, so it keeps the same GForce call.
+  beside_first <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), m = median(i), t = first(g), .by = g,
+    .grouping = rollup(h)
+  ))
+  expect_identical(sort(beside_first$t), c("a", "a", "a", "b", "b"))
+  # The exemption is by name, so it holds where `first` is dplyr's too.
+  if (!"package:dplyr" %in% search()) {
+    suppressPackageStartupMessages(library("dplyr", character.only = TRUE))
+    withr::defer(detach("package:dplyr", unload = FALSE))
+  }
   beside_first <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data), m = median(i), t = first(g), .by = g,
     .grouping = rollup(h)
