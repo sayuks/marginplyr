@@ -471,9 +471,8 @@ issue it names; the shape is not a finding while that issue is open either.
   refused with a Package condition and not rescued, as native Arrow's
   `summarise()` fails on it.
 - #2109 an Arrow query ordered on a key Arrow cannot sort, with no `head()` or
-  `tail()` beside the order, loses the order under a summary as Arrow's
-  `summarise()` drops it. The same order under an expansion, or beside
-  `head()`, fails natively too.
+  `tail()` beside the order, loses the order under a summary. The same
+  order under an expansion, or beside `head()`, fails natively too.
 - #2110 an unnamed frame-constructor argument injected as a quosure is named
   as a written one is (#1972).
 - #2111 on a data-frame-backed sf the nesting verbs take a cell's column
@@ -499,9 +498,6 @@ Rejected, so not findings:
 - A filtered, `head()`-limited Arrow Dataset whose scan stalls when Arrow's IO
   thread pool is short stalls without the Margin verb and under a native
   `union_all()` of the same summaries. It is Arrow's (#1875's rule).
-- A driver that leaves `f` or `i` in the global environment before
-  `testthat::test_file()` fails the dtplyr tests #2117 names. A hunt's driver
-  binds nothing there.
 
 Reported changed: the dbplyr 2.6.1 lane found limit 6 of PR #1799 above not
 holding on 2026-12-20, with an expansion without `.id` rendering, collecting
