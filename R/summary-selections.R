@@ -1151,11 +1151,11 @@ name_rewritten_summary_dots <- function(original, resolved,
 # argument it receives (#1972). `resolved` is returned as it came for a dot
 # that is no recognized frame constructor or has another number of arguments
 # than `original`, and for an argument it leaves alone:
-# a named one, an injected one, a spliced one, one reading `pick()`, which
-# dplyr expands itself and names after the expansion, and one no rewrite
-# reached. A `data.frame()` call is handed to `labelled_frame_head()`, whose
-# header says how it names them. Any other constructor's argument is wrapped
-# in `named_frame_argument()`, since whether its value is a frame is known only
+# a named one, a spliced one, one reading `pick()`, which dplyr expands itself
+# and names after the expansion, and one no rewrite reached. A `data.frame()`
+# call is handed to `labelled_frame_head()`, whose header says how it names
+# them. Any other constructor's argument is wrapped in
+# `named_frame_argument()`, since whether its value is a frame is known only
 # when it is evaluated (ADR 0028).
 # The caller is the local branch (#1972), and holds the position of `resolved`
 # among the dots and `original`, the caller's dot it came from.
@@ -1178,7 +1178,6 @@ name_rewritten_frame_arguments <- function(original, resolved, position) {
   arg_names <- rlang::names2(args)
   for (j in which(!nzchar(arg_names))) {
     if (rlang::is_missing(original_args[[j]]) ||
-          rlang::is_quosure(original_args[[j]]) ||
           rlang::is_call(original_args[[j]], c(":=", "!!!", "!!")) ||
           !is_rewritten_frame_argument(original_args[[j]], args[[j]])) {
       next
