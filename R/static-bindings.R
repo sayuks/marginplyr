@@ -18,6 +18,8 @@ static_statement_bound_names <- function(expr, bound, lookup) {
     lookup$env <- rlang::quo_get_env(expr)
   }
   expr <- unparenthesized_value(expr)
+  # The pair can hold a bare name, as in `max((x))`.
+  if (!rlang::is_call(expr)) return(bound)
   name <- static_call_name(expr)
   if (rlang::is_call(expr, "{")) {
     return(Reduce(function(visible, part) {
