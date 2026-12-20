@@ -82,6 +82,18 @@ margin_ungroup <- function(data) {
   dplyr::ungroup(data)
 }
 
+# A grouped Arrow Table or RecordBatch as a new handle on the same data, and
+# every other input as it is. Arrow's verbs remove the groups of the handle
+# they are given in place, `select()` included, so the package applies none to
+# the caller's own (#2115).
+separate_arrow_groups <- function(data) {
+  if (!inherits(data, "ArrowTabular") ||
+        length(dplyr::group_vars(data)) == 0L) {
+    return(data)
+  }
+  data$ReplaceSchemaMetadata(data$metadata)
+}
+
 # Whether `data` is an sf frame with more than one geometry (`sfc`) column,
 # whose sets `bind_margin_branches()` binds as column frames (ADR 0044, #1924).
 margin_has_several_geometries <- function(data) {
