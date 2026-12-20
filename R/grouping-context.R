@@ -114,7 +114,8 @@
 #' takes the portable `UNION ALL` path, where the helper is the literal. So
 #' does one with a helper dbplyr does not carry into the SQL because it
 #' evaluates that argument in R, as under `c()` or, on PostgreSQL, as the
-#' digits of `round()`.
+#' digits of `round()`, where that evaluation returns. An error it raises
+#' stands, as for `c(grouping_bit(b) + 1L)`.
 #'
 #' Where a database runs `GROUP BY GROUPING SETS`, a helper written as a start
 #' or end position of `substr()`, `substring()` or `stringr::str_sub()` is
@@ -436,11 +437,12 @@ mark_grouping_helper <- function(fragment, helpers) {
 # `replace` returns for its marker.
 replace_marked_helpers <- function(expr, replace) {
   rewrite_language(expr, function(expr, state) {
-    parts <- label_parts(expr)
-    if (length(parts) > 0L) {
+    if (is.call(expr)) {
       return(list(
         map = function(rewrite) {
-          rebuild_label_parts(expr, lapply(parts, rewrite))
+          rebuilt <- as.call(lapply(as.list(expr), rewrite))
+          attributes(rebuilt) <- attributes(expr)
+          rebuilt
         },
         finish = identity
       ))
@@ -454,27 +456,30 @@ replace_marked_helpers <- function(expr, replace) {
 # summaries dbplyr captured as `exprs`. Where dbplyr evaluates an argument in
 # R, a fragment there becomes `NULL`, a string literal or nothing, so `exprs`
 # is rendered with each fragment's marker in its place and the markers are
-# looked for outside every quotation (ADR 0009, #2120). A render that raises
-# answers `TRUE`: the native query raises the same error when it is rendered.
+# looked for (ADR 0009, #2120). A render that raises anything but R's time
+# limit answers `TRUE`: the native query raises the same error when it is
+# rendered.
 grouping_helpers_reach_sql <- function(exprs, markers, con) {
   marked <- lapply(
     exprs, replace_marked_helpers, function(fragment, marker) {
       dbplyr::sql(marker)
     }
   )
-  # A condition this render raises is not the caller's. The options keep it
-  # from using up one that dbplyr reports once a session, which the caller's
-  # own query is still to report.
-  rlang::local_options(
-    rlib_warning_verbosity = "quiet",
-    rlib_message_verbosity = "quiet",
-    lifecycle_verbosity = "quiet"
-  )
-  rendered <- tryCatch(
+  # The options keep this render from using up a condition dbplyr reports once
+  # a session, which the caller's own query is still to report.
+  render <- function() {
+    old <- options(
+      rlib_warning_verbosity = "quiet", lifecycle_verbosity = "quiet",
+      rlib_message_verbosity = "quiet"
+    )
+    on.exit(options(old), add = TRUE)
     suppressMessages(suppressWarnings(dbplyr::translate_sql_(
       marked, con = con, window = FALSE, context = list(clause = "SELECT")
-    ))),
-    error = function(cnd) NULL
+    )))
+  }
+  rendered <- tryCatch(
+    suspendInterrupts(render()),
+    error = function(cnd) unless_time_limit(cnd, NULL)
   )
   if (is.null(rendered)) {
     return(TRUE)

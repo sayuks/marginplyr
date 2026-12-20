@@ -187,15 +187,19 @@ test_that("a helper dbplyr evaluates as an argument is the flag on DuckDB", {
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   source <- dplyr::copy_to(con, aggregate_input(), "helper_as_argument")
 
-  result <- ordered_result(summarize_with_margins(
+  padded <- ordered_result(summarize_with_margins(
     source,
-    padded = str_pad("", grouping_id(a, b), side = "right", pad = "*"),
-    # The pattern is the bit of `b`, so it is found in "1" where that is 1.
-    found = grepl(grouping_bit(b), "1", ignore.case = TRUE),
+    y = str_pad("", grouping_id(a, b), side = "right", pad = "*"),
     .grouping = rollup(a, b)
   ))
-  expect_identical(result$padded, c("***", "*", "", "", "*", ""))
-  expect_identical(result$found, c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_identical(padded$y, c("***", "*", "", "", "*", ""))
+  # The pattern is the bit of `b`, so it is found in "1" where that is 1.
+  found <- ordered_result(summarize_with_margins(
+    source,
+    y = grepl(grouping_bit(b), "1", ignore.case = TRUE),
+    .grouping = rollup(a, b)
+  ))
+  expect_identical(found$y, c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE))
 })
 
 test_that("a helper as PostgreSQL round() digits is each set's constant", {
@@ -261,7 +265,8 @@ test_that("a helper that reaches the SQL stays on one grouping-sets query", {
     literal = rendered(y = paste0("it's '", grouping_bit(b), "' /*")),
     # `c()` around constants alone holds no helper to lose.
     constant = rendered(y = grouping_bit(b) %in% c(0L, 5L)),
-    rounded = rendered(y = round(grouping_bit(b) / 4, 1L))
+    rounded = rendered(y = round(grouping_bit(b) / 4, 1L)),
+    quosure = rendered(y = grouping_bit(b), z = local(rlang::quo(v + 1)))
   )
   for (sql in native) {
     expect_length(gregexpr("GROUPING SETS", sql, fixed = TRUE)[[1L]], 1L)
@@ -284,8 +289,11 @@ test_that("a summary whose translation raises keeps the native diagnostic", {
                  z = c(grouping_bit(b)))
   )) {
     query <- summarize_with_margins(source, !!!dots, .grouping = rollup(a, b))
-    expect_error(
+    error <- expect_error(
       dbplyr::sql_render(query), "`stop` must be a whole number", fixed = TRUE
+    )
+    expect_identical(
+      conditionCall(error)[[4L]], dbplyr::sql("GROUPING(\"b\")")
     )
   }
 })

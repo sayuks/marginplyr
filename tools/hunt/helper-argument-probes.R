@@ -147,6 +147,26 @@ cases <- list(
   across_none = rlang::exprs(
     across(starts_with("zz"), ~ grouping_bit(h)), z = sum(v)
   ),
+  across_none_beside_key = rlang::exprs(
+    across(starts_with("zz"), ~ sum(.x) * grouping_bit(h)),
+    y = dbplyr::sql("g || '!'")
+  ),
+  across_one_beside_key = rlang::exprs(
+    across(v, ~ sum(.x) * grouping_bit(h)), y = dbplyr::sql("g || '!'")
+  ),
+  if_any_none_beside_key = rlang::exprs(
+    z = if_any(starts_with("zz"), ~ sum(.x) > grouping_bit(h)),
+    y = dbplyr::sql("g || '!'")
+  ),
+  na_rm_beside_key = rlang::exprs(
+    z = pmax(sum(v), 5, na.rm = grouping_bit(h)), y = dbplyr::sql("g || '!'")
+  ),
+  c_beside_key = rlang::exprs(
+    z = c(grouping_bit(h)), y = dbplyr::sql("g || '!'")
+  ),
+  in_aggregate_beside_key = rlang::exprs(
+    z = sum(v * grouping_bit(h)), y = dbplyr::sql("g || '!'")
+  ),
   in_aggregate = rlang::exprs(y = sum(v * grouping_bit(h))),
   window_beside_c = rlang::exprs(
     y = c(grouping_bit(h)), n = dbplyr::sql("COUNT(*) OVER ()")
@@ -245,4 +265,65 @@ for (input in names(inputs)) {
       probes <- c(probes, outputs)
     }
   }
+}
+
+# A PostgreSQL simulator whose `round()` lets the caller's time limit expire
+# the first time dbplyr translates it, where `expires` is `TRUE`.
+slow_round_input <- function(expires) {
+  pending <- expires
+  registerS3method(
+    "sql_translation", "helper_argument_slow_round",
+    function(con) {
+      base <- dbplyr::sql_translation(dbplyr::simulate_postgres())
+      round <- function(x, digits = 0L) {
+        if (pending) {
+          pending <<- FALSE
+          setTimeLimit(elapsed = 0.1, transient = TRUE)
+          deadline <- proc.time()[["elapsed"]] + 0.5
+          while (proc.time()[["elapsed"]] < deadline) NULL
+          for (i in seq_len(1e4)) NULL
+        }
+        base$scalar$round(x, digits)
+      }
+      dbplyr::sql_variant(
+        dbplyr::sql_translator(.parent = base$scalar, round = round),
+        base$aggregate, base$window
+      )
+    },
+    envir = asNamespace("dbplyr")
+  )
+  con <- dbplyr::simulate_postgres()
+  dialect <- dbplyr::sql_dialect(con)
+  class(dialect) <- c("helper_argument_slow_round", class(dialect))
+  attr(con, "dbplyr_dialect") <- dialect
+  dbplyr::tbl_lazy(data, con = con)
+}
+slow_round_outcome <- function(expires, case) {
+  jit <- compiler::enableJIT(0)
+  on.exit(compiler::enableJIT(jit))
+  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+  input <- slow_round_input(expires)
+  tryCatch(
+    as.character(dbplyr::sql_render(margin(input, case, "rollup"))),
+    error = function(cnd) {
+      reached <- gettext("reached elapsed time limit", domain = "R")
+      if (identical(conditionMessage(cnd), reached)) reached else stop(cnd)
+    }
+  )
+}
+for (case in c("round_bit", "round_id", "round_subject")) {
+  probes[[paste("time_limit", case, "expires", sep = "|")]] <- local({
+    case <- case
+    function() {
+      outcome <- slow_round_outcome(TRUE, case)
+      if (grepl("SELECT", outcome, fixed = TRUE)) {
+        stop("the time limit was consumed", call. = FALSE)
+      }
+      outcome
+    }
+  })
+  probes[[paste("time_limit", case, "unlimited", sep = "|")]] <- local({
+    case <- case
+    function() slow_round_outcome(FALSE, case)
+  })
 }

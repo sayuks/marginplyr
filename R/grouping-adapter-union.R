@@ -1765,7 +1765,8 @@ case_match_subject_index <- function(expr) {
 # is the same statement about the argument spelling.
 #
 # `translated` lists the warnings and messages the native adapter's translation
-# of the same summaries reported before a window sent the call here (ADR 0009).
+# of the same summaries reported before a window or a Grouping helper sent the
+# call here (ADR 0009).
 summarize_margin_union <- function(.data,
                                    summaries,
                                    plan,

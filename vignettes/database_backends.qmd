@@ -514,7 +514,8 @@ a portable query that joins one branch per grouping set with `UNION ALL`:
 - a summary that places a Grouping helper inside an aggregate, such as
   `sum(grouping_bit(region) * revenue)`, inside a function dbplyr passes to
   the database untranslated, or in an argument dbplyr evaluates in R, such as
-  `c(grouping_bit(region))`;
+  `c(grouping_bit(region))`, unless that evaluation raises an error, which then
+  stands;
 - a summary over two or more grouping sets whose `sql()` fragment holds a
   window clause, as in `sql("SUM(revenue) / SUM(SUM(revenue)) OVER ()")`,
   so the window runs within each grouping set as `summarise()` runs it at

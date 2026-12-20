@@ -221,15 +221,21 @@ That render decides only when it returns. A translation that raises keeps
 raising from the native adapter with the diagnostic it had, so the positions
 #1978 refuses stay refused. The render sends no query (ADR 0020), runs none of
 the caller's code, which dbplyr evaluated when it captured the summaries, and
-reports no condition. A summary it sends to the portable adapter was already
-captured once, so its conditions are reported as ADR 0021's #1976 amendment
-states.
+reports no condition but R's time limit. A summary it sends to the portable
+adapter was already captured once, so its conditions are reported as ADR 0021's
+#1976 amendment states.
 
 What it costs: one more translation for each native call that writes a helper,
 and one read of the input per grouping set for a summary it sends to the
 portable adapter. An argument that is an expression around the helper, such as
 PostgreSQL's `round(x, grouping_bit(h) + 1L)`, is not a constant on the
 portable adapter either, and what dbplyr makes of it there is unchanged.
+A helper lost with no effect on the value, as under an `across()` or `if_any()`
+that selects no column or as `pmax()`'s `na.rm`, is routed too, so beside a
+`sql()` fragment that reads a grouping key the database refuses a query it ran
+before. Keeping those summaries native was rejected, because telling an empty
+selection from an argument dbplyr evaluated would evaluate the caller's `.cols`
+a second time.
 
 Listing the calls, `c()`, `round()`, `str_pad()` and `grepl()`, was rejected:
 the list cannot be derived from `dbplyr::sql_translation()`, so each spelling
