@@ -152,6 +152,21 @@ dt_summaries <- list(
   across_entry_literal_default_chain_unread = rlang::exprs(
     across(v, list(a = function(x, k = g, l = k) paste0(x, "!")))
   ),
+  summary_literal_default_beside_key = rlang::exprs(
+    t = max(g), x = (function(k = g) {
+      own <- function(g) g
+      own(k)
+    })()
+  ),
+  across_entry_literal_default_supplied = rlang::exprs(
+    across(v, list(a = function(x = g) paste0(x, "!")))
+  ),
+  across_entry_literal_default_supplied_dots = rlang::exprs(
+    t = max(g), across(v, list(a = function(x, k = g) paste0(x, k)), 2)
+  ),
+  summary_literal_default_supplied = rlang::exprs(
+    t = max(g), x = (function(y, k = g) paste0(y, k))(v, 2)
+  ),
   summary_literal_default_nested_unread = rlang::exprs(
     s = sum(v), x = (function(y, k = g) (function(l = k) y * 2)())(v)
   ),

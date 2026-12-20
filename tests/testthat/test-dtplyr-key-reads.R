@@ -172,50 +172,6 @@ test_that("dtplyr refuses a held key read in a literal in across()'s list()", {
       .names = "{.fn}_{.col}"
     )
   ), case))
-  # data.table supplies a column named only in a formal's default because
-  # another summary reads it.
-  expect_key_read_refusals(list(
-    list(
-      dots = rlang::exprs(
-        m = max(g), across(v, list(a = function(x, k = g) paste0(max(x), k)))
-      ),
-      name = "across(v, list(a = function(x, k = g) paste0(max(x), k)))"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = (function(k = g) k)()), name = "x"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = ((function(k = g) k)())), name = "x"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = (function(k = g, l = k) l)()),
-      name = "x"
-    ),
-    list(
-      dots = rlang::exprs(
-        m = max(g), x = (function(k = g) (function(l = k) l)())()
-      ),
-      name = "x"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = (function() {
-        f <- function(k = g) k
-        f()
-      })()),
-      name = "x"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = (function() {
-        for (i in 1) f <- function(k = g) k
-        f()
-      })()),
-      name = "x"
-    ),
-    list(
-      dots = rlang::exprs(m = max(g), x = (function(k = g) list(a = k))()$a),
-      name = "x"
-    )
-  ))
 })
 
 test_that("a checked literal in across()'s list() computes as written", {
@@ -259,26 +215,46 @@ test_that("a checked literal in across()'s list() computes as written", {
   }
 })
 
-test_that("dtplyr checks no literal whose key-reading default is unread", {
+test_that("dtplyr leaves a key read in a formal's default unchecked", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()
+  # data.table supplies a column named only in a default because `t` reads it.
   for (dots in list(
     rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, "!")))),
-    rlang::exprs(
-      across(v, list(a = function(x, k = g, l = k) paste0(x, "!")))
-    ),
     rlang::exprs(x = (function(y, k = g) y * 2)(v)),
-    rlang::exprs(x = (function(y, k = g) (function(l = k) y * 2)())(v)),
-    rlang::exprs(x = (function(y, k = g) (function(k) k * 2)(y))(v))
+    rlang::exprs(across(v, list(a = function(x = g) paste0(x, "!")))),
+    rlang::exprs(across(v, list(a = function(x, k = g) paste0(x, k)), 2)),
+    rlang::exprs(x = (function(y, k = g) paste0(y, k, max(g)))(v[[1]], 2)),
+    rlang::exprs(across(v, list(a = function(x, k = g) paste0(max(x), max(k)))))
   )) {
     native <- dplyr::collect(
-      dplyr::summarise(dtplyr::lazy_dt(data), !!!dots, .by = g)
+      dplyr::summarise(dtplyr::lazy_dt(data), t = max(g), !!!dots, .by = g)
     )
     observed <- dplyr::collect(
-      summarize_with_margins(dtplyr::lazy_dt(data), !!!dots, .by = g)
+      summarize_with_margins(
+        dtplyr::lazy_dt(data), t = max(g), !!!dots, .by = g
+      )
     )
     expect_equal(
       as.data.frame(observed), as.data.frame(native), info = deparse(dots)
+    )
+  }
+  # A default that does reach the value gives one row per input row.
+  for (dots in list(
+    rlang::exprs(x = (function(k = g) k)()),
+    rlang::exprs(x = (function(k = g) {
+      own <- function(g) g
+      own(k)
+    })()),
+    rlang::exprs(across(v, list(a = function(x, k = g) k)))
+  )) {
+    observed <- dplyr::collect(
+      summarize_with_margins(
+        dtplyr::lazy_dt(data), t = max(g), !!!dots, .by = g
+      )
+    )
+    expect_identical(
+      observed[[ncol(observed)]], c("a", "a", "b"), info = deparse(dots)
     )
   }
 })

@@ -1150,17 +1150,15 @@ add_grouping_set_id <- function(result,
 # and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected. Only there
 # are `(.data)` and an `exact` argument read through: dtplyr reads
 # `(.data)[[nm]]` and `.data[[nm, exact = TRUE]]` from a `.data` the caller
-# binds. With `defaults`, a key named only in a formal default of a `function`
-# literal, which `all.names()` does not list, is redirected too.
+# binds.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
-                             index_only = FALSE, defaults = FALSE) {
+                             index_only = FALSE) {
   if (!index_only && is_name_part(expr) &&
         rlang::as_name(expr) %in% setdiff(names(keys), bound)) {
     return(rlang::sym(keys[[rlang::as_name(expr)]]))
   }
   if (!rlang::is_call(expr) ||
-        !any(all.names(expr) %in% c(names(keys), ".data",
-                                    if (defaults) "function"))) {
+        !any(all.names(expr) %in% c(names(keys), ".data"))) {
     return(expr)
   }
   if (rlang::is_call(expr, c("::", ":::"))) {
@@ -1170,9 +1168,7 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     env <- rlang::quo_get_env(expr)
   }
   if (is_parenthesized(expr)) {
-    expr[[2L]] <- rewrite_key_read(
-      expr[[2L]], keys, env, bound, index_only, defaults
-    )
+    expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
     return(expr)
   }
   if (index_only && rlang::is_call(expr, "[[", n = 3L) &&
@@ -1210,9 +1206,7 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "@"))) {
-      expr[[2L]] <- rewrite_key_read(
-        expr[[2L]], keys, env, bound, index_only, defaults
-      )
+      expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
       return(expr)
     }
   }
@@ -1220,7 +1214,7 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     bound <- union(bound, names(function_formal_defaults(expr)))
   }
   rewrite <- function(part) {
-    rewrite_key_read(part, keys, env, bound, index_only, defaults)
+    rewrite_key_read(part, keys, env, bound, index_only)
   }
   if (rlang::is_call(expr, c("<-", "=", "<<-"), n = 2L) &&
         is_name_part(expr[[2L]])) {
@@ -1230,16 +1224,12 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
     expr[[3L]] <- rewrite(expr[[3L]])
-    expr[[4L]] <- rewrite_key_read(
-      expr[[4L]], keys, env, inner, index_only, defaults
-    )
+    expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
     return(expr)
   }
   if (rlang::is_call(expr, "{")) {
     return(map_call_parts(expr, function(part, index) {
-      rewritten <- rewrite_key_read(
-        part, keys, env, bound, index_only, defaults
-      )
+      rewritten <- rewrite_key_read(part, keys, env, bound, index_only)
       bound <<- static_statement_bound_names(part, bound, list(env = env))
       rewritten
     }))
@@ -1321,35 +1311,25 @@ reads_dtplyr_key <- function(expr, keys, env) {
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
   )
   rewritten <- rewrite_key_read(
-    expr, rlang::set_names(rep(marker, length(keys)), keys), env,
-    defaults = TRUE
+    expr, rlang::set_names(rep(marker, length(keys)), keys), env
   )
-  named_symbols <- function(part) {
-    if (rlang::is_symbol(part)) {
-      return(rlang::as_string(part))
+  reads <- function(part) {
+    if (rlang::is_symbol(part, marker)) {
+      return(TRUE)
     }
     if (!is.call(part) && !is.pairlist(part)) {
-      return(character())
+      return(FALSE)
     }
     if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
-      return(c(marker[rlang::is_string(name, keys)], named_symbols(name)))
+      return(rlang::is_string(name) && name %in% keys)
     }
-    if (!rlang::is_call(part, "function")) {
-      return(unlist(lapply(as.list(part), named_symbols)))
+    if (rlang::is_call(part, "function")) {
+      return(reads(part[[3L]]))
     }
-    defaults <- as.list(part[[2L]])
-    found <- named_symbols(part[[3L]])
-    repeat {
-      named <- names(defaults) %in% found
-      if (!any(named)) {
-        return(setdiff(found, names(part[[2L]])))
-      }
-      found <- c(found, unlist(lapply(defaults[named], named_symbols)))
-      defaults <- defaults[!named]
-    }
+    any(vapply(as.list(part), reads, logical(1)))
   }
-  marker %in% named_symbols(rewritten)
+  reads(rewritten)
 }
 
 # `held` spells each key as the branch's summaries read it, so a special key is

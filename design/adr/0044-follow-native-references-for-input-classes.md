@@ -359,7 +359,7 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 Reads of a held key the walk does not see (#1652) are not checked and can
 return extra rows on dtplyr or a missing value on Arrow: a read made by a
 function held as a value, `get("g")`, `.SD$g`, `with(.data, paste0(g, "!"))`,
-or on dtplyr a `.data[[name]]` spliced with `!!`.
+or on dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
