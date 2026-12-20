@@ -1150,15 +1150,17 @@ add_grouping_set_id <- function(result,
 # and a pronoun such as `.data[["k"]]` or `.data$"k"` is redirected. Only there
 # are `(.data)` and an `exact` argument read through: dtplyr reads
 # `(.data)[[nm]]` and `.data[[nm, exact = TRUE]]` from a `.data` the caller
-# binds.
+# binds. With `defaults`, a key named only in a formal default of a `function`
+# literal, which `all.names()` does not list, is redirected too.
 rewrite_key_read <- function(expr, keys, env, bound = character(),
-                             index_only = FALSE) {
+                             index_only = FALSE, defaults = FALSE) {
   if (!index_only && is_name_part(expr) &&
         rlang::as_name(expr) %in% setdiff(names(keys), bound)) {
     return(rlang::sym(keys[[rlang::as_name(expr)]]))
   }
   if (!rlang::is_call(expr) ||
-        !any(all.names(expr) %in% c(names(keys), ".data"))) {
+        !any(all.names(expr) %in% c(names(keys), ".data",
+                                    if (defaults) "function"))) {
     return(expr)
   }
   if (rlang::is_call(expr, c("::", ":::"))) {
@@ -1168,7 +1170,9 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     env <- rlang::quo_get_env(expr)
   }
   if (is_parenthesized(expr)) {
-    expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
+    expr[[2L]] <- rewrite_key_read(
+      expr[[2L]], keys, env, bound, index_only, defaults
+    )
     return(expr)
   }
   if (index_only && rlang::is_call(expr, "[[", n = 3L) &&
@@ -1206,7 +1210,9 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "@"))) {
-      expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
+      expr[[2L]] <- rewrite_key_read(
+        expr[[2L]], keys, env, bound, index_only, defaults
+      )
       return(expr)
     }
   }
@@ -1214,7 +1220,7 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
     bound <- union(bound, names(function_formal_defaults(expr)))
   }
   rewrite <- function(part) {
-    rewrite_key_read(part, keys, env, bound, index_only)
+    rewrite_key_read(part, keys, env, bound, index_only, defaults)
   }
   if (rlang::is_call(expr, c("<-", "=", "<<-"), n = 2L) &&
         is_name_part(expr[[2L]])) {
@@ -1224,12 +1230,16 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
     expr[[3L]] <- rewrite(expr[[3L]])
-    expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
+    expr[[4L]] <- rewrite_key_read(
+      expr[[4L]], keys, env, inner, index_only, defaults
+    )
     return(expr)
   }
   if (rlang::is_call(expr, "{")) {
     return(map_call_parts(expr, function(part, index) {
-      rewritten <- rewrite_key_read(part, keys, env, bound, index_only)
+      rewritten <- rewrite_key_read(
+        part, keys, env, bound, index_only, defaults
+      )
       bound <<- static_statement_bound_names(part, bound, list(env = env))
       rewritten
     }))
@@ -1289,15 +1299,30 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
+# Whether `expr` names one column as data.table's GForce reads it once dtplyr
+# has translated it: a bare name, a `.data` read, or a quosure of either.
+is_dtplyr_column_read <- function(expr) {
+  if (rlang::is_quosure(expr)) {
+    return(is_dtplyr_column_read(rlang::quo_get_expr(expr)))
+  }
+  rlang::is_symbol(expr) ||
+    (rlang::is_call(expr, c("$", "[["), n = 2L) &&
+       rlang::is_symbol(expr[[2L]], ".data"))
+}
+
 reads_dtplyr_key <- function(expr, keys, env) {
-  if (rlang::is_call(expr, c("first", "last"), n = 1L)) {
+  # This is one value per group, and a check around it would take it out of
+  # GForce, which computes it where no `first` or `last` is bound.
+  if (rlang::is_call(expr, c("first", "last"), n = 1L) &&
+        is_dtplyr_column_read(expr[[2L]])) {
     return(FALSE)
   }
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
   )
   rewritten <- rewrite_key_read(
-    expr, rlang::set_names(rep(marker, length(keys)), keys), env
+    expr, rlang::set_names(rep(marker, length(keys)), keys), env,
+    defaults = TRUE
   )
   reads <- function(part) {
     if (rlang::is_symbol(part, marker)) {
@@ -1318,7 +1343,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
 # `held` spells each key as the branch's summaries read it, so a special key is
 # its read alias. `labels` holds the caller's spelling of each dot. dtplyr
 # expands only an unwrapped top-level `across()`, so there
-# `wrap_dtplyr_across_key_reads()` wraps lambda bodies instead.
+# `wrap_dtplyr_across_key_reads()` wraps what its `.fns` compute instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1362,8 +1387,8 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
 }
 
 # `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
-# `~` lambda in its `.fns`, or an argument it forwards through `...`, reads a
-# key `held` names.
+# `~` lambda in its `.fns`, a `function` literal in its `list()`, or an argument
+# it forwards through `...`, reads a key `held` names.
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
   fns <- unparenthesized_value(parsed$fns)
@@ -1395,8 +1420,29 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   if (!inline && is_parenthesized(parsed$fns)) {
     return(expr)
   }
+  check_call <- function(value) {
+    rlang::call2(
+      marginplyr_private_call("check_dtplyr_key_read"), value,
+      summary = summary, call_text = call_text
+    )
+  }
   # What replaces `fn`, or `NULL` where `fn` stays as written.
-  wrap_lambda <- function(fn) {
+  wrap_fn <- function(fn) {
+    if (is_list && !inline && rlang::is_call(fn, "function")) {
+      # The literal is called whole, so a `return()` in it is checked too. It
+      # stays out of a `~` lambda, where dtplyr replaces every `.x` and `.`,
+      # those of a function nested in the literal included. Outside `list()`
+      # dtplyr evaluates a literal first, so its body reads no column.
+      if (!reads_dtplyr_key(fn, held, env)) {
+        return(NULL)
+      }
+      # Without the trailing `NULL`, which the parser writes too, rlang fails
+      # to record the calls behind the refusal.
+      return(call(
+        "function", as.pairlist(alist(... = )),
+        check_call(rlang::call2(fn, quote(...))), NULL
+      ))
+    }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
       # A function-object head dtplyr does not find among its GForce functions
@@ -1411,17 +1457,14 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
           !reads_dtplyr_key(lambda[[2L]], held, env)) {
       return(if (inline) lambda)
     }
-    lambda[[2L]] <- rlang::call2(
-      marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
-      summary = summary, call_text = call_text
-    )
+    lambda[[2L]] <- check_call(lambda[[2L]])
     lambda
   }
   wrapped <- inline
   for (j in which(present)) {
-    lambda <- wrap_lambda(entries[[j]])
-    if (!is.null(lambda)) {
-      entries[[j]] <- lambda
+    replacement <- wrap_fn(entries[[j]])
+    if (!is.null(replacement)) {
+      entries[[j]] <- replacement
       wrapped <- TRUE
     }
   }
@@ -1444,9 +1487,10 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   rebuild_static_call(expr, args)
 }
 
-# Return one summary value for one grouped row of a dtplyr branch.
+# Return one summary value for one grouped row of a dtplyr branch. data.table
+# makes `length(value)` rows of a value, whatever its dimensions.
 check_dtplyr_key_read <- function(value, summary, call_text) {
-  if (NROW(value) != 1L) {
+  if (NROW(value) != 1L || length(value) != 1L) {
     abort_marginplyr(
       c(
         paste0(

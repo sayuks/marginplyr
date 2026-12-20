@@ -339,11 +339,16 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 
 - On dtplyr, a summary `reads_dtplyr_key()` accepts is checked when collected
   for one value per group, as dplyr checks every summary of a local data
-  frame. It accepts reads such as `paste0(g, "!")` or `.data[[nm]]`, and in a
-  top-level `across()` it is asked of a `~` lambda body and of a function
-  given the key through `...`, such as `across(v, paste0, g)`, that
-  `wrap_dtplyr_across_key_reads()` inlines into a lambda. A reducing read
-  such as `max(g)` returns.
+  frame. One value is one row of length one, because data.table makes
+  `length(value)` rows of a value such as `t(g)`. The summary is accepted for
+  every read of a held key the static walk sees, such as `paste0(g, "!")` or
+  `.data[[nm]]`, except `first()` or `last()` of the column alone, which
+  GForce reduces; `first(list(g))` is checked. In a top-level `across()` the
+  walk is asked of a `~` lambda body, of a `function` literal in `list()`, and
+  of a function given the key through `...`, such as `across(v, paste0, g)`,
+  that `wrap_dtplyr_across_key_reads()` inlines into a lambda. The literal's
+  call is checked and not its body, so a body that ends in `return()` is
+  covered (#2118). A reducing read such as `max(g)` returns.
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or
@@ -351,9 +356,10 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   Inside an aggregate, one whose index Arrow's own mask translates keeps the
   refusal it got before this amendment.
 
-Any other read of a held key, such as `get("g")`, `.SD$g` or
-`with(.data, paste0(g, "!"))`, is not checked and can return extra rows on
-dtplyr or a missing value on Arrow.
+Reads of a held key the walk does not see (#1652) are not checked and can
+return extra rows on dtplyr or a missing value on Arrow: a read made by a
+function held as a value, `get("g")`, `.SD$g`, `with(.data, paste0(g, "!"))`,
+or on dtplyr a `.data[[name]]` spliced with `!!`.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
@@ -362,5 +368,6 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 Accepted cost: both backends refuse calls their own `summarise()` computes. On
 dtplyr the check takes a key-reading summary out of GForce, so
 `m = median(i), t = max(g)` with an integer `i` fails with data.table's type
-error, as native dtplyr does (#1920). On Arrow, `.data[["k"]]` inside an
+error, as native dtplyr does (#1920), and `matrix(c(first(g), "z"), nrow = 1)`
+is refused as `c(first(g), "z")` is. On Arrow, `.data[["k"]]` inside an
 aggregate, which was refused, returns what the bare `sum(k)` returns.
