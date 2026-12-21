@@ -38,7 +38,10 @@ mechanism several backends share. Every other ticket is local.
   probe file covering the ticket such as `tools/hunt/sf-geometry-probes.R`.
   Each runs before the lane's first change and again at the head it reports,
   and the lane commits a sweep or a probe file under `tools/hunt/` first when
-  none covers the ticket.
+  none covers the ticket. Give `regression-sweep.R` each committed build as a
+  git revision, which its cache keys on. On #2138 the base was given as a
+  library directory and swept again over 16 probe files whose results the
+  cache already held.
 - A probe a review round measures a behaviour finding with joins that file in
   the fix. It reaches the fixer as a diff against the probe file at the
   reviewed SHA, its entries written as that file's own blocks write theirs,
