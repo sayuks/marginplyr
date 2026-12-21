@@ -442,8 +442,7 @@ data_pipe_operands <- function(expr) {
   if (length(args) != 2L) {
     return(NULL)
   }
-  names <- rlang::names2(args)
-  args[if (names[[1L]] == "rhs" || names[[2L]] == "lhs") 2:1 else 1:2]
+  args[if (input_argument_index(args, "lhs") == 2L) 2:1 else 1:2]
 }
 
 # The right-hand side of `expr` where `expr` is a registered data pipe and that

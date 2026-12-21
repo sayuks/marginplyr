@@ -133,6 +133,16 @@ cases <- list(
     y = magrittr::`%>%`(rhs = abs(), lhs = grouping_bit(h)),
     z = dbplyr::sql("g || '!'")
   ),
+  partial_names_sum = rlang::exprs(
+    y = magrittr::`%>%`(r = sum(na.rm = TRUE), l = v * grouping_bit(h))
+  ),
+  partial_names_scalar = rlang::exprs(
+    y = magrittr::`%>%`(r = abs(), l = grouping_bit(h))
+  ),
+  partial_names_beside_key = rlang::exprs(
+    y = magrittr::`%>%`(r = abs(), l = grouping_bit(h)),
+    z = dbplyr::sql("g || '!'")
+  ),
   unnamed = rlang::exprs((v * grouping_bit(h)) %>% sum(na.rm = TRUE)),
   id_sum = rlang::exprs(
     y = (v * grouping_id(g, h)) %>% sum(na.rm = TRUE)

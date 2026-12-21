@@ -164,6 +164,9 @@ test_that("a helper piped into an aggregate is the literal value on DuckDB", {
     reversed = rlang::expr(
       magrittr::`%>%`(rhs = sum(na.rm = TRUE), lhs = v * grouping_bit(b))
     ),
+    partial_names = rlang::expr(
+      magrittr::`%>%`(r = sum(na.rm = TRUE), l = v * grouping_bit(b))
+    ),
     lambda = rlang::expr(
       dplyr::across(v, ~ (.x * grouping_bit(b)) %>% sum(na.rm = TRUE))
     )
@@ -211,6 +214,9 @@ test_that("a helper piped among plain scalars stays on grouping sets", {
     quosure = rlang::expr(grouping_bit(b) %>% !!rlang::quo(abs())),
     reversed = rlang::expr(
       magrittr::`%>%`(rhs = abs(), lhs = grouping_bit(b))
+    ),
+    partial_names = rlang::expr(
+      magrittr::`%>%`(r = abs(), l = grouping_bit(b))
     ),
     beside_pipe = rlang::expr((v %>% sum(na.rm = TRUE)) * grouping_bit(b))
   )
