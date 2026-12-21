@@ -51,7 +51,7 @@ its scratch directory first and sweeps it too. Once the sweeps have changed
 nothing in the decision, it also runs the whole `tests/testthat/` suite
 against the copy. A brief cites test results from that run.
 
-On #2129 the suite passed after 109 minutes, and only then a three-minute sweep
+On #2129 the suite passed after 109 minutes, and only then a four-minute sweep
 of `key-read-dtplyr-arrow-probes.R` found a wrong value in the change, so the
 suite ran again on the corrected one.
 
