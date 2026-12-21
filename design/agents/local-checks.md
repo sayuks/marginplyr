@@ -218,7 +218,11 @@ handling and where adoption stops after validation.
 
 The shared slot covers this heavy check, not every R process. Additional
 focused executions follow
-[the focused-test recipe](local-checks-waiting.md#focused-test-recipe). Routine
+[the focused-test recipe](local-checks-waiting.md#focused-test-recipe). Finish
+the branch's `tools/hunt/` sweeps before starting a `full`. On #2138 the tests
+of a `full` started beside them took 112 minutes, and the harness's two-hour
+limit ended the invocation before its verdict; run after them on the same SHA,
+they took 44. Routine
 Review-ready does not run
 infrastructure regression suites or regenerate the real README/site. Retained
 runner, progress and priority suites run in CI via
