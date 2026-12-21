@@ -142,7 +142,8 @@ lane also at *Reference tickets*.
   reaches `main`, a reverted one included: merging #2124 closed #2116 and #2119,
   which had moved to #2132.
 - **Decided shapes.** Where the change makes a line of
-  `tools/hunt/decided-shapes.md` false, cut the line to the shape and the issue.
+  `tools/hunt/decided-shapes.md` false, cut the line to the shape and the issue,
+  or delete it where the shape itself is false.
 - **Scratch files** — repro scripts, notes, anything written outside the
   worktree — go in the coordinator's notes directory from the skill's step 2,
   or under `mktemp -d "$TMPDIR/<name>.XXXXXX"`. `$TMPDIR` is shared by
@@ -229,10 +230,10 @@ reviewer's probes join and do not replace:
   exception with its reason.
 - The matrix is kept under `tools/hunt/` in the fix commit, so the next round
   and its fixer rerun and extend the same cells. Its header holds the question,
-  the issue, the invocation, the oracle and what a violation is, and describes
-  no axis or cell: on #2130 and #2132, three rounds raised a false sentence in
-  a matrix header. The report gives the cell
-  count and the violations at the merge-base to head range.
+  the issue, the invocation, the oracle and what a violation is, and names an
+  axis or a cell only where the oracle or a violation differs there: on #2130
+  and #2132, three rounds raised a false sentence in a matrix header. The report
+  gives the cell count and the violations at the merge-base to head range.
 - `tools/hunt/regression-sweep.R compare` prints the `grouping_backend()` kinds
   a probe file's probes reached, so a probe file that reaches none of a kind
   shows before review.
