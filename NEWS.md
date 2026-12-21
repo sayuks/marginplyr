@@ -1,3 +1,21 @@
+# marginplyr 0.1.0.9000
+
+* `duckplyr::as_tbl()` now turns a duckplyr frame into an input the Margin
+  verbs summarize in DuckDB, with DuckDB's own functions. A duckplyr frame
+  itself is computed as local data (#1869).
+
+* A geometry (`sfc`) dimension of a local or dtplyr input now refuses a string
+  `.margin_label`, and takes `NULL` only when every grouping set holds it
+  (#1949, #2005).
+
+* In a summary on a SQL input, `(base::as.integer)(2.7)` now returns what
+  `dplyr::summarise()` returns for it. `(base::sum)(v)` on a SQL input and
+  `(dplyr::n)()` on a SQL or dtplyr input are now refused, as the native
+  summary refuses them (#2021). So is a selection helper whose head is
+  parenthesized, qualified or bare, such as `(dplyr::pick)(v)`, `(if_any)(...)`
+  or `(if_all)(...)` on a dtplyr input and `(if_any)(...)`, `(if_all)(...)` or
+  `(dplyr::pick)(v)$v` on a SQL input, each with dplyr's own error (#2091).
+
 # marginplyr 0.1.0
 
 Initial CRAN release.
@@ -38,9 +56,7 @@ Initial CRAN release.
 
 * `.margin_label` sets the display label of removed dimensions (`"Total"` by
   default, one label per dimension, or `NULL` for typed missing values, the
-  only kind a list-column, matrix, or packed dimension accepts; a geometry
-  (`sfc`) dimension of a local or dtplyr input takes no string label, and takes
-  `NULL` only when every grouping set holds it),
+  only kind a list-column, matrix, or packed dimension accepts),
   `.margin_label_position` places that label in a factor's levels, and
   `.check_margin_label` refuses a label that collides with a source value, by
   default on local data and on a dtplyr step given to `nest_by_with_margins()`.
@@ -55,17 +71,7 @@ Initial CRAN release.
   expansion, and the summaries listed under [Portable fallback
   SQL](https://sayuks.github.io/marginplyr/vignettes/database_backends.html#portable-fallback-sql)
   use a portable `UNION ALL` translation. The nesting verbs support local data
-  frames and dtplyr. A duckplyr frame is computed as local data; convert it
-  with `duckplyr::as_tbl()` to summarize it in DuckDB with DuckDB's own
-  functions.
-
-* In a summary on a SQL input, `(base::as.integer)(2.7)` returns what
-  `dplyr::summarise()` returns for it. `(base::sum)(v)` on a SQL input and
-  `(dplyr::n)()` on a SQL or dtplyr input are refused, as the native summary
-  refuses them. So is a selection helper whose head is parenthesized,
-  qualified or bare, such as `(dplyr::pick)(v)`, `(if_any)(...)` or
-  `(if_all)(...)` on a dtplyr input and `(if_any)(...)`, `(if_all)(...)` or
-  `(dplyr::pick)(v)$v` on a SQL input, each with dplyr's own error.
+  frames and dtplyr.
 
 * `last_sent_queries()`, with `options(marginplyr.audit_sql = TRUE)`, records
   the SQL a Margin verb prepares or sends.

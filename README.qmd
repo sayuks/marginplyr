@@ -29,11 +29,19 @@ table.
 [![altdoc](https://github.com/sayuks/marginplyr/actions/workflows/altdoc.yaml/badge.svg)](https://github.com/sayuks/marginplyr/actions/workflows/altdoc.yaml)
 [![Codecov test coverage](https://codecov.io/gh/sayuks/marginplyr/graph/badge.svg)](https://app.codecov.io/gh/sayuks/marginplyr)
 [![lint.yaml](https://github.com/sayuks/marginplyr/actions/workflows/lint.yaml/badge.svg)](https://github.com/sayuks/marginplyr/actions/workflows/lint.yaml)
+[![CRAN status](https://www.r-pkg.org/badges/version/marginplyr)](https://CRAN.R-project.org/package=marginplyr)
 <!-- badges: end -->
 
 ## Installation
 
-`marginplyr` is not on CRAN yet. Install it from
+`marginplyr` is available from
+[CRAN](https://CRAN.R-project.org/package=marginplyr):
+
+``` r
+install.packages("marginplyr")
+```
+
+Install the development version from
 [GitHub](https://github.com/sayuks/marginplyr) with:
 
 ``` r
