@@ -65,8 +65,7 @@ a line is the authority for it; this file is the index.
 Filed earlier and closed (fixed unless marked): #1618–#1624, #1640–#1654,
 #1663–#1668, #1676, #1677, #1679, #1680, #1682–#1684, #1687, #1688,
 #1699–#1703, #1728, #1745, #1749, and from the 2026-11-26 hunt #1768–#1797
-(all repaired by PR #1799 except #1787). `gh issue view <n> --comments` shows
-each. Read the three earlier notes before you start, so that you start
+(all repaired by PR #1799 except #1787). Read the three earlier notes before you start, so that you start
 elsewhere: `investigation/second-eight-lane-workflow-hunt-2026-11-26.md`
 (all of it), `investigation/eight-lane-workflow-hunt-2026-11-13.md` and the
 *Revisions* of `investigation/margin-verbs-record-fourth-pass-hunt-2026-11-12.md`.
