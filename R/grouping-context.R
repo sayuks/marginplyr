@@ -660,10 +660,10 @@ grouping_id_sql_expr <- function(vars, con) {
       if (weight == 1L) {
         grouping_call
       } else {
-        dbplyr::sql_glue2(
-          con,
-          "{.sql grouping_call} * {weight}"
-        )
+        # Not `2`, an integer, on which PostgreSQL's `grouping_id(a, b) / 2L`
+        # truncates (#1897), and not `2.0`, dbplyr's rendering of a double,
+        # whose decimal digit shows once the mask becomes text (#2126).
+        dbplyr::sql(sprintf("%s * %.0f.", grouping_call, weight))
       }
     }
   )

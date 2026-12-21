@@ -68,7 +68,7 @@ test_that("rendered PostgreSQL SQL groups the mask inside caller arithmetic", {
     .grouping = rollup(a, b)
   )
   sql <- as.character(dbplyr::sql_render(query))
-  mask <- "(GROUPING(\"a\") * 2.0 + GROUPING(\"b\"))"
+  mask <- "(GROUPING(\"a\") * 2. + GROUPING(\"b\"))"
   expect_match(sql, paste0(mask, " * 10 AS \"weight\""), fixed = TRUE)
   expect_match(sql, paste0("3 - ", mask, " AS \"depth\""), fixed = TRUE)
   expect_match(sql, paste0("-", mask, " AS \"negate\""), fixed = TRUE)
@@ -127,7 +127,7 @@ test_that("a bit operator on an integer-cast mask matches the local result", {
   expect_match(
     sql,
     paste(
-      postgres_cast('(GROUPING("a") * 2.0 + GROUPING("b"))', "INTEGER"), "& 1"
+      postgres_cast('(GROUPING("a") * 2. + GROUPING("b"))', "INTEGER"), "& 1"
     ),
     fixed = TRUE
   )
@@ -142,4 +142,83 @@ test_that("a bit operator on an integer-cast mask matches the local result", {
     dplyr::arrange(remote, a, b), dplyr::arrange(local, a, b),
     ignore_attr = TRUE
   )
+})
+
+# A weight's decimal digits become the mask's, and show where a caller turns
+# the mask into text (#2126).
+test_that("the text of a native mask is the text of a local integer", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  skip_if_suggest_absent("stringr")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  input <- data.frame(
+    g = c("a", "a", "b"), k = c("x", "y", "x"), v = c(1, 2, 4)
+  )
+  source <- dplyr::copy_to(con, input, "mask_text_input")
+  sorted <- function(result) {
+    result <- as.data.frame(dplyr::collect(result))
+    result[do.call(order, unname(as.list(result))), , drop = FALSE]
+  }
+  texts <- function(data) {
+    summarize_with_margins(
+      data,
+      pasted = paste0(max(g), grouping_id(g, k)),
+      joined = stringr::str_c(max(g), grouping_id(g, k)),
+      cast = as.character(grouping_id(g, k)),
+      .grouping = rollup(g, k)
+    )
+  }
+  native <- texts(source)
+  expect_match(
+    as.character(dbplyr::sql_render(native)), "GROUPING SETS", fixed = TRUE
+  )
+  native <- sorted(native)
+  expect_equal(native, sorted(texts(input)), ignore_attr = TRUE)
+  # `rollup(g, k)` has the masks 0 (three detail rows), 1 (one row per `g`)
+  # and 3 (the grand total).
+  expect_identical(sort(native$cast), c("0", "0", "0", "1", "1", "3"))
+  expect_identical(
+    sort(native$pasted), c("a0", "a0", "a1", "b0", "b1", "b3")
+  )
+
+  scaled <- function(...) {
+    summarize_with_margins(
+      source, y = as.character(grouping_id(g, k) * 1.5),
+      .grouping = rollup(g, k), ...
+    )
+  }
+  portable <- scaled(.id = "id", .duplicates = "keep")
+  expect_no_match(
+    as.character(dbplyr::sql_render(portable)), "GROUPING SETS", fixed = TRUE
+  )
+  expect_identical(
+    sort(dplyr::collect(scaled())$y), sort(dplyr::collect(portable)$y)
+  )
+})
+
+test_that("a mask weight is a numeric literal with no decimal digit", {
+  render <- function(con, columns, ...) {
+    input <- as.data.frame(
+      stats::setNames(rep(list("x"), length(columns)), columns)
+    )
+    as.character(dbplyr::sql_render(summarize_with_margins(
+      dbplyr::tbl_lazy(input, con = con), ...
+    )))
+  }
+  sql <- render(
+    dbplyr::simulate_postgres(), c("a", "b"),
+    level = grouping_id(a, b), half = grouping_id(a, b) / 2L,
+    .grouping = rollup(a, b)
+  )
+  mask <- "(GROUPING(\"a\") * 2. + GROUPING(\"b\"))"
+  expect_match(sql, paste0(mask, " AS \"level\""), fixed = TRUE)
+  expect_match(sql, paste0(mask, " / 2 AS \"half\""), fixed = TRUE)
+
+  # The widest mask, whose first weight is 2^30.
+  columns <- paste0("c", 1:31)
+  sql <- render(
+    dbplyr::simulate_postgres(), columns, level = grouping_id(),
+    .grouping = rollup(dplyr::all_of(columns))
+  )
+  expect_match(sql, "(GROUPING(\"c1\") * 1073741824. + ", fixed = TRUE)
 })
