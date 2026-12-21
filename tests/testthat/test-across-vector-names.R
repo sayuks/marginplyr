@@ -654,3 +654,155 @@ test_that("calls the name proof declines keep dplyr's own diagnostic", {
   )
   expect_false(inherits(actual, "marginplyr_error"))
 })
+
+test_that("dtplyr computes a one-entry `.fns` list that reads another column", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(
+    g = c("a", "a", "b"), h = "x", v = c(1, 2, 4), w = c(1, 3, 1)
+  ))
+  rows <- function(query) {
+    result <- as.data.frame(dplyr::collect(query))
+    if ("g" %in% names(result)) {
+      # The Grand total goes last, whatever the collation.
+      at <- order(result$g == "Total", result$g)
+      result <- result[at, , drop = FALSE]
+    }
+    rownames(result) <- NULL
+    result
+  }
+  # v weighted by w: (1 * 1 + 2 * 3) / 4 for a, 4 for b, 11 / 5 in total.
+  by_g <- data.frame(g = c("a", "b"), wm_v = c(1.75, 4))
+  totalled <- data.frame(g = c("a", "b", "Total"), wm_v = c(1.75, 4, 2.2))
+  run <- function(...) {
+    rows(summarize_with_margins(
+      data,
+      dplyr::across(
+        v, list(function(x) stats::weighted.mean(x, w)), .names = "wm_{.col}"
+      ),
+      ...
+    ))
+  }
+  expect_equal(run(.by = g), by_g)
+  expect_equal(run(.grouping = rollup(g)), totalled)
+  cubed <- run(.grouping = cube(g, h))
+  expect_named(cubed, c("g", "h", "wm_v"))
+  expect_equal(cubed$wm_v[cubed$g == "Total"], c(2.2, 2.2))
+  expect_equal(cubed$wm_v[cubed$g != "Total"], c(1.75, 1.75, 4, 4))
+
+  calls <- rlang::exprs(
+    dplyr::across(
+      v, list(m = function(x) stats::weighted.mean(x, w)),
+      .names = "{.fn}_{.col}"
+    ),
+    dplyr::across(
+      c(v, w), list(function(x) stats::weighted.mean(x, w)),
+      .names = "wm_{.col}"
+    ),
+    dplyr::across(
+      c(z = v), list(function(x) stats::weighted.mean(x, w)), .names = "{.col}"
+    ),
+    dplyr::across(c(v, w), list("mean"), .names = "m_{.col}"),
+    dplyr::across(c(v, w), list(m = "mean"), .names = "{.col}_{.fn}"),
+    dplyr::across(c(v, w), list(mean), .names = "m_{.col}"),
+    dplyr::across(c(v, w), mean, .names = "m_{.col}")
+  )
+  for (call in calls) {
+    native <- function(...) {
+      rows(dplyr::summarise(data, !!call, ...))
+    }
+    actual <- rows(summarize_with_margins(data, !!call, .grouping = rollup(g)))
+    leaf <- native(.by = "g")
+    total <- native()
+    expect_named(actual, names(leaf))
+    expect_equal(
+      as.list(actual[actual$g != "Total", ]), as.list(leaf)
+    )
+    at_total <- actual[actual$g == "Total", -1L, drop = FALSE]
+    expect_equal(as.list(at_total), as.list(total))
+  }
+  # A bare string is refused as dtplyr refuses it.
+  expect_error(
+    summarize_with_margins(
+      data, dplyr::across(v, "mean", .names = "m_{.col}")
+    ),
+    "must be a NULL, a function, formula, or list"
+  )
+})
+
+test_that("dtplyr refuses an empty across name as its own summarise does", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(x = 1:3, y = 5:7))
+  calls <- rlang::exprs(
+    dplyr::across(x, mean, .names = ""),
+    dplyr::across(x, ~ mean(.x), .names = ""),
+    dplyr::across(x, list(m = mean), .names = ""),
+    dplyr::across(
+      c(x, y), mean,
+      .names = "{ifelse(.col == 'x', '', paste0('m_', .col))}"
+    )
+  )
+  for (call in calls) {
+    for (verb in c(dplyr::summarise, summarize_with_margins)) {
+      expect_error(
+        dplyr::collect(verb(data, !!call)),
+        class = "vctrs_error_names_cannot_be_empty"
+      )
+    }
+  }
+})
+
+test_that("dtplyr computes a one-entry `.fns` list it would refuse as a list", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(v = c(1, 2, 4)))
+  run <- function(call) {
+    as.data.frame(dplyr::collect(summarize_with_margins(data, !!call)))
+  }
+  expect_equal(
+    run(rlang::expr(
+      dplyr::across(v, list(base::max), .names = "m_{.col}")
+    )),
+    data.frame(m_v = 4)
+  )
+  expect_equal(
+    run(rlang::expr(dplyr::across(v, list((mean)), .names = "m_{.col}"))),
+    data.frame(m_v = 7 / 3)
+  )
+})
+
+# The step is made in this test's frame and each call in a frame of its own,
+# which alone binds `k`, `h`, `o` and what a check passes.
+test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr::lazy_dt(data.frame(
+    g = c(1, 1, 2, 2), v = c(1, 2, 4, 9), w = c(1, 3, 1, 2)
+  ))
+  run <- function(fn, ...) {
+    caller <- rlang::env(k = 10, h = function(y) y * 3, o = list(w = 4), ...)
+    call <- rlang::expr(dplyr::across(v, list(!!fn), .names = "s_{.col}"))
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      data, !!rlang::new_quosure(call, caller), .by = g
+    )))
+  }
+  check <- function(fn, expected, ...) {
+    expect_equal(run(fn, ...), data.frame(g = c(1, 2), s_v = expected))
+  }
+  check(quote(function(x) sum(x * k)), c(30, 130))
+  check(quote(function(x) sum(h(x))), c(9, 39))
+  check(quote(function(x) sum(x * o$w)), c(12, 52))
+  # `w` is a formal here, and the column only as a formal's default.
+  check(quote(function(x) sum(vapply(x, function(w) w * k, 1))), c(30, 130))
+  check(quote(function(x, y = w) sum(x * y)), c(6, 26), w = 2)
+  check(quote(function(v, y = w) sum(v * y)), c(6, 26), w = 2)
+  # A pair around the name of a column in a braced body.
+  check(quote(function(v) {
+    (v)
+    sum(v)
+  }), c(3, 13))
+  # A grouping key is no column, so this is the caller's `g`.
+  check(quote(function(x) sum(x * g)), c(9, 39), g = 3)
+
+  # A column is read before the caller's binding of its name, as natively, and
+  # dtplyr then looks for `k` where the step was made.
+  check(quote(function(x) sum(x * w)), c(7, 22), w = 2)
+  expect_error(run(quote(function(x) sum(x * w * k)), w = 2), "k")
+})

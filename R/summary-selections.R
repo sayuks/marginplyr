@@ -3753,25 +3753,51 @@ rewrite_across_selection <- function(expr,
       output_names <- known_across_output_names(
         rebuild_static_call(expr, call_args), env, data_proxy
       )
-      if (length(output_names) == length(selected)) {
+      # An empty name keeps `.names`, for dtplyr to answer: `all_of()` would
+      # give the output its source column's name.
+      if (length(output_names) == length(selected) &&
+            all(nzchar(output_names))) {
         names(selected) <- output_names
         call_args[[selection_index]] <- summary_all_of_expr(
           selected,
           data_proxy
         )
 
-        if (
-          rlang::is_call(parsed$fns, "list") &&
-            length(parsed$fns) == 2L
-        ) {
-          call_args[[parsed$fns_index]] <- parsed$fns[[2L]]
+        # The selection carries the output names, so a bare `.fns` drops
+        # `.names`, and a `list()` takes `"{.col}"` against dtplyr's
+        # function-name suffix.
+        one_entry <- rlang::is_call(parsed$fns, "list") &&
+          length(parsed$fns) == 2L
+        if (one_entry && is_dtplyr_list_function(
+          parsed$fns[[2L]], names(data_proxy), env
+        )) {
+          call_args[[parsed$names_index]] <- "{.col}"
+        } else {
+          if (one_entry) {
+            call_args[[parsed$fns_index]] <- parsed$fns[[2L]]
+          }
+          call_args <- call_args[-parsed$names_index]
         }
-        call_args <- call_args[-parsed$names_index]
       }
     }
   }
 
   rebuild_static_call(expr, call_args)
+}
+
+# Whether `entry`, the one entry of an `across()` `list()`, goes to dtplyr
+# inside it: a string, or a function literal in which the key-read walk finds a
+# read of one of `columns`. As a bare `.fns`, dtplyr evaluates a literal in
+# `env`, the caller's frame, where no column is visible. Inside the `list()` it
+# looks past the columns in the frame the step was made in, so any other literal
+# goes bare.
+is_dtplyr_list_function <- function(entry, columns, env) {
+  if (!rlang::is_call(entry, "function")) {
+    return(rlang::is_string(entry))
+  }
+  # The walk skips a formal's default, as data.table does when it looks for the
+  # columns a summary reads.
+  reads_dtplyr_key(entry, columns, env)
 }
 
 rewrite_pick_selection <- function(expr, env, data_proxy) {

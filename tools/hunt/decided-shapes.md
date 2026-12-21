@@ -476,9 +476,9 @@ issue it names; the shape is not a finding while that issue is open either.
   order from `names()`; sf's `select()` moving geometry last is sf's own and
   stays for every other reader.
 - #2116 on dtplyr a one-entry `list()` given to `across()` with `.names`
-  stays a list, with the template `"{.col}"`; the entry may be a function
-  literal or a string. A bare literal the caller wrote fails as native dtplyr
-  fails.
+  stays a list where its entry is a string, or a function literal in which the
+  static walk finds a read of a data column, grouping keys and formals'
+  defaults aside; its other names then come from the step's frame.
 - #2119 on dtplyr an `across()` whose `.names` expands to an empty name is
   left to dtplyr's own refusal.
 - #2117 tests that put a local name inside a dtplyr summary depend on the
