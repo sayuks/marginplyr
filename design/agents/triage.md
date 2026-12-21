@@ -44,8 +44,8 @@ eight; the full set had one that did, and review had to re-measure it.
 A decision that changes behaviour is replayed with the adopted change applied
 to a scratch copy of the base it will be built on. The replay runs the issue's
 shapes, and `tools/hunt/regression-sweep.R` from that base, given as its git
-revision, against the copy
-over every `tools/hunt/*-probes.R` file whose verbs the change reaches.
+revision, against the copy, installed into a private library, over every
+`tools/hunt/*-probes.R` file whose verbs the change reaches.
 Where no probe file covers a verb the change reaches, the lane writes one in
 its scratch directory first and sweeps it too. It also runs the whole
 `tests/testthat/` suite against the copy. A brief cites test results from
