@@ -50,7 +50,10 @@
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
 # returns is a repair, listed and counted apart, for the reader to match
-# against the change's Acceptance.
+# against the change's Acceptance. A probe both fail with a different error
+# class is listed too, one line per pair of classes and messages, and is
+# neither. One whose error changes only its message is not listed, because a
+# message can carry a `tempfile()` name.
 #
 # `run` also records, per probe, the `grouping_backend()` kinds the probe
 # reached, and `compare` prints how many probes reached each kind (a probe is
@@ -653,6 +656,7 @@ if (identical(args[[1L]], "run")) {
   }
   misses <- 0L
   repairs <- 0L
+  reclassed <- character()
   for (name in names(base)) {
     base_failed <- inherits(base[[name]], "sweep_error")
     head_failed <- inherits(head[[name]], "sweep_error")
@@ -667,7 +671,19 @@ if (identical(args[[1L]], "run")) {
     } else if (!base_failed && !identical(base[[name]], head[[name]])) {
       misses <- misses + 1L
       cat(sprintf("%-70s | values differ | MISS\n", name))
+    } else if (base_failed &&
+                 !identical(base[[name]]$class, head[[name]]$class)) {
+      reclassed[[name]] <- paste0(
+        base[[name]]$class[[1L]], ": ", base[[name]]$message, " -> ",
+        head[[name]]$class[[1L]], ": ", head[[name]]$message
+      )
     }
+  }
+  for (change in unique(reclassed)) {
+    changed <- names(reclassed)[reclassed == change]
+    cat("error class differs in ", length(changed), " probe",
+        if (length(changed) != 1L) "s", ", such as ", changed[[1L]], ": ",
+        change, "\n", sep = "")
   }
   cat(length(base), "probes,", misses, "misses,", repairs, "repairs\n")
   base_kinds <- attr(base, "backend_kinds")

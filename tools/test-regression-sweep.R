@@ -311,6 +311,42 @@ expect(
   compared$output
 )
 
+# compare lists the probes both builds fail with another error class, grouped
+# by the change, counts them as neither misses nor repairs, and leaves out an
+# error whose message alone changed.
+failure <- function(class, message) {
+  structure(
+    list(class = c(class, "error", "condition"), message = message),
+    class = "sweep_error"
+  )
+}
+saveRDS(
+  list(a = failure("simpleError", "old"), b = failure("simpleError", "old"),
+       c = failure("simpleError", "one"), d = 1),
+  path("failures-base.rds")
+)
+saveRDS(
+  list(a = failure("typed_error", "new"), b = failure("typed_error", "new"),
+       c = failure("simpleError", "two"), d = 1),
+  path("failures-head.rds")
+)
+reclassed <- in_repo(
+  "compare", path("failures-base.rds"), path("failures-head.rds")
+)
+expect(
+  reclassed$status == 0L &&
+    grepl(
+      paste("error class differs in 2 probes, such as a:",
+            "simpleError: old -> typed_error: new"),
+      reclassed$output, fixed = TRUE
+    ) &&
+    lengths(regmatches(
+      reclassed$output, gregexpr("error class differs", reclassed$output)
+    )) == 1L &&
+    grepl("4 probes, 0 misses, 0 repairs", reclassed$output, fixed = TRUE),
+  reclassed$output
+)
+
 # A repeated name is refused, and so is an argument after OUT, before the
 # revision is installed.
 duplicated_names <- path("duplicated.R")
