@@ -158,7 +158,11 @@ each count, model name and lookup result the note states from
 `Rscript tools/hunt/hunt-records.R <scratch>` as you write it. Write each
 *Not covered* line from a `not_covered` line that command prints under a lane,
 or from something the coordinator itself left unrun.
-Append the hunt's decisions to `tools/hunt/decided-shapes.md`. Commit, run
+Append the hunt's decisions to `tools/hunt/decided-shapes.md`. A line for an
+issue still open names the shape and the issue, and leaves what the repair does
+to the issue: the pull requests that closed the 2026-12-20 hunt's issues
+amended or deleted seven of its lines, and seven of their fifteen review rounds
+raised an Important finding on that file. Commit, run
 Review-ready with the scope [Local checks](local-checks.md) selects, push, and
 open the pull request under [PR preparation](pr.md). That pull request runs no
 code review, and its review record says none ran, as *Code review* in
