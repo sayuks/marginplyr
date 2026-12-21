@@ -17,7 +17,8 @@ merge-base with `origin/main`. Start from <SHA>.
 - Do the work yourself and start no subagent. Create, edit or comment on no
   GitHub issue or pull request.
 - Follow *The implementer brief* in `design/agents/implement-spec.md` for the
-  tests you run, where scratch files go, and the report.
+  tests you run, commit messages, decided shapes, where scratch files go, and
+  the report.
 - Push the round's fixes under the push rule in *Around the implementers* in
   the same file.
 

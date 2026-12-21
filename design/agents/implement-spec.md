@@ -137,6 +137,13 @@ lane also at *Reference tickets*.
   fixture package named by a literal failed the test dependency-declaration
   scan, and a vignette chunk failed package lintr, and both surfaced only
   after integration.
+- **Commit messages** cite the ticket as `(#<N>)`, and the closing keyword goes
+  in the pull request's body. GitHub closes an issue from any commit that
+  reaches `main`, a reverted one included: merging #2124 closed #2116 and #2119,
+  which had moved to #2132.
+- **Decided shapes.** Where the change makes a line of
+  `tools/hunt/decided-shapes.md` false, cut the line to the shape and the issue,
+  or delete it where the shape itself is false.
 - **Scratch files** — repro scripts, notes, anything written outside the
   worktree — go in the coordinator's notes directory from the skill's step 2,
   or under `mktemp -d "$TMPDIR/<name>.XXXXXX"`. `$TMPDIR` is shared by
@@ -168,7 +175,10 @@ still running; step 8 marks the pull request ready only once every check on
 its head has finished and passed. When the coordinator commits small review
 fixes directly rather than dispatching a fixer, run `lintr::lint()` under
 `pkgload::load_all(".", quiet = TRUE)` on every modified `.R` file (or
-`Rscript tools/review-ready.R --scope source`) before pushing.
+`Rscript tools/review-ready.R --scope source`) before pushing, and on a
+reference pull request apply the reviewer's probe diff as *Reference tickets*
+has the fixer do. On #2130 the coordinator's fix for round 4 left it out, and
+round 5 raised that.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
 *Rounds* stops it; step 8 waits for that stop, and when the review did not
@@ -219,8 +229,11 @@ reviewer's probes join and do not replace:
   becomes a value other than the oracle's; the report lists each accepted
   exception with its reason.
 - The matrix is kept under `tools/hunt/` in the fix commit, so the next round
-  and its fixer rerun and extend the same cells. The report gives the cell
-  count and the violations at the merge-base to head range.
+  and its fixer rerun and extend the same cells. Its header holds the question,
+  the issue, the invocation, the oracle and what a violation is, and names an
+  axis or a cell only where the oracle or a violation differs there: on #2130
+  and #2132, three rounds raised a false sentence in a matrix header. The report
+  gives the cell count and the violations at the merge-base to head range.
 - `tools/hunt/regression-sweep.R compare` prints the `grouping_backend()` kinds
   a probe file's probes reached, so a probe file that reaches none of a kind
   shows before review.
