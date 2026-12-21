@@ -52,8 +52,9 @@
 # returns is a repair, listed and counted apart, for the reader to match
 # against the change's Acceptance. A probe both fail with a different error
 # class is listed too, one line per pair of classes and messages, and is
-# neither. One whose error changes only its message is not listed, because a
-# message can carry a `tempfile()` name.
+# neither. A run of ten or more hexadecimal digits in a message, as in a
+# `tempfile()` name, prints as `*`, so it does not split a pair. One whose
+# error changes only its message is not listed.
 #
 # `run` also records, per probe, the `grouping_backend()` kinds the probe
 # reached, and `compare` prints how many probes reached each kind (a probe is
@@ -369,6 +370,14 @@ sweep_error <- function(cnd) {
   )
 }
 
+# All of a `sweep_error`'s classes and its message, on one line.
+describe_error <- function(error) {
+  paste0(
+    paste(error$class, collapse = "/"), ": ",
+    gsub("[0-9a-f]{10,}", "*", paste(error$message, collapse = " "))
+  )
+}
+
 # Probe names owned by the integer unit indices in `shard`.
 unit_names <- function(probe_env, shard) {
   n_probes <- length(probe_env$probes)
@@ -673,9 +682,8 @@ if (identical(args[[1L]], "run")) {
       cat(sprintf("%-70s | values differ | MISS\n", name))
     } else if (base_failed &&
                  !identical(base[[name]]$class, head[[name]]$class)) {
-      reclassed[[name]] <- paste0(
-        base[[name]]$class[[1L]], ": ", base[[name]]$message, " -> ",
-        head[[name]]$class[[1L]], ": ", head[[name]]$message
+      reclassed[[name]] <- paste(
+        describe_error(base[[name]]), "->", describe_error(head[[name]])
       )
     }
   }

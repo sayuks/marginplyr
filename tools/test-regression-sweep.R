@@ -311,39 +311,46 @@ expect(
   compared$output
 )
 
-# compare lists the probes both builds fail with another error class, grouped
-# by the change, counts them as neither misses nor repairs, and leaves out an
-# error whose message alone changed.
-failure <- function(class, message) {
+# compare lists the probes both builds fail with other error classes, grouped by
+# the change, counts them as neither misses nor repairs, and leaves out an error
+# whose message alone changed. `a` and `b` differ by a temporary name, `c` keeps
+# its first class, and `d` has a message of two elements.
+failure <- function(message, ...) {
   structure(
-    list(class = c(class, "error", "condition"), message = message),
+    list(class = c("simpleError", ..., "error"), message = message),
     class = "sweep_error"
   )
 }
 saveRDS(
-  list(a = failure("simpleError", "old"), b = failure("simpleError", "old"),
-       c = failure("simpleError", "one"), d = 1),
+  list(a = failure("no t_679c11da46ff"), b = failure("no t_679c22eb57aa"),
+       c = failure("old", "p"), d = failure(c("x", "y")),
+       e = failure("one"), f = 1),
   path("failures-base.rds")
 )
 saveRDS(
-  list(a = failure("typed_error", "new"), b = failure("typed_error", "new"),
-       c = failure("simpleError", "two"), d = 1),
+  list(a = failure("new", "p"), b = failure("new", "p"),
+       c = failure("old", "q"), d = failure("new", "p"),
+       e = failure("two"), f = 1),
   path("failures-head.rds")
 )
 reclassed <- in_repo(
   "compare", path("failures-base.rds"), path("failures-head.rds")
 )
+reclassed_lines <- grep(
+  "error class differs", strsplit(reclassed$output, "\n")[[1L]],
+  fixed = TRUE, value = TRUE
+)
 expect(
   reclassed$status == 0L &&
-    grepl(
+    identical(reclassed_lines, c(
       paste("error class differs in 2 probes, such as a:",
-            "simpleError: old -> typed_error: new"),
-      reclassed$output, fixed = TRUE
-    ) &&
-    lengths(regmatches(
-      reclassed$output, gregexpr("error class differs", reclassed$output)
-    )) == 1L &&
-    grepl("4 probes, 0 misses, 0 repairs", reclassed$output, fixed = TRUE),
+            "simpleError/error: no t_* -> simpleError/p/error: new"),
+      paste("error class differs in 1 probe, such as c:",
+            "simpleError/p/error: old -> simpleError/q/error: old"),
+      paste("error class differs in 1 probe, such as d:",
+            "simpleError/error: x y -> simpleError/p/error: new")
+    )) &&
+    grepl("6 probes, 0 misses, 0 repairs", reclassed$output, fixed = TRUE),
   reclassed$output
 )
 
