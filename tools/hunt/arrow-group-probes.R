@@ -8,8 +8,7 @@
 # and makes the same call on it twice. A call's `...` is empty here; it is
 # where `arrow-group-sweep.R` supplies the reference's `.by`. `result` and
 # `again` are the two calls' rows, `groups` is the input's `group_vars()` after
-# each, and `refusal` is what the first call's refusal says, which `compare`
-# would otherwise pass over as an error in both builds.
+# each, and `refusal` is what the first call's refusal says.
 #
 # PostgreSQL is reached through the libpq environment variables (`PGHOST`,
 # `PGPORT`, `PGUSER`, `PGDATABASE`); without a server its probes fail alike

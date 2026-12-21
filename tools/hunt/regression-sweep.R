@@ -52,8 +52,8 @@
 # returns is a repair, listed and counted apart, for the reader to match
 # against the change's Acceptance. A probe both fail with a different error
 # class is listed too, one line per pair of classes and messages, and is
-# neither. A run of ten or more hexadecimal digits in a message, as in a
-# `tempfile()` name, prints as `*`, so it does not split a pair. One whose
+# neither. A run of ten or more lowercase hexadecimal digits in a message, as
+# in a `tempfile()` name, prints as `*`, so it does not split a pair. One whose
 # error changes only its message is not listed.
 #
 # `run` also records, per probe, the `grouping_backend()` kinds the probe
