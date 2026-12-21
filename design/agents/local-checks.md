@@ -26,8 +26,7 @@ When the branch adds lines to `R/`, run
 `Rscript tools/coverage-check.R --changed-lines` on each SHA before giving it a
 review round or a `full`, and add a test for each line it lists that no other
 test file reaches ([*Roles outside the boundary*](#roles-outside-the-boundary)).
-On #2139 a review fix added one such line, which was noticed only in CI, after
-the `full`, and its test took a second `full`.
+On #2139 a review fix added one such line, and its test took a second `full`.
 
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any
