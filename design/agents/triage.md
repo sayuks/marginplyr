@@ -49,6 +49,19 @@ Where no probe file covers a verb the change reaches, the lane writes one in
 its scratch directory first and sweeps it too. It also runs the whole
 `tests/testthat/` suite against the copy. A brief cites test results from
 that run.
+
+Run the suite from the copy's root, in the background:
+
+```sh
+NOT_CRAN=true TESTTHAT_PARALLEL=true TESTTHAT_CPUS=8 \
+  Rscript -e 'testthat::test_local(".", reporter = "check")'
+```
+
+On #2128, a hand-written runner split the files over four processes and left
+its variables, such as `g` and `f`, in the global environment. Ten tests failed
+there and none failed under this command. Five of the eight files fail again
+once such variables are put back, where a test expects a name to be absent.
+
 On #2024, the brief named the test files that passed.
 `test-contextual-helpers.R`, which names no function the change edits, was
 not among them and failed against the change, on a shape the brief's
