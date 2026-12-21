@@ -28,6 +28,12 @@ dir=$(mktemp -d "$TMPDIR/triage-<n>.XXXXXX")
 git archive "$sha" | tar -x -C "$dir"
 ```
 
+Where the cause sits in code several backends share, measure the condition
+that triggers it and not only the issue's call: every step that can produce
+that condition, on every `grouping_backend()` kind. #2108 found a group missing
+from the columns after an Arrow `select()` and fixed Arrow alone; #2131 reported
+the same error after a database join, and its triage found it on dtplyr too.
+
 The tree loads with `pkgload::load_all("$dir")`.
 `tools/hunt/regression-sweep.R` takes `"$sha"` itself as its build.
 
@@ -84,8 +90,9 @@ would also compare error messages: on #2098, 420 of the 35,844 outcomes in
 differs between any two processes.
 
 The replay is done when every sweep and the suite, or the fixtures in its
-place, have run to completion, and every miss and every test failure is either
-listed in the brief as an intended change or has changed the decision.
+place, have run to completion, and every miss, every error class `compare`
+lists as different and every test failure is either listed in the brief as an
+intended change or has changed the decision.
 A lane hands back only then, because its background processes end with it. On
 #1955, the sweep a lane left running at hand-back would have reported 696 new
 errors in the change its brief adopted.

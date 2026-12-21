@@ -127,8 +127,6 @@ dtplyr_groupings <- c(groupings[without_raw], list(
   cube_h = list(quote(cube(h, pt)), c("h", "pt")),
   g_only = list(quote(rollup(g)), "g")
 ))
-# `compare` lists no probe both sides fail, so a `class` probe returns the
-# class of the failure instead.
 condition_class <- function(expr) {
   tryCatch({
     expr
