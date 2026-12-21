@@ -1038,6 +1038,32 @@ test_that("an argument-less `group_indices()` is refused (#1968)", {
   )
 })
 
+test_that("a pipe written by operand name is read as magrittr reads it", {
+  expect_identical(
+    find_summary_context_helpers(
+      quote(`%>%`(rhs = dplyr::group_indices(), lhs = caller))
+    ),
+    character()
+  )
+  expect_identical(
+    find_summary_context_helpers(
+      quote(`%>%`(rhs = dplyr::group_indices(), lhs = cur_group()))
+    ),
+    "cur_group"
+  )
+  for (piped in list(
+    quote(`%>%`(rhs = tidyr::complete(across(v)), lhs = x)),
+    quote(`%>%`(rhs = tidyr::complete(k),
+                lhs = tidyr::complete(x, across(v))))
+  )) {
+    expect_error(
+      check_refused_mask_selections(list(rlang::new_quosure(piped))),
+      "does not support:\ni `across()`.", fixed = TRUE,
+      class = "marginplyr_error"
+    )
+  }
+})
+
 test_that("`group_indices()` of a table the caller names runs (#1968)", {
   data <- dplyr::tibble(g = c("a", "a", "b"), v = c(1, 2, 4))
   caller <- dplyr::group_by(dplyr::tibble(z = 1:3), z)

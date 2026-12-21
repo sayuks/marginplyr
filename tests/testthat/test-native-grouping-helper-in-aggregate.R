@@ -158,6 +158,12 @@ test_that("a helper piped into an aggregate is the literal value on DuckDB", {
       (v * grouping_bit(b)) %>% sum(na.rm = TRUE) %>% round(1L)
     ),
     right = rlang::expr(v %>% `*`(grouping_bit(b)) %>% sum(na.rm = TRUE)),
+    quosure = rlang::expr(
+      (v * grouping_bit(b)) %>% !!rlang::quo(sum(na.rm = TRUE))
+    ),
+    reversed = rlang::expr(
+      magrittr::`%>%`(rhs = sum(na.rm = TRUE), lhs = v * grouping_bit(b))
+    ),
     lambda = rlang::expr(
       dplyr::across(v, ~ (.x * grouping_bit(b)) %>% sum(na.rm = TRUE))
     )
@@ -202,6 +208,10 @@ test_that("a helper piped among plain scalars stays on grouping sets", {
     chain = rlang::expr(grouping_bit(b) %>% abs() %>% as.character()),
     onto_sum = rlang::expr(grouping_bit(b) %>% `+`(sum(v, na.rm = TRUE))),
     from_sum = rlang::expr(sum(v, na.rm = TRUE) %>% `*`(grouping_bit(b))),
+    quosure = rlang::expr(grouping_bit(b) %>% !!rlang::quo(abs())),
+    reversed = rlang::expr(
+      magrittr::`%>%`(rhs = abs(), lhs = grouping_bit(b))
+    ),
     beside_pipe = rlang::expr((v %>% sum(na.rm = TRUE)) * grouping_bit(b))
   )
   for (backend in names(sources)) {

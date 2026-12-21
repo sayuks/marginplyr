@@ -117,6 +117,22 @@ cases <- list(
   quosure = rlang::exprs(
     y = !!rlang::quo((v * grouping_bit(h)) %>% sum(na.rm = TRUE))
   ),
+  quosure_scalar = rlang::exprs(
+    y = grouping_bit(h) %>% !!rlang::quo(abs())
+  ),
+  quosure_scalar_beside_key = rlang::exprs(
+    y = grouping_bit(h) %>% !!rlang::quo(abs()), z = dbplyr::sql("g || '!'")
+  ),
+  quosure_sum = rlang::exprs(
+    y = (v * grouping_bit(h)) %>% !!rlang::quo(sum(na.rm = TRUE))
+  ),
+  reversed = rlang::exprs(
+    y = magrittr::`%>%`(rhs = sum(na.rm = TRUE), lhs = v * grouping_bit(h))
+  ),
+  reversed_beside_key = rlang::exprs(
+    y = magrittr::`%>%`(rhs = abs(), lhs = grouping_bit(h)),
+    z = dbplyr::sql("g || '!'")
+  ),
   unnamed = rlang::exprs((v * grouping_bit(h)) %>% sum(na.rm = TRUE)),
   id_sum = rlang::exprs(
     y = (v * grouping_id(g, h)) %>% sum(na.rm = TRUE)

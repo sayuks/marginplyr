@@ -423,7 +423,7 @@ grouping_helper_under_call <- function(expr,
   if (!container && !plain_scalar_call(expr)) {
     return(TRUE)
   }
-  piped_into <- data_piped_call(expr)
+  piped_into <- unwrap_injected_quosure(data_piped_call(expr))
   if (!is.null(piped_into) && !plain_scalar_call(piped_into)) {
     return(TRUE)
   }

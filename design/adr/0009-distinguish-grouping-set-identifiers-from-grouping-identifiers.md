@@ -274,9 +274,7 @@ the portable adapter.
 Where a data pipe holds a Grouping helper on either side and its right-hand
 side is a call, the summary now stays native only when that call, too, is one
 the dialect translates as a plain scalar. A chain of pipes is judged at each
-pipe that holds the helper. A pipe into a plain scalar stays native, as does a
-pipe that holds no helper, such as the one in
-`(v %>% sum()) * grouping_bit(h)`.
+pipe that holds the helper.
 
 What it costs is what the call spelling already costs. A helper piped into a
 function the dialect does not know, such as DuckDB's
@@ -285,5 +283,5 @@ and beside a `sql()` fragment that reads a grouping key the database refuses a
 query it ran before, as it does for `hex(grouping_bit(h))`.
 
 Dropping `%>%` from the plain scalars was rejected, because it would send every
-piped helper to the portable adapter, including one piped into a plain scalar,
-which is correct natively.
+piped helper to the portable adapter, including the plain-scalar pipes that are
+correct natively.
