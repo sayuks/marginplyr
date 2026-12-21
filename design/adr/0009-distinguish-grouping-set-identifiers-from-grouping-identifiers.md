@@ -261,3 +261,29 @@ on the local path would make it disagree with its own native `summarise()`,
 and that path has no dialect to decide what counts as inside an aggregate.
 Refusing the spelling would need to detect a constant-only aggregate argument,
 which static spelling cannot do reliably.
+
+## Amendment: a pipe around a Grouping helper is judged by the call on its right (#2128)
+
+The dialect's scalar table holds `%>%` itself, and the call a pipe hands a
+helper to is beside the helper rather than above it. A walk that asked only
+about the calls above a helper therefore kept
+`(v * grouping_bit(h)) %>% sum(na.rm = TRUE)` native, and the database refused
+`GROUPING()` inside the aggregate, while `sum(v * grouping_bit(h))` was sent to
+the portable adapter.
+
+Where a data pipe holds a Grouping helper on either side and its right-hand
+side is a call, the summary now stays native only when that call, too, is one
+the dialect translates as a plain scalar. A chain of pipes is judged at each
+pipe that holds the helper. A pipe into a plain scalar stays native, as does a
+pipe that holds no helper, such as the one in
+`(v %>% sum()) * grouping_bit(h)`.
+
+What it costs is what the call spelling already costs. A helper piped into a
+function the dialect does not know, such as DuckDB's
+`grouping_bit(h) %>% hex()`, moves to the portable adapter with the same value,
+and beside a `sql()` fragment that reads a grouping key the database refuses a
+query it ran before, as it does for `hex(grouping_bit(h))`.
+
+Dropping `%>%` from the plain scalars was rejected, because it would send every
+piped helper to the portable adapter, including one piped into a plain scalar,
+which is correct natively.
