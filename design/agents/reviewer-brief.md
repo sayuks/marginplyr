@@ -24,8 +24,8 @@ You are the **<AXIS>** reviewer for round <ROUND> of marginplyr PR #<PR>
   `git fetch origin <BRANCH> main && git checkout --detach <SHA>`. In a shared
   worktree already at `<SHA>`, do not run `git checkout`.
 - Put experiments in a copy under
-  `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>.XXXXXX"`. Never use
-  `git checkout <ref> -- <path>`.
+  `mktemp -d "$TMPDIR/<EXPERIMENT-NAME>-<AXIS>.XXXXXX"`, and work only in the
+  directory that call prints. Never use `git checkout <ref> -- <path>`.
 - Run one test file at a time.
 - `Rscript tools/review-ready.R --scope source` has already passed on
   `<SOURCE-CHECK-SHA>`; skip re-running mechanical linters (`lintr`, `jarl`,
