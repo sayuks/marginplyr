@@ -1051,6 +1051,11 @@ test_that("a pipe written by operand name is read as magrittr reads it", {
     ),
     "cur_group"
   )
+  # A pipe takes two operands, so this call supplies `group_indices()` nothing.
+  expect_identical(
+    find_summary_context_helpers(quote(`%>%`(x, dplyr::group_indices(), y))),
+    "group_indices"
+  )
   for (piped in list(
     quote(`%>%`(rhs = tidyr::complete(across(v)), lhs = x)),
     quote(`%>%`(rhs = tidyr::complete(k),
