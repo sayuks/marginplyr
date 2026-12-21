@@ -216,8 +216,7 @@ needs it.
   directory, `tools::R_user_dir("marginplyr", "cache")`: look under
   `duckdb-2-compatibility/` and `duckdb-json/` before writing that an engine
   was not run. Nothing is downloaded or installed during a hunt.
-- `gh issue view <n> --comments` prints nothing inside the sandbox and exits 0.
-  Read an issue with `gh issue view <n> --json title,body,labels,comments`.
+- Read an issue with the command [issue-tracker.md](issue-tracker.md) gives.
 - `gh` fails outside a git checkout; run it from the worktree root.
 - The main checkout's `.git/config` is read-only in a worktree's sandbox, so a
   command that records an upstream ends with `unable to write upstream branch

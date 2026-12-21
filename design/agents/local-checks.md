@@ -22,6 +22,12 @@ whatever its changes; the rounds wait for neither a `full` nor the
 pull-request tier of CI. The `full` a package-affecting change requires is an
 invocation at the boundary, so the rounds come before it.
 
+When the branch adds lines to `R/`, run
+`Rscript tools/coverage-check.R --changed-lines` on each SHA before giving it a
+review round or a `full`, and add a test for each line it lists that no other
+test file reaches ([*Roles outside the boundary*](#roles-outside-the-boundary)).
+On #2139 a review fix added one such line, and its test took a second `full`.
+
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any
 required integration. Inspect the submitted diff and its effects, choose a

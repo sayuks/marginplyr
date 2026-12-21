@@ -52,8 +52,8 @@ an open-source R data-summary package.
   in a script file and run `Rscript file.R`; `Rscript -e` with regular
   expressions breaks under zsh quoting. There is no TCP network; do not
   download, and do not run DuckDB `INSTALL`.
-  Read an issue with `gh issue view <n> --json title,body,labels,comments`:
-  `--comments` prints nothing here. Run `gh` from the checkout.
+  Read an issue with `gh issue view <n> --json title,body,labels,comments`.
+  Run `gh` from the checkout.
   Every observation you report must come from a fresh `Rscript` process.
 
 ## Versions and engines
