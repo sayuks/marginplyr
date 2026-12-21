@@ -3785,24 +3785,19 @@ rewrite_across_selection <- function(expr,
   rebuild_static_call(expr, call_args)
 }
 
-# Whether dtplyr computes `entry`, the one entry of an `across()` `list()`, only
-# inside it: a string, or a function literal that reads one of `columns`. As a
-# bare `.fns`, dtplyr evaluates a literal in `env`, the caller's frame, where no
-# column is visible. Inside the `list()` it looks past the columns in the frame
-# the step was made in, so a literal that reads none of them goes bare.
+# Whether `entry`, the one entry of an `across()` `list()`, goes to dtplyr
+# inside it: a string, or a function literal in which the key-read walk finds a
+# read of one of `columns`. As a bare `.fns`, dtplyr evaluates a literal in
+# `env`, the caller's frame, where no column is visible. Inside the `list()` it
+# looks past the columns in the frame the step was made in, so any other literal
+# goes bare.
 is_dtplyr_list_function <- function(entry, columns, env) {
   if (!rlang::is_call(entry, "function")) {
     return(rlang::is_string(entry))
   }
-  marker <- new_margin_internal_names(
-    1L, all.names(entry), prefix = "..marginplyr_column_read_"
-  )
-  read <- rewrite_key_read(
-    entry, rlang::set_names(rep(marker, length(columns)), columns), env
-  )
-  # `all.names()` skips a formal's default, as data.table does when it looks
-  # for the columns a summary reads.
-  marker %in% all.names(read)
+  # The walk skips a formal's default, as data.table does when it looks for the
+  # columns a summary reads.
+  reads_dtplyr_key(entry, columns, env)
 }
 
 rewrite_pick_selection <- function(expr, env, data_proxy) {

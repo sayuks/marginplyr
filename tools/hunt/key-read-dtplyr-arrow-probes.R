@@ -373,6 +373,44 @@ for (fn in c("paste0", "max")) {
     }
   }
 }
+dt_list_masks <- list(
+  with_list = quote(function(x) with(list(a = 2), sum(x * i * a))),
+  with_frame = quote(
+    function(x) with(data.frame(x = x), stats::weighted.mean(x, i))
+  ),
+  evalq_list = quote(function(x) evalq(sum(x * i), list(a = 2))),
+  evalq_frame = quote(function(x) evalq(sum(x * i), environment())),
+  eval_quote = quote(function(x) eval(quote(sum(x * i * a)), list(a = 2))),
+  with_held = quote(function(x) with(list(i = 2), sum(x * i))),
+  with_held_local = quote(function(x) with(list(i = 2), sum(x * i * k))),
+  with_local = quote(function(x) with(list(a = 2), sum(x * k * a))),
+  with_named_mask = quote(function(x) with(o, sum(x * i)))
+)
+for (summary in names(dt_list_masks)) {
+  for (caller in c("no_column", "column")) {
+    for (grouping in c("by", "rollup", "cube")) {
+      local({
+        call_env <- rlang::env(
+          k = 10, o = list(i = 4),
+          !!!if (caller == "column") list(i = 100)
+        )
+        call <- rlang::call2(
+          quote(marginplyr::summarize_with_margins),
+          quote(dt_inputs$plain(d)),
+          rlang::new_quosure(rlang::call2(
+            "across", quote(v), rlang::call2("list", dt_list_masks[[summary]]),
+            .names = "s_{.col}"
+          ), call_env),
+          !!!dt_groupings[[grouping]]
+        )
+        name <- paste("dtplyr:plain", grouping,
+                      paste("list_mask", summary, caller, sep = "_"),
+                      "none", sep = ":")
+        probes[[name]] <<- function() sorted(eval(call))
+      })
+    }
+  }
+}
 for (summary in c("paste", "nchar", "pronoun", "first")) {
   local({
     dots <- dt_summaries[[summary]]

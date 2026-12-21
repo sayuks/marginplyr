@@ -655,8 +655,6 @@ test_that("calls the name proof declines keep dplyr's own diagnostic", {
   expect_false(inherits(actual, "marginplyr_error"))
 })
 
-# A one-entry `list()` of a function literal reaches dtplyr as a list, because
-# dtplyr cannot evaluate a bare literal that reads another column.
 test_that("dtplyr computes a one-entry `.fns` list that reads another column", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(
@@ -794,6 +792,7 @@ test_that("dtplyr reads a one-entry `.fns` list's free names from the caller", {
   # `w` is a formal here, and the column only as a formal's default.
   check(quote(function(x) sum(vapply(x, function(w) w * k, 1))), c(30, 130))
   check(quote(function(x, y = w) sum(x * y)), c(6, 26), w = 2)
+  check(quote(function(v, y = w) sum(v * y)), c(6, 26), w = 2)
   # A pair around the name of a column in a braced body.
   check(quote(function(v) {
     (v)

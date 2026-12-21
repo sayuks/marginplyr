@@ -8,21 +8,24 @@
 #
 # Each library holds one build. Every cell is one `summarize_with_margins()`
 # call, run on both builds. On a dtplyr step its oracle is native `summarise()`
-# at each grouping set's keys, bound (ADR 0044); on any other input it is BASE.
+# at each grouping set's keys, bound (ADR 0044). For a `share` cell, which has
+# no native call, and on any other input it is BASE.
 #
 # The one entry of a `list()` stays in it where it is a string, or a function
-# literal that reads a payload column, so `literals` crosses the ways a body
-# names a column, a key or a local name, and `entries` the other kinds of entry.
+# literal in which the static walk finds a read of a payload column, so
+# `literals` crosses the ways a body names a column, a key or a local name, and
+# `entries` the other kinds of entry.
 # dtplyr then looks past the columns in the frame the step was made in, and for
 # a bare literal in the caller's, so `frames` crosses which of the two binds the
 # local names, and `shadow` whether the caller also binds the names of a payload
-# column and a key. Both frames enclose the global environment, and this script
-# binds there no name a cell reads.
+# column and a key. The global environment is the parent of both frames, and
+# this script binds there no name a cell reads.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose
 # value on HEAD is neither BASE's nor the oracle's, or one that failed on BASE
-# and returns something else than the oracle on HEAD. Violations print one line
-# per function, kind of form and outcome, with their count and their first cell.
+# and returns something else than the oracle on HEAD. Violations print by
+# function, kind of form, `shadow` and outcome, with their count and their first
+# cell.
 
 literals <- c(
   argument = "function(x) sum(x)",
@@ -42,6 +45,11 @@ literals <- c(
   reassigned_column = "function(x) { w <- w / sum(w); sum(x * w) }",
   loop_column = "function(x) { for (w in 1:2) x <- x * w; sum(x) }",
   loop_over_column = "function(x) { for (i in w) x <- x + i; sum(x) }",
+  both_arms =
+    "function(x) { if (length(x) > 2) w <- 2 else w <- 3; sum(x * w) }",
+  both_arms_local =
+    "function(x) { if (length(x) > 2) w <- 2 else w <- 3; sum(x * w * k) }",
+  one_arm = "function(x) { if (length(x) > 2) w <- 2; sum(x * w) }",
   pair_in_body = "function(v) { (v); sum(v) }",
   pair_and_column = "function(x) { (x); sum(x * w) }",
   data_pronoun = "function(x) sum(x * .data$w)",
@@ -186,15 +194,16 @@ run_cells <- function(cells) {
     frame$step$cell_rows <- rows
     step <- eval(quote(dtplyr::lazy_dt(cell_rows)), frame$step)
     keys <- unique(unlist(grouping$sets))
+    margin <- attempt(run(margin_call, if (cell$grouping == "group") {
+      dplyr::group_by(step, .data$g)
+    } else {
+      step
+    }))
+    if (cell$form == "share") return(list(margin = margin))
     list(
-      margin = attempt(run(margin_call, if (cell$grouping == "group") {
-        dplyr::group_by(step, .data$g)
-      } else {
-        step
-      })),
+      margin = margin,
       oracle = attempt(do.call(dplyr::bind_rows, lapply(
         grouping$sets, function(set) {
-          if (cell$form == "share") stop("A share has no native call.")
           by <- if (length(set) > 0L) {
             sprintf(", .by = c(%s)", toString(set))
           } else {
@@ -284,11 +293,17 @@ head <- run_build(args[[2L]])
 outcomes <- vapply(seq_len(nrow(cells)), function(i) {
   before <- base[[i]]$margin
   after <- head[[i]]$margin
-  oracle <- if (cells$input[[i]] == "dtplyr") head[[i]]$oracle else before
+  oracle <- head[[i]]$oracle %||% before
   native <- same_result(after, oracle)
   if (same_result(before, after)) {
     if (native) return("same, the oracle's")
-    if (failed(after)) return("same, fails where the oracle returns")
+    if (failed(after)) {
+      return(if (failed(oracle)) {
+        "same, fails as another error than the oracle's"
+      } else {
+        "same, fails where the oracle returns"
+      })
+    }
     return(if (failed(oracle)) {
       "same, returns where the oracle fails"
     } else {
@@ -330,7 +345,7 @@ print(table(
   outcome = outcomes,
   input = ifelse(is_dtplyr, "dtplyr", "other inputs")
 ))
-# The outcome of each function in the forms the two issues are about.
+# The outcome of each function in the forms that cross every grouping.
 in_issue <- is_dtplyr & cells$form %in%
   c("list", "named", "columns", "renamed")
 print(table(fn = cells$fn[in_issue], outcome = outcomes[in_issue]))
