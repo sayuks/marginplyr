@@ -47,9 +47,13 @@ shapes, and `tools/hunt/regression-sweep.R` from that base, given as its git
 revision, against the copy, installed into a private library, over every
 `tools/hunt/*-probes.R` file whose verbs the change reaches.
 Where no probe file covers a verb the change reaches, the lane writes one in
-its scratch directory first and sweeps it too. It also runs the whole
-`tests/testthat/` suite against the copy. A brief cites test results from
-that run.
+its scratch directory first and sweeps it too. Once the sweeps have changed
+nothing in the decision, it also runs the whole `tests/testthat/` suite
+against the copy. A brief cites test results from that run.
+
+On #2129 the suite passed after 109 minutes, and only then a four-minute sweep
+of `key-read-dtplyr-arrow-probes.R` found a wrong value in the change, so the
+suite ran again on the corrected one.
 
 Run the suite from the copy's root, in the background:
 
@@ -107,6 +111,10 @@ sorts by ([*Waves*](implement-spec.md#waves)):
   another ticket in the batch introduces, are never `none` toward each other:
   record that one follows the other, or that they share one change. *Waves*
   schedules what is recorded.
+
+A brief whose replay swept a probe file the lane wrote carries that file in a
+`<details>` block, because the lane's scratch directory does not reach the run
+that implements it.
 
 A brief that asks for an ADR edit names the section it goes in, and that
 section is one the ADR lets be edited. Where the ADR says a section records
