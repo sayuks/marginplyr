@@ -135,6 +135,104 @@ test_that("a call the dialect does not hold as scalar alone is portable", {
   }
 })
 
+# magrittr's pipe is the syntax under test.
+# nolint start: pipe_consistency_linter.
+test_that("a helper piped into an aggregate is the literal value on DuckDB", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  source <- dplyr::copy_to(con, aggregate_input(), "piped_into_aggregate")
+
+  piped <- list(
+    named = rlang::expr((v * grouping_bit(b)) %>% sum(na.rm = TRUE)),
+    qualified = rlang::expr(
+      (v * grouping_bit(b)) %>% base::sum(na.rm = TRUE)
+    ),
+    qualified_pipe = rlang::expr(
+      magrittr::`%>%`(v * grouping_bit(b), sum(na.rm = TRUE))
+    ),
+    before = rlang::expr(
+      (v * grouping_bit(b)) %>% abs() %>% sum(na.rm = TRUE)
+    ),
+    after = rlang::expr(
+      (v * grouping_bit(b)) %>% sum(na.rm = TRUE) %>% round(1L)
+    ),
+    right = rlang::expr(v %>% `*`(grouping_bit(b)) %>% sum(na.rm = TRUE)),
+    quosure = rlang::expr(
+      (v * grouping_bit(b)) %>% !!rlang::quo(sum(na.rm = TRUE))
+    ),
+    reversed = rlang::expr(
+      magrittr::`%>%`(rhs = sum(na.rm = TRUE), lhs = v * grouping_bit(b))
+    ),
+    partial_names = rlang::expr(
+      magrittr::`%>%`(r = sum(na.rm = TRUE), l = v * grouping_bit(b))
+    ),
+    lambda = rlang::expr(
+      dplyr::across(v, ~ (.x * grouping_bit(b)) %>% sum(na.rm = TRUE))
+    )
+  )
+  # The sums 7, 3, 1, 2, 4, 4 times the bits of `b`, 1, 1, 0, 0, 1, 0.
+  for (spelling in names(piped)) {
+    result <- ordered_result(summarize_with_margins(
+      source, !!piped[[spelling]], .grouping = rollup(a, b)
+    ))
+    expect_equal(result[[3L]], c(7, 3, 0, 0, 4, 0), info = spelling)
+  }
+  # dbplyr reports the missing values SQL drops where `na.rm` is not written.
+  bare <- suppressWarnings(ordered_result(summarize_with_margins(
+    source, y = (v * grouping_bit(b)) %>% sum(), .grouping = rollup(a, b)
+  )))
+  expect_equal(bare$y, c(7, 3, 0, 0, 4, 0))
+})
+
+test_that("a helper piped into a call no dialect knows is portable", {
+  source <- dbplyr::tbl_lazy(
+    aggregate_input(), con = dbplyr::simulate_postgres()
+  )
+  sql <- as.character(dbplyr::sql_render(summarize_with_margins(
+    source, y = grouping_bit(b) %>% untranslated_fn(), .grouping = rollup(a, b)
+  )))
+  expect_no_match(sql, "GROUPING", fixed = TRUE)
+  expect_match(sql, "UNION ALL", fixed = TRUE)
+})
+
+test_that("a helper piped among plain scalars stays on grouping sets", {
+  skip_if_suggest_absent("duckdb", "DBI")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  sources <- list(
+    duckdb = dplyr::copy_to(con, aggregate_input(), "piped_scalars"),
+    postgres = dbplyr::tbl_lazy(
+      aggregate_input(), con = dbplyr::simulate_postgres()
+    )
+  )
+  piped <- list(
+    character = rlang::expr(grouping_bit(b) %>% as.character()),
+    chain = rlang::expr(grouping_bit(b) %>% abs() %>% as.character()),
+    onto_sum = rlang::expr(grouping_bit(b) %>% `+`(sum(v, na.rm = TRUE))),
+    from_sum = rlang::expr(sum(v, na.rm = TRUE) %>% `*`(grouping_bit(b))),
+    quosure = rlang::expr(grouping_bit(b) %>% !!rlang::quo(abs())),
+    reversed = rlang::expr(
+      magrittr::`%>%`(rhs = abs(), lhs = grouping_bit(b))
+    ),
+    partial_names = rlang::expr(
+      magrittr::`%>%`(r = abs(), l = grouping_bit(b))
+    ),
+    beside_pipe = rlang::expr((v %>% sum(na.rm = TRUE)) * grouping_bit(b))
+  )
+  for (backend in names(sources)) {
+    for (spelling in names(piped)) {
+      info <- paste(backend, spelling)
+      sql <- as.character(dbplyr::sql_render(summarize_with_margins(
+        sources[[backend]], y = !!piped[[spelling]], .grouping = rollup(a, b)
+      )))
+      expect_match(sql, "GROUPING SETS", fixed = TRUE, info = info)
+      expect_no_match(sql, "UNION ALL", fixed = TRUE, info = info)
+    }
+  }
+})
+# nolint end
+
 test_that("an aggregate over a helper alone follows its backend's sum(1)", {
   skip_if_suggest_absent("RSQLite", "DBI")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")

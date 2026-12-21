@@ -137,7 +137,8 @@ takes the portable \verb{UNION ALL} path, where the helper is the literal. So
 does one with a helper dbplyr does not carry into the SQL because it
 evaluates that argument in R, as under \code{c()} or, on PostgreSQL, as the
 digits of \code{round()}, where that evaluation returns. An error it raises
-stands, as for \code{c(grouping_bit(b) + 1L)}.
+stands, as for \code{c(grouping_bit(b) + 1L)}. A helper piped into an aggregate,
+as in \code{(v * grouping_bit(b)) \%>\% sum(na.rm = TRUE)}, counts as inside it.
 
 Where a database runs \verb{GROUP BY GROUPING SETS}, a helper written as a start
 or end position of \code{substr()}, \code{substring()} or \code{stringr::str_sub()} is

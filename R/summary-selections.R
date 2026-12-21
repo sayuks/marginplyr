@@ -432,13 +432,25 @@ check_refused_mask_selections <- function(dots) {
   invisible(NULL)
 }
 
+# The two operands of a registered data pipe, left then right whichever order
+# their names write them in, and `NULL` for any other `expr`.
+data_pipe_operands <- function(expr) {
+  if (is.null(static_spelling_name(expr, "data_pipe"))) {
+    return(NULL)
+  }
+  args <- static_call_args(expr)
+  if (length(args) != 2L) {
+    return(NULL)
+  }
+  args[if (input_argument_index(args, "lhs") == 2L) 2:1 else 1:2]
+}
+
 # The right-hand side of `expr` where `expr` is a registered data pipe and that
 # side is a call, and `NULL` otherwise.
 data_piped_call <- function(expr) {
-  if (!is.null(static_spelling_name(expr, "data_pipe")) &&
-        length(static_call_args(expr)) == 2L &&
-        rlang::is_call(static_call_args(expr)[[2L]])) {
-    static_call_args(expr)[[2L]]
+  operands <- data_pipe_operands(expr)
+  if (!is.null(operands) && rlang::is_call(operands[[2L]])) {
+    operands[[2L]]
   }
 }
 
@@ -464,7 +476,7 @@ find_refusing_calls <- function(expr, rules) {
         args <- rules[[family]]$searched(call, family, inserted)
         parts <- searched_call_parts(call)
         if (piped) {
-          parts <- c(static_call_args(expr)[1L], parts)
+          parts <- c(data_pipe_operands(expr)[1L], parts)
         }
         return(list(
           value = list(family = family, verb = verb, args = args),
@@ -2584,7 +2596,7 @@ find_summary_context_helpers <- function(expr) {
         static_spelling_rule("refused")$argless_only
     )
     if (supplied) {
-      return(list(parts = static_call_args(expr)[1L]))
+      return(list(parts = data_pipe_operands(expr)[1L]))
     }
     # The arguments the mask evaluates, and the language the call evaluates. A
     # helper name the caller quoted describes no grouping this call has to

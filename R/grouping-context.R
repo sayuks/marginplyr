@@ -122,7 +122,8 @@
 #' does one with a helper dbplyr does not carry into the SQL because it
 #' evaluates that argument in R, as under `c()` or, on PostgreSQL, as the
 #' digits of `round()`, where that evaluation returns. An error it raises
-#' stands, as for `c(grouping_bit(b) + 1L)`.
+#' stands, as for `c(grouping_bit(b) + 1L)`. A helper piped into an aggregate,
+#' as in `(v * grouping_bit(b)) %>% sum(na.rm = TRUE)`, counts as inside it.
 #'
 #' Where a database runs `GROUP BY GROUPING SETS`, a helper written as a start
 #' or end position of `substr()`, `substring()` or `stringr::str_sub()` is
@@ -378,11 +379,12 @@ contains_grouping_helper <- function(expr) {
 }
 
 # Whether any summary holds a Grouping helper that native `GROUPING()` cannot
-# replace, because a call between it and the top of its expression is not one
-# `con`'s dialect translates as a plain scalar. Such a summary takes the
-# portable adapter (ADR 0009). The caller holds a connection on a native
-# grouping-sets backend. A helper under plain scalars alone may still not reach
-# the SQL, which `grouping_helpers_reach_sql()` asks of the translation.
+# replace, because a call between it and the top of its expression, or one a
+# data pipe hands it to, is not one `con`'s dialect translates as a plain
+# scalar. Such a summary takes the portable adapter (ADR 0009). The caller holds
+# a connection on a native grouping-sets backend. A helper under plain scalars
+# alone may still not reach the SQL, which `grouping_helpers_reach_sql()` asks
+# of the translation.
 grouping_helper_needs_literal <- function(dots, con) {
   translation <- dbplyr::sql_translation(con)
   plain_scalar_call <- function(expr) {
@@ -402,11 +404,11 @@ grouping_helper_needs_literal <- function(dots, con) {
 }
 
 # Whether a Grouping helper in `expr` sits under a call `plain_scalar_call()`
-# refuses. The walk is `contains_grouping_helper()`'s, which reads the parts
-# the Grouping rewrite compiles. `across()`, `if_any()`, `if_all()`, a
-# lambda, and the `list()` holding `.fns` are containers: the native adapter
-# hands `across()` to dbplyr unexpanded, so a helper in a lambda body is
-# judged by the calls in that body.
+# refuses, or in a data pipe into one. The walk is
+# `contains_grouping_helper()`'s, which reads the parts the Grouping rewrite
+# compiles. `across()`, `if_any()`, `if_all()`, a lambda, and the `list()`
+# holding `.fns` are containers: the native adapter hands `across()` to dbplyr
+# unexpanded, so a helper in a lambda body is judged by the calls in that body.
 grouping_helper_under_call <- function(expr,
                                        plain_scalar_call,
                                        in_fns = FALSE) {
@@ -419,6 +421,10 @@ grouping_helper_under_call <- function(expr,
   container <- selection || rlang::is_call(expr, c("~", "function")) ||
     (in_fns && identical(static_call_name(expr), "list"))
   if (!container && !plain_scalar_call(expr)) {
+    return(TRUE)
+  }
+  piped_into <- unwrap_injected_quosure(data_piped_call(expr))
+  if (!is.null(piped_into) && !plain_scalar_call(piped_into)) {
     return(TRUE)
   }
   any(vapply(
