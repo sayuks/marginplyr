@@ -484,6 +484,9 @@ issue it names; the shape is not a finding while that issue is open either.
 - #2117 tests that put a local name inside a dtplyr summary depend on the
   global environment not binding it: dtplyr resolves the name there, natively
   alike. It is test isolation, not a package defect.
+- #2126 a native multi-column `grouping_id()` turned into text shows no decimal:
+  each weight above 1 is a numeric literal of scale 0 (`2.`). The mask stays
+  numeric; an integer weight stays rejected, as #1897 decided.
 - #2112 documentation: PostgreSQL can refuse `distinct()` after a sorted lazy
   result, as it refuses the aggregates of #1816. #2113
   documentation: a later verb on a lazy result hands `grouping_id()` to the
