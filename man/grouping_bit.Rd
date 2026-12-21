@@ -34,6 +34,13 @@ in a later \code{\link[dplyr:filter]{dplyr::filter()}} of its result. To keep or
 store the helper as a summary column and filter on that column, as the
 first example does.
 
+On a database table, a later verb is dbplyr's, which hands the name to the
+database. A database with a function of that name answers with its own
+meaning. DuckDB has a \code{grouping_id()} of its own: in a later \code{summarise()}
+grouped by the column it names, it returns \code{0} in every row, Margin rows
+included. Read a Margin result's grouping from the column \code{.id} names or from
+a column written inside the Margin summary.
+
 \code{\link[=grouping_bit]{grouping_bit()}} corresponds to SQL \code{GROUPING(x)}: it returns \code{1L} when
 \code{x} is absent from the grouping set and \code{0L} otherwise.
 \code{\link[=grouping_id]{grouping_id()}} combines those flags as a bit mask; its last argument is
@@ -126,7 +133,11 @@ Native \code{GROUPING()} is emitted only for a helper outside every aggregate:
 SQL does not allow it as an aggregate's argument. A summary with a helper
 inside an aggregate, such as \code{sum(v * grouping_bit(b))}, or inside any
 call the SQL dialect of the backend does not translate as a plain scalar,
-takes the portable \verb{UNION ALL} path, where the helper is the literal.
+takes the portable \verb{UNION ALL} path, where the helper is the literal. So
+does one with a helper dbplyr does not carry into the SQL because it
+evaluates that argument in R, as under \code{c()} or, on PostgreSQL, as the
+digits of \code{round()}, where that evaluation returns. An error it raises
+stands, as for \code{c(grouping_bit(b) + 1L)}.
 
 Where a database runs \verb{GROUP BY GROUPING SETS}, a helper written as a start
 or end position of \code{substr()}, \code{substring()} or \code{stringr::str_sub()} is

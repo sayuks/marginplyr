@@ -1278,9 +1278,11 @@ dot_pipe_input <- function() {
   quote(nested_g[seq_len(1L + grouping_bit(g)), ])
 }
 
-# Where `nested_g` and magrittr's four data pipes are bound.
+# Where `nested_g` and magrittr's four data pipes are bound. The parent is the
+# search path below the global environment, so dtplyr finds no global binding.
 dot_pipe_env <- function() {
   rlang::env(
+    parent.env(globalenv()),
     nested_g = tibble::tibble(g = c("x", "y", "z"), aa = c(1L, 1L, 2L)),
     `%>%` = magrittr::`%>%`,
     `%!>%` = magrittr::`%!>%`,

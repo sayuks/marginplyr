@@ -1223,7 +1223,8 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   }
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
-    expr[[3L]] <- rewrite(expr[[3L]])
+    # `[[<-` would drop the sequence of `for (i in NULL)`.
+    expr[3L] <- list(rewrite(expr[[3L]]))
     expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
     return(expr)
   }
@@ -1289,8 +1290,22 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   stats::setNames(dots, output_names)
 }
 
+# Whether `expr` names one column as data.table's GForce reads it once dtplyr
+# has translated it: a bare name, a `.data` read, or a quosure of either.
+is_dtplyr_column_read <- function(expr) {
+  if (rlang::is_quosure(expr)) {
+    return(is_dtplyr_column_read(rlang::quo_get_expr(expr)))
+  }
+  rlang::is_symbol(expr) ||
+    (rlang::is_call(expr, c("$", "[["), n = 2L) &&
+       rlang::is_symbol(expr[[2L]], ".data"))
+}
+
 reads_dtplyr_key <- function(expr, keys, env) {
-  if (rlang::is_call(expr, c("first", "last"), n = 1L)) {
+  # A check around this call would take it out of GForce, which computes it
+  # where no `first` or `last` is bound.
+  if (rlang::is_call(expr, c("first", "last"), n = 1L) &&
+        is_dtplyr_column_read(expr[[2L]])) {
     return(FALSE)
   }
   marker <- new_margin_internal_names(
@@ -1303,12 +1318,15 @@ reads_dtplyr_key <- function(expr, keys, env) {
     if (rlang::is_symbol(part, marker)) {
       return(TRUE)
     }
-    if (!is.call(part) && !is.pairlist(part)) {
+    if (!is.call(part)) {
       return(FALSE)
     }
-    if (is.call(part) && identical(part[[1L]], summary_key_alias_head())) {
+    if (identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
       return(rlang::is_string(name) && name %in% keys)
+    }
+    if (rlang::is_call(part, "function")) {
+      return(reads(part[[3L]]))
     }
     any(vapply(as.list(part), reads, logical(1)))
   }
@@ -1318,7 +1336,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
 # `held` spells each key as the branch's summaries read it, so a special key is
 # its read alias. `labels` holds the caller's spelling of each dot. dtplyr
 # expands only an unwrapped top-level `across()`, so there
-# `wrap_dtplyr_across_key_reads()` wraps lambda bodies instead.
+# `wrap_dtplyr_across_key_reads()` wraps what its `.fns` compute instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
     c("check_dtplyr_share_source", "check_dtplyr_share_ordinary"),
@@ -1362,12 +1380,13 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
 }
 
 # `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
-# `~` lambda in its `.fns`, or an argument it forwards through `...`, reads a
-# key `held` names.
+# `~` lambda in its `.fns`, a `function` literal in its `list()`, or an argument
+# it forwards through `...`, reads a key `held` names.
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
   fns <- unparenthesized_value(parsed$fns)
-  is_list <- is_known_function_list_call(fns, env)
+  # dtplyr takes `list` by name, whatever the caller binds to it.
+  is_list <- rlang::is_call(fns, "list")
   entries <- if (is_list) static_call_args(fns) else list(fns)
   present <- !vapply(entries, rlang::is_missing, logical(1))
   # A key forwarded through `...` is read inside the function, which only a
@@ -1375,11 +1394,17 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
   # present entry is a name, a function, a `function` literal, a string inside
   # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
-  # entry is read through its parentheses.
+  # entry is read through its parentheses. The lambda replaces each `.x` of a
+  # function nested in the entry too (#2129), so a forwarded `first()` or
+  # `last()` of one argument is not by itself a read that inlines, and a
+  # `list()` the caller rebinds is not inlined.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
+    (!is_list || is_known_function_list_call(fns, env)) &&
     any(vapply(forwarded, function(arg) {
-      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
+      !rlang::is_missing(arg) &&
+        !rlang::is_call(arg, c("first", "last"), n = 1L) &&
+        reads_dtplyr_key(arg, held, env)
     }, logical(1))) &&
     all(vapply(entries[present], function(fn) {
       if (!is_list) {
@@ -1395,8 +1420,32 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   if (!inline && is_parenthesized(parsed$fns)) {
     return(expr)
   }
+  check_call <- function(value) {
+    rlang::call2(
+      marginplyr_private_call("check_dtplyr_key_read"), value,
+      summary = summary, call_text = call_text
+    )
+  }
   # What replaces `fn`, or `NULL` where `fn` stays as written.
-  wrap_lambda <- function(fn) {
+  wrap_fn <- function(fn) {
+    if (is_list && !inline && rlang::is_call(fn, "function")) {
+      # The literal is called whole, so a `return()` in it is checked too. It
+      # stays out of a `~` lambda, where dtplyr replaces every `.x` and `.`,
+      # those of a function nested in the literal included. Outside `list()`
+      # dtplyr evaluates a literal first, so its body reads no column.
+      if (!reads_dtplyr_key(fn, held, env)) {
+        return(NULL)
+      }
+      # Without the trailing `NULL`, rlang fails to record the calls behind the
+      # refusal.
+      return(call(
+        "function", as.pairlist(alist(... = )),
+        check_call(rlang::call2(
+          marginplyr_private_call("call_dtplyr_literal"), call("quote", fn),
+          quote(sys.call()), quote(parent.frame())
+        )), NULL
+      ))
+    }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
       # A function-object head dtplyr does not find among its GForce functions
@@ -1411,17 +1460,14 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
           !reads_dtplyr_key(lambda[[2L]], held, env)) {
       return(if (inline) lambda)
     }
-    lambda[[2L]] <- rlang::call2(
-      marginplyr_private_call("check_dtplyr_key_read"), lambda[[2L]],
-      summary = summary, call_text = call_text
-    )
+    lambda[[2L]] <- check_call(lambda[[2L]])
     lambda
   }
   wrapped <- inline
   for (j in which(present)) {
-    lambda <- wrap_lambda(entries[[j]])
-    if (!is.null(lambda)) {
-      entries[[j]] <- lambda
+    replacement <- wrap_fn(entries[[j]])
+    if (!is.null(replacement)) {
+      entries[[j]] <- replacement
       wrapped <- TRUE
     }
   }
@@ -1444,9 +1490,16 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   rebuild_static_call(expr, args)
 }
 
+# `call` is a call whose head `literal` replaces, and `env` the frame it was
+# made from.
+call_dtplyr_literal <- function(literal, call, env) {
+  call[[1L]] <- literal
+  eval(call, env)
+}
+
 # Return one summary value for one grouped row of a dtplyr branch.
 check_dtplyr_key_read <- function(value, summary, call_text) {
-  if (NROW(value) != 1L) {
+  if (NROW(value) != 1L || length(value) != 1L) {
     abort_marginplyr(
       c(
         paste0(
@@ -1765,7 +1818,8 @@ case_match_subject_index <- function(expr) {
 # is the same statement about the argument spelling.
 #
 # `translated` lists the warnings and messages the native adapter's translation
-# of the same summaries reported before a window sent the call here (ADR 0009).
+# of the same summaries reported before a window or a Grouping helper sent the
+# call here (ADR 0009).
 summarize_margin_union <- function(.data,
                                    summaries,
                                    plan,
@@ -1780,17 +1834,9 @@ summarize_margin_union <- function(.data,
                                    input_window_order = list(),
                                    parent_key_names = character(),
                                    sqlite_fragment_words = character()) {
-  if (identical(backend$kind, "arrow") &&
-        inherits(.data, "arrow_dplyr_query") &&
-        length(.data$arrange_vars) > 0L) {
-    # Source sort keys belong below the private grouping-key projection.
-    # collapse() keeps their relation lazy without inheriting their metadata.
-    # Only an ordered query is collapsed: over a FileSystemDataset scan, the
-    # projection above an unordered collapse reads a partition field's stored
-    # value even where the caller redefined that name, while the ordering
-    # node drops the partition guarantee (#1875).
-    .data <- dplyr::collapse(.data)
-  }
+  # Sealing the input's order with `collapse()` instead would make each branch
+  # sort by the caller's keys, and Arrow cannot sort every key.
+  .data <- drop_unlimited_arrow_order(.data)
   source_data <- .data
   # Private dtplyr factor keys cross funion() without factor restoration.
   # Original codes keep a declared NA level distinct from a missing code.

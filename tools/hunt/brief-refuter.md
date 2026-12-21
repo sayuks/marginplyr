@@ -24,9 +24,11 @@ a real defect or intended.
   files under `tempdir()`.
 - Observe the installed build of the pinned commit:
   `.libPaths(c("<SCRATCH>/lib", .libPaths())); library(marginplyr)`.
-  No `pkgload::load_all()`, no package installation. A candidate remedy can be
-  replayed in memory only (a child environment of the namespace, or
-  `assignInNamespace()` inside your own process), never by editing files.
+  No `pkgload::load_all()`, no package installation. A candidate remedy is
+  replayed in memory only, never by editing files:
+  `Rscript tools/hunt/replay.R <SCRATCH>/lib --patch PATCH.R FILE...`, where
+  PATCH.R replaces a function with
+  `utils::assignInNamespace("<name>", <function>, ns = ns)`.
 - `python3` does not work; put R code in files and run `Rscript file.R`; no
   TCP network; no downloads and no DuckDB `INSTALL`.
 - <ENGINES and VERSIONS, as in the finder brief.>
@@ -66,7 +68,8 @@ a real defect or intended.
 7. If it survives, say what a repair would have to trade: would it refuse
    calls that work today, change a documented behaviour, or cost a query?
    Name each option and what the contract texts say for it. Where you can,
-   replay the most plausible remedy in memory and report what changed.
+   replay the most plausible remedy with `tools/hunt/replay.R` and report what
+   changed.
 
 ## Return
 

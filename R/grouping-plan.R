@@ -278,9 +278,34 @@ normalize_grouping_input <- function(.data, by_quo) {
     ))
   }
 
+  check_dropped_arrow_groups(.data, input_groups)
   .data <- margin_ungroup(.data)
 
   list(data = .data, groups = input_groups)
+}
+
+# An Arrow query keeps a grouping column its `select()` left out in
+# `group_vars()` and not in `names()` (#2108).
+check_dropped_arrow_groups <- function(.data, groups) {
+  if (!inherits(.data, arrow_input_classes())) {
+    return(invisible(NULL))
+  }
+  dropped <- setdiff(groups, names(.data))
+  if (length(dropped) > 0L) {
+    abort_marginplyr(c(
+      paste0(
+        "{cli::qty(length(dropped))}Grouping column{?s} of {.arg .data} ",
+        "{?is/are} not among its columns:"
+      ),
+      # Alone in an `i` bullet, per ADR 0023's condition 2.
+      i = "{.var {dropped}}.",
+      i = paste0(
+        "Keep {cli::qty(length(dropped))}{?it/them} in {.fun dplyr::select}, ",
+        "or call {.fun dplyr::ungroup} first."
+      )
+    ))
+  }
+  invisible(NULL)
 }
 
 # The fixed keys resolved without backend metadata: existing groups, an absent
@@ -291,8 +316,9 @@ resolve_fixed_keys <- function(by_quo, group_vars, data_vars,
                                name_proxy = grouping_name_proxy(data_vars),
                                allow_data_peek = NULL) {
   if (length(group_vars) > 0L) {
-    # Grouping columns are names dplyr resolved, so they name columns of the
-    # input and cannot rename one.
+    # Grouping columns are names dplyr resolved, so they cannot rename a
+    # column, and `check_dropped_arrow_groups()` has refused an Arrow input
+    # that lacks one.
     return(group_vars)
   }
   # An empty `.by` selects no columns, which is dplyr's answer to it. Asked
@@ -392,6 +418,8 @@ prepare_grouping_plan <- function(.data,
 
   with_margin_error_call(
     {
+      # Ahead of `.grouping`, whose refusal can select the input's columns.
+      .data <- separate_arrow_groups(.data)
       # An empty `.grouping` is the argument left absent, which is what
       # `.grouping = ` already means: R matches a named formal's empty argument
       # to that formal's default. Only injection carries the missing marker

@@ -65,6 +65,44 @@ dt_summaries <- list(
   across_dots_reduced = rlang::exprs(
     across(v, function(x, k) paste0(first(k), sum(x)), g)
   ),
+  across_dots_inner_pronoun_first_reversed = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first(rev(g)))
+  ),
+  across_dots_inner_pronoun_first_parenthesized = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first((g)))
+  ),
+  across_dots_inner_pronoun_last_paste = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, last(paste0(g, "!")))
+  ),
+  across_dots_inner_pronoun_first = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, first(g))
+  ),
+  across_dots_inner_pronoun_max = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, max(g))
+  ),
+  across_dots_inner_first_reversed = rlang::exprs(
+    across(v, function(x, k) {
+      paste0(max(k), sum(sapply(x, function(z) z * 2)))
+    }, first(rev(g)))
+  ),
+  across_dots_entry_inner_pronoun_first_reversed = rlang::exprs(
+    across(v, list(a = function(x, k) {
+      paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+    }, m = max), first(rev(g)))
+  ),
+  across_dots_first_list_read = rlang::exprs(
+    across(v, function(x, k) k, first(list(g)))
+  ),
   across_dots_string = rlang::exprs(across(v, "max", g)),
   across_dots_literal = rlang::exprs(across(v, 1L, g)),
   across_paren_reduced = rlang::exprs(
@@ -81,7 +119,179 @@ dt_summaries <- list(
   eval_name = rlang::exprs(s = sum(v), x = paste0(eval(as.name("g")), "!")),
   sd = rlang::exprs(s = sum(v), x = paste0(.SD$g, "!")),
   unnamed = rlang::exprs(s = sum(v), paste0(g, "!")),
-  grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g))
+  grouping_bit = rlang::exprs(s = sum(v), b = grouping_bit(g)),
+  t = rlang::exprs(s = sum(v), x = t(g)),
+  rbind = rlang::exprs(s = sum(v), x = rbind(g)),
+  matrix_row = rlang::exprs(s = sum(v), x = matrix(g, nrow = 1)),
+  matrix_one = rlang::exprs(s = sum(v), x = matrix(max(g), 1, 1)),
+  matrix_constant = rlang::exprs(
+    s = sum(v), x = matrix(c(first(g), "z"), nrow = 1)
+  ),
+  t_other = rlang::exprs(s = sum(v), x = t(v)),
+  first_list = rlang::exprs(s = sum(v), x = first(list(g))),
+  last_list = rlang::exprs(s = sum(v), x = last(list(g))),
+  first_t = rlang::exprs(s = sum(v), x = first(t(g))),
+  first_lapply = rlang::exprs(
+    s = sum(v), x = first(lapply(v, function(x) paste(g, x)))
+  ),
+  first_paste = rlang::exprs(s = sum(v), x = first(paste0(g, "!"))),
+  first_other_list = rlang::exprs(s = sum(v), x = first(list(v))),
+  median_first = rlang::exprs(m = median(i), t = first(g)),
+  across_t = rlang::exprs(across(v, ~ t(g))),
+  across_first_list = rlang::exprs(across(v, ~ first(list(g)))),
+  across_entry_literal = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), g)))
+  ),
+  across_entry_literal_return = rlang::exprs(
+    across(v, list(a = function(x) {
+      if (max(x) > 0) return(paste0(max(x), g))
+      "none"
+    }))
+  ),
+  across_entry_literal_reduced = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), max(g)), m = max))
+  ),
+  across_entry_literal_pronoun = rlang::exprs(
+    across(v, list(a = function(x) {
+      paste0(max(g), sum(vapply(x, function(.x) .x * 2, 1)))
+    }))
+  ),
+  across_entry_literal_parenthesized = rlang::exprs(
+    across(v, list(a = function(x) {
+      max((g))
+    }))
+  ),
+  across_entry_literal_dots = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), g, y), m = max), 2)
+  ),
+  across_entry_literal_dots_reduced = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), max(g), y), m = max), 2)
+  ),
+  across_entry_literal_dots_lambda = rlang::exprs(
+    across(v, list(a = function(x, y) paste0(max(x), g, y), m = ~ max(.x)), 2)
+  ),
+  across_entry_literal_formal = rlang::exprs(
+    across(v, list(a = function(x, g = "k") paste0(max(x), g)))
+  ),
+  across_entry_literal_default = rlang::exprs(
+    t = max(g), across(v, list(a = function(x, k = g) paste0(max(x), k)))
+  ),
+  summary_literal_default = rlang::exprs(t = max(g), x = (function(k = g) k)()),
+  across_entry_literal_default_unread = rlang::exprs(
+    across(v, list(a = function(x, k = g) paste0(x, "!")))
+  ),
+  summary_literal_default_unread = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) y * 2)(v)
+  ),
+  across_entry_literal_default_chain = rlang::exprs(
+    t = max(g),
+    across(v, list(a = function(x, k = g, l = k) paste0(max(x), l)))
+  ),
+  across_entry_literal_default_chain_unread = rlang::exprs(
+    across(v, list(a = function(x, k = g, l = k) paste0(x, "!")))
+  ),
+  summary_literal_default_beside_key = rlang::exprs(
+    t = max(g), x = (function(k = g) {
+      own <- function(g) g
+      own(k)
+    })()
+  ),
+  across_entry_literal_default_supplied = rlang::exprs(
+    across(v, list(a = function(x = g) paste0(x, "!")))
+  ),
+  across_entry_literal_default_supplied_dots = rlang::exprs(
+    t = max(g), across(v, list(a = function(x, k = g) paste0(x, k)), 2)
+  ),
+  summary_literal_default_supplied = rlang::exprs(
+    t = max(g), x = (function(y, k = g) paste0(y, k))(v, 2)
+  ),
+  summary_literal_default_nested_unread = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) (function(l = k) y * 2)())(v)
+  ),
+  summary_literal_default_shadowed = rlang::exprs(
+    s = sum(v), x = (function(y, k = g) (function(k) k * 2)(y))(v)
+  ),
+  summary_literal_default_nested = rlang::exprs(
+    t = max(g), x = (function(k = g) (function(l = k) l)())()
+  ),
+  across_entry_literal_inner_default_unread = rlang::exprs(
+    across(v, list(a = function(x) {
+      (function(y, k = g) {
+        g <- y * 2
+        g
+      })(x)
+    }))
+  ),
+  across_entry_literal_inner_default_supplied = rlang::exprs(
+    across(v, list(a = function(x) {
+      (function(y, k = g) {
+        g <- paste0(y, k)
+        g
+      })(x, 2)
+    }))
+  ),
+  across_entry_literal_inner_default_read = rlang::exprs(
+    t = max(g), across(v, list(a = function(x) {
+      (function(k = g) {
+        g <- paste0(k, "!")
+        g
+      })()
+    }))
+  ),
+  across_entry_literal_inner_body = rlang::exprs(
+    across(v, list(a = function(x) (function(y, k = 1) paste0(y, g))(x)))
+  ),
+  across_entry_literal_names = rlang::exprs(
+    across(v, list(a = function(x) paste0(max(x), g)), .names = "m_{.col}")
+  ),
+  across_entry_literal_names_two = rlang::exprs(
+    across(c(v, i), list(m = max, a = function(x) paste0(max(x), g)),
+           .names = "{.fn}_{.col}")
+  ),
+  across_literal = rlang::exprs(across(v, function(x) paste0(max(x), g))),
+  across_entry_literal_match_call = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(match.call()$x), max(g))))
+  ),
+  across_entry_literal_sys_call = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(sys.call()[[2]]), max(g))))
+  ),
+  across_entry_literal_parent_frame = rlang::exprs(
+    across(v, list(a = function(x) paste("v" %in% ls(parent.frame()), max(g))))
+  ),
+  across_entry_literal_substitute = rlang::exprs(
+    across(v, list(a = function(x) paste(deparse(substitute(x)), max(g))))
+  ),
+  across_entry_literal_match_arg = rlang::exprs(
+    across(v, list(a = function(x, y = c("p", "q")) {
+      paste(match.arg(y), missing(y), max(g))
+    }))
+  ),
+  across_entry_literal_null_loop = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (z in NULL) g
+      max(x)
+    }))
+  ),
+  across_entry_literal_null_loop_bound = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (g in NULL) 1
+      max(x)
+    }))
+  ),
+  across_entry_literal_empty_loop = rlang::exprs(
+    across(v, list(a = function(x) {
+      for (z in c()) g
+      max(x)
+    }))
+  ),
+  across_null_loop = rlang::exprs(across(v, ~ {
+    for (z in NULL) g
+    max(.x)
+  })),
+  summary_null_loop = rlang::exprs(x = {
+    for (z in NULL) g
+    max(v)
+  })
 )
 for (input in names(dt_inputs)) {
   for (grouping in names(dt_groupings)) {
@@ -386,7 +596,13 @@ dt_unattached_reads <- list(
   across_first = alist(across(v, ~ first(g))),
   across_list_last = alist(across(v, list(a = ~ last(g)))),
   first_quo = alist(x = first(!!rlang::quo(g))),
-  first_index_var = alist(x = first(.data[[nm]]))
+  first_index_var = alist(x = first(.data[[nm]])),
+  first_list = alist(x = first(list(g))),
+  first_parenthesized = alist(x = first((g))),
+  median_first = alist(m = stats::median(i), x = first(g)),
+  entry_literal_reduced = alist(
+    across(v, list(a = function(x) paste0(max(x), max(g))))
+  )
 )
 for (input in names(dt_unattached_inputs)) {
   for (grouping in names(dt_groupings)) {
@@ -413,6 +629,72 @@ for (input in names(dt_unattached_inputs)) {
         })
       }
     }
+  }
+}
+dt_bound_list_entries <- list(
+  literal = alist(across(v, list(a = function(x) paste0(max(x), g)))),
+  lambda = alist(across(v, list(a = ~ paste0(max(.x), g)))),
+  dots = alist(across(v, list(a = paste0), g)),
+  dots_inner_pronoun = alist(across(v, list(a = function(x, k) {
+    paste0(max(k), sum(sapply(x, function(.x) .x * 2)))
+  }), g)),
+  literal_reduced = alist(
+    across(v, list(a = function(x) paste0(max(x), max(g))))
+  ),
+  lambda_reduced = alist(across(v, list(a = ~ paste0(max(.x), max(g))))),
+  no_key = alist(across(v, list(a = function(x) paste0(x, "!"))))
+)
+for (binding in c("promise", "function")) {
+  for (grouping in grep("^group", names(dt_groupings), value = TRUE,
+                        invert = TRUE)) {
+    for (summary in names(dt_bound_list_entries)) {
+      local({
+        bound <- binding
+        args <- dt_groupings[[grouping]]
+        entry <- dt_bound_list_entries[[summary]]
+        probes[[paste(
+          "dtplyr:plain", grouping, "bound_list",
+          paste(bound, summary, sep = "_"), sep = ":"
+        )]] <<- function() {
+          caller <- new.env(parent = globalenv())
+          if (bound == "promise") {
+            delayedAssign("list", NULL, assign.env = caller)
+          } else {
+            caller$list <- function(...) base::list(...)
+          }
+          call <- rlang::call2(
+            quote(marginplyr::summarize_with_margins), dtplyr::lazy_dt(d),
+            s = quote(sum(v)), !!!entry, !!!args
+          )
+          sorted(eval(call, caller))
+        }
+      })
+    }
+  }
+}
+dt_bound_pronoun_dots <- list(
+  first_reversed = alist(across(v, function(x, k) paste0(max(x), k),
+                                first(rev(g)))),
+  first = alist(across(v, function(x, k) paste0(max(x), k), first(g)))
+)
+for (grouping in grep("^group", names(dt_groupings), value = TRUE,
+                      invert = TRUE)) {
+  for (summary in names(dt_bound_pronoun_dots)) {
+    local({
+      args <- dt_groupings[[grouping]]
+      dots <- dt_bound_pronoun_dots[[summary]]
+      probes[[paste(
+        "dtplyr:plain", grouping, "bound_pronoun", summary, sep = ":"
+      )]] <<- function() {
+        caller <- new.env(parent = globalenv())
+        caller$.x <- 100
+        call <- rlang::call2(
+          quote(marginplyr::summarize_with_margins), dtplyr::lazy_dt(d),
+          s = quote(sum(v)), !!!dots, !!!args
+        )
+        sorted(eval(call, caller))
+      }
+    })
   }
 }
 arrow_spliced <- list(

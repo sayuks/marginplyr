@@ -8,6 +8,7 @@
       duckdb_dynamic_pivot_probe: allowInterrupts, on.exit, suspendInterrupts
       duckdb_stored_macros: on.exit
       expand_with_margins: suspendInterrupts
+      grouping_helpers_reach_sql: on.exit, suspendInterrupts
       inspect_grouping: suspendInterrupts
       nest_by_with_margins: suspendInterrupts
       nest_with_margins: suspendInterrupts

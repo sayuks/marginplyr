@@ -2047,6 +2047,149 @@ test_that("grouped Arrow inputs use their groups as fixed keys", {
   expect_setequal(dplyr::collect(arrow_summary)$value, grouped_lazy_values())
 })
 
+test_that("an Arrow input that dropped a grouping column is refused", {
+  skip_if_suggest_absent("arrow")
+  data <- grouped_lazy_data()
+  directory <- withr::local_tempdir()
+  arrow::write_dataset(data, directory)
+  inputs <- list(
+    table = arrow::arrow_table(data),
+    batch = arrow::record_batch(data),
+    dataset = arrow::open_dataset(directory),
+    query = dplyr::filter(arrow::arrow_table(data), value > 0)
+  )
+  narrowings <- list(
+    select = function(x) {
+      dplyr::group_by(x, year, region) |> dplyr::select(year, value)
+    },
+    minus = function(x) {
+      dplyr::group_by(x, year, region) |> dplyr::select(-region)
+    },
+    alone = function(x) {
+      dplyr::group_by(x, region) |> dplyr::select(year, value)
+    }
+  )
+  calls <- list(
+    function(x) summarize_with_margins(x, n = dplyr::n()),
+    function(x) expand_with_margins(x),
+    function(x) inspect_grouping(x)
+  )
+  nest_calls <- list(nest_with_margins, nest_by_with_margins)
+
+  for (input in inputs) {
+    for (narrow in narrowings) {
+      narrowed <- narrow(input)
+      groups <- dplyr::group_vars(narrowed)
+      for (call in calls) {
+        refusal <- expect_error(call(narrowed), class = "marginplyr_error")
+        expect_identical(
+          conditionMessage(refusal),
+          paste0(
+            "Grouping column of `.data` is not among its columns:\n",
+            "i `region`.\n",
+            "i Keep it in `dplyr::select()`, or call `dplyr::ungroup()` first."
+          )
+        )
+      }
+      # A nesting verb refuses every Arrow input by its class first.
+      for (nest in nest_calls) {
+        expect_error(
+          nest(narrowed), "must be one of the following classes",
+          class = "marginplyr_error"
+        )
+      }
+      expect_identical(dplyr::group_vars(narrowed), groups)
+    }
+  }
+
+  plural <- expect_error(
+    inspect_grouping(
+      dplyr::group_by(inputs$table, year, region) |> dplyr::select(value)
+    ),
+    class = "marginplyr_error"
+  )
+  expect_identical(
+    conditionMessage(plural),
+    paste0(
+      "Grouping columns of `.data` are not among its columns:\n",
+      "i `year` and `region`.\n",
+      "i Keep them in `dplyr::select()`, or call `dplyr::ungroup()` first."
+    )
+  )
+})
+
+test_that("a call leaves a grouped Arrow table its groups", {
+  skip_if_suggest_absent("arrow")
+  data <- dplyr::group_by(grouped_lazy_data(), year)
+  tables <- list(arrow::arrow_table(data), arrow::record_batch(data))
+
+  for (table in tables) {
+    for (i in 1:2) {
+      plan <- inspect_grouping(table, .grouping = rollup(region))
+      expect_identical(plan$fixed, c("(year)", "(year)"))
+      expect_identical(dplyr::group_vars(table), "year")
+
+      summary <- summarize_with_margins(
+        table, value = sum(value), .grouping = rollup(region)
+      )
+      expect_identical(dplyr::group_vars(table), "year")
+      expect_identical(
+        names(dplyr::collect(summary)), c("year", "region", "value")
+      )
+      expect_setequal(dplyr::collect(summary)$value, grouped_lazy_values())
+
+      expansion <- expand_with_margins(table, .grouping = rollup(region))
+      expect_identical(dplyr::group_vars(table), "year")
+      expect_identical(nrow(dplyr::collect(expansion)), 8L)
+    }
+  }
+})
+
+test_that("a grouped Arrow table is separated with all of its metadata", {
+  skip_if_suggest_absent("arrow")
+  data <- grouped_lazy_data()
+  attr(data$value, "label") <- "A label"
+  data <- dplyr::group_by(data, year, .drop = FALSE)
+  for (create in list(arrow::arrow_table, arrow::record_batch)) {
+    table <- create(data)
+    expect_identical(separate_arrow_groups(table)$metadata, table$metadata)
+  }
+})
+
+test_that("a refused call leaves a grouped Arrow table its groups", {
+  skip_if_suggest_absent("arrow")
+  data <- dplyr::group_by(grouped_lazy_data(), year)
+  calls <- list(
+    function(x, ...) summarize_with_margins(x, n = dplyr::n(), ...),
+    expand_with_margins,
+    inspect_grouping
+  )
+
+  for (create in list(arrow::arrow_table, arrow::record_batch)) {
+    for (call in calls) {
+      # A fresh input per refusal, so that none inherits another's change. The
+      # bare column fails as `.grouping` is evaluated, ahead of the groups.
+      table <- create(data)
+      expect_error(
+        call(table, .grouping = rollup(year)), class = "marginplyr_error"
+      )
+      expect_identical(dplyr::group_vars(table), "year")
+
+      table <- create(data)
+      expect_error(
+        call(table, .grouping = region), class = "marginplyr_error"
+      )
+      expect_identical(dplyr::group_vars(table), "year")
+
+      # A grouping column the table itself no longer holds (#2108).
+      table <- create(data)[c("region", "value")]
+      refusal <- expect_error(call(table), class = "marginplyr_error")
+      expect_match(conditionMessage(refusal), "`year`", fixed = TRUE)
+      expect_identical(dplyr::group_vars(table), "year")
+    }
+  }
+})
+
 test_that("grouped SQL inputs use their groups as fixed keys", {
   skip_if_not_installed("dbplyr")
   grouped_sql <- dbplyr::tbl_lazy(

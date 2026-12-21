@@ -183,7 +183,11 @@ in it, in any ASCII case, outside a single-quoted literal, a comment and a
 double-quoted identifier. Brackets hide nothing, since DuckDB and PostgreSQL
 read them as list literals and subscripts. Literal forms other than the plain
 single-quoted one, such as PostgreSQL's `E'...'` with a backslash-escaped
-quote, are not modelled.
+quote or a dollar-quoted literal, are not modelled, and neither is a comment
+nested in a comment. Behind one of these a window can go unseen: the summary
+stays native and the window spans every grouping set, with no condition. The
+scan is not extended to them, since each lexical form added to it is a place
+where a mistake changes a value rather than speed (#2114).
 
 What it costs: such a summary reads its input once per grouping set, and a
 caller-written `OVER (PARTITION BY GROUPING(g))`, which the native statement
@@ -197,6 +201,49 @@ under `.by = k`, which is correct natively. Documenting the split alone was
 rejected because
 `?margin_verbs` promises the same result from both adapters and the split is
 silent.
+
+## Amendment: a Grouping helper the translation does not carry into the SQL takes the portable adapter (#2120)
+
+A call in the dialect's scalar table can still evaluate an argument in R
+before it renders it. A helper there is a SQL fragment the native adapter
+substituted, and it stops being SQL: `c(grouping_bit(h))` was the text
+`GROUPING(h)`, PostgreSQL's `round(sum(v), grouping_bit(h))` rounded to `NULL`
+digits, and DuckDB's `str_pad()` width and `grepl(ignore.case = TRUE)` pattern
+were lost likewise, with no condition from marginplyr.
+
+A summary with a helper the translation does not carry into the SQL takes the
+portable adapter, where the helper is a constant dbplyr translates as it
+translates one the caller wrote. The calls above a helper cannot answer that,
+so the translation is asked: the native summaries, as dbplyr captured them,
+are rendered once more with a marker in place of each written helper, and the
+native adapter is kept only when every marker is in the rendered text outside
+a single-quoted literal, a comment and a double-quoted identifier. The literal
+forms the window scan above does not model are not modelled here either. A
+helper that reaches the SQL stays native.
+
+That render decides only when it returns. A translation that raises keeps
+raising from the native adapter with the diagnostic it had, so the positions
+#1978 refuses stay refused. The render sends no query (ADR 0020) and
+reports no condition but R's time limit. A summary it sends to the portable
+adapter was already captured once, so its conditions are reported as ADR 0021's
+#1976 amendment states.
+
+What it costs: one more translation for each native call that writes a helper,
+and one read of the input per grouping set for a summary it sends to the
+portable adapter. An argument that is an expression around the helper, such as
+PostgreSQL's `round(x, grouping_bit(h) + 1L)`, is not a constant on the
+portable adapter either, and what dbplyr makes of it there is unchanged.
+A helper lost with no effect on the value, as under an `across()` or `if_any()`
+that selects no column or as `pmax()`'s `na.rm`, is routed too, so beside a
+`sql()` fragment that reads a grouping key the database refuses a query it ran
+before. Keeping those summaries native was rejected, because telling an empty
+selection from an argument dbplyr evaluated would evaluate the caller's `.cols`
+a second time.
+
+Listing the calls, `c()`, `round()`, `str_pad()` and `grepl()`, was rejected:
+the list cannot be derived from `dbplyr::sql_translation()`, so each spelling
+it lacked would stay silent. Refusing them was rejected because the portable
+adapter returns the value.
 
 ## Amendment: an aggregate over a helper alone aggregates a constant
 

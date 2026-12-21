@@ -26,6 +26,7 @@ on:
       - 'tools/test-jarl-scope.R'
       - 'tools/test-hunt-records.R'
       - 'tools/test-port-scripts.R'
+      - 'tools/test-hunt-replay.R'
       - 'tools/test-upstream-verbs-*'
       - 'tools/test-suite-coverage-workers.R'
       - 'tools/test-cran-tier.R'

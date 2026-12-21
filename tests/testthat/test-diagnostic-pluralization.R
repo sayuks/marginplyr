@@ -123,6 +123,10 @@ pluralizing_coverage <- function() {
     ),
     abort_observed_label_collision = rep("this file, the collision block", 2L),
     abort_summary_label_collision = rep("this file, the collision block", 2L),
+    check_dropped_arrow_groups = pluralizing_test_location(
+      "test-grouping-backends.R",
+      "an Arrow input that dropped a grouping column is refused"
+    ),
     check_eager_summary_fields = pluralizing_test_location(
       "test-assigned-summary-collisions.R",
       "plain frames diagnose a summary absent from some grouping sets"

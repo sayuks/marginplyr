@@ -28,6 +28,7 @@
           "tools/test-jarl-scope.R",
           "tools/test-hunt-records.R",
           "tools/test-port-scripts.R",
+          "tools/test-hunt-replay.R",
           "tools/test-upstream-verbs-*",
           "tools/test-suite-coverage-workers.R",
           "tools/test-cran-tier.R",
@@ -670,6 +671,10 @@
             "run": "Rscript tools/test-port-scripts.R"
           },
           {
+            "name": "Verify the hunt replay driver",
+            "run": "Rscript tools/test-hunt-replay.R"
+          },
+          {
             "name": "Verify the hunt records table",
             "run": "Rscript tools/test-hunt-records.R"
           },
@@ -736,6 +741,7 @@
           "tools/test-jarl-scope.R",
           "tools/test-hunt-records.R",
           "tools/test-port-scripts.R",
+          "tools/test-hunt-replay.R",
           "tools/test-upstream-verbs-*",
           "tools/test-suite-coverage-workers.R",
           "tools/test-cran-tier.R",
@@ -864,6 +870,7 @@
           "tools/test-jarl-scope.R",
           "tools/test-hunt-records.R",
           "tools/test-port-scripts.R",
+          "tools/test-hunt-replay.R",
           "tools/test-upstream-verbs-*",
           "tools/test-suite-coverage-workers.R",
           "tools/test-cran-tier.R",
@@ -1025,6 +1032,7 @@
           "tools/test-jarl-scope.R",
           "tools/test-hunt-records.R",
           "tools/test-port-scripts.R",
+          "tools/test-hunt-replay.R",
           "tools/test-upstream-verbs-*",
           "tools/test-suite-coverage-workers.R",
           "tools/test-cran-tier.R",
@@ -1799,6 +1807,7 @@
           "tools/test-jarl-scope.R",
           "tools/test-hunt-records.R",
           "tools/test-port-scripts.R",
+          "tools/test-hunt-replay.R",
           "tools/test-upstream-verbs-*",
           "tools/test-suite-coverage-workers.R",
           "tools/test-cran-tier.R",

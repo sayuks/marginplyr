@@ -484,13 +484,14 @@ execute_margin_nest <- function(operation, .key, .keep, rowwise = FALSE) {
           operation$data_proxy, operation$data_vars, plan,
           operation$backend$kind, rowwise, .keep
         )
+        # `names()`, not `data_vars`: sf's `select()`, which `data_vars` is
+        # read through, puts a data-frame-backed sf's geometry columns last.
+        payload <- setdiff(names(operation$data), group_cols)
+        if (.keep) {
+          payload <- c(group_cols, payload)
+        }
         branches <- Map(function(set, id) {
           keys <- unique(c(plan$by, set))
-          payload <- if (.keep) {
-            c(group_cols, setdiff(operation$data_vars, group_cols))
-          } else {
-            setdiff(operation$data_vars, group_cols)
-          }
           branch <- nest_margin_local_columns(
             operation$data, keys, payload, .key, metadata[[id]],
             operation$column_info$labels,

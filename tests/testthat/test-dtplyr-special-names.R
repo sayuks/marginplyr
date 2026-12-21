@@ -628,19 +628,23 @@ test_that("dtplyr special key reads respect a local loop index", {
       i + .N
     })()
   )
+  # Chains that end at base, so dtplyr finds no `i` of the global environment.
+  env <- rlang::env(baseenv())
+  lazy <- function(data) eval(rlang::expr(dtplyr::lazy_dt(!!data)), env)
   run <- function(data, column, expression) {
     summarize_with_margins(
-      data, observed = !!expression, .grouping = rollup(dplyr::all_of(column)),
+      data, observed = !!rlang::new_quosure(expression, env),
+      .grouping = rollup(dplyr::all_of(column)),
       .margin_label = NULL, .sort = "last"
     )
   }
   for (expression in expressions) {
-    query <- run(dtplyr::lazy_dt(input), ".N", expression)
+    query <- run(lazy(input), ".N", expression)
     expect_s3_class(query, "dtplyr_step")
     expected <- run(input, ".N", expression)
     expect_identical(expected$observed, rep(11L, 3L))
     safe <- dplyr::rename(input, key = .N)
-    renamed <- dplyr::collect(run(dtplyr::lazy_dt(safe), "key", expression))
+    renamed <- dplyr::collect(run(lazy(safe), "key", expression))
     expect_identical(renamed$observed, expected$observed)
     expect_identical(dplyr::collect(query), expected)
   }
@@ -661,22 +665,25 @@ test_that("dtplyr defers a malformed evaluation call to collection", {
 test_that("dtplyr reads a special key before binding a local loop index", {
   skip_if_suggest_absent("dtplyr")
   input <- tibble::tibble(.N = c(10L, 10L, 20L))
+  # Chains that end at base, so dtplyr finds no `i` of the global environment.
+  env <- rlang::env(baseenv())
+  lazy <- function(data) eval(rlang::expr(dtplyr::lazy_dt(!!data)), env)
   run <- function(data, key) {
     expr <- substitute(base::local({
       for (.N in seq_len(sum(KEY) %/% 20L + 1L)) i <- 7L + .N
       i + .N
     }), list(KEY = key))
     summarize_with_margins(
-      data, observed = !!expr,
+      data, observed = !!rlang::new_quosure(expr, env),
       .grouping = rollup(dplyr::all_of(as.character(key))),
       .margin_label = NULL, .sort = "last"
     )
   }
-  query <- run(dtplyr::lazy_dt(input), quote(.N))
+  query <- run(lazy(input), quote(.N))
   expect_s3_class(query, "dtplyr_step")
   expected <- run(input, quote(.N))
   expect_identical(expected$observed, c(11L, 11L, 13L))
-  safe <- dtplyr::lazy_dt(dplyr::rename(input, key = .N))
+  safe <- lazy(dplyr::rename(input, key = .N))
   renamed <- dplyr::collect(run(safe, quote(key)))
   expect_identical(renamed$observed, expected$observed)
   expect_identical(dplyr::collect(query), expected)

@@ -115,6 +115,84 @@ test_that("a Grouping helper argument is named after the caller's spelling", {
   expect_identical(result[["grouping_id(h)"]], c(0L, 0L, 1L))
 })
 
+test_that("an injected argument is named as dplyr names it", {
+  embraced <- list(
+    function(verb, data, x, ...) verb(data, tibble::tibble({{ x }}), ...),
+    function(verb, data, x, ...) verb(data, data.frame({{ x }}), ...),
+    function(verb, data, x, ...) {
+      q <- rlang::enquo(x)
+      verb(data, tibble::tibble(!!q), ...)
+    },
+    function(verb, data, x, ...) {
+      q <- rlang::enquo(x)
+      verb(data, data.frame(!!q), ...)
+    }
+  )
+  for (data in frame_inner_inputs()) {
+    by <- if (dplyr::is_grouped_df(data)) list() else list(.by = "g")
+    for (x in list(
+      quote(sum(dplyr::c_across(c(v, w)))),
+      quote(any(dplyr::if_any(c(v, w), ~ .x > 3)))
+    )) {
+      for (wrap in embraced) {
+        margins <- rlang::inject(wrap(
+          summarize_with_margins, data, !!x, !!!by,
+          .grouping = grouping_set("h")
+        ))
+        native <- rlang::inject(wrap(
+          dplyr::summarise, dplyr::ungroup(data), !!x, .by = c("g", "h")
+        ))
+        expect_identical(names(margins), names(native))
+      }
+    }
+  }
+})
+
+test_that("two injected arguments stay apart and a later summary reads one", {
+  x1 <- rlang::quo(sum(dplyr::c_across(v)))
+  x2 <- rlang::quo(sum(dplyr::c_across(w)))
+  result <- summarize_with_margins(
+    frame_inner_data(), tibble::tibble(!!x1, !!x2),
+    twice = `sum(dplyr::c_across(v))` * 2,
+    .by = g, .grouping = grouping_set(h)
+  )
+  expect_identical(
+    names(result),
+    c("g", "h", "sum(dplyr::c_across(v))", "sum(dplyr::c_across(w))", "twice")
+  )
+  expect_identical(result$twice, 2 * result[["sum(dplyr::c_across(v))"]])
+})
+
+test_that("an injected Grouping helper is named after the caller's spelling", {
+  q <- rlang::quo(grouping_bit(h))
+  embraced <- function(data, x, ...) {
+    summarize_with_margins(data, tibble::tibble({{ x }}), ...)
+  }
+  for (result in list(
+    summarize_with_margins(
+      frame_inner_data(), tibble::tibble(!!q), .grouping = rollup(h)
+    ),
+    embraced(frame_inner_data(), grouping_bit(h), .grouping = rollup(h))
+  )) {
+    expect_identical(names(result), c("h", "grouping_bit(h)"))
+    expect_identical(result[["grouping_bit(h)"]], c(0L, 0L, 1L))
+  }
+  # data.frame() deparses the quosure it receives, `~` included, and
+  # `check.names` turns that into this name.
+  embraced <- function(data, x, ...) {
+    summarize_with_margins(data, data.frame({{ x }}), ...)
+  }
+  for (result in list(
+    summarize_with_margins(
+      frame_inner_data(), data.frame(!!q), .grouping = rollup(h)
+    ),
+    embraced(frame_inner_data(), grouping_bit(h), .grouping = rollup(h))
+  )) {
+    expect_identical(names(result), c("h", "X.grouping_bit.h."))
+    expect_identical(result[["X.grouping_bit.h."]], c(0L, 0L, 1L))
+  }
+})
+
 test_that("pick() and a frame-valued argument keep their names", {
   frame <- function(columns) {
     data.frame(lo = min(columns[[1L]]), hi = max(columns[[1L]]))

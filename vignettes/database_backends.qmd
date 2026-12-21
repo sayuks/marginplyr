@@ -326,7 +326,11 @@ gives the key, and [Pivot a lazy result after
 collecting](https://sayuks.github.io/marginplyr/vignettes/recipes.html#pivot-a-lazy-result-after-collecting)
 and [The same join against a lazy
 table](https://sayuks.github.io/marginplyr/vignettes/recipes.html#the-same-join-against-a-lazy-table)
-work it through for a pivot and a join.
+work it through for a pivot and a join. PostgreSQL can also refuse a
+`distinct()` after a sorted summary or expansion, with *for SELECT DISTINCT,
+ORDER BY expressions must appear in select list*. Call `collect()` or
+`compute()` on the result first, or call `arrange()` yourself over columns that
+`distinct()` keeps, as in `arrange(region) |> distinct(region)`.
 
 Arrow refuses such a join instead of dropping the order. A join with a sorted
 Arrow result as `x`, or a `union()` or `union_all()` with it as the first
@@ -512,8 +516,10 @@ a portable query that joins one branch per grouping set with `UNION ALL`:
   names `.id` or computes a share, since each occurrence then has to be
   numbered;
 - a summary that places a Grouping helper inside an aggregate, such as
-  `sum(grouping_bit(region) * revenue)`, or inside a function dbplyr passes
-  to the database untranslated;
+  `sum(grouping_bit(region) * revenue)`, inside a function dbplyr passes to
+  the database untranslated, or in an argument dbplyr evaluates in R, such as
+  `c(grouping_bit(region))`, unless that evaluation raises an error, which then
+  stands;
 - a summary over two or more grouping sets whose `sql()` fragment holds a
   window clause, as in `sql("SUM(revenue) / SUM(SUM(revenue)) OVER ()")`,
   so the window runs within each grouping set as `summarise()` runs it at
@@ -532,9 +538,17 @@ translates, as in `sum(revenue * year)`, keeps the source column on both
 queries. An omitted Margin dimension read inside a call the dialect does not
 translate, and any grouping column read inside `sql()`, are left to the
 database. A window in `sql()` is recognized by the word `OVER` outside a
-single-quoted literal, a comment or a double-quoted identifier. On the portable
-query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)` in it,
-as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
+single-quoted literal, a comment or a double-quoted identifier. That reading
+does not model an `E'...'` literal with a backslash-escaped quote, a
+dollar-quoted literal such as `$$it's$$`, or a comment nested in a comment. On
+DuckDB and PostgreSQL, one of these can hide a window that follows it in the
+same fragment. The summary then stays on `GROUPING SETS`, and the window runs
+over the rows of every grouping set rather than within each, with no error or
+warning. Write the window in a `sql()` call of its own, as in
+`paste0(sql("$$it's $$"), sql("SUM(SUM(revenue)) OVER ()"))`, or set `.id`
+together with `.duplicates = "keep"`, which takes the portable query. On the
+portable query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)`
+in it, as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
 fragment that names any other column called `TRUE` or `FALSE`, in any case,
 is refused instead: SQLite reads that name above the summary's derived table
 as a Boolean literal or a string, not as the column. Read such a column
@@ -543,9 +557,12 @@ verb.
 
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,
-`.data[["year"]]` or `across(revenue, paste0, region)`, a dtplyr step refuses
+`.data[["year"]]`, `across(revenue, paste0, region)` or
+`across(revenue, list(a = \(x) paste0(max(x), region)))`, a dtplyr step refuses
 the call when it is collected if the grouping set holds the column, unless the
-summary returns one value per group. A set that omits the column reads it as an
+summary returns one value per group. `t(region)` and `first(list(region))` are
+not one value: dtplyr makes a row of each element.
+A set that omits the column reads it as an
 ordinary column, and that read is not checked: a summary that does not reduce
 it returns one row per input row of the group, as any summary that is not one
 value per group does on dtplyr. That set gets neither the missing value a SQL
@@ -553,9 +570,13 @@ backend gives nor the local data frame's refusal. On Arrow a recognized read,
 such as
 `.data[["year"]]`, gets what the bare column gets: Arrow cannot evaluate it,
 so marginplyr refuses the call on an in-memory table and Arrow refuses it on a
-Dataset. Any other read of a grouping column, such as `get("region")` or
-`with(.data, paste0(region, "!"))`, is not checked and can return extra rows
-on dtplyr or a missing value on Arrow.
+Dataset. Any other read of a grouping column is not checked and can return
+extra rows on dtplyr or a missing value on Arrow: `get("region")`,
+`with(.data, paste0(region, "!"))`, a read made by a function defined outside
+the call, or on dtplyr a formal's default, as in `\(x, k = region)`, a
+`first()` or `last()` as the only key read `across()` forwards through `...`,
+as in `across(revenue, paste0, first(list(region)))`, or a `.data[[name]]`
+spliced with `!!`.
 
 A portable summary with a Margin dimension or a `.by` column reads its input
 through a derived table. There, SQLite, DuckDB, and PostgreSQL refuse a `sql()`
@@ -1177,9 +1198,10 @@ data they represent.
   one. Ask for a Margin order with `.sort`, or call `arrange()` for any other
   presentation order. On a database, a later `mutate()`, join, or aggregate
   drops a Margin order or is refused, so `collect()` first or `arrange()`
-  last. On Arrow, a join or a union that reads a sorted result as its first
-  table is refused, so `compute()` or `collect()` it first. See *Execute in
-  DuckDB* above.
+  last. PostgreSQL can also refuse `distinct()` on a sorted result, so
+  `collect()` or `compute()` it first, or `arrange()` by columns `distinct()`
+  keeps. On Arrow, a join or a union that reads a sorted result as its first
+  table is refused, so `compute()` or `collect()` it first. See *Execute in DuckDB* above.
 
 - Lazy inputs default to `.check_margin_label = FALSE`; see
   *`.check_margin_label` on lazy inputs* above.
