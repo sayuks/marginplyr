@@ -214,8 +214,6 @@ probes <- c(
   )
 )
 
-# The input is made in another frame than the call, so a name only the caller
-# binds is not found from the step's own environment.
 frame_calls <- list(
   share_n_distinct = "across(v, n_distinct)",
   share_n_distinct_ns = "across(v, dplyr::n_distinct)",
@@ -285,8 +283,18 @@ frame_calls <- list(
     "across(v, \\(x, k) paste0(max(k), sum(.x),",
     "purrr::map2_dbl(1, 1, ~ .y)), k = g)"
   ),
+  key_n_distinct_x = "across(v, n_distinct, paste0(max(g), .x))",
+  key_n_distinct_ns_x = "across(v, dplyr::n_distinct, paste0(max(g), .x))",
+  key_n_distinct_list_x =
+    "across(v, list(a = n_distinct), paste0(max(g), .x))",
+  key_subset2_x = "across(v, `[[`, nchar(max(g)) * .x / 100)",
+  key_n_distinct_const_control = "across(v, n_distinct, paste0(max(g), 100))",
+  share_n_distinct_x = "across(v, n_distinct, .x)",
+  share_subset2_x = "across(v, `[[`, .x / 100)",
   key_sum_x_control = "across(v, \\(x, k) paste0(max(k), sum(.x)), k = g)"
 )
+# The input is made in another frame than the call, so a name only the caller
+# binds is not found from the step's own environment.
 frame_probe <- function(text, share, how = c("margin", "oracle")) {
   how <- match.arg(how)
   function() {
@@ -323,8 +331,6 @@ probes <- c(
   )
 )
 
-# The caller is the global environment, where dtplyr writes `...x` for a bound
-# `.x` and evaluates the subscript of a pronoun.
 global_calls <- list(
   index = list("i", "across(v, %f, k = g, n = !!quote(.data[[.x]]))"),
   index_list =
@@ -343,6 +349,8 @@ global_calls <- list(
   local_control =
     list(100, "across(v, %f, k = g, n = local({ .x <- 9; .x }))")
 )
+# The caller is the global environment, where dtplyr writes `...x` for a bound
+# `.x`.
 global_probe <- function(call, native) {
   force(call)
   force(native)

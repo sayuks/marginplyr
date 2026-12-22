@@ -422,6 +422,9 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       v, \(x, k) max(k) %>% paste0(., h[1]), # nolint: pipe_consistency_linter.
       k = g
     ),
+    # dtplyr leaves the arguments of `[[` as written, and those of
+    # `n_distinct()` below.
+    across(v, `[[`, nchar(max(g)) * .x / 100),
     # The literal makes the function it calls.
     across(v, function(x, k) {
       f <- function(y) sum(y)
@@ -446,6 +449,18 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       as.data.frame(observed), as.data.frame(native),
       info = rlang::quo_text(dot)
     )
+  }
+  step <- rlang::inject(
+    dtplyr::lazy_dt(!!data),
+    rlang::new_environment(list(n_distinct = dplyr::n_distinct), globalenv())
+  )
+  for (dot in rlang::quos(
+    across(v, n_distinct, paste0(max(g), .x)),
+    across(v, dplyr::n_distinct, paste0(max(g), .x)),
+    across(v, list(a = n_distinct), paste0(max(g), .x))
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
+    expect_identical(observed[[2L]], c(2L, 1L), info = rlang::quo_text(dot))
   }
   # `.env$.x` is looked up where the step was made.
   observed <- dplyr::collect(summarize_with_margins(
@@ -510,6 +525,10 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = !!rlang::quo(
       sapply(1, function(.x) .x)
     )),
+    # dtplyr translates nothing under `[[` or `$`.
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = sapply(
+      1:2, function(.x) .x
+    )[[1]]),
     # A quosure's subscript is evaluated in the quosure's own environment.
     across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = !!(
       rlang::new_quosure(quote(.data[[.x]]), rlang::env(.x = "i"))
@@ -540,7 +559,21 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       )
     }
   }
+  rlang::local_bindings(.x = "i", i = 7, .env = globalenv())
+  dot <- rlang::new_quosure(quote(across(
+    v, function(x, k, n) paste0(max(k), n), k = g, n = .env[[.x]]
+  )), globalenv())
+  observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
+  expect_identical(observed$v, c("a7", "b7"))
+  # A `.x` nothing binds stays as written.
+  rlang::env_unbind(globalenv(), ".x")
+  dot <- rlang::new_quosure(quote(across(
+    v, function(x, k) max(k), k = sapply(g, function(.x) .x)
+  )), globalenv())
+  observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
+  expect_identical(observed$v, c("a", "b"))
   # With a column of that name too.
+  rlang::local_bindings(.x = 100, .env = globalenv())
   data$.x <- c(5, 6, 7)
   dot <- rlang::new_quosure(indexed, rlang::env(.x = "i"))
   observed <- dplyr::collect(
@@ -633,6 +666,8 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(across(v, !!total), p = share_of_total(v))
   share_as_local(across(v, !!sum), p = share_of_total(v))
   share_as_local(across(v, !!total, k = .x), p = share_of_total(v))
+  share_as_local(across(v, n_distinct, .x), p = share_of_total(v))
+  share_as_local(across(v, `[[`, .x / 100), p = share_of_total(v))
   share_as_local(across(v, \(x) sum(x) * (.x / 100)), p = share_of_total(v))
   # The caller binds no `f`, and the others stay in the lambda.
   share_as_local(across(v, \(x, f) f(x) * .x, f = sum), p = share_of_total(v))

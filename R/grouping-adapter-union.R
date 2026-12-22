@@ -1605,12 +1605,17 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
       )
     }
   }
-  # dtplyr translates the arguments of a parenthesized head, and of a function
-  # object only where it has a name for the function. None it names is made in
-  # a caller's frame, and one that is named keeps its GForce form here.
-  if (is.function(head) && !is.primitive(head) &&
-        (!isNamespace(environment(head)) ||
-           ".x" %in% all.names(as.call(as.list(expr)[-1L])))) {
+  # dtplyr translates the arguments of a parenthesized head, but not those of
+  # `n_distinct()` and `[[`, and of a function object only where it has a name
+  # for the function. None it names is made in a caller's frame, and one that is
+  # named keeps its GForce form here.
+  forwards_x <- ".x" %in% all.names(as.call(as.list(expr)[-1L]))
+  parenthesize <- if (is.function(head) && !is.primitive(head)) {
+    forwards_x || !isNamespace(environment(head))
+  } else {
+    forwards_x && rlang::is_call(expr, c("n_distinct", "[["))
+  }
+  if (parenthesize) {
     head <- rlang::call2("(", head)
   }
   expr[[1L]] <- head
@@ -1672,8 +1677,7 @@ spell_dtplyr_caller_x <- function(expr, env, vars) {
   }
   if (rlang::is_call(expr, c("$", "[["))) {
     if (rlang::is_call(expr, "[[", n = 2L) &&
-          rlang::is_symbol(expr[[2L]], c(".data", ".env")) &&
-          ".x" %in% all.names(expr[[3L]])) {
+          rlang::is_symbol(expr[[2L]], c(".data", ".env"))) {
       expr[[3L]] <- eval(expr[[3L]], env)
     }
     return(expr)
