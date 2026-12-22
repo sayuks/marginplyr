@@ -265,6 +265,7 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     across(v, \(x, .x) paste0(max(.x)), .x = g),
     across(v, \(x, .) paste0(max(.)), g),
     across(v, \(x, k) max(as.matrix(k)[1, ]), k = g),
+    across(v, \(x, k) max(k), k = !!rlang::quo(toupper(g))),
     across(v, \(x, k) max(k), k = sapply(g, \(.x) .x)),
     across(v, \(x, k) max(k), k = sapply(!!rlang::quo(g), \(.x) .x)),
     # The magrittr pipe reads the `.` this tests.
@@ -402,6 +403,7 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(
     across(v, list(a = \(.x, k) sum(.x) + k), k = 1), p = share_of_total(v_a)
   )
+  share_as_local(across(v, ~ sum(.)), p = share_of_total(v))
   .x <- 100
   share_as_local(across(v, sum), p = share_of_total(v))
   share_as_local(
