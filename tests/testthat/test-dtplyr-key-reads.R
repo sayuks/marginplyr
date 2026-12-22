@@ -280,6 +280,22 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     ),
     across(
       v, \(x, k, n) paste0(max(k), n), k = g, n = sapply(1, \(z) nrow(.))
+    ),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g,
+      # The magrittr pipe reads the `.` this tests.
+      n = nrow(.) %>% sum(1) # nolint: pipe_consistency_linter.
+    ),
+    across(
+      v, \(x, k, n) paste0(max(k), sum(n)), k = g,
+      n = case_when(v > 1 ~ nrow(.), TRUE ~ 0L)
+    ),
+    # A name the lambda would take for the caller's `.x`.
+    across(
+      v, \(x, k, .marginplyr_lambda_1 = "z") {
+        paste0(max(k), .marginplyr_lambda_1)
+      },
+      k = g
     )
   )
   for (dot in dots) {
@@ -355,26 +371,68 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
 
 test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
   skip_if_suggest_absent("dtplyr")
+  # dtplyr translates a forwarded `function` literal only where dplyr is
+  # attached.
+  withr::local_package("dplyr")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  # A step made where no `.x` is bound: data.table looks up what dtplyr leaves
+  # there.
+  lazy <- function(data) {
+    rlang::inject(dtplyr::lazy_dt(!!data), rlang::base_env())
+  }
+  data$h <- c("p", "q", "p")
   .x <- 100
+  sep <- "-"
+  h <- "caller"
   for (dot in rlang::quos(
     across(v, function(x, k) paste0(sum(x), max(k)), k = g),
+    across(v, function(x, k) paste0(max(k), .x), k = g),
+    across(
+      v, function(x, k) paste0(max(unlist(k)), sep), k = dplyr::first(list(g))
+    ),
+    across(v, function(x, k) paste0(max(k), h), k = dplyr::first(rev(g))),
     across(v, function(x, k, n) paste0(sum(x), max(k), n), k = g, n = .x),
     across(v, function(x, k) paste0(sum(x), k), k = !!rlang::quo(
       paste0(max(g), .x)
     )),
-    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x),
+    across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = !!quote(
+      .data[[c("g", "v")[[.x / 50]]]]
+    )),
+    across(
+      v, function(x, k, n) paste0(max(k), n), k = g, n = sapply(1, \(z) .x)
+    ),
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x + nrow(.))
   )) {
-    native <- dplyr::collect(
-      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
-    )
+    native <- dplyr::collect(dplyr::summarise(lazy(data), !!dot, .by = g))
     observed <- dplyr::collect(
-      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+      summarize_with_margins(lazy(data), !!dot, .by = g)
     )
     expect_equal(
       as.data.frame(observed), as.data.frame(native),
       info = rlang::quo_text(dot)
+    )
+  }
+  # `.env$.x` is looked up where the step was made.
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data),
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x), .by = g
+  ))
+  expect_identical(observed$v, c("a100", "b100"))
+  # A column of that name comes before the caller's value, as it does natively.
+  data$.x <- c(5, 6, 7)
+  observed <- dplyr::collect(summarize_with_margins(
+    lazy(data),
+    across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = .x), .by = g
+  ))
+  expect_identical(observed$v, c("a11", "b7"))
+  # dtplyr translates no `.` under `$`.
+  dot <- rlang::quo(
+    across(v, function(x, k, n) paste0(max(k), max(n)), k = g, n = .$v)
+  )
+  for (summarize in list(dplyr::summarise, summarize_with_margins)) {
+    expect_error(
+      dplyr::collect(summarize(lazy(data), !!dot, .by = g)),
+      "object '.' not found", fixed = TRUE
     )
   }
 })
@@ -392,7 +450,9 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
         input, ..., .grouping = rollup(g), .margin_label = NULL
       )))
     }
-    expect_equal(summarize(dtplyr::lazy_dt(data)), summarize(data))
+    # Made where no `.x` is bound: data.table looks up what dtplyr leaves there.
+    lazy <- rlang::inject(dtplyr::lazy_dt(!!data), rlang::base_env())
+    expect_equal(summarize(lazy), summarize(data))
   }
   share_as_local(
     # The magrittr pipe reads the `.` this tests.
@@ -409,6 +469,8 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   # dtplyr translates no argument of a function object it has no name for.
   total <- function(x, k = 0) sum(x) + k
   share_as_local(across(v, !!total), p = share_of_total(v))
+  share_as_local(across(v, n_distinct), p = share_of_total(v))
+  share_as_local(across(v, `[[`, 1), p = share_of_total(v))
   share_as_local(
     across(v, list(a = !!total, b = !!total), 1), p = share_of_total(v_a)
   )
@@ -417,6 +479,11 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(across(v, sum), p = share_of_total(v))
   share_as_local(across(v, !!total), p = share_of_total(v))
   share_as_local(across(v, !!sum), p = share_of_total(v))
+  share_as_local(across(v, !!total, k = .x), p = share_of_total(v))
+  share_as_local(
+    across(v, !!stats::weighted.mean, w = rep(.x, length(v))),
+    p = share_of_total(v)
+  )
   share_as_local(
     across(v, \(x, k) sum(x) + k, k = .x), p = share_of_total(v)
   )

@@ -50,7 +50,10 @@ args <- c(
   first_list_raw = "first(list(%k))", nested = "sapply(%k, \\(.x) .x)",
   nested_max = "max(sapply(%k, \\(.) .))", const = "'zz'", col = "i",
   bare_x = ".x", key_and_x = "paste0(max(%k), .x)",
-  key_and_dot = "paste0(max(%k), nrow(.))"
+  key_and_dot = "paste0(max(%k), nrow(.))",
+  key_and_dot_piped = "paste0(max(%k), nrow(.) %>% sum(1))",
+  key_and_dot_paren_piped = "paste0(max(%k), (.) %>% nrow())",
+  key_and_dot_case = "paste0(max(%k), max(case_when(v > 0 ~ nrow(.))))"
 )
 # `%f` is the function, `%n` the name of its second formal and `%a` the
 # forwarded argument.
@@ -79,7 +82,7 @@ cells <- expand.grid(
 )
 dropped <- with(cells, list(
   # A share needs one number per group, and a local data frame has no `.`.
-  s & (r %in% c("text", "rows") | p == "named_fn" | a == "key_and_dot"),
+  s & (r %in% c("text", "rows") | p == "named_fn" | grepl("^key_and_dot", a)),
   p == "named_fn" & (f != "plain" | r != "num"),
   k == ".x" & !(f %in% c("plain", "nested", "formal_key") &
                   r %in% c("num", "rows") & b == "unbound"),
@@ -173,5 +176,112 @@ probes <- c(
   ),
   stats::setNames(
     lapply(rows[cells$s], probe, how = "local"), paste0("l:", ids[cells$s])
+  )
+)
+
+# The index is injected, because `enquos()` evaluates a written one itself.
+index_probe <- function(index, native) {
+  force(index)
+  force(native)
+  function() {
+    env <- new.env(parent = globalenv())
+    env$.x <- "i"
+    env$nm <- "i"
+    env$input <- dtplyr::lazy_dt(frame("g"))
+    dot <- bquote(across(
+      v, \(x, k, n) paste0(max(k), sum(n)), k = g, n = .(index)
+    ))
+    env$summarize_with_margins <- marginplyr::summarize_with_margins
+    verb <- if (native) {
+      quote(dplyr::summarise)
+    } else {
+      quote(summarize_with_margins)
+    }
+    sorted(eval(bquote(.(verb)(input, !!quote(.(dot)), .by = g)), env))
+  }
+}
+indexes <- list(
+  data_index = quote(.data[[.x]]), other_index = quote(.data[[nm]]),
+  data_index_and_x = quote(.data[[.x]] * nchar(.x))
+)
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(indexes, index_probe, native = FALSE), paste0("m:", names(indexes))
+  ),
+  stats::setNames(
+    lapply(indexes, index_probe, native = TRUE), paste0("n:", names(indexes))
+  )
+)
+
+# The input is made in another frame than the call, so a name only the caller
+# binds is not found from the step's own environment.
+frame_calls <- list(
+  share_n_distinct = "across(v, n_distinct)",
+  share_n_distinct_ns = "across(v, dplyr::n_distinct)",
+  share_n_distinct_list = "across(v, list(a = n_distinct))",
+  share_subset2 = "across(v, `[[`, 1)",
+  share_subset2_string = "across(v, list(a = '[['), 1)",
+  share_object_x = "across(v, !!function(x, k) sum(x) + k, k = .x)",
+  share_object_control = "across(v, !!function(x) sum(x))",
+  share_sum_control = "across(v, sum)",
+  key_n_distinct = "across(v, n_distinct, g)",
+  dot_case_when = paste(
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g,",
+    "n = case_when(nrow(.) > 1 ~ 'x', TRUE ~ 'y'))"
+  ),
+  dot_case_when_length = paste(
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g,",
+    "n = case_when(length(.) > 0 ~ 'x', TRUE ~ 'y'))"
+  ),
+  dot_pipe_lhs = paste(
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g,",
+    "n = nrow(.) %>% as.character())"
+  ),
+  dot_control = "across(v, \\(x, k, n) paste0(max(k), n), k = g, n = nrow(.))",
+  literal_x = "across(v, \\(x, k) paste0(max(k), .x), k = g)",
+  forwarded_x = "across(v, \\(x, k, n) paste0(max(k), n), k = g, n = .x)",
+  first_list_local = paste(
+    "across(v, \\(x, k) paste0(max(unlist(k)), sep), k = first(list(g)))"
+  ),
+  first_rev_local =
+    "across(v, \\(x, k) paste0(max(k), sep), k = first(rev(g)))",
+  first_list_column = paste(
+    "across(v, \\(x, k) paste0(max(unlist(k)), h[1]), k = first(list(g)))"
+  )
+)
+frame_probe <- function(text, share, how = c("margin", "oracle")) {
+  how <- match.arg(how)
+  function() {
+    input <- dtplyr::lazy_dt(frame("g"))
+    if (share && how == "oracle") input <- as_tibble(input)
+    env <- list2env(
+      list(input = input, .x = 100, sep = "-", h = "caller"),
+      parent = globalenv()
+    )
+    source <- if (grepl("list(", text, fixed = TRUE)) "v_a" else "v"
+    call <- if (share) {
+      paste0(
+        "marginplyr::summarize_with_margins(input, ", text,
+        ", p = marginplyr::share_of_total(", source, "), .by = g)"
+      )
+    } else if (how == "oracle") {
+      paste0("dplyr::summarise(input, ", text, ", .by = g)")
+    } else {
+      paste0("marginplyr::summarize_with_margins(input, ", text, ", .by = g)")
+    }
+    sorted(suppressWarnings(eval(parse(text = call), env)))
+  }
+}
+frame_share <- startsWith(names(frame_calls), "share_")
+probes <- c(
+  probes,
+  stats::setNames(
+    Map(frame_probe, frame_calls, frame_share),
+    paste0("m:frame|", names(frame_calls))
+  ),
+  stats::setNames(
+    Map(frame_probe, frame_calls, frame_share, how = "oracle"),
+    paste0(ifelse(frame_share, "l:", "n:"), "frame|", names(frame_calls))
   )
 )

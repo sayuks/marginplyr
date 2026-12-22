@@ -1432,10 +1432,9 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_fn <- function(fn) {
     if (is_list && !inline && rlang::is_call(fn, "function")) {
-      # The literal is called whole, so a `return()` in it is checked too. It
-      # stays out of a `~` lambda, where dtplyr replaces every `.x` and `.`,
-      # those of a function nested in the literal included. Outside `list()`
-      # dtplyr evaluates a literal first, so its body reads no column.
+      # The literal is called whole, so a `return()` in it is checked too.
+      # Outside `list()` dtplyr evaluates a literal first, so its body reads no
+      # column.
       if (!reads_dtplyr_key(fn, held, env)) {
         return(NULL)
       }
@@ -1513,6 +1512,11 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
   )
   names(private) <- c(".x", ".")
   dots[generated] <- lapply(dots[generated], function(dot) {
+    written <- rlang::quo_get_expr(dot)
+    env <- rlang::quo_get_env(dot)
+    in_list <- rlang::is_call(
+      unparenthesized_value(parse_across_arguments(written)$fns), "list"
+    )
     resolve <- function(expr) {
       if (length(expr) > 1L && identical(expr[[2L]], dtplyr_lambda_input())) {
         for (i in seq_along(expr)[-(1:2)]) {
@@ -1520,6 +1524,7 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
             expr[[i]] <- replace_free_dot(expr[[i]])
           }
         }
+        expr <- resolve_dtplyr_lambda_head(expr, env, vars, in_list)
         expr <- rename_dtplyr_pronouns(expr, private, vars)
         # dtplyr returns the name a `.data$` read holds without looking it up,
         # so a `.x` the caller binds does not stand in for the column.
@@ -1533,11 +1538,9 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
       }
       expr
     }
-    written <- rlang::quo_get_expr(dot)
-    rlang::new_quosure(resolve(written), dtplyr_pronoun_env(
-      rlang::quo_get_env(dot), dtplyr_squashed_names(list(written)), private,
-      vars
-    ))
+    rlang::new_quosure(
+      resolve(written), dtplyr_pronoun_env(env, written, private, vars)
+    )
   })
   # dtplyr spells `.env$.x` as one symbol, `...x`.
   list(dots = dots, names = stats::setNames(
@@ -1545,22 +1548,31 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
   ))
 }
 
-# The names dtplyr looks up in the quosure environment when it translates
-# `parts`: it reads no call head, formal default or `$` or `[[` call. A quosure
-# has an environment of its own.
-dtplyr_squashed_names <- function(parts) {
-  names <- character()
-  for (i in seq_along(parts)) {
-    if (is_name_part(parts[[i]])) {
-      names <- c(names, as.character(parts[[i]]))
-    } else if (rlang::is_call(parts[[i]], "function")) {
-      names <- c(names, dtplyr_squashed_names(list(parts[[i]][[3L]])))
-    } else if (is.call(parts[[i]]) && !rlang::is_quosure(parts[[i]]) &&
-                 !rlang::is_call(parts[[i]], c("$", "[["))) {
-      names <- c(names, dtplyr_squashed_names(as.list(parts[[i]])[-1L]))
+# `expr` with the function it calls spelled for dtplyr, which evaluates a
+# literal outside `list()` where the caller wrote it. One that reads a column
+# the caller does not bind, or looks a name up as it runs, stays in the lambda
+# and is evaluated beside the columns (#2141).
+resolve_dtplyr_lambda_head <- function(expr, env, vars, in_list) {
+  head <- expr[[1L]]
+  if (!in_list && rlang::is_call(head, "function")) {
+    columns <- c(vars, ".SD", ".BY", ".N", ".I", ".GRP", ".NGRP")
+    columns <- columns[!rlang::env_has(env, columns, inherit = TRUE)]
+    lookups <- c("get", "get0", "mget", "exists", "eval", "evalq", "with")
+    if (!any(lookups %in% all.names(head)) &&
+          !reads_dtplyr_key(head, columns, env)) {
+      head <- eval(head, env)
     }
   }
-  names
+  # dtplyr translates the arguments of a parenthesized head, and of a function
+  # object only where it has a name for the function. None it names is made in
+  # a caller's frame, and one that is named keeps its GForce form here.
+  if (is.function(head) && !is.primitive(head) &&
+        (!isNamespace(environment(head)) ||
+           ".x" %in% all.names(as.call(as.list(expr)[-1L])))) {
+    head <- rlang::call2("(", head)
+  }
+  expr[[1L]] <- head
+  expr
 }
 
 # Write `.SD` for each `.` of a forwarded argument that dtplyr reads as it, but
@@ -1575,16 +1587,24 @@ replace_free_dot <- function(expr) {
       expr, replace_free_dot(rlang::quo_get_expr(expr))
     ))
   }
-  if (!is.call(expr) || rlang::is_call(expr, c("$", "[[", "~")) ||
-        !is.null(static_spelling_name(expr, "data_pipe"))) {
+  if (!is.call(expr) || rlang::is_call(expr, c("$", "[[", "~"))) {
     return(expr)
   }
   read <- seq_along(expr)[-1L]
   if (rlang::is_call(expr, "function")) {
     read <- if ("." %in% names(expr[[2L]])) integer() else 3L
+  } else if (!is.null(static_spelling_name(expr, "data_pipe"))) {
+    # A pipe binds its right side, and one that starts at a bare `.` is a
+    # function.
+    read <- if (rlang::is_symbol(expr[[2L]], ".")) integer() else 2L
   }
+  arms <- rlang::is_call(expr, c("case_when", "case_match"))
   for (i in read) {
-    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+    if (arms && rlang::is_call(expr[[i]], "~", n = 2L)) {
+      for (side in 2:3) {
+        expr[[i]][[side]] <- replace_free_dot(expr[[i]][[side]])
+      }
+    } else if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
       expr[[i]] <- replace_free_dot(expr[[i]])
     }
   }
@@ -1592,10 +1612,10 @@ replace_free_dot <- function(expr) {
 }
 
 # `env`, or a child of it that binds the private name of `.x` to the value the
-# caller binds to `.x`, where `reads` holds `.x` and no column has that name.
+# caller binds to `.x`, where `expr` holds `.x` and no column has that name.
 # dtplyr looks a forwarded `.x` up there.
-dtplyr_pronoun_env <- function(env, reads, private, vars) {
-  if (!".x" %in% setdiff(reads, vars) ||
+dtplyr_pronoun_env <- function(env, expr, private, vars) {
+  if (!".x" %in% setdiff(all.names(expr), vars) ||
         !rlang::env_has(env, ".x", inherit = TRUE)) {
     return(env)
   }
@@ -1622,9 +1642,7 @@ rename_dtplyr_pronouns <- function(expr, names, vars = character()) {
     }
     env <- rlang::quo_get_env(expr)
     if (".x" %in% names(names)) {
-      env <- dtplyr_pronoun_env(
-        env, dtplyr_squashed_names(list(inner)), names, vars
-      )
+      env <- dtplyr_pronoun_env(env, inner, names, vars)
     }
     return(rlang::new_quosure(renamed, env))
   }
@@ -1652,19 +1670,22 @@ restore_dtplyr_pronouns <- function(step, names) {
   step
 }
 
-# dtplyr translates no argument of a function object it has no name for, so
-# the `.data$` read `resolve_dtplyr_lambda_inputs()` wrote is still around the
-# column there, and data.table has no `.data`.
+# dtplyr leaves some arguments as written, such as those of a function object
+# it has no name for, of `n_distinct()` and of `[[`. The `.data$` read
+# `resolve_dtplyr_lambda_inputs()` wrote is still around the column there, and
+# data.table has no `.data`.
 unwrap_dtplyr_lambda_column <- function(output) {
-  if (!is.call(output) || length(output) < 2L) {
+  if (!is.call(output) || rlang::is_call(output, "function")) {
     return(output)
   }
-  if (is_generated_private_call(output)) {
-    output[[2L]] <- unwrap_dtplyr_lambda_column(output[[2L]])
-  } else if (is.function(output[[1L]]) &&
-               rlang::is_call(output[[2L]], "$", n = 2L) &&
-               rlang::is_symbol(output[[2L]][[2L]], ".data")) {
-    output[[2L]] <- output[[2L]][[3L]]
+  if (rlang::is_call(output, "$", n = 2L) &&
+        rlang::is_symbol(output[[2L]], ".data")) {
+    return(output[[3L]])
+  }
+  for (i in seq_along(output)) {
+    if (is.call(output[[i]]) && !rlang::is_quosure(output[[i]])) {
+      output[[i]] <- unwrap_dtplyr_lambda_column(output[[i]])
+    }
   }
   output
 }
