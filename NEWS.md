@@ -23,8 +23,14 @@
 * On a dtplyr input, a summary that reads a grouping column outside an
   aggregate, such as `paste0(region, "!")`, is now refused where the grouping
   set holds the column, unless it returns one value per group. It returned one
-  row per input row. On an Arrow input, such a read written
-  `.data[["region"]]` is refused; it returned `NA` (#1969, #2118).
+  row per input row. On an Arrow input, such a read written `.data[["region"]]`
+  is refused; it returned `NA` (#1969, #2118).
+
+* On a dtplyr input, an integer `median()` beside a summary that reads a
+  grouping column inside an aggregate, such as `max(region)`, now fails with
+  data.table's type error when some groups have an odd and others an even number
+  of rows, as `dplyr::summarise()` does. Converting the column with
+  `as.double()` avoids it (#1969).
 
 * On a local input, a summary that reaches an earlier share through a call such
   as `do.call(sum, list(quote(share)))`, `glue::glue("{sum(share)}")` or
@@ -66,8 +72,9 @@
   calls for other syntax, such as `->>` or `count_star`; a `SHOW`, `DESCRIBE` or
   `SUMMARIZE` statement while the database holds any macro of yours; and an
   unquoted call to a macro named `by`, to one named `exclude`, `replace` or
-  `rename` directly after `*`, or to one with a name such as `mé`, which mixes
-  ASCII and other letters (#1780, #1813, #1818, #1834, #1835, #1836, #1843).
+  `rename` directly after `*`, or to one with a name of two or more characters
+  that are not all ASCII, such as `mé` (#1780, #1813, #1818, #1834, #1835,
+  #1836, #1843).
 
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
@@ -88,12 +95,13 @@
   `grouping_id()`. `tibble(sum(c_across(c(v, w))))` gave a column named
   `sum(...)` (#1972, #2013, #2110).
 
-* A duckplyr frame's summaries are now always evaluated in R, and its columns
-  have the classes the same call on a plain data frame gives. Without a share or
-  an unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
-  `NA`, and a factor dimension could come back as character (#1880, #1888). A
-  named summary of a `"thrifty"` frame without a share now returns a frame of
-  `"lavish"` prudence (#1886).
+* A duckplyr frame's summaries are now evaluated in R, and its columns have the
+  classes the same call on a plain data frame gives, unless duckplyr is
+  attached: `library(duckplyr)` lets DuckDB evaluate a summary of any data frame
+  (#2152). Without a share or an unnamed summary, DuckDB evaluated them, so
+  `any()` over `TRUE` and `NA` was `NA`, and a factor dimension could come back
+  as character (#1880, #1888). A named summary of a `"thrifty"` frame without a
+  share now returns a frame of `"lavish"` prudence (#1886).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on
@@ -189,10 +197,12 @@
 * A summary can now refer to an earlier summary that has the name of a variable
   holding a Grouping specification (#1778).
 
-* A summary now accepts a parenthesized function on the right of a
-  `%>%` pipe, as in `v %>% (function(x) sum(x))` (#1826), and `grouping_bit()`
-  or `grouping_id()` in the input written first in a verb on the right of a pipe
-  that also writes `.` (#1989).
+* A summary now accepts a parenthesized function on the right of a `%>%` pipe,
+  as in `v %>% (function(x) sum(x))` (#1826), and `grouping_bit()` or
+  `grouping_id()` in the input written first in a verb on the right of a pipe
+  that also writes `.` (#1989). On a local input, a verb in a chain of `%T>%`,
+  `%!>%` or `%<>%` now receives the result of the step before it; the chain
+  failed with an unused argument error (#1989).
 
 * A Margin verb no longer evaluates an argument of your function that has the
   name of a selected column (#1803).
@@ -230,7 +240,9 @@
 
 * On an Arrow input, a dimension named `.data` can now precede another (#1916,
   #1917), and a summary of a query that `arrange()` sorts by a column Arrow
-  cannot sort, such as a factor, returns (#2109).
+  cannot sort, such as a factor, returns (#2109). An aggregate can read a
+  grouping column written `.data[["region"]]`, as in `max(.data[["region"]])`
+  (#1969).
 
 * On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` can now be
   piped into an aggregate with `%>%` (#2128). On every SQL input they can be
@@ -247,9 +259,10 @@
   only resemble `rowid`, `oid` and `_rowid_` (#1856). A sorted SQLite result can
   be the second table of `dplyr::rows_append()` with `in_place = TRUE` (#1858).
 
-* On DuckDB, `dplyr::compute()` of a result with a column named `.env` accepts
-  dbplyr's deprecated `cte` argument (#1777). On a database other than those
-  with their own support, a sorted summary with a share and
+* On DuckDB, a temporary macro of yours named `sum` no longer makes a share
+  refused (#1877), and `dplyr::compute()` of a result with a column named `.env`
+  accepts dbplyr's deprecated `cte` argument (#1777). On a database other than
+  those with their own support, a sorted summary with a share and
   `.margin_label = NULL` no longer fails (#1768).
 
 ## Minor improvements
