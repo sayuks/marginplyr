@@ -45,6 +45,12 @@ Acceptance item about the sample the rule names. On #2038, an item saying no
 probe in `tools/hunt/dot-pipe-probes.R` reached `arrow` came from one probe in
 eight; the full set had one that did, and review had to re-measure it.
 
+A defect the triage confirms outside the issue goes through
+[*Separate defects*](local-checks-waiting.md#separate-defects) before the
+brief is posted, and the brief's *Out of scope* names its issue. #2147 was
+filed after the brief on #2133, which excludes that defect and names no issue
+for it.
+
 ## Replaying a decision
 
 A decision that changes behaviour is replayed with the adopted change applied
@@ -93,6 +99,10 @@ The replay is done when every sweep and the suite, or the fixtures in its
 place, have run to completion, and every miss, every error class `compare`
 lists as different and every test failure is either listed in the brief as an
 intended change or has changed the decision.
+For a probe file the lane wrote, the probes `compare` counts as having reached
+no backend kind are accounted for too. On #2133, 176 of 2,080 called a
+function that does not exist, so they failed alike in both builds and none was
+a miss.
 A lane hands back only then, because its background processes end with it. On
 #1955, the sweep a lane left running at hand-back would have reported 696 new
 errors in the change its brief adopted.
