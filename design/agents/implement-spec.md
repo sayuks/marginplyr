@@ -4,6 +4,10 @@ This file holds the brief each of that skill's implementers is pointed at, and
 what the coordinator does around it. A brief written afresh for each run is
 where #1799's lanes lost both.
 
+A request that names `implement-ready` takes its issue set, models and review
+rounds from `.claude/skills/implement-ready/SKILL.md`, which a harness that
+does not load that directory's skills reads as a file.
+
 ## Open pull requests
 
 Before sorting the tickets or dispatching a lane, list the open pull requests

@@ -13,11 +13,12 @@ Only the maintainer can start that run, by typing
 `disable-model-invocation`.
 
 - The issues are every open issue labelled `ready-for-agent`.
-- Local tickets are implemented on `claude-sonnet-5-5` at `high`, reference
-  tickets on `claude-opus-5-5` at `high`, and a fix that rebuilds a mechanism
-  on `claude-opus-5-5`.
-- Every review round runs on `claude-opus-5-5`, at `xhigh` on a reference
-  pull request and at `high` on the local one.
+- `design/agents/models.md` resolves the roles below to models, on Claude or
+  another provider.
+- Local tickets are implemented on *standard* at `high`, reference tickets on
+  *deep* at `high`, and a fix that rebuilds a mechanism on *deep*.
+- Every review round runs on *deep*, at `xhigh` on a reference pull request
+  and at `high` on the local one.
 - A behaviour finding reaches its fixer with a remedy the reviewer ran on a
   copy.
 - The request has made two of *Rounds*' choices in advance
