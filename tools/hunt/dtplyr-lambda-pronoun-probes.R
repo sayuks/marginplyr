@@ -354,9 +354,10 @@ frame_calls <- list(
 frame_probe <- function(text, share, how = c("margin", "oracle")) {
   how <- match.arg(how)
   function() {
-    step_only <- 10
-    step_function <- function(x) sum(x) * 10
-    input <- dtplyr::lazy_dt(frame("g"))
+    step_env <- list2env(
+      list(step_only = 10, step_function = function(x) sum(x) * 10)
+    )
+    input <- eval(quote(dtplyr::lazy_dt(frame("g"))), step_env)
     if (share && how == "oracle") input <- as_tibble(input)
     env <- list2env(
       list(input = input, .x = 100, sep = "-", h = "caller"),
@@ -366,7 +367,9 @@ frame_probe <- function(text, share, how = c("margin", "oracle")) {
     if (grepl(". / 10)", text, fixed = TRUE) ||
           grepl(". / 10,", text, fixed = TRUE)) env$. <- 20
     if (grepl("as_label(.x)", text, fixed = TRUE)) env$.x <- quote(v)
-    if (grepl("quo_text(.x)", text, fixed = TRUE)) env$.x <- rlang::quo(v)
+    if (grepl("quo_text(.x)", text, fixed = TRUE)) {
+      env$.x <- rlang::new_quosure(quote(v))
+    }
     source <- if (grepl("list(", text, fixed = TRUE)) "v_a" else "v"
     call <- if (share) {
       paste0(
