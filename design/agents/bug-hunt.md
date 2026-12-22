@@ -7,6 +7,56 @@ coordinator plans, replays and decides; it does not search for candidates.
 The package, its tests and generated files stay unchanged throughout. A repair
 is a later task under [Implementing a spec](implement-spec.md).
 
+## Orchestrator
+
+Settle this before step 1. Finders and refuters run as separate agents, started
+by an orchestrator:
+
+- **Claude Code:** the `Workflow` tool, on the scripts steps 4 and 6 name.
+- **Any other harness:** search its tools, those it loads on demand included,
+  for one that starts agents, such as native subagents or T3 Code's
+  `delegate_task`. It qualifies when it starts each agent in a fresh context,
+  on a model the coordinator chooses, with a shell that reads the checkout and
+  writes the scratch directory, and hands back the agent's whole final answer.
+  Confirm that with one trial agent that writes a file under the scratch
+  directory and returns a line of JSON, then use it as
+  [Without the Workflow tool](#without-the-workflow-tool) says.
+
+Resolve the roles [Budget](#budget) names to models here too. The hunt needs at
+least two different models available, since a refuter never runs on its
+finder's.
+
+When no orchestrator qualifies, or only one model is available, stop the hunt
+here and tell the maintainer which tools and models were found and which
+requirement each one missed. The coordinator does not
+take the lanes itself: a refuter that has seen the search is not a fresh
+context.
+
+Done when the orchestrator and each role's model are named in
+`<scratch>/plan.md`, or the hunt has stopped.
+
+### Without the Workflow tool
+
+The `.workflow.js` scripts still hold what each agent is told and what it
+returns. For each call steps 4, 6 and 8 make:
+
+1. Save `args` as the step says.
+2. Start one agent per lane or group, on its model and effort, with the prompt
+   the script builds and its `RETURN` schema, asking for one JSON object of
+   that schema as the whole final answer. Start as many at once as the
+   orchestrator allows.
+3. Keep the script's rule for an agent that returns nothing: a finder is
+   recorded as not run, and a refuter is retried once on the same model. An
+   answer that does not parse or lacks a required field counts as nothing.
+   Where step 6 resumes a run after a usage limit, make a new call, with its own
+   number, for the groups still without a verdict.
+4. Write the answers to `<scratch>/journal-<nn>.jsonl`, `<nn>` being the call's
+   number in `args/`, one line each:
+   `{"type": "result", "result": <the object>}`. Run `journal-results.R` on that
+   file as on a workflow's journal. Each call gets its own file, because a
+   second conversion of a finder's answer overwrites the candidate file step 5
+   added its lookup to.
+
 ## Steps
 
 ### 1. Pin and build
@@ -64,11 +114,11 @@ holds each lane's model and the agent count planned for each phase.
 ### 4. Find
 
 Write the finder brief from `tools/hunt/brief-finder.md` and one lane brief
-each, then run the finders as one workflow from
+each, then run the finders through [the orchestrator](#orchestrator) from
 `tools/hunt/finders.workflow.js`. Before the call, save its `args`,
 `{ scratch, lanes: [{ id, name, model, effort }] }`, as
 `<scratch>/args/<nn>-find.json`, `<nn>` a two-digit number in call order across
-the hunt's `Workflow` calls. Convert the journal into one file per candidate
+the hunt's orchestrator calls. Convert the journal into one file per candidate
 and one `coverage.md` per lane:
 
 ```sh
@@ -98,8 +148,9 @@ lookup, and belongs to one cause group.
 ### 6. Refute
 
 One refuter per cause group, in a fresh context, on a model other than the
-finder's, from `tools/hunt/brief-refuter.md` and
-`tools/hunt/verify.workflow.js`. Before the call, save its `args`,
+finder's, through [the orchestrator](#orchestrator) from
+`tools/hunt/brief-refuter.md` and `tools/hunt/verify.workflow.js`. Before the
+call, save its `args`,
 `{ scratch, groups: [{ id, refuter, members }] }`, as
 `<scratch>/args/<nn>-verify.json`, `members` being the ids of the group's
 candidates with the group's own id among them. The refuter argues that the
@@ -145,7 +196,7 @@ on a remedy has its `replayed` section.
 
 Search again only next to confirmed findings, with at most four finders, and
 only for families that have no sweep. Steps 4 to 7 apply unchanged, each
-`Workflow` call's `args` saved as in steps 4 and 6.
+orchestrator call's `args` saved as in steps 4 and 6.
 
 ### 9. Record
 
@@ -187,10 +238,20 @@ the second:
 - 22 of the 35 issues filed came from the three families step 2 sweeps, 12 of
   them from one dependency walk.
 
-Give Fable the coordinator's seat and the refutation of a claim at P2 or
-above that another model found. Give contract-reading lanes to Opus and lanes
-that walk a vocabulary against an oracle to Sonnet. Effort stays `high` or
-above.
+Give the *lead* role the coordinator's seat. Give contract-reading lanes to
+*deep* and lanes that walk a vocabulary against an oracle to *standard*. Effort
+stays `high` or above. [Models and effort](models.md) resolves each role to a
+model.
+
+A cause group's refuter follows from its highest severity and its finders'
+models:
+
+- at P2 or above, *lead*;
+- below P2, whichever of *deep* and *standard* is not a finder's model;
+- where that leaves only a finder's model, the most capable available model
+  that is not one;
+- where the group's finders used every available model, split the group by
+  finder's model, and refute each part on a model that did not find it.
 
 Keep the coordinator's context for decisions: read a refutation's verdict,
 strongest argument and surviving claim, and open the rest when a decision
