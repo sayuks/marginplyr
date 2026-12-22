@@ -52,19 +52,22 @@
 
 * On SQLite, a `sql()` fragment in a summary that names a column called `TRUE`
   or `FALSE`, in any case, is now refused when no grouping set holds the column.
-  SQLite read the name as a constant, so `sum(sql('"TRUE"'))` was 0 (#1971).
+  SQLite read the name as a constant, so `sum(sql('"TRUE"'))` by group was 0.
+  Without groups it was the sum of the column, and that call is refused too
+  (#1971).
 
 * On DuckDB, more inputs are refused because reading their column types could
   read their source rows: `read_single_csv_file()` with auto-detection, a CSV
-  path quoted in backticks, a `.geojson` file and
-  `json_execute_serialized_sql()` (#1776, #1779, #1812, #1814). So are inputs
-  that can reach a macro you defined: any input while a macro of yours has the
-  name of an operator or of a function DuckDB calls for other syntax, such as
-  `->>` or `count_star`; a `SHOW`, `DESCRIBE` or `SUMMARIZE` statement while the
-  database holds any macro of yours; and a call to a macro named `by`, to one
-  named `exclude`, `replace` or `rename` directly after `*`, or to one written
-  with an unquoted non-ASCII name (#1780, #1813, #1818, #1834, #1835, #1836,
-  #1843).
+  path quoted in backticks, a view over an auto-detected CSV file with an
+  unquoted name such as `vé`, a CSV reader followed by a non-ASCII space, a
+  `.geojson` file and `json_execute_serialized_sql()` (#1776, #1779, #1812,
+  #1814, #1834). So are inputs that can reach a macro you defined: any input
+  while a macro of yours has the name of an operator or of a function DuckDB
+  calls for other syntax, such as `->>` or `count_star`; a `SHOW`, `DESCRIBE` or
+  `SUMMARIZE` statement while the database holds any macro of yours; and an
+  unquoted call to a macro named `by`, to one named `exclude`, `replace` or
+  `rename` directly after `*`, or to one with a name such as `mé`, which mixes
+  ASCII and other letters (#1780, #1813, #1818, #1834, #1835, #1836, #1843).
 
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
@@ -79,8 +82,8 @@
   selected from the outer input, so a count could be wrong (#1819, #1827,
   #1965, #1966).
 
-* An unnamed argument of a `tibble()` or `data.frame()` call in a summary of a
-  local input is now named after the expression you wrote when it holds
+* On a local input, an unnamed argument of a summary written as a `tibble()` or
+  `data.frame()` call is now named after the expression you wrote when it holds
   `c_across()`, `if_any()`, `if_all()`, a nested `across()`, `grouping_bit()` or
   `grouping_id()`. `tibble(sum(c_across(c(v, w))))` gave a column named
   `sum(...)` (#1972, #2013, #2110).
@@ -89,7 +92,7 @@
   have the classes the same call on a plain data frame gives. Without a share or
   an unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
   `NA`, and a factor dimension could come back as character (#1880, #1888). A
-  summary of a `"thrifty"` frame without a share now returns a frame of
+  named summary of a `"thrifty"` frame without a share now returns a frame of
   `"lavish"` prudence (#1886).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
@@ -156,6 +159,11 @@
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
 
+* On a data-frame-backed sf input whose geometry column is not last, positions
+  and ranges in `.by` and `.grouping` now count the columns in the order the
+  input has them. With columns `g`, `geometry`, `h` and `v`, `.by = 3` was `v`
+  and is now `h`, and `.by = g:h` now includes the geometry (#1955).
+
 * On an sf input, column order is now the one sf gives: a geometry column that
   is not last stays in place through a single grouping set, `.sort` and nested
   cells (#1955, #2111). For two or more grouping sets, a tibble-backed input
@@ -163,12 +171,11 @@
   others when it has no share (#1938), and `sf::st_agr()` of a result with two
   geometry columns names only its other columns (#1950).
 
-* A time limit set with `setTimeLimit()` now ends the call wherever it expires.
-  A Margin verb, or `dplyr::compute()` of its result, could take it as the
-  answer to a question of its own and go on without a limit (#1782, #1790,
-  #1796, #1797, #1805, #1872, #1873). An interrupt no longer leaves an option
-  the package set for its own use changed for the rest of the session (#1870,
-  #1871).
+* A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
+  limit set with `setTimeLimit()` as the answer to a question of its own, which
+  let the call go on without a limit (#1782, #1790, #1796, #1797, #1805, #1872,
+  #1873). An interrupt no longer leaves an option the package set for its own
+  use changed for the rest of the session (#1870, #1871).
 
 ## Fixed errors
 
@@ -190,9 +197,10 @@
 * A Margin verb no longer evaluates an argument of your function that has the
   name of a selected column (#1803).
 
-* Column names outside ASCII now work when they carry no encoding mark, with
-  `.duplicates = "drop"`, and in a session whose encoding cannot represent them
-  (#1855, #1859, #1864).
+* `.duplicates = "drop"` now works with column names outside ASCII that carry no
+  encoding mark (#1859). On a local or Arrow input, `grouping_bit()` and
+  `grouping_id()` now work for a column whose name the session's encoding cannot
+  represent (#1855).
 
 * Summaries that add hundreds of columns in one expression, and errors with a
   chain of thousands of parents, no longer overflow the stack (#1860).
