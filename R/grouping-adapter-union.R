@@ -1656,7 +1656,8 @@ replace_free_dot <- function(expr) {
 # dtplyr looks a forwarded `.x` up there. It leaves a name the global
 # environment binds as written, so that one needs no value.
 dtplyr_pronoun_env <- function(env, expr, private, vars) {
-  if (identical(env, globalenv()) || !".x" %in% setdiff(all.names(expr), vars) ||
+  if (identical(env, globalenv()) ||
+        !".x" %in% setdiff(all.names(expr), vars) ||
         !rlang::env_has(env, ".x", inherit = TRUE)) {
     return(env)
   }
