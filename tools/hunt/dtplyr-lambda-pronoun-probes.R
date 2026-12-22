@@ -450,7 +450,47 @@ frame_calls <- list(
     "k = g)"
   ),
   key_do_call_control =
-    "across(v, \\(x, k) paste0(max(k), do.call('sum', list(x))), k = g)"
+    "across(v, \\(x, k) paste0(max(k), do.call('sum', list(x))), k = g)",
+  earlier_name = paste(
+    "i = max(i), across(v, \\(x, k, n) paste0(max(k), sum(n)),",
+    "k = g, n = i)"
+  ),
+  earlier_across = paste(
+    "across(i, sum), across(v, \\(x, k, n) paste0(max(k), sum(n)),",
+    "k = g, n = i)"
+  ),
+  earlier_name_control =
+    "i = max(i), across(v, \\(x, k) paste0(max(k), sum(x)), k = g)",
+  row_case_match = "across(v, case_match, 1 ~ i, 2 ~ 7L, .default = i)",
+  row_case_match_ns =
+    "across(v, dplyr::case_match, c(1, 2) ~ i, .default = 0L)",
+  row_case_match_list =
+    "across(v, list(a = case_match), 1 ~ i, .default = 0L)",
+  row_case_match_first =
+    "across(v, case_match, 1 ~ first(rev(i)), .default = 0L)",
+  row_case_match_control = paste(
+    "across(v, \\(x, k) case_match(x, 1 ~ k, .default = 0L), k = i)"
+  ),
+  data_expr_beside = paste(
+    "w = rlang::expr_text(list(rlang::expr(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  data_bquote_beside = paste(
+    "w = rlang::expr_text(list(bquote(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  data_formula_beside = paste(
+    "w = rlang::expr_text(rlang::f_rhs(list(~ .data$v)[[1]])),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  share_data_expr_beside = paste(
+    "w = rlang::expr_text(list(rlang::expr(.data$v))[[1]]),",
+    "across(v, list(a = sum))"
+  ),
+  data_quote_beside_control = paste(
+    "w = rlang::expr_text(list(quote(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  )
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
@@ -697,5 +737,71 @@ probes <- c(
     paste0(
       ifelse(argument_share, "l:", "n:"), "argument|", names(argument_calls)
     )
+  )
+)
+
+beside_calls <- list(
+  earlier = paste(
+    "i = sum(v) * 10,",
+    "across(v, \\(x, k, n) paste0(max(k), sum(n)), k = g, n = i)"
+  ),
+  earlier_unbound = paste(
+    "total = sum(v),",
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g, n = total)"
+  ),
+  earlier_named =
+    "i = sum(v) * 10, across(v, max, nchar(max(g)) + max(i))",
+  earlier_same_across =
+    "across(c(v, i), \\(x, k, n) paste0(max(k), sum(n)), k = g, n = v)",
+  earlier_two_across = paste(
+    "across(v, \\(x, k) paste0(max(k), sum(x)), k = g),",
+    "across(i, \\(x, k, n) paste0(max(k), sum(n)), k = g, n = v * 2)"
+  ),
+  later_control = paste(
+    "across(v, \\(x, k, n) paste0(max(k), sum(n)), k = g, n = i),",
+    "i = sum(i) * 10"
+  ),
+  function_name_control = paste(
+    "sum = sum(v),",
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g, n = sum(i))"
+  ),
+  expr_data = paste(
+    "w = deparse(list(rlang::expr(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  bquote_data = paste(
+    "w = deparse(list(bquote(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  formula_data = paste(
+    "w = deparse(list(~ .data$v)[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  ),
+  quote_data_control = paste(
+    "w = deparse(list(quote(.data$v))[[1]]),",
+    "across(v, \\(x, k) max(k), k = g)"
+  )
+)
+beside_probe <- function(text, verb) {
+  force(text)
+  force(verb)
+  function() {
+    env <- list2env(
+      list(input = dtplyr::lazy_dt(frame("g"))), parent = globalenv()
+    )
+    sorted(eval(
+      parse(text = paste0(verb, "(input, ", text, ", .by = g)")), env
+    ))
+  }
+}
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(beside_calls, beside_probe, "marginplyr::summarize_with_margins"),
+    paste0("m:beside|", names(beside_calls))
+  ),
+  stats::setNames(
+    lapply(beside_calls, beside_probe, "dplyr::summarise"),
+    paste0("n:beside|", names(beside_calls))
   )
 )

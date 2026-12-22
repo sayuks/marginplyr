@@ -1463,7 +1463,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         if (rlang::is_string(lambda)) {
           lambda <- rlang::sym(lambda)
         }
-        lambda <- mark_dtplyr_head(lambda)
+        lambda <- mark_dtplyr_part(lambda)
       }
       lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
     }
@@ -1550,7 +1550,7 @@ resolve_dtplyr_lambda_inputs <- function(dots, data) {
         expr <- rename_dtplyr_pronouns(expr, private)
         # dtplyr returns the name a `.data$` read holds without looking it up,
         # so a `.x` the caller binds does not stand in for the column.
-        expr[[2L]] <- quote(.data$.x)
+        expr[[2L]] <- mark_dtplyr_part(quote(.data$.x))
         return(expr)
       }
       for (i in seq_along(expr)) {
@@ -1695,9 +1695,10 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
     }
   }
   # dtplyr errors for a function object it finds no name for when dplyr is not
-  # attached.
-  if (is.function(head)) {
-    head <- mark_dtplyr_head(head)
+  # attached. It translates the arms of a `case_match()`, which the private
+  # names hide.
+  if (is.function(head) || rlang::is_call(expr, "case_match")) {
+    head <- mark_dtplyr_part(head)
   }
   expr[[1L]] <- head
   expr
@@ -1732,41 +1733,40 @@ restore_dtplyr_pronouns <- function(step, inputs) {
   if (inherits(step, "dtplyr_step_group")) {
     step$parent <- restore_dtplyr_pronouns(step$parent, inputs)
   } else if (length(inputs$names) > 0L) {
-    step$j[-1L] <- lapply(
-      as.list(rename_dtplyr_pronouns(step$j, inputs$names))[-1L],
-      unwrap_dtplyr_lambda_call, arguments = inputs$arguments
+    step$j <- unwrap_dtplyr_lambda_call(
+      rename_dtplyr_pronouns(step$j, inputs$names), inputs$arguments
     )
+    outputs <- as.list(step$j)[-1L]
+    # dtplyr refuses this itself, but could not see into `arguments`.
+    # data.table would read the input's column.
+    for (i in seq_along(outputs)) {
+      if (any(all.vars(outputs[[i]]) %in% names(outputs)[seq_len(i - 1L)])) {
+        rlang::abort(paste0(
+          "`", names(outputs)[[i]], "` refers to a variable created earlier ",
+          "in this summarise().\nDo you need an extra mutate() step?"
+        ))
+      }
+    }
   }
   step
 }
 
-# `head` spelled so that dtplyr does not translate the call by its name, until
-# `unwrap_dtplyr_lambda_call()` gives it back. Parentheses would do, but R looks
-# a parenthesized name up as a variable, which finds a column of that name.
-mark_dtplyr_head <- function(head) {
-  rlang::call2(dtplyr_lambda_head(), head)
+# `part` of a generated call, marked until `unwrap_dtplyr_lambda_call()` gives
+# it back. dtplyr translates no call by the name of a marked head. Parentheses
+# would do that, but R looks a parenthesized name up as a variable, which finds
+# a column of that name.
+mark_dtplyr_part <- function(part) {
+  rlang::call2(dtplyr_lambda_input()[[1L]], part)
 }
 
-dtplyr_lambda_head <- function() {
-  marginplyr_private_call("dtplyr_lambda_head")
-}
-
-# dtplyr leaves some arguments as written, such as those of a function object
-# it has no name for, of `n_distinct()` and of `[[`. The `.data$` read
-# `resolve_dtplyr_lambda_inputs()` wrote is still around the column there, and
-# data.table has no `.data`. `arguments` are put in last, so that nothing the
-# caller wrote in one is unwrapped.
+# Give back each part `mark_dtplyr_part()` marked in `output`, and put in
+# `arguments`. dtplyr leaves some arguments as written, such as those of a
+# function object it has no name for, of `n_distinct()` and of `[[`, so the
+# column can still be a `.data$` read, and data.table has no `.data`.
 unwrap_dtplyr_lambda_call <- function(output, arguments) {
-  if (!is.call(output) || rlang::is_call(output, c("function", "quote"))) {
-    return(output)
-  }
-  if (rlang::is_call(output, "$", n = 2L) &&
-        rlang::is_symbol(output[[2L]], ".data")) {
-    return(output[[3L]])
-  }
-  if (is.call(output[[1L]]) &&
-        identical(output[[1L]][[1L]], dtplyr_lambda_head())) {
-    output[[1L]] <- output[[1L]][[2L]]
+  if (identical(output[[1L]], dtplyr_lambda_input()[[1L]])) {
+    part <- output[[2L]]
+    return(if (rlang::is_call(part, "$")) part[[3L]] else part)
   }
   for (i in seq_along(output)) {
     if (is.call(output[[i]]) && !rlang::is_quosure(output[[i]])) {

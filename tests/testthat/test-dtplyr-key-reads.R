@@ -353,6 +353,15 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
       k = g %>% max(., "") # nolint: pipe_consistency_linter.
     ),
     across(v, \(x, k) k, k = max(sapply(g, rlang::as_function(~ .)))),
+    across(v, \(x, k) k, k = max(!!rlang::quo(sapply(g, \(.) .)))),
+    across(v, \(x, k) k, k = max(sapply(g, \(.) sapply(1, \(z) .)))),
+    across(
+      v, \(x, k) k,
+      k = max(sapply(g, \(.) {
+        # The left side of the magrittr pipe reads the formal.
+        paste0(.) %>% paste0("") # nolint: pipe_consistency_linter.
+      }))
+    ),
     across(
       v, \(x, k) k,
       # A magrittr pipe that starts at `.` is a function of it.
@@ -369,17 +378,47 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
 test_that("a generated dtplyr lambda changes only the call it stands for", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
-  data <- dtplyr::lazy_dt(data.frame(g = c(1.5, 2.5), v = c(1L, NA)))
+  data <- dtplyr::lazy_dt(data.frame(
+    g = c(1.5, 2.5), v = c(1L, NA), i = c(7, 8), .marginplyr_argument_1 = 8:9
+  ))
   # `fcoalesce()`, which dtplyr writes for a call by this name, takes one type.
   observed <- dplyr::collect(
     summarize_with_margins(data, across(v, coalesce, first(rev(g))), .by = g)
   )
   expect_identical(observed$v, c(1, 2.5))
+  # dtplyr's own translation of `case_match()` reads its arms as formulas.
   observed <- dplyr::collect(summarize_with_margins(
-    data, w = rlang::expr_text(list(quote(.data$v))[[1]]),
+    data, across(v, case_match, 1 ~ g, .default = i + g), .by = g
+  ))
+  expect_identical(observed$v, c(1.5, 10.5))
+  observed <- dplyr::collect(summarize_with_margins(
+    data, w = rlang::expr_text(list(~ .data$v)[[1]]),
     across(v, \(x, k) max(k), k = g), .by = g
   ))
-  expect_identical(observed$w, rep(".data$v", 2))
+  expect_identical(observed$w, rep("~.data$v", 2))
+  # The private name of an argument is no column's.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, w = max(.marginplyr_argument_1),
+    across(v, \(x, k) max(k), k = g), .by = g
+  ))
+  expect_identical(observed$w, 8:9)
+  # dtplyr refuses a read of an earlier summary, also in a forwarded argument.
+  for (call in rlang::exprs(
+    summarize_with_margins(
+      data, i = 1, across(v, \(x, k, n) max(k, n), k = g, n = i), .by = g
+    ),
+    summarize_with_margins(
+      data, across(c(v, i), \(x, k, n) max(k, n), k = g, n = v), .by = g
+    )
+  )) {
+    expect_error(eval(call), "refers to a variable created earlier")
+  }
+  # A function of an earlier summary's name is no such read.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, max = 1, across(v, \(x, k, n) sum(k, n), k = g, n = max(g)),
+    .by = g
+  ))
+  expect_identical(observed$v, c(3, 5))
 })
 
 test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
