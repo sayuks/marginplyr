@@ -422,7 +422,35 @@ frame_calls <- list(
   shadow_max_key_control = "across(v, max, max(g))",
   shadow_max_ns_control = "across(v, base::max, first(rev(g)))",
   shadow_column_max = "across(v, max, first(rev(g)))",
-  shadow_column_n_distinct_x = "across(v, n_distinct, paste0(max(g), .x))"
+  shadow_column_n_distinct_x = "across(v, n_distinct, paste0(max(g), .x))",
+  key_paren_quoted = paste(
+    "across(v, \\(x, k, n) paste0(max(k), rlang::expr_text(n)), k = g,",
+    "n = quote((mean)(v)))"
+  ),
+  key_paren_substituted = paste(
+    "across(v, \\(x, k, n) paste0(max(k), rlang::expr_text(substitute(n))),",
+    "k = g, n = (mean)(v))"
+  ),
+  key_paren_formula = paste(
+    "across(v, \\(x, k, n) paste0(max(k), rlang::expr_text(n)), k = g,",
+    "n = ~ (mean)(v))"
+  ),
+  key_data_quoted = paste(
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g,",
+    "n = rlang::expr_text(list(quote(.data$v))[[1]]))"
+  ),
+  key_paren_control =
+    "across(v, \\(x, k, n) paste0(max(k), n), k = g, n = (mean)(v))",
+  key_do_call_step_function = paste(
+    "across(v, \\(x, k) paste0(max(k), do.call('step_function', list(x))),",
+    "k = g)"
+  ),
+  key_sapply_step_function = paste(
+    "across(v, \\(x, k) paste0(max(k), sum(sapply(x, 'step_function'))),",
+    "k = g)"
+  ),
+  key_do_call_control =
+    "across(v, \\(x, k) paste0(max(k), do.call('sum', list(x))), k = g)"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
@@ -596,5 +624,78 @@ probes <- c(
   stats::setNames(
     Map(named_probe, named_calls, named_share, how = "oracle"),
     paste0(ifelse(named_share, "l:", "n:"), "named|", names(named_calls))
+  )
+)
+
+argument_calls <- list(
+  if_any = list("sum(if_any(v, ~ .x > 1))"),
+  if_all = list("sum(if_all(c(v, i), ~ .x > 1))"),
+  if_any_dot = list("sum(if_any(v, ~ . > 1))"),
+  if_any_bound_control = list("sum(if_any(v, ~ .x > 1))", .x = 100),
+  if_any_function = list("sum(if_any(v, \\(.x) .x > 1))"),
+  if_any_function_dot = list("sum(if_any(v, \\(.) . > 1))"),
+  if_any_control = list("sum(if_any(v, \\(z) z > 1))"),
+  case_when_if_any =
+    list("sum(case_when(if_any(v, ~ .x > 1) ~ 1, TRUE ~ 0))"),
+  across = list("sum(across(v, ~ .x + 1))"),
+  across_function = list("sum(across(c(v, i), \\(.x) .x + 1))"),
+  across_function_bound =
+    list("sum(across(c(v, i), \\(.x) .x + 1))", .x = 100),
+  across_control = list("sum(across(v, \\(z) z + 1))"),
+  share_if_any = list("sum(if_any(v, ~ .x > 1))"),
+  share_across_function = list("sum(across(v, \\(.x) .x + 1))"),
+  share_across_function_bound =
+    list("sum(across(v, \\(.x) .x + 1))", .x = 100),
+  share_across_control = list("sum(across(v, \\(z) z + 1))"),
+  n_distinct_dot = list("n_distinct(.)", . = c(5, 5, 5)),
+  n_distinct_dot_ns = list("dplyr::n_distinct(.)", . = c(5, 5, 5)),
+  n_distinct_dot_nested = list("n_distinct(c(., 6))", . = c(5, 5, 5)),
+  share_n_distinct_dot = list("n_distinct(.)", . = c(5, 5, 5)),
+  n_distinct_x_control = list("n_distinct(.x)", .x = c(5, 5, 5)),
+  quoted_paren = list("deparse(quote((sum)(v)))"),
+  quoted_paren_class = list("class(quote((f)(z))[[1]])"),
+  paren_not_function =
+    list("tryCatch((max)(v), error = \\(e) 'none')", max = 5),
+  quoted_data = list("deparse(list(quote(.data$v))[[1]])"),
+  quoted_control = list("deparse(quote(sum(v)))")
+)
+argument_probe <- function(call, share, how = c("margin", "oracle")) {
+  how <- match.arg(how)
+  force(call)
+  force(share)
+  function() {
+    env <- list2env(c(call[-1], list(data = frame("g"))), parent = globalenv())
+    input <- eval(quote(dtplyr::lazy_dt(data)), env)
+    if (share && how == "oracle") input <- as_tibble(input)
+    env$input <- input
+    verb <- if (how == "oracle" && !share) "dplyr::summarise" else
+      "marginplyr::summarize_with_margins"
+    text <- if (share) {
+      paste0(
+        "across(v, \\(x, n) sum(x) + n, n = %s), ",
+        "p = marginplyr::share_of_total(v)"
+      )
+    } else {
+      "across(v, \\(x, k, n) paste0(base::max(k), n), k = g, n = %s)"
+    }
+    sorted(suppressWarnings(eval(
+      parse(text = paste0(verb, "(input, ", sprintf(text, call[[1]]),
+                          ", .by = g)")),
+      env
+    )))
+  }
+}
+argument_share <- startsWith(names(argument_calls), "share_")
+probes <- c(
+  probes,
+  stats::setNames(
+    Map(argument_probe, argument_calls, argument_share),
+    paste0("m:argument|", names(argument_calls))
+  ),
+  stats::setNames(
+    Map(argument_probe, argument_calls, argument_share, how = "oracle"),
+    paste0(
+      ifelse(argument_share, "l:", "n:"), "argument|", names(argument_calls)
+    )
   )
 )

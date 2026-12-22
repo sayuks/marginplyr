@@ -255,6 +255,11 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
   # attached.
   withr::local_package("dplyr")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 3))
+  # What `n_distinct()` reads below.
+  . <- c(5, 5, 5)
+  nothing <- NULL
+  sep <- "-"
+  one <- 1
   dots <- rlang::quos(
     across(v, \(x, k) paste0(max(k), sum(sapply(1:3, \(.x) .x))), k = g),
     across(v, \(x, k) paste0(max(k), sum(sapply(1:3, \(.) .))), k = g),
@@ -293,6 +298,31 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     across(
       v, \(x, k, n) paste0(max(k), sum(n)), k = g,
       n = case_match(v, 1 ~ nrow(.), .default = 0L)
+    ),
+    # dtplyr leaves the arguments of `n_distinct()` as written.
+    across(v, \(x, k, n) paste0(max(k), n), k = g, n = n_distinct(c(., 9))),
+    # The caller's variable or quosure in an argument of a call whose arguments
+    # dtplyr leaves as written (#2156).
+    across(v, n_distinct, paste0(max(g), sep)),
+    across(v, `[[`, nchar(max(g)) * one),
+    across(v, n_distinct, !!rlang::quo(max(g))),
+    # A caller's variable that holds `NULL`.
+    across(v, \(x, k, n) paste0(max(k), is.null(n)), k = g, n = nothing),
+    # A nested selection leaves the grouping column out.
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g,
+      n = sum(across(everything(), \(z) z))
+    ),
+    # The `.x` and `.` a nested selection binds.
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g, n = sum(if_any(v, ~ .x > 1))
+    ),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g,
+      n = sum(across(v, \(.x) .x + 1))
+    ),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g, n = sum(if_all(v, ~ . > 1))
     ),
     # A name the lambda would take for the caller's `.x`.
     across(
@@ -334,6 +364,22 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     )
     expect_identical(observed$v, c("a", "b"), info = rlang::quo_text(dot))
   }
+})
+
+test_that("a generated dtplyr lambda changes only the call it stands for", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  data <- dtplyr::lazy_dt(data.frame(g = c(1.5, 2.5), v = c(1L, NA)))
+  # `fcoalesce()`, which dtplyr writes for a call by this name, takes one type.
+  observed <- dplyr::collect(
+    summarize_with_margins(data, across(v, coalesce, first(rev(g))), .by = g)
+  )
+  expect_identical(observed$v, c(1, 2.5))
+  observed <- dplyr::collect(summarize_with_margins(
+    data, w = rlang::expr_text(list(quote(.data$v))[[1]]),
+    across(v, \(x, k) max(k), k = g), .by = g
+  ))
+  expect_identical(observed$w, rep(".data$v", 2))
 })
 
 test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
@@ -425,6 +471,26 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     # dtplyr leaves the arguments of `[[` as written, and those of
     # `n_distinct()` below.
     across(v, `[[`, nchar(max(g)) * .x / 100),
+    # A quosure in a literal reads the caller's `.x`.
+    across(
+      v, list(a = \(x, k) {
+        paste0(max(k), sum(x), rlang::eval_tidy(!!rlang::quo(.x)))
+      }),
+      k = g
+    ),
+    # What the caller quotes, or a function reads unevaluated, stays as written.
+    across(
+      v, function(x, k, n) paste0(max(k), rlang::expr_text(n)), k = g,
+      n = quote((mean)(v))
+    ),
+    across(
+      v, function(x, k, n) paste0(max(k), rlang::expr_text(substitute(n))),
+      k = g, n = (mean)(v)
+    ),
+    across(
+      v, function(x, k, n) paste0(max(k), rlang::expr_text(n)), k = g,
+      n = list(quote(.data$v))[[1]]
+    ),
     # The literal makes the function it calls.
     across(v, function(x, k) {
       f <- function(y) sum(y)

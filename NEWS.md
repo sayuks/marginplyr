@@ -179,6 +179,10 @@
   where you make the call and it calls none of `get()`, `get0()`, `mget()`,
   `exists()`, `eval()`, `evalq()` and `with()` (#2129).
 
+* On a dtplyr input, `across()` that passes a grouping column to `n_distinct` or
+  `[[` through `...` can now use your variables in the same argument, as in
+  `across(v, n_distinct, paste0(max(g), sep))`. The call failed (#2156).
+
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
 
