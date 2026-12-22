@@ -205,8 +205,6 @@ main <- function() {
         } else if (native) {
           rlang::interrupt()
           if (args$publish_signal == 'native-cleanup') {
-            # R delivers a pending interrupt only after enough evaluations, so
-            # each later `tryCatch()`, cleanup's included, starts with those.
             module$tryCatch <- function(...) {
               for (i in seq_len(5000L)) eval(quote((1)))
               base::tryCatch(...)
@@ -297,7 +295,6 @@ main <- function() {
       interrupt = function(cnd) 'interrupt'
     )
     if (kind != 'interrupt') stop('Unexpected outcome: ', kind)
-    # A suspended download is retried, which can deliver the interrupt later.
     stopifnot(!continued, !file.exists(paths$binary),
               length(module$duckdb_json_stages(paths)) == 0L)
     saveRDS(TRUE, args$output)
