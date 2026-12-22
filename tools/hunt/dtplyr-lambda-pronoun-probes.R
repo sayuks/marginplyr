@@ -390,12 +390,35 @@ frame_calls <- list(
   key_no_formal_caller_control =
     "across(v, \\(x, k) paste0(max(k), (\\() h[1])()), k = g)",
   key_one_formal_step_control =
-    "across(v, \\(x, k) paste0(max(k), (\\(z) step_function(x))(1)), k = g)"
+    "across(v, \\(x, k) paste0(max(k), (\\(z) step_function(x))(1)), k = g)",
+  first_n_distinct = "across(v, n_distinct, first(rev(paste0(g, sep))))",
+  first_n_distinct_ns =
+    "across(v, dplyr::n_distinct, first(rev(paste0(g, sep))))",
+  first_n_distinct_list =
+    "across(v, list(a = n_distinct), last(rev(paste0(g, sep))))",
+  first_n_distinct_index = "across(v, n_distinct, first(rev(.data[['g']])))",
+  first_n_distinct_quosure =
+    "across(v, n_distinct, first(rev(!!rlang::quo(g))))",
+  first_subset2 = "across(v, `[[`, first(nchar(g) * nchar(sep)))",
+  first_subset2_string =
+    "across(v, list(a = '[['), first(nchar(g) * nchar(sep)))",
+  first_n_distinct_control = "across(v, n_distinct, first(rev(g)))",
+  first_n_distinct_object_control =
+    "across(v, !!n_distinct, first(rev(paste0(g, sep))))",
+  first_subset2_control = "across(v, `[[`, first(nchar(g)))",
+  row_coalesce = "across(v, coalesce, first(rev(i)))",
+  row_coalesce_ns = "across(v, dplyr::coalesce, first(rev(i)))",
+  row_coalesce_list = "across(v, list(a = coalesce), first(rev(i)))",
+  row_replace_na = "across(v, tidyr::replace_na, first(rev(i)))",
+  row_glue = "across(v, glue::glue, first(rev(i)))",
+  row_coalesce_double_control =
+    "across(v, coalesce, first(as.numeric(i)))"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
-frame_probe <- function(text, share, how = c("margin", "oracle")) {
+frame_probe <- function(text, share, by, how = c("margin", "oracle")) {
   how <- match.arg(how)
+  force(by)
   function() {
     step_env <- list2env(
       list(step_only = 10, step_function = function(x) sum(x) * 10)
@@ -417,25 +440,28 @@ frame_probe <- function(text, share, how = c("margin", "oracle")) {
     call <- if (share) {
       paste0(
         "marginplyr::summarize_with_margins(input, ", text,
-        ", p = marginplyr::share_of_total(", source, "), .by = g)"
+        ", p = marginplyr::share_of_total(", source, "), .by = ", by, ")"
       )
     } else if (how == "oracle") {
-      paste0("dplyr::summarise(input, ", text, ", .by = g)")
+      paste0("dplyr::summarise(input, ", text, ", .by = ", by, ")")
     } else {
-      paste0("marginplyr::summarize_with_margins(input, ", text, ", .by = g)")
+      paste0(
+        "marginplyr::summarize_with_margins(input, ", text, ", .by = ", by, ")"
+      )
     }
     sorted(suppressWarnings(eval(parse(text = call), env)))
   }
 }
 frame_share <- startsWith(names(frame_calls), "share_")
+frame_by <- ifelse(startsWith(names(frame_calls), "row_"), "i", "g")
 probes <- c(
   probes,
   stats::setNames(
-    Map(frame_probe, frame_calls, frame_share),
+    Map(frame_probe, frame_calls, frame_share, frame_by),
     paste0("m:frame|", names(frame_calls))
   ),
   stats::setNames(
-    Map(frame_probe, frame_calls, frame_share, how = "oracle"),
+    Map(frame_probe, frame_calls, frame_share, frame_by, how = "oracle"),
     paste0(ifelse(frame_share, "l:", "n:"), "frame|", names(frame_calls))
   )
 )

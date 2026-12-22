@@ -1418,10 +1418,11 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         (is_list && rlang::is_string(fn)) ||
         (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
-  # Native dtplyr evaluates a literal outside `list()` in the caller's frame.
-  # So does `wrap_fn()` where each key read forwarded is a one-argument
-  # `first()` or `last()`. `is_dtplyr_caller_literal()` decides for the others.
-  in_caller <- !is_list && all(vapply(
+  # Native dtplyr evaluates a literal outside `list()` in the caller's frame,
+  # and does not translate a call to a function given `...` by its name. So does
+  # `wrap_fn()` where each key read forwarded is a one-argument `first()` or
+  # `last()`. `is_dtplyr_caller_literal()` decides for the other literals.
+  as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
   # A parenthesized `~` lambda errors on dtplyr; one not inlined stays as
@@ -1456,13 +1457,16 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
-      if (in_caller && rlang::is_call(lambda, "function")) {
+      if (as_native && !is_list && rlang::is_call(lambda, "function")) {
         lambda <- eval(lambda, env)
       }
       # A function-object head dtplyr does not find among its GForce functions
       # in base, as `paste0`, errors when dplyr is not attached; one it finds,
       # as `max`, does not. dtplyr does not look up a parenthesized head.
-      if (is.function(lambda)) {
+      if (is.function(lambda) || as_native) {
+        if (rlang::is_string(lambda)) {
+          lambda <- rlang::sym(lambda)
+        }
         lambda <- rlang::call2("(", lambda)
       }
       lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)

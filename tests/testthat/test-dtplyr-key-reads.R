@@ -472,7 +472,11 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
   for (dot in rlang::quos(
     across(v, n_distinct, paste0(max(g), .x)),
     across(v, dplyr::n_distinct, paste0(max(g), .x)),
-    across(v, list(a = n_distinct), paste0(max(g), .x))
+    across(v, list(a = n_distinct), paste0(max(g), .x)),
+    # dtplyr translates no function by its name where it is given `...`.
+    across(v, n_distinct, first(rev(paste0(g, sep)))),
+    across(v, dplyr::n_distinct, last(rev(paste0(g, sep)))),
+    across(v, list(a = "n_distinct"), first(rev(paste0(g, sep))))
   )) {
     observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
     expect_identical(observed[[2L]], c(2L, 1L), info = rlang::quo_text(dot))
@@ -487,10 +491,23 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     )
     expect_identical(observed$v, c("a101", "b101"))
   })
+  # Given another key read, it is translated by name, and found without dplyr.
+  observed <- dplyr::collect(summarize_with_margins(
+    lazy(data), across(v, n_distinct, max(g)), .by = g
+  ))
+  expect_identical(observed$v, c(2L, 1L))
   # `.env$.x` is looked up where the step was made.
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data),
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x), .by = g
+  ))
+  expect_identical(observed$v, c("a100", "b100"))
+  # A column that has a private name is not the caller's `.x`.
+  dot <- rlang::quo(
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x)
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    lazy(cbind(data, .marginplyr_lambda_1 = 1)), !!dot, .by = g
   ))
   expect_identical(observed$v, c("a100", "b100"))
   data$.x <- c(5, 6, 7)
@@ -640,6 +657,9 @@ test_that("a dtplyr literal reads a name only the step's frame binds", {
     )),
     rlang::exprs(across(
       v, function(x, k) sum(x) * step_only, k = dplyr::first(g, NULL)
+    )),
+    rlang::exprs(across(
+      v, function(x, k, n) sum(x) * step_only, k = dplyr::first(rev(g)), n = g
     )),
     # A formal's default is as much a part of the literal as its body is.
     rlang::exprs(across(v, function(x, k, q = step_only) sum(x) * q, k = g)),
