@@ -290,6 +290,10 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
       v, \(x, k, n) paste0(max(k), sum(n)), k = g,
       n = case_when(v > 1 ~ nrow(.), TRUE ~ 0L)
     ),
+    across(
+      v, \(x, k, n) paste0(max(k), sum(n)), k = g,
+      n = case_match(v, 1 ~ nrow(.), .default = 0L)
+    ),
     # A name the lambda would take for the caller's `.x`.
     across(
       v, \(x, k, .marginplyr_lambda_1 = "z") {
@@ -406,7 +410,24 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(
       v, function(x, k, n) paste0(max(k), n), k = g, n = sapply(1, \(z) .x)
     ),
-    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x + nrow(.))
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x + nrow(.)),
+    # The caller binds none of the names these call: a formal, a field and a
+    # function of a namespace.
+    across(v, function(x, k, f) paste0(max(k), f(x), h[1]), k = g, f = sum),
+    across(v, function(x, k, f = sum) paste0(max(k), f(x), .x), k = g),
+    across(v, function(x, k) paste0(max(k), list(z = \() 1)$z(), .x), k = g),
+    across(v, function(x, k) paste0(max(k), rlang::is_true(x), h[1]), k = g),
+    across(
+      # The magrittr pipe reads the `.` this tests.
+      v, \(x, k) max(k) %>% paste0(., h[1]), # nolint: pipe_consistency_linter.
+      k = g
+    ),
+    # These stay in the lambda and still read the caller's `.x`.
+    across(v, function(x, k) paste0(max(k), .x, eval(quote(1))), k = g),
+    across(v, function(x, k) {
+      for (j in 1:2) w <- j
+      paste0(max(k), .x, w)
+    }, k = g)
   )) {
     native <- dplyr::collect(dplyr::summarise(lazy(data), !!dot, .by = g))
     observed <- dplyr::collect(
@@ -423,23 +444,60 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x), .by = g
   ))
   expect_identical(observed$v, c("a100", "b100"))
-  # A column of that name comes before the caller's value, as it does natively.
   data$.x <- c(5, 6, 7)
+  # A literal reads the caller's value before a column, as it does natively.
+  for (dot in rlang::quos(
+    across(v, function(x, k) paste0(max(k), sum(.x)), k = g),
+    across(v, function(x, k) paste0(max(k), sum(.x), eval(quote(1))), k = g)
+  )) {
+    observed <- dplyr::collect(
+      summarize_with_margins(lazy(data), !!dot, .by = g)
+    )
+    native <- dplyr::collect(dplyr::summarise(lazy(data), !!dot, .by = g))
+    expect_identical(observed$v, native$v, info = rlang::quo_text(dot))
+  }
+  # A forwarded argument reads the column first, as it does natively.
   observed <- dplyr::collect(summarize_with_margins(
     lazy(data),
     across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = .x), .by = g
   ))
   expect_identical(observed$v, c("a11", "b7"))
-  # dtplyr translates no `.` under `$`.
+  # dtplyr translates no `.` under `$` or `[[`.
+  for (dot in rlang::quos(
+    across(v, function(x, k, n) paste0(max(k), max(n)), k = g, n = .$v),
+    across(v, function(x, k, n) paste0(max(k), max(n)), k = g, n = .[["v"]])
+  )) {
+    for (summarize in list(dplyr::summarise, summarize_with_margins)) {
+      expect_error(
+        dplyr::collect(summarize(lazy(data), !!dot, .by = g)),
+        "object '.' not found", fixed = TRUE
+      )
+    }
+  }
+  # Native dtplyr looks a name in a `list()` literal up where the step was made.
   dot <- rlang::quo(
-    across(v, function(x, k, n) paste0(max(k), max(n)), k = g, n = .$v)
+    across(v, list(a = function(x, k) paste0(max(k), .x)), k = g)
   )
   for (summarize in list(dplyr::summarise, summarize_with_margins)) {
     expect_error(
-      dplyr::collect(summarize(lazy(data), !!dot, .by = g)),
-      "object '.' not found", fixed = TRUE
+      dplyr::collect(summarize(lazy(data[c("g", "v")]), !!dot, .by = g)),
+      "object '.x' not found", fixed = TRUE
     )
   }
+  # At the global environment dtplyr leaves a bound name as written, so a
+  # `local()` can assign it.
+  rlang::local_bindings(.x = 100, .env = globalenv())
+  dot <- rlang::new_quosure(quote(across(
+    v, function(x, k, m) paste0(max(k), m), k = g, m = local({
+      .x <- 9
+      .x
+    })
+  )), globalenv())
+  data$.x <- NULL
+  observed <- dplyr::collect(
+    summarize_with_margins(lazy(data), !!dot, .by = g)
+  )
+  expect_identical(observed$v, c("a9", "b9"))
 })
 
 test_that("a dtplyr literal reads a name only the step's frame binds", {
@@ -520,6 +578,20 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(across(v, !!sum), p = share_of_total(v))
   share_as_local(across(v, !!total, k = .x), p = share_of_total(v))
   share_as_local(across(v, \(x) sum(x) * (.x / 100)), p = share_of_total(v))
+  # The caller binds no `f`, and the others stay in the lambda.
+  share_as_local(across(v, \(x, f) f(x) * .x, f = sum), p = share_of_total(v))
+  share_as_local(across(v, \(x) sum(x, .x, g == "")), p = share_of_total(v))
+  share_as_local(
+    across(v, \(x) sum(x, .x, eval(quote(1)))), p = share_of_total(v)
+  )
+  share_as_local(
+    # The magrittr pipe reads the `.` this tests.
+    across(v, \(x) x %>% sum(., .x)), # nolint: pipe_consistency_linter.
+    p = share_of_total(v)
+  )
+  share_as_local(
+    across(v, list(a = \(x) sum(x, .x))), p = share_of_total(v_a)
+  )
   share_as_local(
     across(v, !!stats::weighted.mean, w = rep(.x, length(v))),
     p = share_of_total(v)
@@ -527,6 +599,13 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(
     across(v, \(x, k) sum(x) + k, k = .x), p = share_of_total(v)
   )
+  # A column of that name comes before the caller's `.x`, as it does locally.
+  data$.x <- c(5, 6, 7)
+  share_as_local(across(v, \(x) sum(x, .x)), p = share_of_total(v))
+  share_as_local(
+    across(v, list(a = \(x) sum(x, .x))), p = share_of_total(v_a)
+  )
+  data$.x <- NULL
   # A `~` lambda the caller writes reads a bound `.x` as native dtplyr does.
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data), across(v, list(a = sum, b = ~ sum(.x))),

@@ -1525,7 +1525,7 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
           }
         }
         expr <- resolve_dtplyr_lambda_head(
-          expr, if (!in_list) env,
+          expr, env, in_list, vars,
           share = "check_dtplyr_share_scalar" %in% all.names(written)
         )
         expr <- rename_dtplyr_pronouns(expr, private, vars)
@@ -1552,28 +1552,56 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
 }
 
 # Whether the `function` literal `fn`, written outside `list()`, is evaluated in
-# `env`, the caller's, as native dtplyr does. One that reads a name the caller
-# does not bind, or looks a name up as it runs, stays in the lambda and is
-# evaluated beside the columns, and so does the source of a share unless it
-# reads the caller's `.x` (#2141).
+# `env`, the caller's, as native dtplyr does. One that reads or calls a free
+# name the caller does not bind, or looks a name up as it runs, stays in the
+# lambda and is evaluated beside the columns, and so does the source of a share
+# unless it reads the caller's `.x` (#2141). A `.` is never a column.
 is_dtplyr_caller_literal <- function(fn, env, share) {
-  names <- all.names(fn)
+  names <- setdiff(all.names(fn), ".")
   lookups <- c("get", "get0", "mget", "exists", "eval", "evalq", "with")
   unbound <- names[!rlang::env_has(env, names, inherit = TRUE)]
   (!share || reads_dtplyr_key(fn, setdiff(".x", unbound), env)) &&
     !any(lookups %in% names) &&
-    all(unbound %in% all.vars(fn)) &&
+    !any(setdiff(unbound, all.vars(fn)) %in% free_called_names(fn)) &&
     !reads_dtplyr_key(fn, unbound, env)
 }
 
-# `expr` with the function it calls spelled for dtplyr. `literal_env` is where
-# a `function` literal is evaluated by `is_dtplyr_caller_literal()`, or `NULL`
-# in a `list()`.
-resolve_dtplyr_lambda_head <- function(expr, literal_env, share) {
+# The names the call `expr` calls that no formal around the call binds.
+free_called_names <- function(expr, bound = character()) {
+  parts <- as.list(expr)
+  if (rlang::is_call(expr, "function")) {
+    bound <- c(bound, names(expr[[2L]]))
+    parts <- c(as.list(expr[[2L]]), expr[[3L]])
+  }
+  parts <- parts[vapply(parts, is.call, logical(1))]
+  head <- if (is.symbol(expr[[1L]])) as.character(expr[[1L]])
+  c(
+    setdiff(head, bound),
+    unlist(lapply(parts, free_called_names, bound = bound))
+  )
+}
+
+# `expr` with the function it calls spelled for dtplyr. `env` is the caller's,
+# `in_list` whether the function is an entry of a `list()`, `vars` the input's
+# columns and `share` whether the call is the source of a share.
+resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   head <- expr[[1L]]
-  if (!is.null(literal_env) && rlang::is_call(head, "function") &&
-        is_dtplyr_caller_literal(head, literal_env, share)) {
-    head <- eval(head, literal_env)
+  # On a local data frame, a share's oracle, a `.x` column comes before the
+  # caller's.
+  if (rlang::is_call(head, "function") && !(share && ".x" %in% vars)) {
+    if (!in_list && is_dtplyr_caller_literal(head, env, share)) {
+      head <- eval(head, env)
+    } else if ((!in_list || share) &&
+                 rlang::env_has(env, ".x", inherit = TRUE) &&
+                 reads_dtplyr_key(head, ".x", env)) {
+      # The lambda runs where the step was made, so the literal takes the
+      # caller's `.x` with it. Native dtplyr does not for one in a `list()`,
+      # whose oracle in a share is the local data frame.
+      head <- rlang::call2(
+        call("function", as.pairlist(alist(.x = )), head),
+        rlang::env_get(env, ".x", inherit = TRUE)
+      )
+    }
   }
   # dtplyr translates the arguments of a parenthesized head, and of a function
   # object only where it has a name for the function. None it names is made in
@@ -1625,9 +1653,10 @@ replace_free_dot <- function(expr) {
 
 # `env`, or a child of it that binds the private name of `.x` to the value the
 # caller binds to `.x`, where `expr` holds `.x` and no column has that name.
-# dtplyr looks a forwarded `.x` up there.
+# dtplyr looks a forwarded `.x` up there. It leaves a name the global
+# environment binds as written, so that one needs no value.
 dtplyr_pronoun_env <- function(env, expr, private, vars) {
-  if (!".x" %in% setdiff(all.names(expr), vars) ||
+  if (identical(env, globalenv()) || !".x" %in% setdiff(all.names(expr), vars) ||
         !rlang::env_has(env, ".x", inherit = TRUE)) {
     return(env)
   }

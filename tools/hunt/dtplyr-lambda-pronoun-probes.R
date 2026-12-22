@@ -248,7 +248,44 @@ frame_calls <- list(
     "across(v, \\(x, k) paste0(max(k), sep), k = first(rev(g)))",
   first_list_column = paste(
     "across(v, \\(x, k) paste0(max(unlist(k)), h[1]), k = first(list(g)))"
-  )
+  ),
+  called_formal_x =
+    "across(v, \\(x, k, f) paste0(max(k), f(x), .x), k = g, f = sum)",
+  called_formal_column =
+    "across(v, \\(x, k, f) paste0(max(k), f(x), h[1]), k = g, f = sum)",
+  called_formal_local =
+    "across(v, \\(x, k, f) paste0(max(k), f(x), sep), k = g, f = sum)",
+  called_default_x =
+    "across(v, \\(x, k, f = sum) paste0(max(k), f(x), .x), k = g)",
+  called_field_x =
+    "across(v, \\(x, k) paste0(max(k), list(z = \\() 1)$z(), .x), k = g)",
+  called_namespace_x = paste(
+    "across(v, \\(x, k)",
+    "paste0(max(k), purrr::map_dbl(1, \\(z) z), .x), k = g)"
+  ),
+  called_local_control = paste(
+    "across(v, \\(x, k) { f <- function(y) sum(y);",
+    "paste0(max(k), f(x), .x) }, k = g)"
+  ),
+  share_called_formal_x = "across(v, \\(x, f) f(x) * .x, f = sum)",
+  share_pipe_x = "across(v, \\(x) x %>% sum(., .x))",
+  share_list_x = "across(v, list(a = \\(x) sum(x, .x)))",
+  share_column_x = "across(v, \\(x) sum(x, .x, i))",
+  share_eval_x = "across(v, \\(x) sum(x, .x, eval(quote(1))))",
+  key_pipe_x = "across(v, \\(x, k) max(k) %>% paste0(., sum(.x)), k = g)",
+  key_pipe_h = "across(v, \\(x, k) max(k) %>% paste0(., h[1]), k = g)",
+  key_eval_x =
+    "across(v, \\(x, k) paste0(max(k), sum(.x), eval(quote(1))), k = g)",
+  key_get_x = "across(v, \\(x, k) paste0(max(k), sum(.x), get('T')), k = g)",
+  key_local_x = paste(
+    "across(v, \\(x, k) { for (j in 1:2) w <- j;",
+    "paste0(max(k), sum(.x), w) }, k = g)"
+  ),
+  key_formula_x = paste(
+    "across(v, \\(x, k) paste0(max(k), sum(.x),",
+    "purrr::map2_dbl(1, 1, ~ .y)), k = g)"
+  ),
+  key_sum_x_control = "across(v, \\(x, k) paste0(max(k), sum(.x)), k = g)"
 )
 frame_probe <- function(text, share, how = c("margin", "oracle")) {
   how <- match.arg(how)

@@ -19,10 +19,12 @@
 * On a dtplyr input, a function in `across()` that takes a grouping column
   through `...`, or that computes the source of a share, now keeps the `.x` and
   `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
-  the summarized column, which could return a wrong value. A forwarded
-  `first()` or `last()` of more than a grouping column, such as
-  `across(v, paste0, first(list(g)))`, is now refused where it does not return
-  one value per group (#2129).
+  the summarized column, which could return a wrong value. A `function` literal
+  outside `list()` that takes a grouping column through `...` also reads a
+  variable of the caller before a column of the same name, as native dtplyr
+  does. A forwarded `first()` or `last()` of more than a grouping column, such
+  as `across(v, paste0, first(list(g)))`, is now refused where it does not
+  return one value per group (#2129).
 
 # marginplyr 0.1.0
 
