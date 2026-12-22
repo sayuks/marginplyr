@@ -266,10 +266,11 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     across(v, \(x, .) paste0(max(.)), g),
     across(v, \(x, k) max(as.matrix(k)[1, ]), k = g),
     across(v, \(x, k) max(k), k = !!rlang::quo(toupper(g))),
+    across(v, \(x, k, n) paste0(max(k), n), k = g, n = !!rlang::quo("z")),
     across(v, \(x, k) max(k), k = sapply(g, \(.x) .x)),
     across(v, \(x, k) max(k), k = sapply(!!rlang::quo(g), \(.x) .x)),
-    # The magrittr pipe reads the `.` this tests.
     across(
+      # The magrittr pipe reads the `.` this tests.
       v, \(x, k) max(k) %>% paste0(., "!"), # nolint: pipe_consistency_linter.
       k = g
     ),
@@ -296,9 +297,9 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
   # Native dtplyr writes `.SD` for these, over the binding each reads.
   for (dot in rlang::quos(
     across(v, \(x, k) k, k = max(sapply(g, \(.) .))),
-    # The magrittr pipe binds the `.` this tests.
     across(
       v, \(x, k) k,
+      # The magrittr pipe binds the `.` this tests.
       k = g %>% max(., "") # nolint: pipe_consistency_linter.
     ),
     across(v, \(x, k) k, k = max(sapply(g, rlang::as_function(~ .))))
