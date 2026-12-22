@@ -1644,9 +1644,29 @@ restore_dtplyr_pronouns <- function(step, names) {
   if (inherits(step, "dtplyr_step_group")) {
     step$parent <- restore_dtplyr_pronouns(step$parent, names)
   } else if (length(names) > 0L) {
-    step$j <- rename_dtplyr_pronouns(step$j, names)
+    step$j[-1L] <- lapply(
+      as.list(rename_dtplyr_pronouns(step$j, names))[-1L],
+      unwrap_dtplyr_lambda_column
+    )
   }
   step
+}
+
+# dtplyr translates no argument of a function object it has no name for, so
+# the `.data$` read `resolve_dtplyr_lambda_inputs()` wrote is still around the
+# column there, and data.table has no `.data`.
+unwrap_dtplyr_lambda_column <- function(output) {
+  if (!is.call(output) || length(output) < 2L) {
+    return(output)
+  }
+  if (is_generated_private_call(output)) {
+    output[[2L]] <- unwrap_dtplyr_lambda_column(output[[2L]])
+  } else if (is.function(output[[1L]]) &&
+               rlang::is_call(output[[2L]], "$", n = 2L) &&
+               rlang::is_symbol(output[[2L]][[2L]], ".data")) {
+    output[[2L]] <- output[[2L]][[3L]]
+  }
+  output
 }
 
 # `call` is a call whose head `literal` replaces, and `env` the frame it was

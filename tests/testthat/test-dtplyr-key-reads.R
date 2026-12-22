@@ -380,10 +380,11 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
 
 test_that("a share's across() source keeps the caller's `.x` and `.`", {
   skip_if_suggest_absent("dtplyr")
+  # dtplyr translates a call to a function object only where dplyr is attached.
+  withr::local_package("dplyr")
   # dplyr deprecates forwarding through `...` on a local data frame.
   rlang::local_options(lifecycle_verbosity = "quiet")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
-  `%>%` <- dplyr::`%>%`
   share_as_local <- function(...) {
     summarize <- function(input) {
       as.data.frame(dplyr::collect(summarize_with_margins(
@@ -404,8 +405,17 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
     across(v, list(a = \(.x, k) sum(.x) + k), k = 1), p = share_of_total(v_a)
   )
   share_as_local(across(v, ~ sum(.)), p = share_of_total(v))
+  # dtplyr translates no argument of a function object it has no name for.
+  total <- function(x, k = 0) sum(x) + k
+  share_as_local(across(v, !!total), p = share_of_total(v))
+  share_as_local(
+    across(v, list(a = !!total, b = !!total), 1), p = share_of_total(v_a)
+  )
+  share_as_local(across(v, !!sum), p = share_of_total(v))
   .x <- 100
   share_as_local(across(v, sum), p = share_of_total(v))
+  share_as_local(across(v, !!total), p = share_of_total(v))
+  share_as_local(across(v, !!sum), p = share_of_total(v))
   share_as_local(
     across(v, \(x, k) sum(x) + k, k = .x), p = share_of_total(v)
   )

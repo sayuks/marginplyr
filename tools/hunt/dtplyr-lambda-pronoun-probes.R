@@ -56,6 +56,7 @@ args <- c(
 # forwarded argument.
 places <- c(
   bare = "across(v, %f, %n%a)",
+  object = "across(v, !!(%f), %n%a)",
   list = "across(v, list(a = %f), %n%a)",
   two = "across(c(v, i), list(a = %f, b = %f), %n%a)",
   names = "across(v, %f, %n%a, .names = '{.col}_a')",
@@ -86,11 +87,12 @@ dropped <- with(cells, list(
   f %in% c("nested_dot", "tilde_dot", "formal_dot", "assign", "field",
            "quoted", "default") &
     (t != "rollup" | !p %in% c("bare", "list") | !a %in% c("key", "const")),
-  p %in% c("two", "names") &
+  p %in% c("object", "two", "names") &
     !(a %in% c("key", "nested_max") &
         f %in% c("plain", "nested", "pipe", "formal_key")),
-  b == "bound" & !(p %in% c("bare", "list", "named_fn") & t == "rollup" &
-                     r %in% c("num", "rows"))
+  b == "bound" &
+    !(p %in% c("bare", "object", "list", "named_fn") & t == "rollup" &
+        r %in% c("num", "rows"))
 ))
 cells <- cells[!Reduce(`|`, dropped), ]
 
@@ -107,7 +109,7 @@ cell_text <- function(cell, native = FALSE) {
   text <- fill(text, "%n", if (cell$f == "formal_key") ".x = " else "k = ")
   text <- fill(text, "%a", fill(args[[cell$a]], "%k", key))
   if (cell$s) {
-    source <- if (cell$p == "bare") "v" else "v_a"
+    source <- if (cell$p %in% c("bare", "object")) "v" else "v_a"
     text <- paste0(text, ", p = share_of_total(", source, ")")
   }
   text
