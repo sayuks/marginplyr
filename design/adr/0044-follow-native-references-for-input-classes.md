@@ -349,9 +349,9 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   that `wrap_dtplyr_across_key_reads()` inlines into a lambda. In a lambda
   marginplyr writes, the caller's `.x` and `.` mean what native dtplyr makes of
   them in the caller's own call, or, in a `function` literal that computes the
-  source of a share, what the local data frame does, except that a `.` which a function, a `~` or a
-  pipe binds inside a forwarded argument keeps that binding, where native
-  dtplyr writes `.SD` over it (#2129). The literal's
+  source of a share, what the local data frame does, except that a `.` which a
+  function, a one-sided `~` or a pipe binds inside a forwarded argument keeps
+  that binding, where native dtplyr writes `.SD` over it (#2129). The literal's
   call is checked and not its body, so a body that ends in `return()` is
   covered (#2118). A reducing read such as `max(g)` returns.
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as

@@ -1596,21 +1596,16 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
     return(expr)
   }
   binds <- rep(bound, length(expr))
-  arms <- rlang::is_call(expr, c("case_when", "case_match"))
   if (rlang::is_call(expr, "function")) {
     binds[] <- bound || "." %in% names(expr[[2L]])
-  } else if (rlang::is_call(expr, "~")) {
+  } else if (rlang::is_call(expr, "~", n = 1L)) {
     binds[] <- TRUE
   } else if (!is.null(static_spelling_name(expr, "data_pipe"))) {
     # One that starts at a bare `.` is a function.
     binds[] <- bound | c(FALSE, rlang::is_symbol(expr[[2L]], "."), TRUE)
   }
   for (i in seq_along(expr)[-1L]) {
-    if (arms && rlang::is_call(expr[[i]], "~", n = 2L)) {
-      for (side in 2:3) {
-        expr[[i]][[side]] <- hide_bound_dot(expr[[i]][[side]], dot, bound)
-      }
-    } else if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
       expr[[i]] <- hide_bound_dot(expr[[i]], dot, binds[[i]])
     }
   }

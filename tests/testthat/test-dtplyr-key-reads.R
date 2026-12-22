@@ -391,17 +391,25 @@ test_that("a generated dtplyr lambda changes only the call it stands for", {
     data, across(v, case_match, 1 ~ g, .default = i + g), .by = g
   ))
   expect_identical(observed$v, c(1.5, 10.5))
+  # No `~` with two sides binds the `.` in it.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, across(v, case_match, 1 ~ g * nrow(.), .default = 7), .by = g
+  ))
+  expect_identical(observed$v, c(1.5, 7))
   observed <- dplyr::collect(summarize_with_margins(
     data, w = rlang::expr_text(list(~ .data$v)[[1]]),
     across(v, \(x, k) max(k), k = g), .by = g
   ))
   expect_identical(observed$w, rep("~.data$v", 2))
-  # The private name of an argument is no column's.
+  # The private name of an argument is no column's, and no name the caller
+  # writes.
   observed <- dplyr::collect(summarize_with_margins(
     data, w = max(.marginplyr_argument_1),
+    one = sapply(1, \(.marginplyr_argument_1_) .marginplyr_argument_1_),
     across(v, \(x, k) max(k), k = g), .by = g
   ))
   expect_identical(observed$w, 8:9)
+  expect_identical(observed$one, c(1, 1))
   # dtplyr refuses a read of an earlier summary, also in a forwarded argument.
   for (call in rlang::exprs(
     summarize_with_margins(

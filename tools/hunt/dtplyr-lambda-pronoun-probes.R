@@ -805,3 +805,53 @@ probes <- c(
     paste0("n:beside|", names(beside_calls))
   )
 )
+
+arm_calls <- list(
+  match_dot = "across(v, case_match, 1 ~ g * nrow(.), .default = 7)",
+  match_dot_ns = "across(v, dplyr::case_match, 1 ~ g * nrow(.), .default = 7)",
+  match_dot_list =
+    "across(v, list(a = case_match), 1 ~ g * nrow(.), .default = 7)",
+  match_dot_key_beside =
+    "across(v, case_match, 1 ~ nrow(.) + 0, .default = g)",
+  recode_dot = "across(v, recode_values, 1 ~ g * nrow(.), default = 7)",
+  replace_dot = "across(v, replace_values, 1 ~ g * nrow(.))",
+  nested_recode_dot = paste(
+    "across(v, \\(x, k) k,",
+    "k = max(recode_values(v, 1 ~ g * nrow(.), default = 7)))"
+  ),
+  nested_replace_when_dot = paste(
+    "across(v, \\(x, k) k,",
+    "k = max(replace_when(v, v > 0 ~ g * nrow(.))))"
+  ),
+  match_control = "across(v, case_match, 1 ~ g, .default = 7)",
+  nested_match_dot_control = paste(
+    "across(v, \\(x, k) k,",
+    "k = max(case_match(v, 1 ~ g * nrow(.), .default = 7)))"
+  ),
+  lambda_dot_control =
+    "across(v, \\(x, k) k, k = max(purrr::map_dbl(g, ~ . + 1)))"
+)
+arm_probe <- function(text, verb) {
+  force(text)
+  force(verb)
+  function() {
+    env <- list2env(
+      list(input = dtplyr::lazy_dt(data.frame(g = c(1.5, 2.5), v = c(1, 4)))),
+      parent = globalenv()
+    )
+    sorted(eval(
+      parse(text = paste0(verb, "(input, ", text, ", .by = g)")), env
+    ))
+  }
+}
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(arm_calls, arm_probe, "marginplyr::summarize_with_margins"),
+    paste0("m:arm|", names(arm_calls))
+  ),
+  stats::setNames(
+    lapply(arm_calls, arm_probe, "dplyr::summarise"),
+    paste0("n:arm|", names(arm_calls))
+  )
+)
