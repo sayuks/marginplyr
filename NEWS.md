@@ -1,8 +1,12 @@
 # marginplyr 0.1.0.9000
 
+## New features
+
 * `duckplyr::as_tbl()` now turns a duckplyr frame into an input the Margin
   verbs summarize in DuckDB, with DuckDB's own functions. A duckplyr frame
   itself is computed as local data (#1869).
+
+## Calls that are now refused
 
 * A geometry (`sfc`) dimension of a local or dtplyr input now refuses a string
   `.margin_label`, and takes `NULL` only when every grouping set holds it
@@ -16,15 +20,305 @@
   or `(if_all)(...)` on a dtplyr input and `(if_any)(...)`, `(if_all)(...)` or
   `(dplyr::pick)(v)$v` on a SQL input, each with dplyr's own error (#2091).
 
+* On a dtplyr input, a summary that reads a grouping column outside an
+  aggregate, such as `paste0(region, "!")`, is now refused where the grouping
+  set holds the column, unless it returns one value per group. It returned one
+  row per input row. On an Arrow input, such a read written `.data[["region"]]`
+  is refused; it returned `NA` (#1969, #2118).
+
+* On a dtplyr input, a `first()` or `last()` of more than a grouping column that
+  `across()` passes through `...`, such as `across(v, paste0, first(list(g)))`,
+  is now refused where it does not return one value per group. It returned
+  several rows per group (#2129).
+
+* On a dtplyr input, an integer `median()` beside a summary that reads a
+  grouping column inside an aggregate, such as `max(region)`, now fails with
+  data.table's type error when some groups have an odd and others an even number
+  of rows, as `dplyr::summarise()` does. Converting the column with
+  `as.double()` avoids it (#1969).
+
+* On a local input, a summary that reaches an earlier share through a call such
+  as `do.call(sum, list(quote(share)))`, `glue::glue("{sum(share)}")` or
+  `rlang::exec("get", "share")` is now refused. When the input had a column of
+  the share's name, the summary was calculated from that column (#1807, #1808,
+  #1820, #1821, #1824, #1825, #1829, #1830, #1831, #1845).
+
+* A share now refuses a source summary that reaches an earlier summary through
+  such a call, that reads a column of an earlier unnamed data-frame summary, or
+  that reads the earlier summary after removing a local of its name with
+  `rlang::zap()` (#1774, #1820, #1822, #1824).
+
+* In a summary, `across()`, `if_any()`, `if_all()` and `c_across()` are now
+  refused in the arguments, other than the input, of a nested `tidyr::expand()`
+  or `tidyr::complete()`, and in the arguments `dplyr::with_groups()` and
+  `dplyr::group_modify()` pass to their function. They could select from the
+  outer input instead of the nested one (#1967, #1984, #1987).
+
+* `dplyr::group_indices()` with no argument is now refused in a summary, as
+  `dplyr::cur_group_id()` is. On a local input it returned 1 in the Grand total
+  row (#1968).
+
+* On a dtplyr input, `across()` with a `.names` that gives an empty name is now
+  refused. The output took the source column's name (#2119).
+
+* On SQLite, a `sql()` fragment in a summary that names a column called `TRUE`
+  or `FALSE`, in any case, is now refused when no grouping set holds the column.
+  SQLite read the name as a constant, so `sum(sql('"TRUE"'))` by group was 0.
+  Without groups it was the sum of the column, and that call is refused too
+  (#1971).
+
+* On DuckDB, more inputs are refused because reading their column types could
+  read their source rows: `read_single_csv_file()` with auto-detection, a CSV
+  path quoted in backticks, a view over an auto-detected CSV file with an
+  unquoted name such as `vé`, a CSV reader followed by a non-ASCII space, a
+  `.geojson` file and `json_execute_serialized_sql()` (#1776, #1779, #1812,
+  #1814, #1834). So are inputs that can reach a macro you defined: any input
+  while a macro of yours has the name of an operator or of a function DuckDB
+  calls for other syntax, such as `->>` or `count_star`; a `SHOW`, `DESCRIBE` or
+  `SUMMARIZE` statement while the database holds any macro of yours; and an
+  unquoted call to a macro named `by`, to one named `exclude`, `replace` or
+  `rename` directly after `*`, or to one with a name of two or more characters
+  that are not all ASCII, such as `mé` (#1780, #1813, #1818, #1834, #1835,
+  #1836, #1843).
+
+* A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
+  with a pointer to `duckplyr::as_tbl()` (#1869).
+
+## Changed results
+
+* A summary now leaves the selections written inside more nested verbs to those
+  verbs: `dplyr::filter_out()`, `dplyr::nest_by()`,
+  `dplyr::group_by_prepare()`, `dplyr::distinct_prepare()`,
+  `tidyr::unnest_legacy()`, the `...` of `tidyr::unnest()`, and a verb on the
+  right of the pipe `%!>%` or `%<>%`. `if_any(everything(), ...)` there
+  selected from the outer input, so a count could be wrong (#1819, #1827,
+  #1965, #1966).
+
+* On a local input, an unnamed argument of a summary written as a `tibble()` or
+  `data.frame()` call is now named after the expression you wrote when it holds
+  `c_across()`, `if_any()`, `if_all()`, a nested `across()`, `grouping_bit()` or
+  `grouping_id()`. `tibble(sum(c_across(c(v, w))))` gave a column named
+  `sum(...)` (#1972, #2013, #2110).
+
+* A duckplyr frame's summaries are now evaluated in R, and its columns have the
+  classes the same call on a plain data frame gives, unless duckplyr is
+  attached: `library(duckplyr)` lets DuckDB evaluate a summary of any data frame
+  (#2152). Without a share or an unnamed summary, DuckDB evaluated them, so
+  `any()` over `TRUE` and `NA` was `NA`, and a factor dimension could come back
+  as character (#1880, #1888). A named summary of a `"thrifty"` frame without a
+  share now returns a frame of `"lavish"` prudence (#1886).
+
+* On a SQL input, a `sql()` fragment holding a window clause, such as
+  `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on
+  DuckDB and PostgreSQL. It ran over the rows of every grouping set. Such a call
+  reads its input once per grouping set, and another `sql()` fragment in it that
+  reads a grouping column outside an aggregate now fails in the database
+  (#1976).
+
+* On a SQL input, a summary that reads a grouping column outside an aggregate,
+  such as `year + 1L`, now has the same result whichever query marginplyr
+  writes: the group's value, or `NA` where the grouping set omits the column.
+  The query with one branch per grouping set failed on DuckDB and PostgreSQL,
+  and on SQLite it gave the Grand total row the value of one input row (#1930).
+
+* On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` now have their
+  value where dbplyr used the text of their SQL in its place.
+  `c(grouping_bit(g))` was the text `GROUPING(g)`, and on PostgreSQL
+  `round(sum(v), grouping_bit(g))` was `NA`. A summary that uses a helper in
+  such a call, or pipes it into a function such as `max()` or DuckDB's `hex()`,
+  now reads its input once per grouping set, and a `sql()` fragment in it that
+  reads a grouping column outside an aggregate fails in the database (#2120,
+  #2128). A `grouping_id()` of two or more columns pasted into text no longer
+  has a decimal, as in `"a0.0"` (#2126).
+
+* On SQLite, an unsorted lazy result is now one operand of a later `union()`,
+  `intersect()` or `setdiff()`. `setdiff(x, result)` could return rows of
+  `result` (#1853).
+
+* On DuckDB, a summary with a share now keeps the input's
+  `dbplyr::window_order()`, as one without a share does (#1791). On a SQL
+  input, `dbplyr::window_frame()` is now kept together with that order, and
+  dropped without it (#1815).
+
+* On PostgreSQL, a share of a `real` summary is now divided at one precision. A
+  value divided by itself could be 1.000001 (#1887). A sorted summary no longer
+  places a labeled composite value whose fields are all `NULL` among the
+  missing values (#1923).
+
+* `dplyr::compute()` of a lazy SQLite result into a new persistent table now
+  writes every row when the table takes the name of a source in an attached
+  database. It could write a single row (#1876).
+
+* On DuckDB 2, a share, or the refusal of a dynamic `PIVOT` input, no longer
+  aborts a transaction you began, which lost the transaction's earlier writes
+  (#1877, #1881). For an input whose SQL contains the word `PIVOT`,
+  `last_sent_queries()` now records a `"dynamic_pivot"` query (#1881).
+
+* On an Arrow Dataset, a summary or an expansion now uses the values your query
+  gave a partition column, as in `mutate(year = year + 1L)`. It returned the
+  stored ones (#1875).
+
+* A Margin verb or `inspect_grouping()` no longer removes the groups of the
+  grouped Arrow `Table` or `RecordBatch` it is given, so a second call has the
+  same fixed keys as the first (#2115).
+
+* On a dtplyr input, a summary now returns the Grand total row when none of its
+  summaries has an output, as when `across()` selects no column (#1794).
+
+* On a dtplyr input, a function literal in a one-entry `list()` given to
+  `across()` with `.names` now reads the input's columns. The call failed, or
+  used your variable of the column's name when there was one (#2116).
+
 * On a dtplyr input, a function in `across()` that takes a grouping column
   through `...`, or that computes the source of a share, now keeps the `.x` and
   `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
   the summarized column, which could return a wrong value. A `function` literal
-  outside `list()` that takes a grouping column through `...` also reads a
-  variable of the caller before a column of the same name, as native dtplyr
-  does. A forwarded `first()` or `last()` of more than a grouping column, such
-  as `across(v, paste0, first(list(g)))`, is now refused where it does not
-  return one value per group (#2129).
+  outside `list()` that takes a grouping column through `...` now reads your
+  variable before a column of the same name, as `dplyr::summarise()` does
+  (#2129).
+
+* On a dtplyr input, a dimension now keeps the variable label it gets from a
+  calculation, such as `v * 2`, on a labeled column (#1890, #1906).
+
+* On a data-frame-backed sf input whose geometry column is not last, positions
+  and ranges in `.by` and `.grouping` now count the columns in the order the
+  input has them. With columns `g`, `geometry`, `h` and `v`, `.by = 3` was `v`
+  and is now `h`, and `.by = g:h` now includes the geometry (#1955).
+
+* On an sf input, column order is now the one sf gives: a geometry column that
+  is not last stays in place through a single grouping set, `.sort` and nested
+  cells (#1955, #2111). For two or more grouping sets, a tibble-backed input
+  gives a tibble-backed result (#1905), whose geometry summaries come after the
+  others when it has no share (#1938), and `sf::st_agr()` of a result with two
+  geometry columns names only its other columns (#1950).
+
+* A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
+  limit set with `setTimeLimit()` as the answer to a question of its own, which
+  let the call go on without a limit (#1782, #1790, #1796, #1797, #1805, #1872,
+  #1873). An interrupt no longer leaves an option the package set for its own
+  use changed for the rest of the session (#1870, #1871).
+
+## Fixed errors
+
+* A share can now select the output of an `across()` written after another
+  summary when the `across()` reads an argument already evaluated or a function
+  or constant of a package. Whether it could depended on what the session had
+  run before (#1773, #1793, #1809). An `across()` given an empty `list()` is no
+  longer taken to have outputs (#1795), and a share source can read a local it
+  made with `assign()` (#1833).
+
+* A summary can now refer to an earlier summary that has the name of a variable
+  holding a Grouping specification (#1778).
+
+* A summary now accepts a parenthesized function on the right of a `%>%` pipe,
+  as in `v %>% (function(x) sum(x))` (#1826), and `grouping_bit()` or
+  `grouping_id()` in the input written first in a verb on the right of a pipe
+  that also writes `.` (#1989). On a local input, a verb in a chain of `%T>%`,
+  `%!>%` or `%<>%` now receives the result of the step before it; the chain
+  failed with an unused argument error (#1989).
+
+* A Margin verb no longer evaluates an argument of your function that has the
+  name of a selected column (#1803).
+
+* `.duplicates = "drop"` now works with column names outside ASCII that carry no
+  encoding mark (#1859). On a local or Arrow input, `grouping_bit()` and
+  `grouping_id()` now work for a column whose name the session's encoding cannot
+  represent (#1855).
+
+* Summaries that add hundreds of columns in one expression, and errors with a
+  chain of thousands of parents, no longer overflow the stack (#1860).
+
+* An sf input now works in a summary with no geometry output, in one named
+  `do_union`, `is_coverage` or `.dots`, with a name such as `..1` or a
+  grouping column such as `..+1`, with a set precision, with two geometry
+  columns in `.by`, and with a typed-missing label beside a geometry every
+  grouping set holds (#1891, #1892, #1924, #1939, #1952, #1953, #1954).
+
+* A share generated by `across()` can now be named `.by` on SQLite and dtplyr
+  inputs (#1892).
+
+* On a dtplyr input, a join of differently named keys, a join of tables holding
+  a `Date` or other classed column that is not a key, and a `mutate()` using
+  parentheses, `^`, `%%` or `%/%` are now accepted. A join that pairs keys of
+  different types is refused even when both tables also have a column of the
+  same name and type; it could give a plan that lacked a column (#1769, #1770,
+  #1792).
+
+* On a dtplyr input, an integer `median()` now works beside `grouping_bit()` or
+  `grouping_id()`, and beside `first()` or `last()` with a share (#1920,
+  #1928). A nested verb can read the summary's `pick()` (#1974).
+  `nest_with_margins()` and `nest_by_with_margins()` accept raw and complex
+  columns in the nested data, and `nest_by_with_margins()` accepts raw and
+  list-based keys such as `numeric_version` (#1879, #1883).
+
+* On an Arrow input, a dimension named `.data` can now precede another (#1916,
+  #1917), and a summary of a query that `arrange()` sorts by a column Arrow
+  cannot sort, such as a factor, returns (#2109). An aggregate can read a
+  grouping column written `.data[["region"]]`, as in `max(.data[["region"]])`
+  (#1969).
+
+* On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` can now be
+  piped into an aggregate with `%>%` (#2128). On every SQL input they can be
+  the subject of `dplyr::case_match()` (#1973).
+
+* On SQLite, a column named `TRUE` or `FALSE`, in any case, that the call does
+  not use no longer fails a summary of an input built from a set operation, a
+  join, `dplyr::distinct()` or `dplyr::slice_max()` (#1927, #1940, #1948,
+  #1951, #1958, #2011).
+
+* `dplyr::compute()` of a lazy SQLite result now works for a result with a
+  column named `true` or `false` that is then joined, or on a connection holding
+  a view that no longer resolves (#1882, #1893), and for columns whose names
+  only resemble `rowid`, `oid` and `_rowid_` (#1856). A sorted SQLite result can
+  be the second table of `dplyr::rows_append()` with `in_place = TRUE` (#1858).
+
+* On DuckDB, a temporary macro of yours named `sum` no longer makes a share
+  refused (#1877), and `dplyr::compute()` of a result with a column named `.env`
+  accepts dbplyr's deprecated `cte` argument (#1777). On a database other than
+  those with their own support, a sorted summary with a share and
+  `.margin_label = NULL` no longer fails (#1768).
+
+## Minor improvements
+
+* An expansion of a SQLite input with many columns is now built much faster
+  (#1997).
+
+* Errors now lead to the cause more often. An error raised by your own function
+  in `.by` or `.grouping` reaches you (#1789, #1802); a missing column in a
+  share's `across()` is the one named (#1804, #1828); a share that cannot select
+  an `across()` output says how to write the `across()` (#1772, #1810, #1811);
+  an option that reached `...` by splicing is described as such (#1852); a
+  renamed `.by` column is named as the problem (#1840); a summary or an
+  expansion of a frame that duckplyr refuses to materialize points to
+  `duckplyr::as_tbl()` (#1869); a string that selects an earlier share gets the
+  earlier-share error (#1832); and an error names the Margin verb or
+  `dplyr::compute()` call that raised it (#1783, #1784, #1806).
+
+* On an Arrow input, a `struct` dimension with a string label, a grouping column
+  that `select()` dropped, and a summary named like `.data` that Arrow cannot
+  evaluate now give a marginplyr error instead of an internal or Arrow one
+  (#1904, #1935, #1944, #2108). The warning that counts further grouping sets
+  no longer counts one set twice (#1919).
+
+* More calls are refused before any query is sent or any row is read: a
+  malformed `grouping_bit()` or `grouping_id()` call and an absent column in a
+  bare vector given to `.grouping` on DuckDB (#1785, #1929), a share on an Arrow
+  input with `.check_margin_label = TRUE` (#1771), and, with
+  `rlib_warning_verbosity = "quiet"`, a summary Arrow cannot evaluate (#1918).
+  A dtplyr `mutate()` that overwrites a factor of a grouped input is refused by
+  the Margin verb rather than when you collect (#1895).
+
+* A Grouping specification injected into another with `!!` now prints as its
+  constructor call (#1823).
+
+* The help pages and the database guide no longer claim that a later
+  `summarise()` or `count()` of a sorted lazy result always drops its order,
+  that a join of a sorted Arrow result does (both can fail), that a lazy share
+  source with several rows per group always fails, that every selection by name
+  sends no query, that a subtotal always sorts next to its rows, that an sf
+  geometry summary stays where it was written, or that `grouping_id()` is
+  always refused in a later verb, where DuckDB answers with its own function
+  (#1775, #1816, #1817, #1854, #1922, #1925, #2113).
 
 # marginplyr 0.1.0
 
