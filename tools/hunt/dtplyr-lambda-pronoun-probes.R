@@ -498,7 +498,18 @@ frame_calls <- list(
   first_paren_shadowed = "across(v, (step_function), first(rev(g)))",
   first_paren_first_control = "across(v, (caller_max), first(g))",
   first_paren_max_control = "across(v, (max), first(rev(g)))",
-  first_paren_ns_control = "across(v, (base::max), first(rev(g)))"
+  first_paren_ns_control = "across(v, (base::max), first(rev(g)))",
+  key_paren_x = "across(v, (.x), g)",
+  key_paren_x_twice = "across(v, ((.x)), g)",
+  key_paren_x_max = "across(v, (.x), max(g))",
+  key_paren_dot = "across(v, (.), g)",
+  share_paren_x = "across(v, (.x))",
+  share_paren_x_twice = "across(v, ((.x)))",
+  share_paren_x_argument = "across(v, (.x), 'zz')",
+  share_paren_dot = "across(v, (.))",
+  first_paren_x_control = "across(v, (.x), first(rev(g)))",
+  first_paren_dot_control = "across(v, (.), first(rev(g)))",
+  paren_x_control = "across(v, (.x))"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
@@ -531,6 +542,9 @@ frame_probe <- function(text, share, by, shadow,
     if (grepl(".x(1)", text, fixed = TRUE)) env$.x <- function(z) z + 99
     if (grepl("(step_function)", text, fixed = TRUE)) {
       env$step_function <- function(x, k) paste0(max(k), sum(x))
+    }
+    if (grepl("v, \\(+\\.x?\\)", text)) {
+      env$.x <- env$. <- function(x, k = "") sum(x) + nchar(max(k))
     }
     if (grepl(". / 10)", text, fixed = TRUE) ||
           grepl(". / 10,", text, fixed = TRUE)) env$. <- 20

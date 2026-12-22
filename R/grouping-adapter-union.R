@@ -1457,6 +1457,10 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
+      # `resolve_dtplyr_lambda_head()` reads the parentheses.
+      if (!is_list && rlang::is_symbol(lambda)) {
+        lambda <- parsed$fns
+      }
       if (as_native && !is_list && is.call(parsed$fns)) {
         lambda <- eval(parsed$fns, env)
       }
@@ -1689,6 +1693,14 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
         }
       }
     }
+  }
+  # Native dtplyr evaluates a name in parentheses in the caller's frame. One the
+  # caller binds to no function is left to the step's.
+  name <- unparenthesized_value(head)
+  if (is_parenthesized(head) && rlang::is_symbol(name)) {
+    head <- get0(
+      as.character(name), env, mode = "function", ifnotfound = name
+    )
   }
   # dtplyr errors for a function object it finds no name for when dplyr is not
   # attached. It translates the arms of a `case_match()`, which the private

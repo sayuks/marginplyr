@@ -324,6 +324,10 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     across(
       v, \(x, k, n) paste0(max(k), n), k = g, n = sum(if_all(v, ~ . > 1))
     ),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g,
+      n = sum(across(v, \(.) . + 1))
+    ),
     # A name the lambda would take for the caller's `.x`.
     across(
       v, list(a = \(x, k, .marginplyr_lambda_1 = "z") {
@@ -386,6 +390,11 @@ test_that("a generated dtplyr lambda changes only the call it stands for", {
   observed <- dplyr::collect(
     summarize_with_margins(data, across(v, coalesce, first(rev(g))), .by = g)
   )
+  expect_identical(observed$v, c(1, 2.5))
+  # Also beside an argument that reads no key.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, across(v, coalesce, first(rev(g)), 1), .by = g
+  ))
   expect_identical(observed$v, c(1, 2.5))
   # dtplyr's own translation of `case_match()` reads its arms as formulas.
   for (dot in rlang::quos(
@@ -461,6 +470,68 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
   )
   observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
   expect_identical(observed$v, c("callera", "callerb"))
+  # `.x` and `.` are names as any other here, also in the source of a share.
+  frame <- rlang::env(
+    size = function(x, k = "") sum(x) + nchar(max(k)),
+    .x = function(x, k = "") sum(x) + nchar(max(k)),
+    . = function(x, k = "") sum(x) + nchar(max(k))
+  )
+  for (call in rlang::exprs(
+    across(v, (size), g), across(v, (.x), g),
+    across(v, !!call("(", quote((.x))), max(g)),
+    across(v, (.), g), across(v, (.x)), across(v, (.))
+  )) {
+    share <- if (length(call) == 3L) rlang::quos(p = share_of_total(v))
+    observed <- dplyr::collect(summarize_with_margins(
+      data, !!rlang::new_quosure(call, frame), !!!share, .by = g
+    ))
+    expect_identical(
+      observed$v, if (is.null(share)) c(4, 5) else c(3, 4),
+      info = deparse(call)
+    )
+  }
+  # A name in a `list()` is only read in the source of a share, whose reference
+  # is the local data frame.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(quote(across(v, list(a = (size)))), frame),
+    p = share_of_total(v_a), .by = g
+  ))
+  expect_identical(observed$v_a, c(3, 4))
+  # A bare name is the step's, and so is one the caller binds to no function.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(quote(across(v, size, g)), frame), .by = g
+  ))
+  expect_identical(observed$v, c("step", "step"))
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(quote(across(v, (max), g)), rlang::env(max = 5)),
+    .by = g
+  ))
+  expect_identical(observed$v, c("a", "b"))
+  # dtplyr translates one nothing binds by its name.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(
+      quote(across(v, (n_distinct), max(g))),
+      rlang::new_environment(parent = baseenv())
+    ), .by = g
+  ))
+  expect_identical(observed$v, c(2L, 1L))
+  # A literal in parentheses reads the caller's variables.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(
+      quote(across(v, (function(x, k) paste0(max(k), sep)), g)),
+      rlang::env(sep = "-")
+    ), .by = g
+  ))
+  expect_identical(observed$v, c("a-", "b-"))
+  # A formal of the literal is bound in a function nested in it.
+  dot <- rlang::new_quosure(
+    quote(across(v, function(x, k, f) {
+      paste0(max(k), (function(z) f(z))(x), sep)
+    }, k = g, f = sum)),
+    rlang::env(sep = "-")
+  )
+  observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
+  expect_identical(observed$v, c("a3-", "b4-"))
   # `first()` of the column alone sends nothing to be checked.
   observed <- dplyr::collect(summarize_with_margins(
     data, across(v, paste0, dplyr::first(g)), .by = g
