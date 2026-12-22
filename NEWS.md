@@ -16,6 +16,14 @@
   or `(if_all)(...)` on a dtplyr input and `(if_any)(...)`, `(if_all)(...)` or
   `(dplyr::pick)(v)$v` on a SQL input, each with dplyr's own error (#2091).
 
+* On a dtplyr input, a function in `across()` that takes a grouping column
+  through `...`, or that computes the source of a share, now keeps the `.x` and
+  `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
+  the summarized column, which could return a wrong value. A forwarded
+  `first()` or `last()` of more than a grouping column, such as
+  `across(v, paste0, first(list(g)))`, is now refused where it does not return
+  one value per group (#2129).
+
 # marginplyr 0.1.0
 
 Initial CRAN release.

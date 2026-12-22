@@ -985,6 +985,13 @@ summarize_margin_branch <- function(.data,
     }
   }
 
+  lambda_names <- character()
+  if (inherits(.data, "dtplyr_step")) {
+    resolved <- resolve_dtplyr_lambda_inputs(summarize_dots, .data$vars)
+    summarize_dots <- resolved$dots
+    lambda_names <- resolved$names
+  }
+
   # A summary's name is an output name, so the summaries reach dplyr's dynamic
   # dots and no name is matched to a formal of the dispatched method, such as
   # sf's `do_union` or a generated `.by` (#1892, #970). Arrow keeps early
@@ -1073,6 +1080,8 @@ summarize_margin_branch <- function(.data,
   )
 
   if (inherits(result, "dtplyr_step")) {
+    # Before the passes below, which read the caller's names in `j`.
+    result <- restore_dtplyr_pronouns(result, lambda_names)
     after_names <- NULL
     if (marked && helpers_stay_distinct_in_j(
       result, rlang::names2(dots)[assign_after]
@@ -1394,17 +1403,11 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # `inline_dtplyr_forwarded_fn()` writes. Nothing is inlined unless every
   # present entry is a name, a function, a `function` literal, a string inside
   # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
-  # entry is read through its parentheses. The lambda replaces each `.x` of a
-  # function nested in the entry too (#2129), so a forwarded `first()` or
-  # `last()` of one argument is not by itself a read that inlines, and a
-  # `list()` the caller rebinds is not inlined.
+  # entry is read through its parentheses.
   forwarded <- parsed$additional_args
   inline <- length(forwarded) > 0L && any(present) &&
-    (!is_list || is_known_function_list_call(fns, env)) &&
     any(vapply(forwarded, function(arg) {
-      !rlang::is_missing(arg) &&
-        !rlang::is_call(arg, c("first", "last"), n = 1L) &&
-        reads_dtplyr_key(arg, held, env)
+      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
     }, logical(1))) &&
     all(vapply(entries[present], function(fn) {
       if (!is_list) {
@@ -1488,6 +1491,162 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     args <- args[-setdiff(seq_along(args), recognized)]
   }
   rebuild_static_call(expr, args)
+}
+
+# Spell the generated lambdas of `dots` for dtplyr, which replaces every `.x`
+# and `.` of a `~` lambda by the column (#2129). The caller's own two take
+# private names, which `names` maps back in the translated step. `vars` are the
+# input's columns. `names` is empty where no lambda was generated.
+resolve_dtplyr_lambda_inputs <- function(dots, vars) {
+  generated <- vapply(dots, function(dot) {
+    expr <- rlang::quo_get_expr(dot)
+    is_across_call(expr) && "dtplyr_lambda_input" %in% all.names(expr)
+  }, logical(1))
+  if (!any(generated)) {
+    return(list(dots = dots, names = character()))
+  }
+  used <- unlist(lapply(dots, function(dot) {
+    all.names(rlang::quo_get_expr(dot))
+  }))
+  private <- new_margin_internal_names(
+    2L, c(vars, used), prefix = ".marginplyr_lambda_"
+  )
+  names(private) <- c(".x", ".")
+  dots[generated] <- lapply(dots[generated], function(dot) {
+    resolve <- function(expr) {
+      if (length(expr) > 1L && identical(expr[[2L]], dtplyr_lambda_input())) {
+        for (i in seq_along(expr)[-(1:2)]) {
+          if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+            expr[[i]] <- replace_free_dot(expr[[i]])
+          }
+        }
+        expr <- rename_dtplyr_pronouns(expr, private, vars)
+        # dtplyr returns the name a `.data$` read holds without looking it up,
+        # so a `.x` the caller binds does not stand in for the column.
+        expr[[2L]] <- quote(.data$.x)
+        return(expr)
+      }
+      for (i in seq_along(expr)) {
+        if (is.call(expr[[i]]) && !rlang::is_quosure(expr[[i]])) {
+          expr[[i]] <- resolve(expr[[i]])
+        }
+      }
+      expr
+    }
+    written <- rlang::quo_get_expr(dot)
+    rlang::new_quosure(resolve(written), dtplyr_pronoun_env(
+      rlang::quo_get_env(dot), dtplyr_squashed_names(list(written)), private,
+      vars
+    ))
+  })
+  # dtplyr spells `.env$.x` as one symbol, `...x`.
+  list(dots = dots, names = stats::setNames(
+    c(names(private), "...x"), c(private, paste0("..", private[[".x"]]))
+  ))
+}
+
+# The names dtplyr looks up in the quosure environment when it translates
+# `parts`: it reads no call head, formal default or `$` or `[[` call. A quosure
+# has an environment of its own.
+dtplyr_squashed_names <- function(parts) {
+  names <- character()
+  for (i in seq_along(parts)) {
+    if (is_name_part(parts[[i]])) {
+      names <- c(names, as.character(parts[[i]]))
+    } else if (rlang::is_call(parts[[i]], "function")) {
+      names <- c(names, dtplyr_squashed_names(list(parts[[i]][[3L]])))
+    } else if (is.call(parts[[i]]) && !rlang::is_quosure(parts[[i]]) &&
+                 !rlang::is_call(parts[[i]], c("$", "[["))) {
+      names <- c(names, dtplyr_squashed_names(as.list(parts[[i]])[-1L]))
+    }
+  }
+  names
+}
+
+# Write `.SD` for each `.` of a forwarded argument that dtplyr reads as it, but
+# not for one that a formal, a `~` lambda or a pipe binds. dtplyr itself
+# replaces those too, which breaks the function or the pipe that binds them.
+replace_free_dot <- function(expr) {
+  if (rlang::is_symbol(expr, ".")) {
+    return(quote(.SD))
+  }
+  if (rlang::is_quosure(expr)) {
+    return(rlang::quo_set_expr(
+      expr, replace_free_dot(rlang::quo_get_expr(expr))
+    ))
+  }
+  if (!is.call(expr) || rlang::is_call(expr, c("$", "[[", "~")) ||
+        !is.null(static_spelling_name(expr, "data_pipe"))) {
+    return(expr)
+  }
+  read <- seq_along(expr)[-1L]
+  if (rlang::is_call(expr, "function")) {
+    read <- if ("." %in% names(expr[[2L]])) integer() else 3L
+  }
+  for (i in read) {
+    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+      expr[[i]] <- replace_free_dot(expr[[i]])
+    }
+  }
+  expr
+}
+
+# `env`, or a child of it that binds the private name of `.x` to the value the
+# caller binds to `.x`, where `reads` holds `.x` and no column has that name.
+# dtplyr looks a forwarded `.x` up there.
+dtplyr_pronoun_env <- function(env, reads, private, vars) {
+  if (!".x" %in% setdiff(reads, vars) ||
+        !rlang::env_has(env, ".x", inherit = TRUE)) {
+    return(env)
+  }
+  rlang::new_environment(
+    stats::setNames(
+      list(rlang::env_get(env, ".x", inherit = TRUE)), private[[".x"]]
+    ),
+    env
+  )
+}
+
+# Rename the symbols `names` maps wherever `expr` holds them. Formals and
+# argument names stay as written, because dtplyr replaces neither.
+rename_dtplyr_pronouns <- function(expr, names, vars = character()) {
+  if (is.symbol(expr)) {
+    name <- as.character(expr)
+    return(if (name %in% names(names)) rlang::sym(names[[name]]) else expr)
+  }
+  if (rlang::is_quosure(expr)) {
+    inner <- rlang::quo_get_expr(expr)
+    renamed <- rename_dtplyr_pronouns(inner, names, vars)
+    if (identical(renamed, inner)) {
+      return(expr)
+    }
+    env <- rlang::quo_get_env(expr)
+    if (".x" %in% names(names)) {
+      env <- dtplyr_pronoun_env(
+        env, dtplyr_squashed_names(list(inner)), names, vars
+      )
+    }
+    return(rlang::new_quosure(renamed, env))
+  }
+  if (!is.call(expr)) {
+    return(expr)
+  }
+  for (i in seq_along(expr)) {
+    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+      expr[[i]] <- rename_dtplyr_pronouns(expr[[i]], names, vars)
+    }
+  }
+  expr
+}
+
+# Give the caller's `.x` and `.` back to the translated step.
+restore_dtplyr_pronouns <- function(step, names) {
+  if (inherits(step, "dtplyr_step_group")) {
+    step$parent <- restore_dtplyr_pronouns(step$parent, names)
+  } else if (length(names) > 0L) {
+    step$j <- rename_dtplyr_pronouns(step$j, names)
+  }
+  step
 }
 
 # `call` is a call whose head `literal` replaces, and `env` the frame it was

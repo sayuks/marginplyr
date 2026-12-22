@@ -249,37 +249,171 @@ test_that("a literal outside list() reads its caller's name on dtplyr", {
   expect_identical(observed$v, c("2caller", "1caller"))
 })
 
-test_that("dtplyr inlines nothing for a forwarded first() alone", {
+test_that("a function given a key through `...` keeps its own `.x` and `.`", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr translates a forwarded `function` literal only where dplyr is
+  # attached.
+  withr::local_package("dplyr")
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 3))
+  dots <- rlang::quos(
+    across(v, \(x, k) paste0(max(k), sum(sapply(1:3, \(.x) .x))), k = g),
+    across(v, \(x, k) paste0(max(k), sum(sapply(1:3, \(.) .))), k = g),
+    across(v, \(x, k) paste0(max(k), rlang::as_function(~ .x)(4)), k = g),
+    across(v, list(a = \(x, k) paste0(max(k), sapply(1, \(.x) .x))), k = g),
+    across(v, \(.x, k) paste0(max(k), sum(.x)), k = g),
+    across(v, \(., k) paste0(max(k), sum(.)), k = g),
+    across(v, \(x, .x) paste0(max(.x)), .x = g),
+    across(v, \(x, .) paste0(max(.)), g),
+    across(v, \(x, k) max(as.matrix(k)[1, ]), k = g),
+    across(v, \(x, k) max(k), k = sapply(g, \(.x) .x)),
+    across(v, \(x, k) max(k), k = sapply(!!rlang::quo(g), \(.x) .x)),
+    # The magrittr pipe reads the `.` this tests.
+    across(
+      v, \(x, k) max(k) %>% paste0(., "!"), # nolint: pipe_consistency_linter.
+      k = g
+    ),
+    across(v, \(x, k, n) paste0(max(k), n), k = g, n = nrow(.)),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g, n = !!rlang::quo(nrow(.))
+    ),
+    across(
+      v, \(x, k, n) paste0(max(k), n), k = g, n = sapply(1, \(z) nrow(.))
+    )
+  )
+  for (dot in dots) {
+    native <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    expect_equal(
+      as.data.frame(observed), as.data.frame(native),
+      info = rlang::quo_text(dot)
+    )
+  }
+  # Native dtplyr writes `.SD` for these, over the binding each reads.
+  for (dot in rlang::quos(
+    across(v, \(x, k) k, k = max(sapply(g, \(.) .))),
+    # The magrittr pipe binds the `.` this tests.
+    across(
+      v, \(x, k) k,
+      k = g %>% max(., "") # nolint: pipe_consistency_linter.
+    ),
+    across(v, \(x, k) k, k = max(sapply(g, rlang::as_function(~ .))))
+  )) {
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    expect_identical(observed$v, c("a", "b"), info = rlang::quo_text(dot))
+  }
+})
+
+test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
-  # A lambda would replace the `.x` of the function nested in the entry.
-  observed <- dplyr::collect(summarize_with_margins(
-    data,
-    across(
-      v, function(x, k) sum(sapply(x, function(.x) .x * 2)) + nchar(k),
-      dplyr::first(rev(g))
-    ),
-    .by = g
-  ))
-  expect_identical(observed$v, c(7, 9))
-  expect_error(
-    dplyr::collect(summarize_with_margins(
-      data,
-      across(v, function(x, k) paste0(max(x), k), dplyr::first(list(g), NULL)),
-      .by = g
-    )),
-    class = "marginplyr_key_read_cardinality_error"
-  )
+  doubled <- quote(function(x, k) {
+    sum(sapply(x, function(.x) .x * 2)) + nchar(k[[1]])
+  })
+  # dtplyr reads `list()` by its name, whatever the caller binds to it.
   caller <- rlang::env(list = function(...) base::list(...))
-  dot <- rlang::new_quosure(quote(across(
-    v,
-    list(a = function(x, k) {
-      sum(sapply(x, function(.x) .x * 2)) + nchar(k[[1]])
-    }),
-    g
-  )), caller)
-  observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
-  expect_identical(observed[[2L]], c(7, 9))
+  returned <- list(
+    rlang::quo(across(v, !!doubled, dplyr::first(rev(g)))),
+    rlang::new_quosure(rlang::expr(across(v, list(a = !!doubled), g)), caller)
+  )
+  for (dot in returned) {
+    observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
+    expect_identical(observed[[2L]], c(7, 9), info = rlang::quo_text(dot))
+  }
+  # `first()` of the column alone sends nothing to be checked.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, across(v, paste0, dplyr::first(g)), .by = g
+  ))
+  expect_identical(observed$v, c("1a", "2a", "4b"))
+  refused <- list(
+    rlang::quo(across(v, paste0, dplyr::first(list(g)))),
+    rlang::quo(across(v, function(x, k) k, dplyr::first(list(g)))),
+    rlang::quo(across(
+      v, function(x, k) paste0(max(x), k), dplyr::first(list(g), NULL)
+    )),
+    rlang::quo(across(
+      v, list(a = function(value, key) paste0(value, "!")),
+      dplyr::first(rev(g))
+    )),
+    rlang::new_quosure(quote(across(v, list(a = paste0), g)), caller)
+  )
+  for (dot in refused) {
+    expect_error(
+      dplyr::collect(summarize_with_margins(data, !!dot, .by = g)),
+      class = "marginplyr_key_read_cardinality_error",
+      info = rlang::quo_text(dot)
+    )
+  }
+})
+
+test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  .x <- 100
+  for (dot in rlang::quos(
+    across(v, function(x, k) paste0(sum(x), max(k)), k = g),
+    across(v, function(x, k, n) paste0(sum(x), max(k), n), k = g, n = .x),
+    across(v, function(x, k) paste0(sum(x), k), k = !!rlang::quo(
+      paste0(max(g), .x)
+    )),
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x),
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x + nrow(.))
+  )) {
+    native <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    expect_equal(
+      as.data.frame(observed), as.data.frame(native),
+      info = rlang::quo_text(dot)
+    )
+  }
+})
+
+test_that("a share's across() source keeps the caller's `.x` and `.`", {
+  skip_if_suggest_absent("dtplyr")
+  # dplyr deprecates forwarding through `...` on a local data frame.
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  `%>%` <- dplyr::`%>%`
+  share_as_local <- function(...) {
+    summarize <- function(input) {
+      as.data.frame(dplyr::collect(summarize_with_margins(
+        input, ..., .grouping = rollup(g), .margin_label = NULL
+      )))
+    }
+    expect_equal(summarize(dtplyr::lazy_dt(data)), summarize(data))
+  }
+  share_as_local(
+    # The magrittr pipe reads the `.` this tests.
+    across(v, \(x) x %>% sum(., 1)), # nolint: pipe_consistency_linter.
+    p = share_of_parent(v)
+  )
+  share_as_local(
+    across(v, \(x) sum(sapply(x, \(.x) .x * 2))), p = share_of_total(v)
+  )
+  share_as_local(
+    across(v, list(a = \(.x, k) sum(.x) + k), k = 1), p = share_of_total(v_a)
+  )
+  .x <- 100
+  share_as_local(across(v, sum), p = share_of_total(v))
+  share_as_local(
+    across(v, \(x, k) sum(x) + k, k = .x), p = share_of_total(v)
+  )
+  # A `~` lambda the caller writes reads a bound `.x` as native dtplyr does.
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), across(v, list(a = sum, b = ~ sum(.x))),
+    p = share_of_total(v_a), .by = g
+  ))
+  expect_identical(observed$v_a, c(3, 4))
+  expect_identical(observed$v_b, c(100, 100))
 })
 
 test_that("dtplyr leaves a key read in a formal's default unchecked", {
