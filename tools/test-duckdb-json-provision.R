@@ -273,6 +273,7 @@ main <- function() {
     paths <- module$duckdb_json_cache_paths(
       args$version, args$platform, args$cache
     )
+    continued <- FALSE
     real_step <- module[[args$step]]
     module[[args$step]] <- function(...) {
       # Acquisition also connects and validates before publication starts.
@@ -282,6 +283,7 @@ main <- function() {
       writeLines('step reached', args$injection_mark)
       # Returns only while interrupts are suspended.
       rlang::interrupt()
+      continued <<- TRUE
       stop('fixture step was not interruptible')
     }
     kind <- tryCatch(
@@ -295,7 +297,8 @@ main <- function() {
       interrupt = function(cnd) 'interrupt'
     )
     if (kind != 'interrupt') stop('Unexpected outcome: ', kind)
-    stopifnot(!file.exists(paths$binary),
+    # A suspended download is retried, which can deliver the interrupt later.
+    stopifnot(!continued, !file.exists(paths$binary),
               length(module$duckdb_json_stages(paths)) == 0L)
     saveRDS(TRUE, args$output)
   } else if (args$mode == 'cleanup') {
