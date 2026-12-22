@@ -1556,14 +1556,12 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
 # Whether the `function` literal `fn`, written outside `list()`, is evaluated in
 # `env`, the caller's, as native dtplyr does. One that reads or calls a free
 # name the caller does not bind, or looks a name up as it runs, stays in the
-# lambda and is evaluated beside the columns, and so does the source of a share
-# unless it reads the caller's `.x` (#2141). A `.` is never a column.
-is_dtplyr_caller_literal <- function(fn, env, share) {
+# lambda and is evaluated beside the columns. A `.` is never a column.
+is_dtplyr_caller_literal <- function(fn, env) {
   names <- setdiff(all.names(fn), ".")
   lookups <- c("get", "get0", "mget", "exists", "eval", "evalq", "with")
   unbound <- names[!rlang::env_has(env, names, inherit = TRUE)]
-  (!share || reads_dtplyr_key(fn, setdiff(".x", unbound), env)) &&
-    !any(lookups %in% names) &&
+  !any(lookups %in% names) &&
     !any(setdiff(unbound, all.vars(fn)) %in% free_called_names(fn)) &&
     !reads_dtplyr_key(fn, unbound, env)
 }
@@ -1583,6 +1581,23 @@ free_called_names <- function(expr, bound = character()) {
   )
 }
 
+# Whether the call `expr` holds `.x`, a formal's default included, which
+# `all.names()` skips.
+holds_dtplyr_pronoun <- function(expr) {
+  if (".x" %in% all.names(expr)) {
+    return(TRUE)
+  }
+  parts <- as.list(expr)
+  if (rlang::is_call(expr, "function")) {
+    if (any(vapply(expr[[2L]], identical, logical(1), quote(.x)))) {
+      return(TRUE)
+    }
+    parts <- c(as.list(expr[[2L]]), expr[[3L]])
+  }
+  parts <- parts[vapply(parts, is.call, logical(1))]
+  any(vapply(parts, holds_dtplyr_pronoun, logical(1)))
+}
+
 # `expr` with the function it calls spelled for dtplyr. `env` is the caller's,
 # `in_list` whether the function is an entry of a `list()`, `vars` the input's
 # columns and `share` whether the call is the source of a share.
@@ -1591,14 +1606,15 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   # On a local data frame, a share's oracle, a `.x` column comes before the
   # caller's.
   if (rlang::is_call(head, "function") && !(share && ".x" %in% vars)) {
-    if (!in_list && is_dtplyr_caller_literal(head, env, share)) {
+    if (!in_list && !share && is_dtplyr_caller_literal(head, env)) {
       head <- eval(head, env)
     } else if ((!in_list || share) &&
                  rlang::env_has(env, ".x", inherit = TRUE) &&
-                 reads_dtplyr_key(head, ".x", env)) {
+                 holds_dtplyr_pronoun(head)) {
       # The lambda runs where the step was made, so the literal takes the
-      # caller's `.x` with it. Native dtplyr does not for one in a `list()`,
-      # whose oracle in a share is the local data frame.
+      # caller's `.x` with it; #2141 is about the other names a share's source
+      # reads. Native dtplyr does not for one in a `list()`, whose oracle in a
+      # share is the local data frame.
       head <- rlang::call2(
         call("function", as.pairlist(alist(.x = )), head),
         rlang::env_get(env, ".x", inherit = TRUE)
@@ -1607,11 +1623,12 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   }
   # dtplyr translates the arguments of a parenthesized head, but not those of
   # `n_distinct()` and `[[`, and of a function object only where it has a name
-  # for the function. None it names is made in a caller's frame, and one that is
-  # named keeps its GForce form here.
-  forwards_x <- ".x" %in% all.names(as.call(as.list(expr)[-1L]))
-  parenthesize <- if (is.function(head) && !is.primitive(head)) {
-    forwards_x || !isNamespace(environment(head))
+  # for the function. None it names is made in a caller's frame.
+  forwards_x <- any(
+    c(".x", "...x") %in% all.names(as.call(as.list(expr)[-1L]))
+  )
+  parenthesize <- if (is.function(head)) {
+    forwards_x || !(is.primitive(head) || isNamespace(environment(head)))
   } else {
     forwards_x && rlang::is_call(expr, c("n_distinct", "[["))
   }

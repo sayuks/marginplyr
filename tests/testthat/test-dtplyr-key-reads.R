@@ -436,6 +436,7 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     }), k = g),
     # These stay in the lambda and still read the caller's `.x`.
     across(v, function(x, k) paste0(max(k), .x, eval(quote(1))), k = g),
+    across(v, function(x, k, q = .x) paste0(max(k), q, eval(quote(1))), k = g),
     across(v, function(x, k) {
       for (j in 1:2) w <- j
       paste0(max(k), .x, w)
@@ -529,6 +530,12 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = sapply(
       1:2, function(.x) .x
     )[[1]]),
+    across(v, n_distinct, !!rlang::new_quosure(
+      quote(paste0(max(g), .x)), globalenv()
+    )),
+    across(v, `[[`, !!rlang::new_quosure(
+      quote(nchar(max(g)) * .x / 100), globalenv()
+    )),
     # A quosure's subscript is evaluated in the quosure's own environment.
     across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = !!(
       rlang::new_quosure(quote(.data[[.x]]), rlang::env(.x = "i"))
@@ -611,10 +618,33 @@ test_that("a dtplyr literal reads a name only the step's frame binds", {
     expect_identical(observed$v, c(30, 40), info = deparse(dots))
   }
   # A name looked up as the function runs is found beside the columns (#2141).
-  observed <- dplyr::collect(summarize_with_margins(
-    step, across(v, function(x, k) sum(x) * length(get("g")), k = g), .by = g
-  ))
-  expect_identical(observed$v, c(6, 4))
+  for (dot in rlang::quos(
+    across(v, function(x, k) sum(x) * length(get("g")), k = g),
+    across(v, function(x, k) sum(x) * length(get0("g")), k = g),
+    across(v, function(x, k) {
+      sum(x) * length(mget("g", inherits = TRUE)[[1]])
+    }, k = g),
+    across(v, function(x, k) sum(x) * (1 + exists("g")), k = g)
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
+    reads <- if (grepl("exists", rlang::quo_text(dot))) 2 else c(2, 1)
+    expect_identical(
+      observed$v, c(3, 4) * reads, info = rlang::quo_text(dot)
+    )
+  }
+  # So is one whose environment a call chooses, before the caller's.
+  data$w <- c(10, 20, 30)
+  w <- 1000
+  for (dot in rlang::quos(
+    across(v, function(x, k) sum(eval(quote(w))), k = g),
+    across(v, function(x, k) sum(evalq(w)), k = g),
+    across(v, function(x, k) sum(with(list(), w)), k = g)
+  )) {
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    expect_identical(observed$v, c(30, 30), info = rlang::quo_text(dot))
+  }
 })
 
 test_that("a share's across() source keeps the caller's `.x` and `.`", {
@@ -669,6 +699,19 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   share_as_local(across(v, n_distinct, .x), p = share_of_total(v))
   share_as_local(across(v, `[[`, .x / 100), p = share_of_total(v))
   share_as_local(across(v, \(x) sum(x) * (.x / 100)), p = share_of_total(v))
+  share_as_local(across(v, !!`[[`, .x / 100), p = share_of_total(v))
+  # A formal's default, and a function that has the name.
+  share_as_local(across(v, \(x, q = .x) sum(x) + q), p = share_of_total(v))
+  share_as_local(
+    across(v, list(a = \(x, q = .x * 2) sum(x) + q)), p = share_of_total(v_a)
+  )
+  share_as_local(
+    across(v, \(x) sum(x) + (\(q = .x) q)()), p = share_of_total(v)
+  )
+  local({
+    .x <- function(z) z + 99
+    share_as_local(across(v, \(x) sum(x) + .x(1)), p = share_of_total(v))
+  })
   # The caller binds no `f`, and the others stay in the lambda.
   share_as_local(across(v, \(x, f) f(x) * .x, f = sum), p = share_of_total(v))
   share_as_local(across(v, \(x) sum(x, .x, g == "")), p = share_of_total(v))

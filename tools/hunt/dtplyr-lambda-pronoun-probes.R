@@ -291,7 +291,24 @@ frame_calls <- list(
   key_n_distinct_const_control = "across(v, n_distinct, paste0(max(g), 100))",
   share_n_distinct_x = "across(v, n_distinct, .x)",
   share_subset2_x = "across(v, `[[`, .x / 100)",
-  key_sum_x_control = "across(v, \\(x, k) paste0(max(k), sum(.x)), k = g)"
+  key_sum_x_control = "across(v, \\(x, k) paste0(max(k), sum(.x)), k = g)",
+  share_subset2_object_x = "across(v, !!`[[`, .x / 100)",
+  share_subset2_object_list_x = "across(v, list(a = !!`[[`), .x / 100)",
+  share_subset2_object_control = "across(v, !!`[[`, 1)",
+  share_sum_object_x_control = "across(v, !!sum, .x)",
+  share_default_x = "across(v, \\(x, q = .x) sum(x) + q)",
+  share_default_list_x = "across(v, list(a = \\(x, q = .x) sum(x) + q))",
+  share_default_nested_x = "across(v, \\(x) sum(x) + (\\(q = .x) q)())",
+  share_called_x = "across(v, \\(x) sum(x) + .x(1))",
+  share_called_list_x = "across(v, list(a = \\(x) sum(x) + .x(1)))",
+  key_called_x_control = "across(v, \\(x, k) paste0(max(k), .x(1)), k = g)",
+  share_default_control = "across(v, \\(x, q = 100) sum(x) + q)",
+  key_default_x_control =
+    "across(v, \\(x, k, q = .x) paste0(max(k), q), k = g)",
+  key_default_eval_x = paste(
+    "across(v, \\(x, k, q = .x)",
+    "paste0(max(k), q, eval(quote(1))), k = g)"
+  )
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
@@ -304,6 +321,7 @@ frame_probe <- function(text, share, how = c("margin", "oracle")) {
       list(input = input, .x = 100, sep = "-", h = "caller"),
       parent = globalenv()
     )
+    if (grepl(".x(1)", text, fixed = TRUE)) env$.x <- function(z) z + 99
     source <- if (grepl("list(", text, fixed = TRUE)) "v_a" else "v"
     call <- if (share) {
       paste0(
@@ -347,7 +365,14 @@ global_calls <- list(
     list(100, "across(v, %f, k = g, n = purrr::map_dbl(1, ~ .x))"),
   forwarded_control = list(100, "across(v, %f, k = g, n = .x)"),
   local_control =
-    list(100, "across(v, %f, k = g, n = local({ .x <- 9; .x }))")
+    list(100, "across(v, %f, k = g, n = local({ .x <- 9; .x }))"),
+  n_distinct_quosure = list(
+    100, "across(v, n_distinct, !!rlang::quo(paste0(max(g), .x)))"
+  ),
+  subset2_quosure = list(
+    100, "across(v, `[[`, !!rlang::quo(nchar(max(g)) * .x / 100))"
+  ),
+  n_distinct_control = list(100, "across(v, n_distinct, paste0(max(g), .x))")
 )
 # The caller is the global environment, where dtplyr writes `...x` for a bound
 # `.x`.
