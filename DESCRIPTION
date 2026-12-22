@@ -1,6 +1,6 @@
 Package: marginplyr
 Title: 'SQL'-Style Grouping Sets, Rollups, and Cubes for 'dplyr'
-Version: 0.1.0
+Version: 0.1.0.9000
 Authors@R: 
     person("Yusuke", "Sasaki", , "sayuks.dev@gmail.com",
            role = c("aut", "cre", "cph"))
@@ -53,7 +53,7 @@ Suggests:
     tidyr,
     tools,
     withr
-Config/marginplyr/cran-status: unpublished
+Config/marginplyr/cran-status: published
 Config/Needs/preflight:
     checktor (>= 0.2.0),
     filelock,
