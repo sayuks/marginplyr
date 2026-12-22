@@ -66,11 +66,10 @@ against the copy. A brief cites test results from that run.
 In a probe file the lane writes, a call whose value depends on row order fixes
 that order, or is left out on a backend that fixes none. The lane then runs the
 file twice over the copy's library, which bypasses the result cache, and a
-probe that differs between the runs is removed with every probe of the same
-expression on that backend kind. Two runs that agree do not show a probe is
+probe `compare` lists between the runs is removed with every probe that makes
+the same call on that backend kind. Two runs that agree do not show a probe is
 stable: on #2134, two DuckDB `first()` probes returned a different row from run
-to run, no comparison of two runs showed both, and the brief posted them under
-an Acceptance item asking for 0 misses.
+to run, and the brief posted them under an Acceptance item asking for 0 misses.
 
 Where the base is the head of an open pull request, the lane reads its
 `headRefOid` again before the suite, and the agent that posts the brief reads it
