@@ -631,7 +631,9 @@ main()
   }
   cat("JSON publication errors and interrupts preserve prior valid bytes.\n")
 
-  for (step in paste0("duckdb_json_", c("download", "connection", "validate"))) {
+  steps <- c("duckdb_json_download", "duckdb_json_connection",
+             "duckdb_json_validate")
+  for (step in steps) {
     args <- new_args(
       file.path(workspace, paste0("interrupted-", step)),
       mode = "interruptible-step", version = first$version,
