@@ -1524,7 +1524,10 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
             expr[[i]] <- replace_free_dot(expr[[i]])
           }
         }
-        expr <- resolve_dtplyr_lambda_head(expr, env, vars, in_list)
+        expr <- resolve_dtplyr_lambda_head(
+          expr, if (!in_list) env,
+          share = "check_dtplyr_share_scalar" %in% all.names(written)
+        )
         expr <- rename_dtplyr_pronouns(expr, private, vars)
         # dtplyr returns the name a `.data$` read holds without looking it up,
         # so a `.x` the caller binds does not stand in for the column.
@@ -1548,20 +1551,29 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
   ))
 }
 
-# `expr` with the function it calls spelled for dtplyr, which evaluates a
-# literal outside `list()` where the caller wrote it. One that reads a column
-# the caller does not bind, or looks a name up as it runs, stays in the lambda
-# and is evaluated beside the columns (#2141).
-resolve_dtplyr_lambda_head <- function(expr, env, vars, in_list) {
+# Whether the `function` literal `fn`, written outside `list()`, is evaluated in
+# `env`, the caller's, as native dtplyr does. One that reads a name the caller
+# does not bind, or looks a name up as it runs, stays in the lambda and is
+# evaluated beside the columns, and so does the source of a share unless it
+# reads the caller's `.x` (#2141).
+is_dtplyr_caller_literal <- function(fn, env, share) {
+  names <- all.names(fn)
+  lookups <- c("get", "get0", "mget", "exists", "eval", "evalq", "with")
+  unbound <- names[!rlang::env_has(env, names, inherit = TRUE)]
+  (!share || reads_dtplyr_key(fn, setdiff(".x", unbound), env)) &&
+    !any(lookups %in% names) &&
+    all(unbound %in% all.vars(fn)) &&
+    !reads_dtplyr_key(fn, unbound, env)
+}
+
+# `expr` with the function it calls spelled for dtplyr. `literal_env` is where
+# a `function` literal is evaluated by `is_dtplyr_caller_literal()`, or `NULL`
+# in a `list()`.
+resolve_dtplyr_lambda_head <- function(expr, literal_env, share) {
   head <- expr[[1L]]
-  if (!in_list && rlang::is_call(head, "function")) {
-    columns <- c(vars, ".SD", ".BY", ".N", ".I", ".GRP", ".NGRP")
-    columns <- columns[!rlang::env_has(env, columns, inherit = TRUE)]
-    lookups <- c("get", "get0", "mget", "exists", "eval", "evalq", "with")
-    if (!any(lookups %in% all.names(head)) &&
-          !reads_dtplyr_key(head, columns, env)) {
-      head <- eval(head, env)
-    }
+  if (!is.null(literal_env) && rlang::is_call(head, "function") &&
+        is_dtplyr_caller_literal(head, literal_env, share)) {
+    head <- eval(head, literal_env)
   }
   # dtplyr translates the arguments of a parenthesized head, and of a function
   # object only where it has a name for the function. None it names is made in

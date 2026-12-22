@@ -318,7 +318,12 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
       # The magrittr pipe binds the `.` this tests.
       k = g %>% max(., "") # nolint: pipe_consistency_linter.
     ),
-    across(v, \(x, k) k, k = max(sapply(g, rlang::as_function(~ .))))
+    across(v, \(x, k) k, k = max(sapply(g, rlang::as_function(~ .)))),
+    across(
+      v, \(x, k) k,
+      # A magrittr pipe that starts at `.` is a function of it.
+      k = max(sapply(g, . %>% paste0(""))) # nolint: pipe_consistency_linter.
+    )
   )) {
     observed <- dplyr::collect(
       summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
@@ -437,6 +442,34 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
   }
 })
 
+test_that("a dtplyr literal reads a name only the step's frame binds", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  step <- local({
+    step_only <- 10
+    step_function <- function(x) sum(x) * 10
+    dtplyr::lazy_dt(data)
+  })
+  for (dots in list(
+    rlang::exprs(across(v, function(x) sum(x) * step_only),
+                 p = share_of_total(v)),
+    rlang::exprs(across(v, function(x) step_function(x)),
+                 p = share_of_total(v)),
+    rlang::exprs(across(v, function(x, k) sum(x) * step_only, k = g)),
+    rlang::exprs(across(v, function(x, k) step_function(x), k = g))
+  )) {
+    observed <- dplyr::collect(
+      summarize_with_margins(step, !!!dots, .by = g)
+    )
+    expect_identical(observed$v, c(30, 40), info = deparse(dots))
+  }
+  # A name looked up as the function runs is found beside the columns (#2141).
+  observed <- dplyr::collect(summarize_with_margins(
+    step, across(v, function(x, k) sum(x) * length(get("g")), k = g), .by = g
+  ))
+  expect_identical(observed$v, c(6, 4))
+})
+
 test_that("a share's across() source keeps the caller's `.x` and `.`", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr translates a call to a function object only where dplyr is attached.
@@ -451,7 +484,7 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
       )))
     }
     # Made where no `.x` is bound: data.table looks up what dtplyr leaves there.
-    lazy <- rlang::inject(dtplyr::lazy_dt(!!data), rlang::base_env())
+    lazy <- rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
     expect_equal(summarize(lazy), summarize(data))
   }
   share_as_local(
@@ -475,11 +508,18 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
     across(v, list(a = !!total, b = !!total), 1), p = share_of_total(v_a)
   )
   share_as_local(across(v, !!sum), p = share_of_total(v))
+  # The caller's `weight` does not stand in for the column (#2141).
+  data$weight <- 2
+  weight <- 5
+  share_as_local(
+    across(v, \(x) sum(x) * weight[[1]]), p = share_of_total(v)
+  )
   .x <- 100
   share_as_local(across(v, sum), p = share_of_total(v))
   share_as_local(across(v, !!total), p = share_of_total(v))
   share_as_local(across(v, !!sum), p = share_of_total(v))
   share_as_local(across(v, !!total, k = .x), p = share_of_total(v))
+  share_as_local(across(v, \(x) sum(x) * (.x / 100)), p = share_of_total(v))
   share_as_local(
     across(v, !!stats::weighted.mean, w = rep(.x, length(v))),
     p = share_of_total(v)
