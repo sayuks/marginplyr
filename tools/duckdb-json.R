@@ -350,6 +350,14 @@ duckdb_json_restore <- function(paths, previous, stage) {
 
 # A complete signed installation is staged on the destination filesystem.
 duckdb_json_publish <- function(paths, identity) {
+  # Enters the cleanup's frame suspended, so a pending interrupt cannot leave
+  # its `on.exit` before the staging directory is gone: *Exit actions and
+  # interrupt suspension* in `design/architecture.md`.
+  suspendInterrupts(duckdb_json_publish_suspended(paths, identity))
+}
+
+# The caller has suspended interrupts; only the slow steps allow them again.
+duckdb_json_publish_suspended <- function(paths, identity) {
   dir.create(dirname(paths$directory), recursive = TRUE, showWarnings = FALSE)
   duckdb_json_stages(paths, remove = TRUE)
   stage <- tempfile(paste0(".", identity$platform, "-stage-"),
@@ -358,7 +366,7 @@ duckdb_json_publish <- function(paths, identity) {
   previous <- file.path(stage, "previous.duckdb_extension")
   published <- FALSE
   prepared <- FALSE
-  on.exit(tryCatch(suspendInterrupts({
+  on.exit(tryCatch({
     if (
       !published && file.exists(previous) &&
         !duckdb_json_restore(paths, previous, stage)
@@ -372,7 +380,7 @@ duckdb_json_publish <- function(paths, identity) {
         call. = FALSE
       )
     }
-  }), error = function(cnd) {
+  }, error = function(cnd) {
     if (prepared) stop(cnd)
     # Unwinding already carries the preparation error or interrupt.
     message("DuckDB JSON cleanup failed: ", conditionMessage(cnd))
@@ -381,10 +389,10 @@ duckdb_json_publish <- function(paths, identity) {
   binary <- file.path(stage, "json.duckdb_extension")
   url <- paste0(duckdb_json_repository(), "/", identity$version, "/",
                 identity$platform, "/json.duckdb_extension.gz")
-  duckdb_json_fetch(url, archive)
+  allowInterrupts(duckdb_json_fetch(url, archive))
   compressed <- readBin(archive, "raw", n = file.info(archive)$size)
   writeBin(memDecompress(compressed, type = "gzip"), binary)
-  installed <- local({
+  installed <- allowInterrupts(local({
     con <- duckdb_json_connection(stage)
     on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
     DBI::dbExecute(con, paste("INSTALL", DBI::dbQuoteString(con, binary)))
@@ -404,26 +412,24 @@ duckdb_json_publish <- function(paths, identity) {
       )
     }
     installed
-  })
-  duckdb_json_validate(installed)
+  }))
+  allowInterrupts(duckdb_json_validate(installed))
   candidate <- file.path(stage, "validated.duckdb_extension")
   if (!file.copy(installed, candidate)) {
     stop("Cannot stage validated DuckDB JSON.")
   }
   dir.create(paths$directory, recursive = TRUE, showWarnings = FALSE)
-  suspendInterrupts({
-    # Moving a predecessor first also supports Windows rename semantics.
-    if (
-      file.exists(paths$binary) &&
-        !duckdb_json_rename(paths$binary, previous)
-    ) {
-      stop("Cannot replace the managed DuckDB JSON binary.", call. = FALSE)
-    }
-    if (!duckdb_json_rename(candidate, paths$binary)) {
-      stop("Cannot publish the validated DuckDB JSON binary.", call. = FALSE)
-    }
-    published <- TRUE
-  })
+  # Moving a predecessor first also supports Windows rename semantics.
+  if (
+    file.exists(paths$binary) &&
+      !duckdb_json_rename(paths$binary, previous)
+  ) {
+    stop("Cannot replace the managed DuckDB JSON binary.", call. = FALSE)
+  }
+  if (!duckdb_json_rename(candidate, paths$binary)) {
+    stop("Cannot publish the validated DuckDB JSON binary.", call. = FALSE)
+  }
+  published <- TRUE
   prepared <- TRUE
   invisible(paths$binary)
 }

@@ -183,6 +183,7 @@ main <- function() {
       }
       real_validate(path)
     }
+    native <- args$publish_signal %in% c('native', 'native-cleanup')
     real_rename <- module$duckdb_json_rename
     injected <- native_continued <- candidate_published <- FALSE
     module$duckdb_json_rename <- function(from, to) {
@@ -201,8 +202,16 @@ main <- function() {
           wait_for_file(args$publish_release)
         } else if (args$publish_signal == 'error') {
           stop('fixture publication error')
-        } else if (args$publish_signal == 'native') {
+        } else if (native) {
           rlang::interrupt()
+          if (args$publish_signal == 'native-cleanup') {
+            # R delivers a pending interrupt only after enough evaluations, so
+            # each later `tryCatch()`, cleanup's included, starts with those.
+            module$tryCatch <- function(...) {
+              for (i in seq_len(5000L)) eval(quote((1)))
+              base::tryCatch(...)
+            }
+          }
           native_continued <<- TRUE
         } else {
           stop(structure(
@@ -240,7 +249,7 @@ main <- function() {
               identical(unname(tools::md5sum(paths$binary)), original$hash),
               length(module$duckdb_json_stages(paths)) == 0L)
     real_validate(paths$binary)
-    if (args$publish_signal == 'native') {
+    if (native) {
       stopifnot(native_continued, candidate_published)
     } else {
       stopifnot(identical(
@@ -260,6 +269,35 @@ main <- function() {
       ),
       args$output
     )
+  } else if (args$mode == 'interruptible-step') {
+    paths <- module$duckdb_json_cache_paths(
+      args$version, args$platform, args$cache
+    )
+    real_step <- module[[args$step]]
+    module[[args$step]] <- function(...) {
+      # Acquisition also connects and validates before publication starts.
+      if (args$step != 'duckdb_json_download' && !repair_started) {
+        return(real_step(...))
+      }
+      writeLines('step reached', args$injection_mark)
+      # Returns only while interrupts are suspended.
+      rlang::interrupt()
+      stop('fixture step was not interruptible')
+    }
+    kind <- tryCatch(
+      {
+        module$duckdb_json_acquire(
+          install = TRUE, path = '', cache = args$cache
+        )
+        'returned'
+      },
+      error = conditionMessage,
+      interrupt = function(cnd) 'interrupt'
+    )
+    if (kind != 'interrupt') stop('Unexpected outcome: ', kind)
+    stopifnot(!file.exists(paths$binary),
+              length(module$duckdb_json_stages(paths)) == 0L)
+    saveRDS(TRUE, args$output)
   } else if (args$mode == 'cleanup') {
     module$duckdb_json_cleanup(args$version, args$platform, cache = args$cache)
     saveRDS(TRUE, args$output)
@@ -571,7 +609,7 @@ main()
     )
   }
   for (phase in c("previous", "candidate")) {
-    for (signal in c("error", "synthetic", "native")) {
+    for (signal in c("error", "synthetic", "native", "native-cleanup")) {
       directory <- file.path(
         workspace, paste("publish", phase, signal, sep = "-")
       )
@@ -589,6 +627,17 @@ main()
     }
   }
   cat("JSON publication errors and interrupts preserve prior valid bytes.\n")
+
+  for (step in paste0("duckdb_json_", c("download", "connection", "validate"))) {
+    args <- new_args(
+      file.path(workspace, paste0("interrupted-", step)),
+      mode = "interruptible-step", version = first$version,
+      platform = first$platform, step = step,
+      injection_mark = tempfile("step-reached-", tmpdir = workspace)
+    )
+    stopifnot(run_worker(args)$value, file.exists(args$injection_mark))
+  }
+  cat("JSON download, installation and validation stay interruptible.\n")
 
   for (ambiguous in c(FALSE, TRUE)) {
     directory <- file.path(workspace, paste0("publication-crash-", ambiguous))
