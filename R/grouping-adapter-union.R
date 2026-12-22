@@ -1521,7 +1521,9 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
       if (length(expr) > 1L && identical(expr[[2L]], dtplyr_lambda_input())) {
         for (i in seq_along(expr)[-(1:2)]) {
           if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
-            expr[[i]] <- replace_free_dot(expr[[i]])
+            expr[[i]] <- spell_dtplyr_caller_x(
+              replace_free_dot(expr[[i]]), env, vars
+            )
           }
         }
         expr <- resolve_dtplyr_lambda_head(
@@ -1651,10 +1653,43 @@ replace_free_dot <- function(expr) {
   expr
 }
 
+# Spell the caller's `.x` in a forwarded argument where a private name does not
+# reach what dtplyr does with it: a pronoun's subscript, which dtplyr evaluates
+# in `env`, and a name the global environment binds, which dtplyr writes `...x`.
+spell_dtplyr_caller_x <- function(expr, env, vars) {
+  if (rlang::is_symbol(expr, ".x")) {
+    global <- identical(env, globalenv()) && !".x" %in% vars &&
+      rlang::env_has(env, ".x", inherit = TRUE)
+    return(if (global) quote(...x) else expr)
+  }
+  if (rlang::is_quosure(expr)) {
+    return(rlang::quo_set_expr(expr, spell_dtplyr_caller_x(
+      rlang::quo_get_expr(expr), rlang::quo_get_env(expr), vars
+    )))
+  }
+  if (!is.call(expr)) {
+    return(expr)
+  }
+  if (rlang::is_call(expr, c("$", "[["))) {
+    if (rlang::is_call(expr, "[[", n = 2L) &&
+          rlang::is_symbol(expr[[2L]], c(".data", ".env")) &&
+          ".x" %in% all.names(expr[[3L]])) {
+      expr[[3L]] <- eval(expr[[3L]], env)
+    }
+    return(expr)
+  }
+  for (i in seq_along(expr)[-1L]) {
+    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+      expr[[i]] <- spell_dtplyr_caller_x(expr[[i]], env, vars)
+    }
+  }
+  expr
+}
+
 # `env`, or a child of it that binds the private name of `.x` to the value the
 # caller binds to `.x`, where `expr` holds `.x` and no column has that name.
-# dtplyr looks a forwarded `.x` up there. It leaves a name the global
-# environment binds as written, so that one needs no value.
+# dtplyr looks a forwarded `.x` up there. The global environment stays as it is,
+# because dtplyr writes the names it binds and not their values.
 dtplyr_pronoun_env <- function(env, expr, private, vars) {
   if (identical(env, globalenv()) ||
         !".x" %in% setdiff(all.names(expr), vars) ||

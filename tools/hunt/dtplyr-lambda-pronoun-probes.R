@@ -322,3 +322,55 @@ probes <- c(
     paste0(ifelse(frame_share, "l:", "n:"), "frame|", names(frame_calls))
   )
 )
+
+# The caller is the global environment, where dtplyr writes `...x` for a bound
+# `.x` and evaluates the subscript of a pronoun.
+global_calls <- list(
+  index = list("i", "across(v, %f, k = g, n = !!quote(.data[[.x]]))"),
+  index_list =
+    list("i", "across(v, list(a = %f), k = g, n = !!quote(.data[[.x]]))"),
+  index_nested =
+    list("i", "across(v, %f, k = g, n = !!quote(max(.data[[.x]])))"),
+  index_name_control =
+    list("i", "across(v, %f, k = g, n = !!quote(.data[['i']]))"),
+  nested = list(100, "across(v, \\(x, k) max(k), k = sapply(g, \\(.x) .x))"),
+  nested_list = list(
+    100, "across(v, list(a = \\(x, k) max(k)), k = sapply(g, \\(.x) .x))"
+  ),
+  nested_tilde =
+    list(100, "across(v, %f, k = g, n = purrr::map_dbl(1, ~ .x))"),
+  forwarded_control = list(100, "across(v, %f, k = g, n = .x)"),
+  local_control =
+    list(100, "across(v, %f, k = g, n = local({ .x <- 9; .x }))")
+)
+global_probe <- function(call, native) {
+  force(call)
+  force(native)
+  function() {
+    text <- gsub(
+      "%f", "\\(x, k, n) paste0(max(k), sum(n))", call[[2]], fixed = TRUE
+    )
+    assign(".x", call[[1]], envir = globalenv())
+    on.exit(rm(".x", envir = globalenv()))
+    verb <- if (native) "dplyr::summarise" else
+      "marginplyr::summarize_with_margins"
+    sorted(eval(
+      parse(text = paste0(
+        verb, "(dtplyr::lazy_dt(data.frame(g = c('a', 'a', 'b'), ",
+        "v = c(1, 2, 4), i = c(1L, 2L, 4L))), ", text, ", .by = g)"
+      )),
+      globalenv()
+    ))
+  }
+}
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(global_calls, global_probe, native = FALSE),
+    paste0("m:global|", names(global_calls))
+  ),
+  stats::setNames(
+    lapply(global_calls, global_probe, native = TRUE),
+    paste0("n:global|", names(global_calls))
+  )
+)

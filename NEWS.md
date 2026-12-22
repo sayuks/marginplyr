@@ -174,8 +174,10 @@
   `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
   the summarized column, which could return a wrong value. A `function` literal
   outside `list()` that takes a grouping column through `...` now reads your
-  variable before a column of the same name, as `dplyr::summarise()` does
-  (#2129).
+  variable before a column of the same name, as `dplyr::summarise()` does, when
+  every variable and function it uses is defined where you make the call and it
+  calls none of `get()`, `get0()`, `mget()`, `exists()`, `eval()`, `evalq()`
+  and `with()` (#2129).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).

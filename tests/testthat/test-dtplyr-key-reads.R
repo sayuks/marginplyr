@@ -296,9 +296,9 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
     ),
     # A name the lambda would take for the caller's `.x`.
     across(
-      v, \(x, k, .marginplyr_lambda_1 = "z") {
+      v, list(a = \(x, k, .marginplyr_lambda_1 = "z") {
         paste0(max(k), .marginplyr_lambda_1)
-      },
+      }),
       k = g
     )
   )
@@ -422,6 +422,15 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       v, \(x, k) max(k) %>% paste0(., h[1]), # nolint: pipe_consistency_linter.
       k = g
     ),
+    # The literal makes the function it calls.
+    across(v, function(x, k) {
+      f <- function(y) sum(y)
+      paste0(max(k), h[1], f(x))
+    }, k = g),
+    # A formal of the literal's own is named `.data`.
+    across(v, list(a = function(x, k) {
+      paste0(max(k), (function(.data) .data$q)(list(q = 5)))
+    }), k = g),
     # These stay in the lambda and still read the caller's `.x`.
     across(v, function(x, k) paste0(max(k), .x, eval(quote(1))), k = g),
     across(v, function(x, k) {
@@ -484,20 +493,67 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       "object '.x' not found", fixed = TRUE
     )
   }
-  # At the global environment dtplyr leaves a bound name as written, so a
-  # `local()` can assign it.
-  rlang::local_bindings(.x = 100, .env = globalenv())
-  dot <- rlang::new_quosure(quote(across(
-    v, function(x, k, m) paste0(max(k), m), k = g, m = local({
+  # A pronoun's subscript is evaluated where the call is made.
+  data$.x <- NULL
+  data$i <- c(1, 2, 4)
+  indexed <- quote(across(
+    v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = .data[[.x]]
+  ))
+  # At the global environment dtplyr writes a bound name, not its value.
+  written <- rlang::exprs(
+    !!indexed,
+    across(v, function(x, k) max(k), k = sapply(g, function(.x) .x)),
+    across(v, list(a = function(x, k) max(k)), k = sapply(g, function(.x) .x)),
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = sapply(
+      1, rlang::as_function(~ .x)
+    )),
+    across(v, function(x, k, n) paste0(max(k), n), k = g, n = !!rlang::quo(
+      sapply(1, function(.x) .x)
+    )),
+    # A quosure's subscript is evaluated in the quosure's own environment.
+    across(v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = !!(
+      rlang::new_quosure(quote(.data[[.x]]), rlang::env(.x = "i"))
+    )),
+    across(v, function(x, k, m) paste0(max(k), m), k = g, m = local({
       .x <- 9
       .x
-    })
-  )), globalenv())
-  data$.x <- NULL
+    })),
+    across(v, function(x, k, m) paste0(max(k), m), k = g, m = local({
+      marginplyr_global <- 9
+      paste0(marginplyr_global, .x)
+    }))
+  )
+  for (value in list("i", 100)) {
+    rlang::local_bindings(
+      .x = value, marginplyr_global = 1, .env = globalenv()
+    )
+    for (expr in if (value == "i") written[1L] else written[-1L]) {
+      dot <- rlang::new_quosure(expr, globalenv())
+      step <- rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
+      native <- dplyr::collect(dplyr::summarise(step, !!dot, .by = g))
+      observed <- dplyr::collect(
+        summarize_with_margins(step, !!dot, .by = g)
+      )
+      expect_equal(
+        as.data.frame(observed), as.data.frame(native),
+        info = rlang::quo_text(dot)
+      )
+    }
+  }
+  # With a column of that name too.
+  data$.x <- c(5, 6, 7)
+  dot <- rlang::new_quosure(indexed, rlang::env(.x = "i"))
   observed <- dplyr::collect(
     summarize_with_margins(lazy(data), !!dot, .by = g)
   )
-  expect_identical(observed$v, c("a9", "b9"))
+  expect_identical(observed$v, c("a3", "b4"))
+  dot <- rlang::new_quosure(quote(across(
+    v, function(x, k, n) paste0(max(k), sum(n)), k = g, n = .x
+  )), globalenv())
+  observed <- dplyr::collect(
+    summarize_with_margins(lazy(data), !!dot, .by = g)
+  )
+  expect_identical(observed$v, c("a11", "b7"))
 })
 
 test_that("a dtplyr literal reads a name only the step's frame binds", {
