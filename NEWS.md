@@ -60,10 +60,11 @@
   `json_execute_serialized_sql()` (#1776, #1779, #1812, #1814). So are inputs
   that can reach a macro you defined: any input while a macro of yours has the
   name of an operator or of a function DuckDB calls for other syntax, such as
-  `->>` or `count_star`; a `SHOW`, `DESCRIBE` or `SUMMARIZE` statement while
-  the database holds any macro of yours; and a call to a macro named `by`,
-  `exclude`, `replace` or `rename`, or written with an unquoted non-ASCII name
-  (#1780, #1813, #1818, #1834, #1835, #1836, #1843).
+  `->>` or `count_star`; a `SHOW`, `DESCRIBE` or `SUMMARIZE` statement while the
+  database holds any macro of yours; and a call to a macro named `by`, to one
+  named `exclude`, `replace` or `rename` directly after `*`, or to one written
+  with an unquoted non-ASCII name (#1780, #1813, #1818, #1834, #1835, #1836,
+  #1843).
 
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
@@ -78,9 +79,9 @@
   selected from the outer input, so a count could be wrong (#1819, #1827,
   #1965, #1966).
 
-* An unnamed argument of an unnamed `tibble()` or `data.frame()` summary of a
+* An unnamed argument of a `tibble()` or `data.frame()` call in a summary of a
   local input is now named after the expression you wrote when it holds
-  `c_across()`, `if_any()`, a nested `across()`, `grouping_bit()` or
+  `c_across()`, `if_any()`, `if_all()`, a nested `across()`, `grouping_bit()` or
   `grouping_id()`. `tibble(sum(c_across(c(v, w))))` gave a column named
   `sum(...)` (#1972, #2013, #2110).
 
@@ -89,7 +90,7 @@
   an unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
   `NA`, and a factor dimension could come back as character (#1880, #1888). A
   summary of a `"thrifty"` frame without a share now returns a frame of
-  `"lavish"` prudence.
+  `"lavish"` prudence (#1886).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on
@@ -107,12 +108,12 @@
 * On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` now have their
   value where dbplyr used the text of their SQL in its place.
   `c(grouping_bit(g))` was the text `GROUPING(g)`, and on PostgreSQL
-  `round(sum(v), grouping_bit(g))` was `NA`. A `grouping_id()` of two or more
-  columns pasted into text no longer has a decimal, as in `"a0.0"` (#2120,
-  #2126). A summary that uses a helper in such a call, or pipes it into a
-  function such as `max()` or DuckDB's `hex()`, now reads its input once per
-  grouping set, and a `sql()` fragment in it that reads a grouping column
-  outside an aggregate fails in the database (#2120, #2128).
+  `round(sum(v), grouping_bit(g))` was `NA`. A summary that uses a helper in
+  such a call, or pipes it into a function such as `max()` or DuckDB's `hex()`,
+  now reads its input once per grouping set, and a `sql()` fragment in it that
+  reads a grouping column outside an aggregate fails in the database (#2120,
+  #2128). A `grouping_id()` of two or more columns pasted into text no longer
+  has a decimal, as in `"a0.0"` (#2126).
 
 * On SQLite, an unsorted lazy result is now one operand of a later `union()`,
   `intersect()` or `setdiff()`. `setdiff(x, result)` could return rows of
@@ -141,9 +142,9 @@
   gave a partition column, as in `mutate(year = year + 1L)`. It returned the
   stored ones (#1875).
 
-* A Margin verb no longer removes the groups of the grouped Arrow `Table`
-  or `RecordBatch` it is given, so a second call has the same fixed keys as the
-  first (#2115).
+* A Margin verb or `inspect_grouping()` no longer removes the groups of the
+  grouped Arrow `Table` or `RecordBatch` it is given, so a second call has the
+  same fixed keys as the first (#2115).
 
 * On a dtplyr input, a summary now returns the Grand total row when none of its
   summaries has an output, as when `across()` selects no column (#1794).
@@ -159,8 +160,8 @@
   is not last stays in place through a single grouping set, `.sort` and nested
   cells (#1955, #2111). For two or more grouping sets, a tibble-backed input
   gives a tibble-backed result (#1905), whose geometry summaries come after the
-  others (#1938), and `sf::st_agr()` of a result with two geometry columns names
-  only its other columns (#1950).
+  others when it has no share (#1938), and `sf::st_agr()` of a result with two
+  geometry columns names only its other columns (#1950).
 
 * A time limit set with `setTimeLimit()` now ends the call wherever it expires.
   A Margin verb, or `dplyr::compute()` of its result, could take it as the
@@ -245,8 +246,7 @@
 
 ## Minor improvements
 
-* SQLite results over inputs with many columns are now built much faster: a
-  sorted expansion of 1000 columns took 18 seconds and takes a fraction of one
+* An expansion of a SQLite input with many columns is now built much faster
   (#1997).
 
 * Errors now lead to the cause more often. An error raised by your own function
@@ -254,11 +254,11 @@
   share's `across()` is the one named (#1804, #1828); a share that cannot select
   an `across()` output says how to write the `across()` (#1772, #1810, #1811);
   an option that reached `...` by splicing is described as such (#1852); a
-  renamed `.by` column is named as the problem (#1840); a frame that duckplyr
-  refuses to materialize is pointed to `duckplyr::as_tbl()` (#1869); a string
-  that selects an earlier share gets the earlier-share error (#1832); and an
-  error names the Margin verb or `dplyr::compute()` call that raised it (#1783,
-  #1784, #1806).
+  renamed `.by` column is named as the problem (#1840); a summary or an
+  expansion of a frame that duckplyr refuses to materialize points to
+  `duckplyr::as_tbl()` (#1869); a string that selects an earlier share gets the
+  earlier-share error (#1832); and an error names the Margin verb or
+  `dplyr::compute()` call that raised it (#1783, #1784, #1806).
 
 * On an Arrow input, a `struct` dimension with a string label, a grouping column
   that `select()` dropped, and a summary named like `.data` that Arrow cannot
