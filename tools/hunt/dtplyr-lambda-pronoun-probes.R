@@ -412,18 +412,39 @@ frame_calls <- list(
   row_replace_na = "across(v, tidyr::replace_na, first(rev(i)))",
   row_glue = "across(v, glue::glue, first(rev(i)))",
   row_coalesce_double_control =
-    "across(v, coalesce, first(as.numeric(i)))"
+    "across(v, coalesce, first(as.numeric(i)))",
+  shadow_max = "across(v, max, first(rev(g)))",
+  shadow_max_list = "across(v, list(a = max), first(rev(g)))",
+  shadow_max_string = "across(v, list(a = 'max'), last(rev(g)))",
+  shadow_n_distinct = "across(v, n_distinct, first(rev(g)))",
+  shadow_n_distinct_x = "across(v, n_distinct, paste0(max(g), .x))",
+  share_shadow_n_distinct_x = "across(v, n_distinct, .x)",
+  shadow_max_key_control = "across(v, max, max(g))",
+  shadow_max_ns_control = "across(v, base::max, first(rev(g)))",
+  shadow_column_max = "across(v, max, first(rev(g)))",
+  shadow_column_n_distinct_x = "across(v, n_distinct, paste0(max(g), .x))"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
-frame_probe <- function(text, share, by, how = c("margin", "oracle")) {
+frame_probe <- function(text, share, by, shadow,
+                        how = c("margin", "oracle")) {
   how <- match.arg(how)
   force(by)
+  force(shadow)
   function() {
     step_env <- list2env(
       list(step_only = 10, step_function = function(x) sum(x) * 10)
     )
-    input <- eval(quote(dtplyr::lazy_dt(frame("g"))), step_env)
+    if (shadow == "frame") {
+      step_env$max <- 5
+      step_env$n_distinct <- 5
+    }
+    step_env$data <- frame("g")
+    if (shadow == "column") {
+      step_env$data$max <- 5
+      step_env$data$n_distinct <- 5
+    }
+    input <- eval(quote(dtplyr::lazy_dt(data)), step_env)
     if (share && how == "oracle") input <- as_tibble(input)
     env <- list2env(
       list(input = input, .x = 100, sep = "-", h = "caller"),
@@ -454,14 +475,22 @@ frame_probe <- function(text, share, by, how = c("margin", "oracle")) {
 }
 frame_share <- startsWith(names(frame_calls), "share_")
 frame_by <- ifelse(startsWith(names(frame_calls), "row_"), "i", "g")
+# Where a value that is not a function takes the name of one the call uses.
+frame_shadow <- ifelse(
+  grepl("shadow_column_", names(frame_calls)), "column",
+  ifelse(grepl("shadow_", names(frame_calls)), "frame", "none")
+)
 probes <- c(
   probes,
   stats::setNames(
-    Map(frame_probe, frame_calls, frame_share, frame_by),
+    Map(frame_probe, frame_calls, frame_share, frame_by, frame_shadow),
     paste0("m:frame|", names(frame_calls))
   ),
   stats::setNames(
-    Map(frame_probe, frame_calls, frame_share, frame_by, how = "oracle"),
+    Map(
+      frame_probe, frame_calls, frame_share, frame_by, frame_shadow,
+      how = "oracle"
+    ),
     paste0(ifelse(frame_share, "l:", "n:"), "frame|", names(frame_calls))
   )
 )
@@ -522,5 +551,50 @@ probes <- c(
   stats::setNames(
     lapply(global_calls, global_probe, native = TRUE),
     paste0("n:global|", names(global_calls))
+  )
+)
+
+named_calls <- list(
+  sum = "across(v, sum, first(rev(i)))",
+  sum_list = "across(v, list(a = sum), last(rev(i)))",
+  sum_string = "across(v, list(a = 'sum'), first(rev(i)))",
+  mean = "across(v, mean, first(rev(i)))",
+  n_distinct = "across(v, n_distinct, first(rev(i)))",
+  n_distinct_x = "across(v, n_distinct, paste0(max(i), .x))",
+  share_n_distinct_x = "across(v, n_distinct, .x)",
+  min_control = "across(v, min, first(rev(i)))",
+  sum_ns_control = "across(v, base::sum, first(rev(i)))",
+  n_distinct_max_control = "across(v, n_distinct, max(i))",
+  share_sum_control = "across(v, sum)"
+)
+named_probe <- function(text, share, how = c("margin", "oracle")) {
+  how <- match.arg(how)
+  force(text)
+  force(share)
+  function() {
+    data <- cbind(frame("g"), sum = c(7, 8, 9), n_distinct = 1:3)
+    step_env <- list2env(list(data = data, mean = 5))
+    input <- eval(quote(dtplyr::lazy_dt(data)), step_env)
+    if (share && how == "oracle") input <- as_tibble(input)
+    env <- list2env(list(input = input, .x = 100), parent = globalenv())
+    verb <- if (how == "oracle" && !share) "dplyr::summarise" else
+      "marginplyr::summarize_with_margins"
+    share_text <- if (share) ", p = marginplyr::share_of_total(v)"
+    sorted(suppressWarnings(eval(
+      parse(text = paste0(verb, "(input, ", text, share_text, ", .by = i)")),
+      env
+    )))
+  }
+}
+named_share <- startsWith(names(named_calls), "share_")
+probes <- c(
+  probes,
+  stats::setNames(
+    Map(named_probe, named_calls, named_share),
+    paste0("m:named|", names(named_calls))
+  ),
+  stats::setNames(
+    Map(named_probe, named_calls, named_share, how = "oracle"),
+    paste0(ifelse(named_share, "l:", "n:"), "named|", names(named_calls))
   )
 )

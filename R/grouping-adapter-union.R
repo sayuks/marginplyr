@@ -1784,7 +1784,7 @@ restore_dtplyr_pronouns <- function(step, names) {
   } else if (length(names) > 0L) {
     step$j[-1L] <- lapply(
       as.list(rename_dtplyr_pronouns(step$j, names))[-1L],
-      unwrap_dtplyr_lambda_column
+      unwrap_dtplyr_lambda_call
     )
   }
   step
@@ -1794,7 +1794,7 @@ restore_dtplyr_pronouns <- function(step, names) {
 # it has no name for, of `n_distinct()` and of `[[`. The `.data$` read
 # `resolve_dtplyr_lambda_inputs()` wrote is still around the column there, and
 # data.table has no `.data`.
-unwrap_dtplyr_lambda_column <- function(output) {
+unwrap_dtplyr_lambda_call <- function(output) {
   if (!is.call(output) || rlang::is_call(output, "function")) {
     return(output)
   }
@@ -1802,9 +1802,14 @@ unwrap_dtplyr_lambda_column <- function(output) {
         rlang::is_symbol(output[[2L]], ".data")) {
     return(output[[3L]])
   }
+  # R looks a parenthesized name up as a variable, which finds a column of that
+  # name. The parentheses kept dtplyr from translating the call.
+  if (rlang::is_call(output[[1L]], "(") && is.symbol(output[[1L]][[2L]])) {
+    output[[1L]] <- output[[1L]][[2L]]
+  }
   for (i in seq_along(output)) {
     if (is.call(output[[i]]) && !rlang::is_quosure(output[[i]])) {
-      output[[i]] <- unwrap_dtplyr_lambda_column(output[[i]])
+      output[[i]] <- unwrap_dtplyr_lambda_call(output[[i]])
     }
   }
   output

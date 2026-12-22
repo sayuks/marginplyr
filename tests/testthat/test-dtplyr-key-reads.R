@@ -491,6 +491,26 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     )
     expect_identical(observed$v, c("a101", "b101"))
   })
+  # A column or a variable that has a function's name does not stand in for it.
+  named <- cbind(data, i = c(1, 2, 4), sum = 7, n_distinct = 8)
+  step <- local({
+    mean <- 5
+    dtplyr::lazy_dt(named)
+  })
+  for (dot in rlang::quos(
+    across(v, sum, first(rev(i))),
+    across(v, list(a = "sum"), last(rev(i))),
+    across(v, mean, first(rev(i))),
+    across(v, n_distinct, first(rev(i))),
+    across(v, n_distinct, paste0(max(i), .x))
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = i))
+    native <- dplyr::collect(dplyr::summarise(step, !!dot, .by = i))
+    expect_equal(
+      as.data.frame(observed), as.data.frame(native),
+      info = rlang::quo_text(dot)
+    )
+  }
   # Given another key read, it is translated by name, and found without dplyr.
   observed <- dplyr::collect(summarize_with_margins(
     lazy(data), across(v, n_distinct, max(g)), .by = g
