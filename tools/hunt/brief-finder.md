@@ -46,8 +46,7 @@ an open-source R data-summary package.
   the method. The AGENTS.md "local checks" instructions do not apply to you:
   you change nothing and report only.
 - Do not spawn subagents. Do the work yourself.
-- The structured return is the whole report. The harness refuses a report file
-  written by a subagent, so write only scripts.
+- The structured return is the whole report: write only scripts.
 - Sandbox facts: `python3` does not work (use R, jsonlite for JSON). Put R code
   in a script file and run `Rscript file.R`; `Rscript -e` with regular
   expressions breaks under zsh quoting. There is no TCP network; do not

@@ -22,8 +22,9 @@ by an orchestrator:
   directory and returns a line of JSON, then use it as
   [Without the Workflow tool](#without-the-workflow-tool) says.
 
-Resolve the roles [Budget](#budget) names to models here too. They have to give
-at least two different models, since a refuter never runs on its finder's.
+Resolve the roles [Budget](#budget) names to models here too. The hunt needs at
+least two different models available, since a refuter never runs on its
+finder's.
 
 When no orchestrator qualifies, or only one model is available, stop the hunt
 here and tell the maintainer which tools and models were found and which
@@ -47,6 +48,8 @@ returns. For each call steps 4, 6 and 8 make:
 3. Keep the script's rule for an agent that returns nothing: a finder is
    recorded as not run, and a refuter is retried once on the same model. An
    answer that does not parse or lacks a required field counts as nothing.
+   Where step 6 resumes a run after a usage limit, make a new call, with its own
+   number, for the groups still without a verdict.
 4. Write the answers to `<scratch>/journal-<nn>.jsonl`, `<nn>` being the call's
    number in `args/`, one line each:
    `{"type": "result", "result": <the object>}`. Run `journal-results.R` on that
@@ -243,10 +246,12 @@ model.
 A cause group's refuter follows from its highest severity and its finders'
 models:
 
-- at P2 or above, *lead*, or the most capable other model available where
-  *lead* resolved to a finder's model;
-- below P2, whichever of *deep* and *standard* is not a finder's model, or
-  *lead* where neither qualifies.
+- at P2 or above, *lead*;
+- below P2, whichever of *deep* and *standard* is not a finder's model;
+- where that leaves only a finder's model, the most capable available model
+  that is not one;
+- where the group's finders used every available model, split the group by
+  finder's model, and refute each part on a model that did not find it.
 
 Keep the coordinator's context for decisions: read a refutation's verdict,
 strongest argument and surviving claim, and open the rest when a decision
