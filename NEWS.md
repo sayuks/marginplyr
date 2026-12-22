@@ -108,11 +108,14 @@
   value in an argument that dbplyr evaluates in R. `c(grouping_bit(g))` was the
   text `GROUPING(g)`, and on PostgreSQL `round(sum(v), grouping_bit(g))` was
   `NA`. A `grouping_id()` of two or more columns pasted into text no longer has
-  a decimal, as in `"a0.0"` (#2120, #2126).
+  a decimal, as in `"a0.0"` (#2120, #2126). A summary that uses a helper in such
+  an argument, or pipes it into a function such as `max()` or DuckDB's `hex()`,
+  now reads its input once per grouping set, and a `sql()` fragment in it that
+  reads a grouping column fails in the database (#2120, #2128).
 
-* On a SQL input, an unsorted lazy result is now one operand of a later
-  `union()`, `intersect()` or `setdiff()`. As the second operand on SQLite,
-  `setdiff(x, result)` could return rows of `result` (#1853).
+* On SQLite, an unsorted lazy result is now one operand of a later `union()`,
+  `intersect()` or `setdiff()`. `setdiff(x, result)` could return rows of
+  `result` (#1853).
 
 * On DuckDB, a summary with a share now keeps the input's
   `dbplyr::window_order()`, as one without a share does (#1791). On a SQL
