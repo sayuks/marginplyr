@@ -490,7 +490,15 @@ frame_calls <- list(
   data_quote_beside_control = paste(
     "w = rlang::expr_text(list(quote(.data$v))[[1]]),",
     "across(v, \\(x, k) max(k), k = g)"
-  )
+  ),
+  first_paren_name = "across(v, (caller_max), first(rev(g)))",
+  first_paren_name_twice = "across(v, ((caller_max)), last(rev(g)))",
+  first_paren_name_list = "across(v, (caller_max), first(list(g)))",
+  first_paren_name_other_control = "across(v, (caller_max), first(rev(i)), 1)",
+  first_paren_shadowed = "across(v, (step_function), first(rev(g)))",
+  first_paren_first_control = "across(v, (caller_max), first(g))",
+  first_paren_max_control = "across(v, (max), first(rev(g)))",
+  first_paren_ns_control = "across(v, (base::max), first(rev(g)))"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
@@ -515,10 +523,15 @@ frame_probe <- function(text, share, by, shadow,
     input <- eval(quote(dtplyr::lazy_dt(data)), step_env)
     if (share && how == "oracle") input <- as_tibble(input)
     env <- list2env(
-      list(input = input, .x = 100, sep = "-", h = "caller"),
+      list(
+        input = input, .x = 100, sep = "-", h = "caller", caller_max = max
+      ),
       parent = globalenv()
     )
     if (grepl(".x(1)", text, fixed = TRUE)) env$.x <- function(z) z + 99
+    if (grepl("(step_function)", text, fixed = TRUE)) {
+      env$step_function <- function(x, k) paste0(max(k), sum(x))
+    }
     if (grepl(". / 10)", text, fixed = TRUE) ||
           grepl(". / 10,", text, fixed = TRUE)) env$. <- 20
     if (grepl("as_label(.x)", text, fixed = TRUE)) env$.x <- quote(v)

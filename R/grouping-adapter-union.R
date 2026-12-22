@@ -1417,10 +1417,11 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         (is_list && rlang::is_string(fn)) ||
         (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
-  # Native dtplyr evaluates a literal outside `list()` in the caller's frame,
-  # and does not translate a call to a function given `...` by its name. So does
-  # `wrap_fn()` where each key read forwarded is a one-argument `first()` or
-  # `last()`. `is_dtplyr_caller_literal()` decides for the other literals.
+  # Native dtplyr evaluates a call outside `list()`, such as a literal or a
+  # name in parentheses, in the caller's frame, and does not translate a call to
+  # a function given `...` by its name. So does `wrap_fn()` where each key read
+  # forwarded is a one-argument `first()` or `last()`.
+  # `is_dtplyr_caller_literal()` decides for the other literals.
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
@@ -1456,8 +1457,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
-      if (as_native && !is_list && rlang::is_call(lambda, "function")) {
-        lambda <- eval(lambda, env)
+      if (as_native && !is_list && is.call(parsed$fns)) {
+        lambda <- eval(parsed$fns, env)
       }
       if (as_native) {
         if (rlang::is_string(lambda)) {

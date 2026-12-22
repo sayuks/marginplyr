@@ -379,7 +379,8 @@ test_that("a generated dtplyr lambda changes only the call it stands for", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   data <- dtplyr::lazy_dt(data.frame(
-    g = c(1.5, 2.5), v = c(1L, NA), i = c(7, 8), .marginplyr_argument_1 = 8:9
+    g = c(1.5, 2.5), v = c(1L, NA), i = c(7, 8), .marginplyr_argument_1 = 8:9,
+    .marginplyr_lambda_1 = 3:4
   ))
   # `fcoalesce()`, which dtplyr writes for a call by this name, takes one type.
   observed <- dplyr::collect(
@@ -387,10 +388,13 @@ test_that("a generated dtplyr lambda changes only the call it stands for", {
   )
   expect_identical(observed$v, c(1, 2.5))
   # dtplyr's own translation of `case_match()` reads its arms as formulas.
-  observed <- dplyr::collect(summarize_with_margins(
-    data, across(v, case_match, 1 ~ g, .default = i + g), .by = g
-  ))
-  expect_identical(observed$v, c(1.5, 10.5))
+  for (dot in rlang::quos(
+    across(v, case_match, 1 ~ g, .default = i + g),
+    across(v, dplyr::case_match, 1 ~ g, .default = i + g)
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
+    expect_identical(observed$v, c(1.5, 10.5), info = rlang::quo_text(dot))
+  }
   # No `~` with two sides binds the `.` in it.
   observed <- dplyr::collect(summarize_with_margins(
     data, across(v, case_match, 1 ~ g * nrow(.), .default = 7), .by = g
@@ -401,14 +405,18 @@ test_that("a generated dtplyr lambda changes only the call it stands for", {
     across(v, \(x, k) max(k), k = g), .by = g
   ))
   expect_identical(observed$w, rep("~.data$v", 2))
-  # The private name of an argument is no column's, and no name the caller
-  # writes.
+  # A private name is no column's, also of one no summary names, and no name
+  # the caller writes.
   observed <- dplyr::collect(summarize_with_margins(
-    data, w = max(.marginplyr_argument_1),
-    one = sapply(1, \(.marginplyr_argument_1_) .marginplyr_argument_1_),
+    data, across(ends_with("_1"), max), across(v, \(x, k) max(k), k = g),
+    .by = g
+  ))
+  expect_identical(observed$.marginplyr_argument_1, 8:9)
+  expect_identical(observed$.marginplyr_lambda_1, 3:4)
+  observed <- dplyr::collect(summarize_with_margins(
+    data, one = sapply(1, \(.marginplyr_argument_1_) .marginplyr_argument_1_),
     across(v, \(x, k) max(k), k = g), .by = g
   ))
-  expect_identical(observed$w, 8:9)
   expect_identical(observed$one, c(1, 1))
   # dtplyr refuses a read of an earlier summary, also in a forwarded argument.
   for (call in rlang::exprs(
@@ -445,6 +453,14 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
     observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
     expect_identical(observed[[2L]], c(7, 9), info = rlang::quo_text(dot))
   }
+  # A name in parentheses is the caller's, not the one the step's frame binds.
+  size <- function(...) "step"
+  dot <- rlang::new_quosure(
+    quote(across(v, (size), dplyr::first(rev(g)))),
+    rlang::env(size = function(x, k) paste0("caller", max(k)))
+  )
+  observed <- dplyr::collect(summarize_with_margins(data, !!dot, .by = g))
+  expect_identical(observed$v, c("callera", "callerb"))
   # `first()` of the column alone sends nothing to be checked.
   observed <- dplyr::collect(summarize_with_margins(
     data, across(v, paste0, dplyr::first(g)), .by = g
@@ -633,14 +649,6 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data),
     across(v, function(x, k, n) paste0(max(k), n), k = g, n = .env$.x), .by = g
-  ))
-  expect_identical(observed$v, c("a100", "b100"))
-  # A column that has a private name is not the caller's `.x`.
-  dot <- rlang::quo(
-    across(v, function(x, k, n) paste0(max(k), n), k = g, n = .x)
-  )
-  observed <- dplyr::collect(summarize_with_margins(
-    lazy(cbind(data, .marginplyr_lambda_1 = 1)), !!dot, .by = g
   ))
   expect_identical(observed$v, c("a100", "b100"))
   data$.x <- c(5, 6, 7)
