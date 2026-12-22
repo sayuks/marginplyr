@@ -63,18 +63,22 @@ its scratch directory first and sweeps it too. Once the sweeps have changed
 nothing in the decision, it also runs the whole `tests/testthat/` suite
 against the copy. A brief cites test results from that run.
 
-A probe file the lane wrote is run twice over the copy's library, which bypasses
-the result cache, and a probe whose value differs between the two runs is
-removed before the file goes into a brief. On #2134, two DuckDB `first()` probes
-returned a different row from run to run, and the brief posted them under an
-Acceptance item asking for 0 misses.
+In a probe file the lane writes, a call whose value depends on row order fixes
+that order, or is left out on a backend that fixes none. The lane then runs the
+file twice over the copy's library, which bypasses the result cache, and a
+probe that differs between the runs is removed with every probe of the same
+expression on that backend kind. Two runs that agree do not show a probe is
+stable: on #2134, two DuckDB `first()` probes returned a different row from run
+to run, no comparison of two runs showed both, and the brief posted them under
+an Acceptance item asking for 0 misses.
 
-Where the base is the head of an open pull request, read its `headRefOid` again
-before the suite and before posting. Where it has moved and the new commits
-change code the replay runs, run the sweeps again from the new head; the suite
-is not run a second time for that. The brief names the head each ran on. On
-#2134, #2151 moved after the first sweep, and once more after the brief was
-posted.
+Where the base is the head of an open pull request, the lane reads its
+`headRefOid` again before the suite, and the agent that posts the brief reads it
+before posting. Where the new commits change a path in `package_paths` of
+`tools/hunt/regression-sweep.R`, whoever read it applies the change to a copy of
+the new head and sweeps it from that head. The suite runs again only where those
+sweeps change the decision. The brief names the head each ran on. On #2134,
+#2151 moved after the first sweep.
 
 On #2129 the suite passed after 109 minutes, and only then a four-minute sweep
 of `key-read-dtplyr-arrow-probes.R` found a wrong value in the change, so the
