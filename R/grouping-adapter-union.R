@@ -1405,10 +1405,10 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # `list()` or a `::` or `:::` reference outside it, and outside `list()` the
   # entry is read through its parentheses.
   forwarded <- parsed$additional_args
-  inline <- length(forwarded) > 0L && any(present) &&
-    any(vapply(forwarded, function(arg) {
-      !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
-    }, logical(1))) &&
+  reading <- vapply(forwarded, function(arg) {
+    !rlang::is_missing(arg) && reads_dtplyr_key(arg, held, env)
+  }, logical(1))
+  inline <- any(reading) && any(present) &&
     all(vapply(entries[present], function(fn) {
       if (!is_list) {
         fn <- unparenthesized_value(fn)
@@ -1418,6 +1418,12 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
         (is_list && rlang::is_string(fn)) ||
         (!is_list && rlang::is_call(fn, c("::", ":::")))
     }, logical(1)))
+  # Native dtplyr evaluates a literal outside `list()` in the caller's frame.
+  # So does `wrap_fn()` where each key read forwarded is a one-argument
+  # `first()` or `last()`. `is_dtplyr_caller_literal()` decides for the others.
+  in_caller <- !is_list && all(vapply(
+    forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
+  ))
   # A parenthesized `~` lambda errors on dtplyr; one not inlined stays as
   # written.
   if (!inline && is_parenthesized(parsed$fns)) {
@@ -1450,6 +1456,9 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
     if (inline) {
+      if (in_caller && rlang::is_call(lambda, "function")) {
+        lambda <- eval(lambda, env)
+      }
       # A function-object head dtplyr does not find among its GForce functions
       # in base, as `paste0`, errors when dplyr is not attached; one it finds,
       # as `max`, does not. dtplyr does not look up a parenthesized head.
@@ -1556,7 +1565,7 @@ resolve_dtplyr_lambda_inputs <- function(dots, vars) {
 # Whether the `function` literal `fn`, written outside `list()`, is evaluated in
 # `env`, the caller's, as native dtplyr does. One that reads or calls a free
 # name the caller does not bind, or looks a name up as it runs, stays in the
-# lambda and is evaluated beside the columns. A `.` is never a column.
+# lambda and is evaluated beside the columns.
 is_dtplyr_caller_literal <- function(fn, env) {
   fn <- expose_formal_defaults(fn)
   names <- setdiff(all.names(fn), ".")
@@ -1593,7 +1602,8 @@ expose_formal_defaults <- function(expr) {
       "{", !!!unname(formals[has_default]), expr[[3L]]
     )
     formals[] <- alist(x = )
-    expr[[2L]] <- as.pairlist(formals)
+    # No formals are `NULL`, which `[[<-` would take for a deletion.
+    expr[2L] <- list(as.pairlist(formals))
   }
   for (i in seq_along(expr)) {
     if (is.call(expr[[i]])) {

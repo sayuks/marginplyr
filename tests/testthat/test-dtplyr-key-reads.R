@@ -434,6 +434,20 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(v, list(a = function(x, k) {
       paste0(max(k), (function(.data) .data$q)(list(q = 5)))
     }), k = g),
+    # In a `list()` the column comes first, and outside it the caller's name.
+    across(
+      v, list(a = function(x, k) paste0(max(k), h[1])),
+      k = dplyr::first(rev(g))
+    ),
+    across(
+      v, function(x, k) paste0(max(k), sep, h[1], eval(quote(1))),
+      k = dplyr::first(rev(g))
+    ),
+    across(v, function(x, k) {
+      for (j in 1:2) w <- j
+      paste0(max(unlist(k)), h[1], w)
+    }, k = dplyr::last(list(g))),
+    across(v, function(x, k) paste0(max(k), get("sep")), dplyr::first(rev(g))),
     # These stay in the lambda and still read the caller's `.x`.
     across(v, function(x, k) paste0(max(k), .x, eval(quote(1))), k = g),
     across(v, function(x, k, q = .x) paste0(max(k), q, eval(quote(1))), k = g),
@@ -621,6 +635,12 @@ test_that("a dtplyr literal reads a name only the step's frame binds", {
                  p = share_of_total(v)),
     rlang::exprs(across(v, function(x, k) sum(x) * step_only, k = g)),
     rlang::exprs(across(v, function(x, k) step_function(x), k = g)),
+    rlang::exprs(across(
+      v, function(x, k) (function() step_function(x))(), k = g
+    )),
+    rlang::exprs(across(
+      v, function(x, k) sum(x) * step_only, k = dplyr::first(g, NULL)
+    )),
     # A formal's default is as much a part of the literal as its body is.
     rlang::exprs(across(v, function(x, k, q = step_only) sum(x) * q, k = g)),
     rlang::exprs(across(v, function(x, k, q = step_function(x)) q, k = g)),

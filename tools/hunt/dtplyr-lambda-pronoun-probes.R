@@ -347,7 +347,50 @@ frame_calls <- list(
   key_body_get_control =
     "across(v, \\(x, k) paste0(max(k), length(get('g'))), k = g)",
   key_symbol_x_control =
-    "across(v, \\(x, k) paste0(max(k), rlang::as_label(.x)), k = g)"
+    "across(v, \\(x, k) paste0(max(k), rlang::as_label(.x)), k = g)",
+  first_rev_for = paste(
+    "across(v, \\(x, k) { for (j in 1:2) w <- j;",
+    "paste0(max(k), sep, w) }, k = first(rev(g)))"
+  ),
+  first_rev_eval = paste(
+    "across(v, \\(x, k) paste0(max(k), sep, eval(quote(1))),",
+    "k = first(rev(g)))"
+  ),
+  first_rev_with = paste(
+    "across(v, \\(x, k) paste0(max(k), with(list(q = 1), paste0(q, sep))),",
+    "k = first(rev(g)))"
+  ),
+  first_rev_subset = paste(
+    "across(v, \\(x, k) paste0(max(k), sep,",
+    "nrow(subset(data.frame(z = 1:3), z > 1))), k = first(rev(g)))"
+  ),
+  first_rev_get =
+    "across(v, \\(x, k) paste0(max(k), get('sep')), k = first(rev(g)))",
+  first_list_eval = paste(
+    "across(v, \\(x, k) paste0(max(unlist(k)), sep, eval(quote(1))),",
+    "k = first(list(g)))"
+  ),
+  first_rev_column = paste(
+    "across(v, \\(x, k) { for (j in 1:2) w <- j;",
+    "paste0(max(k), h[1], w) }, k = first(rev(g)))"
+  ),
+  first_rev_plain_control =
+    "across(v, \\(x, k) paste0(max(k), sum(x)), k = first(rev(g)))",
+  nullary_built = paste(
+    "across(v, !!call('function', as.pairlist(alist(x = , k = )),",
+    "call('paste0', quote(max(k)), as.call(list(call('function', NULL, 1))))),",
+    "k = g)"
+  ),
+  key_no_formal_step_function =
+    "across(v, \\(x, k) paste0(max(k), (\\() step_function(x))()), k = g)",
+  key_no_formal_step =
+    "across(v, \\(x, k) paste0(max(k), (\\() sum(x) * step_only)()), k = g)",
+  key_no_formal_column =
+    "across(v, \\(x, k) paste0(max(k), (\\() sum(v))()), k = g)",
+  key_no_formal_caller_control =
+    "across(v, \\(x, k) paste0(max(k), (\\() h[1])()), k = g)",
+  key_one_formal_step_control =
+    "across(v, \\(x, k) paste0(max(k), (\\(z) step_function(x))(1)), k = g)"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
