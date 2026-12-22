@@ -463,6 +463,16 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     observed <- dplyr::collect(summarize_with_margins(step, !!dot, .by = g))
     expect_identical(observed[[2L]], c(2L, 1L), info = rlang::quo_text(dot))
   }
+  local({
+    . <- 10
+    dot <- rlang::quo(
+      across(v, function(x, k) paste0(max(k), ., eval(quote(1))), k = g)
+    )
+    observed <- dplyr::collect(
+      summarize_with_margins(lazy(data), !!dot, .by = g)
+    )
+    expect_identical(observed$v, c("a101", "b101"))
+  })
   # `.env$.x` is looked up where the step was made.
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data),
@@ -610,7 +620,13 @@ test_that("a dtplyr literal reads a name only the step's frame binds", {
     rlang::exprs(across(v, function(x) step_function(x)),
                  p = share_of_total(v)),
     rlang::exprs(across(v, function(x, k) sum(x) * step_only, k = g)),
-    rlang::exprs(across(v, function(x, k) step_function(x), k = g))
+    rlang::exprs(across(v, function(x, k) step_function(x), k = g)),
+    # A formal's default is as much a part of the literal as its body is.
+    rlang::exprs(across(v, function(x, k, q = step_only) sum(x) * q, k = g)),
+    rlang::exprs(across(v, function(x, k, q = step_function(x)) q, k = g)),
+    rlang::exprs(across(
+      v, function(x, k) (function(q = sum(v)) q * 10)(), k = g
+    ))
   )) {
     observed <- dplyr::collect(
       summarize_with_margins(step, !!!dots, .by = g)
@@ -620,6 +636,7 @@ test_that("a dtplyr literal reads a name only the step's frame binds", {
   # A name looked up as the function runs is found beside the columns (#2141).
   for (dot in rlang::quos(
     across(v, function(x, k) sum(x) * length(get("g")), k = g),
+    across(v, function(x, k, q = length(get("g"))) sum(x) * q, k = g),
     across(v, function(x, k) sum(x) * length(get0("g")), k = g),
     across(v, function(x, k) {
       sum(x) * length(mget("g", inherits = TRUE)[[1]])
@@ -711,6 +728,32 @@ test_that("a share's across() source keeps the caller's `.x` and `.`", {
   local({
     .x <- function(z) z + 99
     share_as_local(across(v, \(x) sum(x) + .x(1)), p = share_of_total(v))
+  })
+  # A symbol or a call is the caller's value, and nothing evaluates it.
+  for (value in list(quote(v), quote(abc), quote(sum(v)), rlang::quo(v))) {
+    local({
+      .x <- value
+      share_as_local(
+        across(v, \(x) sum(x) + nchar(rlang::as_label(.x))),
+        p = share_of_total(v)
+      )
+    })
+  }
+  # A `.x` the literal does not read stays unevaluated.
+  local({
+    delayedAssign(".x", stop("not read"))
+    share_as_local(across(v, \(x) sum(x) * 2), p = share_of_total(v))
+  })
+  # The caller's `.` is carried as its `.x` is.
+  local({
+    . <- 10
+    share_as_local(across(v, \(x) sum(x) * .), p = share_of_total(v))
+    share_as_local(
+      across(v, list(a = \(x, q = .) sum(x) * q * .x)),
+      p = share_of_total(v_a)
+    )
+    data$. <- c(5, 6, 7)
+    share_as_local(across(v, \(x) sum(x, .)), p = share_of_total(v))
   })
   # The caller binds no `f`, and the others stay in the lambda.
   share_as_local(across(v, \(x, f) f(x) * .x, f = sum), p = share_of_total(v))

@@ -308,13 +308,54 @@ frame_calls <- list(
   key_default_eval_x = paste(
     "across(v, \\(x, k, q = .x)",
     "paste0(max(k), q, eval(quote(1))), k = g)"
-  )
+  ),
+  share_dot = "across(v, \\(x) sum(x) * (. / 10))",
+  share_dot_list = "across(v, list(a = \\(x) sum(x) * (. / 10)))",
+  share_dot_default = "across(v, \\(x, q = (. / 10)) sum(x) * q)",
+  share_dot_and_x = "across(v, \\(x) sum(x) * (. / 10) * .x)",
+  key_dot_eval =
+    "across(v, \\(x, k) paste0(max(k), . / 10, eval(quote(1))), k = g)",
+  key_dot_local = paste(
+    "across(v, \\(x, k) { for (j in 1:2) w <- j;",
+    "paste0(max(k), . / 10, w) }, k = g)"
+  ),
+  key_dot_control = "across(v, \\(x, k) paste0(max(k), . / 10), k = g)",
+  share_symbol_x = "across(v, \\(x) sum(x) + nchar(rlang::as_label(.x)))",
+  share_symbol_list_x =
+    "across(v, list(a = \\(x) sum(x) + nchar(rlang::as_label(.x))))",
+  share_quosure_x = "across(v, \\(x) sum(x) + nchar(rlang::quo_text(.x)))",
+  key_symbol_eval_x = paste(
+    "across(v, \\(x, k)",
+    "paste0(max(k), rlang::as_label(.x), eval(quote(1))), k = g)"
+  ),
+  key_default_step =
+    "across(v, \\(x, k, q = step_only) paste0(max(k), sum(x) * q), k = g)",
+  key_default_step_function = paste(
+    "across(v, \\(x, k, q = step_function(x))",
+    "paste0(max(k), q), k = g)"
+  ),
+  key_default_get =
+    "across(v, \\(x, k, q = length(get('g'))) paste0(max(k), q), k = g)",
+  key_default_column =
+    "across(v, \\(x, k, q = sum(v)) paste0(max(k), q), k = g)",
+  key_default_nested_column =
+    "across(v, \\(x, k) paste0(max(k), (\\(q = sum(v)) q)()), k = g)",
+  key_default_caller_control =
+    "across(v, \\(x, k, q = h) paste0(max(k), q[1]), k = g)",
+  key_body_step_control =
+    "across(v, \\(x, k) paste0(max(k), sum(x) * step_only), k = g)",
+  key_body_get_control =
+    "across(v, \\(x, k) paste0(max(k), length(get('g'))), k = g)",
+  key_symbol_x_control =
+    "across(v, \\(x, k) paste0(max(k), rlang::as_label(.x)), k = g)"
 )
 # The input is made in another frame than the call, so a name only the caller
 # binds is not found from the step's own environment.
 frame_probe <- function(text, share, how = c("margin", "oracle")) {
   how <- match.arg(how)
   function() {
+    step_only <- 10
+    step_function <- function(x) sum(x) * 10
     input <- dtplyr::lazy_dt(frame("g"))
     if (share && how == "oracle") input <- as_tibble(input)
     env <- list2env(
@@ -322,6 +363,10 @@ frame_probe <- function(text, share, how = c("margin", "oracle")) {
       parent = globalenv()
     )
     if (grepl(".x(1)", text, fixed = TRUE)) env$.x <- function(z) z + 99
+    if (grepl(". / 10)", text, fixed = TRUE) ||
+          grepl(". / 10,", text, fixed = TRUE)) env$. <- 20
+    if (grepl("as_label(.x)", text, fixed = TRUE)) env$.x <- quote(v)
+    if (grepl("quo_text(.x)", text, fixed = TRUE)) env$.x <- rlang::quo(v)
     source <- if (grepl("list(", text, fixed = TRUE)) "v_a" else "v"
     call <- if (share) {
       paste0(
