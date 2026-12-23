@@ -882,3 +882,40 @@ probes <- c(
     paste0("n:arm|", names(arm_calls))
   )
 )
+
+dot_calls <- list(
+  sum = list("across(v, \\(x, k, n) sum(n), k = g, n = .)", 1),
+  sum_inside = list("across(v, \\(x, k, n) sum(n), k = g, n = sum(.))", 1),
+  sum_list = list("across(v, list(a = \\(x, k, n) sum(n)), k = g, n = .)", 1),
+  sum_text = list("across(v, \\(x, k, n) sum(n), k = g, n = .)", "a"),
+  max_text = list("across(v, \\(x, k, n) max(n), k = g, n = max(.))", "a"),
+  length = list("across(v, \\(x, k, n) length(n), k = g, n = .)", "a"),
+  names = list("across(v, \\(x, k, n) toString(names(n)), k = g, n = .)", "a"),
+  nrow_control = list("across(v, \\(x, k, n) n, k = g, n = nrow(.))", "a"),
+  name_control = list("across(v, \\(x, k, n) sum(n), k = g, n = v)", "a")
+)
+dot_probe <- function(call, verb) {
+  force(call)
+  force(verb)
+  function() {
+    key <- if (is.numeric(call[[2]])) c(1, 1, 2) else c("a", "a", "b")
+    env <- list2env(
+      list(input = dtplyr::lazy_dt(data.frame(g = key, v = c(1, 2, 4)))),
+      parent = globalenv()
+    )
+    sorted(eval(
+      parse(text = paste0(verb, "(input, ", call[[1]], ", .by = g)")), env
+    ))
+  }
+}
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(dot_calls, dot_probe, "marginplyr::summarize_with_margins"),
+    paste0("m:dot|", names(dot_calls))
+  ),
+  stats::setNames(
+    lapply(dot_calls, dot_probe, "dplyr::summarise"),
+    paste0("n:dot|", names(dot_calls))
+  )
+)

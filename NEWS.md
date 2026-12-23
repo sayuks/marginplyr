@@ -179,6 +179,11 @@
   where you make the call and it calls none of `get()`, `get0()`, `mget()`,
   `exists()`, `eval()`, `evalq()` and `with()` (#2129).
 
+* On a dtplyr input, `across()` that takes a grouping column through `...`, or
+  that computes the source of a share, now looks a function name in parentheses,
+  as in `across(v, (f), region)`, up first where you make the call. The call
+  failed, or used a function of that name where the input was made (#2129).
+
 * On a dtplyr input, `across()` that passes a grouping column to `n_distinct` or
   `[[` through `...` can now use your variables in the same argument, as in
   `across(v, n_distinct, paste0(max(g), sep))`. The call failed (#2156).

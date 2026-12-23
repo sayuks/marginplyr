@@ -961,7 +961,8 @@ summarize_margin_branch <- function(.data,
                                     caller_labels,
                                     placeholder_name = NULL,
                                     native_share_outputs = character(),
-                                    assign_after = logical()) {
+                                    assign_after = logical(),
+                                    held_columns = character()) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -987,7 +988,9 @@ summarize_margin_branch <- function(.data,
 
   lambda_inputs <- NULL
   if (inherits(.data, "dtplyr_step")) {
-    lambda_inputs <- resolve_dtplyr_lambda_inputs(summarize_dots, .data)
+    lambda_inputs <- resolve_dtplyr_lambda_inputs(
+      summarize_dots, .data, held_columns
+    )
     summarize_dots <- lambda_inputs$dots
   }
 
@@ -1510,8 +1513,9 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
 # and `.` of a `~` lambda by the column (#2129). Private names stand for the
 # caller's own two, which `names` maps back in the translated step, and for the
 # arguments the caller forwards, which `arguments` holds translated for the
-# input `data`. `names` is empty where no lambda was generated.
-resolve_dtplyr_lambda_inputs <- function(dots, data) {
+# input `data`. `names` is empty where no lambda was generated. `held` names the
+# columns of `data` that native dtplyr would group by or not have.
+resolve_dtplyr_lambda_inputs <- function(dots, data, held) {
   generated <- vapply(dots, function(dot) {
     expr <- rlang::quo_get_expr(dot)
     is_across_call(expr) && "dtplyr_lambda_input" %in% all.names(expr)
@@ -1543,7 +1547,9 @@ resolve_dtplyr_lambda_inputs <- function(dots, data) {
               prefix = ".marginplyr_argument_"
             )
             arguments[name] <<- list(
-              translate_dtplyr_argument(expr[[i]], env, data, private[["."]])
+              translate_dtplyr_argument(
+                expr[[i]], env, data, private[["."]], held
+              )
             )
             expr[[i]] <- rlang::sym(name)
           }
@@ -1577,12 +1583,38 @@ resolve_dtplyr_lambda_inputs <- function(dots, data) {
 # `env`: it translates one on its own, before it calls the function with it.
 # `list()` keeps an `across()` in `expr` from being read as a summary, and the
 # private name `dot` a `.` something in `expr` binds from being read as `.SD`.
-translate_dtplyr_argument <- function(expr, env, data, dot) {
+translate_dtplyr_argument <- function(expr, env, data, dot, held) {
   expr <- hide_bound_dot(expr, dot)
   step <- dplyr::summarise(
     data, marginplyr_argument = !!rlang::new_quosure(call("list", expr), env)
   )
-  rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
+  rename_dtplyr_pronouns(
+    drop_held_from_sd(step$j[[2L]][[2L]], held), stats::setNames(".", dot)
+  )
+}
+
+# `expr` with each `.SD` it evaluates read without the columns `held`. The step
+# is grouped by a private copy of each key, so data.table leaves the key in
+# `.SD`, where native dtplyr has no key (#2148).
+drop_held_from_sd <- function(expr, held) {
+  if (rlang::is_symbol(expr, ".SD")) {
+    return(rlang::call2(
+      marginplyr_private_call("select_unheld_columns"), expr, held
+    ))
+  }
+  if (!is.call(expr) || rlang::is_call(expr, "quote")) {
+    return(expr)
+  }
+  for (i in seq_along(expr)) {
+    if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
+      expr[[i]] <- drop_held_from_sd(expr[[i]], held)
+    }
+  }
+  expr
+}
+
+select_unheld_columns <- function(data, held) {
+  dplyr::select(data, -dplyr::any_of(held))
 }
 
 # Write `dot` for each `.` in `expr` that a formal, a `~` lambda or a pipe
@@ -2344,7 +2376,10 @@ summarize_margin_union <- function(.data,
             caller_labels = summaries$labels,
             placeholder_name = placeholder,
             native_share_outputs = summaries$native_share_outputs,
-            assign_after = assign_after
+            assign_after = assign_after,
+            held_columns = c(
+              grouping_set, unname(key_names), unname(read_keys)
+            )
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)

@@ -379,6 +379,41 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
   }
 })
 
+test_that("a forwarded `.` holds no grouping column on dtplyr", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  data <- data.frame(g = c("a", "a", "b"), h = 1, v = c(1, 2, 4))
+  for (dot in rlang::quos(
+    across(v, \(x, k, n) toString(names(n)), k = g, n = .),
+    across(v, \(x, k, n) max(n), k = g, n = max(.)),
+    across(v, \(x, k, n) rlang::expr_text(n), k = g, n = quote(.))
+  )) {
+    native <- dplyr::collect(
+      dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    observed <- dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, .by = g)
+    )
+    expect_identical(observed$v, native$v, info = rlang::quo_text(dot))
+  }
+  # Nor a private column, beside a rolled-up key, a share or a special name.
+  dot <- rlang::quo(
+    across(v, \(x, k, n) nchar(max(k)) * 10 + length(n), k = g, n = .)
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), !!dot, p = share_of_parent(v),
+    .by = g, .grouping = rollup(h)
+  ))
+  expect_identical(sort(observed$v), c(11, 11, 12, 12))
+  names(data)[[1L]] <- ".N"
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data),
+    across(v, \(x, k, n) nchar(max(k)) * 10 + length(n), k = .N, n = .),
+    .by = .N
+  ))
+  expect_identical(observed$v, c(12, 12))
+})
+
 test_that("a generated dtplyr lambda changes only the call it stands for", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
@@ -490,8 +525,6 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
       info = deparse(call)
     )
   }
-  # A name in a `list()` is only read in the source of a share, whose reference
-  # is the local data frame.
   observed <- dplyr::collect(summarize_with_margins(
     data, !!rlang::new_quosure(quote(across(v, list(a = (size)))), frame),
     p = share_of_total(v_a), .by = g
