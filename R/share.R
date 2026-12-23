@@ -4574,6 +4574,9 @@ share_kind_modifier <- function(kind) {
 # The kind a written helper name resolves to, or `NULL` when it names no
 # helper.
 share_named_kind <- function(name) {
+  if (is.null(name)) {
+    return(NULL)
+  }
   rules <- share_kind_rules()
   helpers <- vapply(rules, `[[`, character(1), "helper")
   kind <- names(rules)[match(name, helpers, nomatch = 0L)]
@@ -4608,6 +4611,9 @@ is_share_helper_function <- function(expr) {
 # `.fns` — so the search is the same one that decides whether the expression
 # concerns this module at all.
 share_expression_kind <- function(expr) {
+  if (!may_spell_family(expr, "share")) {
+    return(NULL)
+  }
   # By subscript for the reason `static_call_args()` gives. An empty argument
   # holds no share helper, so it answers `NULL` like any other unrecognized
   # shape and the walk carries on to the arguments after it. A captured one
@@ -4943,12 +4949,11 @@ expression_alias_dependencies <- function(expr, aliases, env = emptyenv(),
   if (length(aliases) == 0L) {
     return(character())
   }
+  rebindings <- lookup_rebindings(expr, env, mask)
   symbols <- unique(expression_data_symbols(
     expr, lookup = list(
-      env = env, mask = mask, rebound = lookup_rebound_names(expr, env, mask),
-      function_rebound = lookup_rebound_names(
-        expr, env, mask, function_lookup = TRUE
-      ),
+      env = env, mask = mask, rebound = rebindings$rebound,
+      function_rebound = rebindings$function_rebound,
       reparented = reparented, deferred_selection = deferred_selection,
       selection_strings = selection_strings
     )
@@ -5397,6 +5402,9 @@ selection_string_names <- function(expr) {
 # A statically selected literal branch, without evaluating its selector.
 # NULL leaves selection unknown; a one-element list retains an empty argument.
 scope_literal_branch <- function(expr, scope, lookup) {
+  if (!any(static_call_name(expr) %in% c("if", "switch"))) {
+    return(NULL)
+  }
   arm <- literal_if_parts(expr, static_call_name(expr),
                           scope_bound_names(scope), lookup)
   if (!is.null(arm)) {
@@ -5432,7 +5440,9 @@ literal_function_definition <- function(expr) {
 constructed_function_literal <- function(expr, scope, lookup) {
   expr <- unparenthesized_value(expr)
   name <- static_call_name(expr)
-  if (is.null(name) || is_parenthesized(static_call_head(expr))) {
+  if (is.null(name) ||
+        !name %in% c("as.function", "new_function", "new_formula") ||
+        is_parenthesized(static_call_head(expr))) {
     return(NULL)
   }
   if (identical(name, "as.function") &&
@@ -6067,10 +6077,13 @@ scope_definition_write <- function(target, value) {
     path[[length(path) + 1L]] <- carrier
     carrier <- unparenthesized_value(carrier[[2L]])
   }
+  if (length(path) == 0L || !is_name_part(carrier)) {
+    return(NULL)
+  }
   definitions <- which(vapply(path, function(step) {
     static_call_name(step) %in% c("body", "formals", "environment")
   }, logical(1)))
-  if (length(definitions) == 0L || !is_name_part(carrier)) {
+  if (length(definitions) == 0L) {
     return(NULL)
   }
   definition <- definitions[[1L]]
@@ -6915,6 +6928,9 @@ scope_closure_variants <- function(closure) {
 # A static predicate selects variants with proven unchanged results.
 # Unproven transfer outcomes remain opaque rather than erasing known results.
 scope_filter_closure <- function(closure, predicate) {
+  if (is.null(closure)) {
+    return(NULL)
+  }
   variants <- scope_closure_variants(closure)
   proven <- vapply(variants, predicate, logical(1))
   if (!any(proven)) return(NULL)
@@ -7144,16 +7160,26 @@ definition_data_symbols <- function(expr, scope, lookup, invocation = NULL,
 
 # The current frame and its lexical parents, skipping dynamic callers.
 scope_visible_frames <- function(scope, index = 1L) {
-  visible <- integer()
-  while (index <= length(scope)) {
-    visible <- c(visible, index)
-    index <- index + (scope[[index]]$enclosing %||% 1L)
+  size <- length(scope)
+  if (index == size) {
+    return(index)
   }
-  visible
+  visible <- integer(size)
+  count <- 0L
+  while (index <= size) {
+    count <- count + 1L
+    visible[[count]] <- index
+    enclosing <- scope[[index]]$enclosing
+    index <- index + if (is.null(enclosing)) 1L else enclosing
+  }
+  visible[seq_len(count)]
 }
 
 # Names visible from the current frame, regardless of which one owns them.
 scope_bound_names <- function(scope) {
+  if (length(scope) == 1L) {
+    return(scope[[1L]]$bound)
+  }
   unlist(lapply(scope[scope_visible_frames(scope)], "[[", "bound"),
          use.names = FALSE)
 }
@@ -7306,6 +7332,9 @@ scope_readable_replacement <- function(expr, scope, lookup) {
 # records them where it is created.
 scope_replacement_captures <- function(expr, scope, lookup) {
   closure <- scope_readable_replacement(expr, scope, lookup)
+  if (is.null(closure)) {
+    return(scope)
+  }
   for (variant in scope_closure_variants(closure)) {
     live <- scope_variant_enclosure(variant, scope)
     retained <- seq_along(variant$frames)
@@ -7325,7 +7354,7 @@ scope_replacement_captures <- function(expr, scope, lookup) {
 # definition the walk cannot read may read any name.
 scope_replacement_symbols <- function(expr, scope, lookup) {
   closure <- scope_written_replacement(expr, scope, lookup)
-  scope_closure_value_symbols(closure, scope, lookup)
+  if (!is.null(closure)) scope_closure_value_symbols(closure, scope, lookup)
 }
 
 # Effects of demanding a pending promise in its evaluation frame.
@@ -8269,12 +8298,14 @@ scope_after_removals <- function(expr, scope, lookup) {
 # nothing here, nor do `list2env()` and rlang's binders, which would each
 # need their own placement proof (#1833).
 scope_local_assignment <- function(expr, scope, lookup) {
-  transfer_lookup <- lookup
-  transfer_lookup$rebound <- lookup$function_rebound %||% lookup$rebound
   callee <- static_call_name(expr)
   if (length(scope) == 0L || is.null(callee) ||
-        !callee %in% c("assign", "delayedAssign") ||
-        !is_known_base_frame_call(expr, callee, scope, transfer_lookup)) {
+        !callee %in% c("assign", "delayedAssign")) {
+    return(NULL)
+  }
+  transfer_lookup <- lookup
+  transfer_lookup$rebound <- lookup$function_rebound %||% lookup$rebound
+  if (!is_known_base_frame_call(expr, callee, scope, transfer_lookup)) {
     return(NULL)
   }
   name <- base_call_argument(expr, "x")
@@ -8337,6 +8368,22 @@ scope_after_possible_removals <- function(expr, scope, lookup) {
   scope_possible_losses(scope, scope_after_removals(expr, scope, lookup))
 }
 
+# The named members two paths leave identical.
+scope_shared_members <- function(members, reached) {
+  if (length(members) == 0L || identical(members, reached)) {
+    return(members)
+  }
+  members[vapply(names(members), function(name) {
+    identical(members[[name]], reached[[name]])
+  }, logical(1))]
+}
+
+# Whether both hold one set written the same way, so that their union and their
+# intersection are what either already holds.
+are_same_names <- function(before, after) {
+  identical(before, after) && !anyDuplicated(before)
+}
+
 # Preserve pending promises in surviving bindings on a possible path. Both
 # stacks contain the same lexical frames in the same order.
 scope_possible_losses <- function(scope, after) {
@@ -8344,28 +8391,34 @@ scope_possible_losses <- function(scope, after) {
     return(scope)
   }
   Map(function(before, reached) {
-    bound <- intersect(before$bound, reached$bound)
+    if (identical(before, reached)) {
+      return(before)
+    }
+    bound <- if (are_same_names(before$bound, reached$bound)) {
+      before$bound
+    } else {
+      intersect(before$bound, reached$bound)
+    }
     frame <- retain_scope_bindings(before, bound)
-    frame$captured <- union(before$captured, reached$captured)
-    frame$escaped <- union(before$escaped, reached$escaped)
-    frame$removable <- union(before$removable, reached$removable)
-    for (name in intersect(names(reached$possible_closures), bound)) {
+    for (field in c("captured", "escaped", "removable")) {
+      if (!are_same_names(before[[field]], reached[[field]])) {
+        frame[[field]] <- union(before[[field]], reached[[field]])
+      }
+    }
+    possible <- names(reached$possible_closures)
+    if (length(possible) > 0L) {
+      possible <- intersect(possible, bound)
+    }
+    for (name in possible) {
       frame$possible_closures[[name]] <- scope_join_members(list(
         frame$possible_closures[[name]], reached$possible_closures[[name]]
       ))
     }
-    stable <- vapply(names(frame$kinds), function(name) {
-      identical(frame$kinds[[name]], reached$kinds[[name]])
-    }, logical(1))
-    frame$kinds <- frame$kinds[stable]
-    stable_closures <- vapply(names(frame$closures), function(name) {
-      identical(frame$closures[[name]], reached$closures[[name]])
-    }, logical(1))
-    frame$closures <- frame$closures[stable_closures]
-    stable_lists <- vapply(names(frame$closure_lists), function(name) {
-      identical(frame$closure_lists[[name]], reached$closure_lists[[name]])
-    }, logical(1))
-    frame$closure_lists <- frame$closure_lists[stable_lists]
+    frame$kinds <- scope_shared_members(frame$kinds, reached$kinds)
+    frame$closures <- scope_shared_members(frame$closures, reached$closures)
+    frame$closure_lists <- scope_shared_members(
+      frame$closure_lists, reached$closure_lists
+    )
     for (name in names(frame$closure_environment_ids)) {
       fields <- scope_possible_fields(
         frame$closure_environments[[name]], reached$closure_environments[[name]]
@@ -8385,6 +8438,10 @@ scope_possible_losses <- function(scope, after) {
       }
       frame$closure_environments[[name]] <- fields
       frame$closure_environment_ids[[name]] <- identity
+    }
+    if (length(before$environments) == 0L &&
+          length(reached$environments) == 0L) {
+      return(frame)
     }
     environment_names <- intersect(
       union(names(before$environments), names(reached$environments)), bound
@@ -8650,7 +8707,7 @@ scope_setter_capture_reads <- function(target, value, scope, lookup) {
   }
   target <- unparenthesized_value(target)
   operator <- static_call_name(target)
-  replacements <- grep("<-$", names(rlang_scope_mutations()), value = TRUE)
+  replacements <- grep("<-$", rlang_scope_mutation_names, value = TRUE)
   if (is.null(operator) ||
         !operator %in% c("environment", "parent.env",
                          sub("<-$", "", replacements)) ||
@@ -8850,6 +8907,15 @@ removal_retained_bound <- function(expr, bound, is_concat) {
 # An unreadable target is TRUE; no caller expression is run.
 lookup_reparented_environments <- function(
   expr, env, mask, rebound = lookup_rebound_names(expr, env, mask)) {
+  spelled <- spelled_names(expr)
+  # Every rlang mutation is searched, not only the one that sets a parent:
+  # reading any of them raises where a bound value holds an empty argument.
+  if (!is.null(spelled) && !any(
+    c("parent.env", "parent.env<-", rlang_scope_mutation_names, "do.call",
+      "exec", "invoke", function_naming_names()) %in% spelled
+  )) {
+    return(list())
+  }
   search_language(expr, function(expr, state) {
     env <- state$env
     if (rlang::is_quosure(expr)) {
@@ -9063,7 +9129,7 @@ static_returned_caller_frame <- function(expr, scope, lookup) {
 # caller-level reader function or a `do.call()`, or carried through
 # `rlang::env_clone()`, stays outside the walk (#1652, #1825).
 materialized_env_symbols <- function(expr, call_name, scope, lookup) {
-  converters <- list(
+  converter <- switch(call_name %||% "",
     as.list = list(base::as.list, "x"),
     as.list.environment = list(base::as.list.environment, "x"),
     lapply = list(base::lapply, "X"),
@@ -9071,11 +9137,10 @@ materialized_env_symbols <- function(expr, call_name, scope, lookup) {
     vapply = list(base::vapply, "X"),
     eapply = list(base::eapply, "env")
   )
-  if (is.null(call_name) || !call_name %in% names(converters) ||
+  if (is.null(converter) ||
         !is_known_base_frame_call(expr, call_name, scope, lookup)) {
     return(character())
   }
-  converter <- converters[[call_name]]
   args <- static_matched_arguments(expr, converter[[1L]])
   if (is_static_mask_parent(args[[converter[[2L]]]], scope, lookup)) {
     return(unresolved_lookup_name())
@@ -9116,7 +9181,7 @@ template_evaluators <- function() {
 # `.close`, another grammar such as `stringr::str_interp()`, and an evaluator
 # held as a value stay outside the walk (#1652, #1824).
 template_component_symbols <- function(expr, call_name, scope, lookup) {
-  evaluator <- template_evaluators()[[call_name %||% ""]]
+  evaluator <- if (!is.null(call_name)) template_evaluators()[[call_name]]
   if (is.null(evaluator) || !is_known_package_frame_call(
     expr, call_name, evaluator$package, scope, lookup
   ) || any(vapply(static_call_args(expr), identical, logical(1),

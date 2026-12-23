@@ -190,6 +190,9 @@ reorder_margin_columns <- function(data, leading) {
     }))
   }
   if (!any(margin_dot_dot_names(margin_col_names(data)))) {
+    if (has_leading_columns(data, leading)) {
+      return(data)
+    }
     return(dplyr::relocate(data, dplyr::all_of(leading)))
   }
   # An alias round-trip must not leave retained subclass metadata naming the
@@ -199,6 +202,21 @@ reorder_margin_columns <- function(data, leading) {
   aliases <- stats::setNames(columns, seq_along(columns))
   result <- dplyr::select(data, dplyr::all_of(aliases))
   rlang::set_names(result, columns)
+}
+
+# Whether the frame already begins with `leading`, so that relocating them
+# would answer `data` itself. Only for a bare data frame or tibble that has
+# rows and automatic row names, whose column subset dplyr rebuilds unchanged: a
+# subclass may answer its own `[` differently, and a duplicated, missing or
+# empty name is dplyr's to refuse or repair.
+has_leading_columns <- function(data, leading) {
+  names <- names(data)
+  classes <- class(data)
+  bare <- identical(classes, "data.frame") ||
+    identical(classes, c("tbl_df", "tbl", "data.frame"))
+  bare && length(leading) > 0L && .row_names_info(data) < 0L &&
+    identical(names[seq_along(leading)], leading) &&
+    !anyDuplicated(names) && !anyNA(names) && all(nzchar(names))
 }
 
 # rlang soft-deprecated unquoting inside the `.data` pronoun, and signals a
@@ -499,11 +517,14 @@ assert_reusable_margin_input <- function(x) {
 # that expression as a part and analyses it there, where the operands are its
 # own.
 #
-# A call `has_plain_symbol_head()` accepts is answered here, with what
-# `rlang::call_name()` and `rlang::call_ns()` answer for it: the head's string
-# unless the head is the symbol `::` or `:::`, and no namespace. rlang's two
-# readers validate their argument at R level before reading it.
+# A call `static_head_facts()` reads is answered from its head alone, with what
+# `rlang::call_name()` and `rlang::call_ns()` answer for it. The other shapes
+# go through `nameable_call()`.
 static_call_name <- function(expr) {
+  facts <- static_head_facts(expr)
+  if (!is.null(facts)) {
+    return(facts$name)
+  }
   named <- nameable_call(expr)
   if (is.null(named)) {
     return(NULL)
@@ -519,6 +540,16 @@ static_call_name <- function(expr) {
 }
 
 static_call_ns <- function(expr) {
+  facts <- static_head_facts(expr)
+  if (!is.null(facts)) {
+    if (is.null(facts$name) || is.symbol(expr[[1L]])) {
+      return(NULL)
+    }
+    owner <- static_symbol_facts(expr[[1L]][[2L]])
+    if (!is.null(owner)) {
+      return(owner$name)
+    }
+  }
   named <- nameable_call(expr)
   if (is.null(named) || has_plain_symbol_head(named)) {
     return(NULL)
@@ -532,6 +563,113 @@ static_call_ns <- function(expr) {
 has_plain_symbol_head <- function(named) {
   !is.object(named) && is.symbol(named[[1L]]) &&
     !identical(named[[1L]], quote(`~`))
+}
+
+# What a call's head alone decides, for the heads nearly every node has: an
+# ordinary symbol, `pkg::name` over two of them, a function object, or another
+# call that spells no name, in parentheses or not. `NULL` for anything else -- a
+# node that is no call, a call carrying a class, or a head that `(`, `~`, `::`
+# or `:::` could be read out of -- which leaves the answer to the readers below.
+#
+# `name` is the name `static_call_name()` answers. `ordinary` says no family or
+# primitive below treats a call of that name specially, so its arguments are
+# all evaluated and it evaluates no language; `whole` says only the first half.
+# A head spelling no name is `ordinary` too, though the function it computes
+# may be one that evaluates language. `families` are the static-spelling
+# families that may list the name: every family deriving its names is among
+# them, since those are not read here.
+static_head_facts <- function(expr) {
+  if (!is.call(expr) || is.object(expr)) {
+    return(NULL)
+  }
+  if (is.symbol(expr[[1L]])) {
+    name <- as.character(expr[[1L]])
+    facts <- if (nzchar(name)) static_name_facts[[name]]
+    return(if (is.null(facts)) static_symbol_facts(expr[[1L]]) else facts)
+  }
+  if (is.function(expr[[1L]])) {
+    return(nameless_head_facts)
+  }
+  if (!is.call(expr[[1L]])) {
+    return(NULL)
+  }
+  head <- expr[[1L]]
+  if (may_be_parenthesized(head) || identical(head[[1L]], quote(`~`))) {
+    return(if (wraps_ordinary_call(head)) nameless_head_facts)
+  }
+  if (!identical(head[[1L]], quote(`::`)) &&
+        !identical(head[[1L]], quote(`:::`))) {
+    return(nameless_head_facts)
+  }
+  if (length(head) == 3L && is.symbol(head[[2L]]) && is.symbol(head[[3L]])) {
+    static_symbol_facts(head[[3L]])
+  }
+}
+
+# Whether `head` is one unqualified pair of parentheses around a call that is
+# neither a name nor another pair, as `(function(x) x)(y)` writes it.
+wraps_ordinary_call <- function(head) {
+  !is.object(head) && identical(head[[1L]], quote(`(`)) &&
+    length(head) == 2L && is.call(head[[2L]]) && !is.object(head[[2L]]) &&
+    is.symbol(head[[2L]][[1L]]) &&
+    !is.null(static_symbol_facts(head[[2L]][[1L]]))
+}
+
+nameless_head_facts <- list(name = NULL, ordinary = TRUE, whole = TRUE)
+
+# The facts of each spelling a head has been read as, kept for the session: a
+# spelling's facts depend on nothing but this package's own tables.
+static_name_facts <- new.env(parent = emptyenv())
+
+# `static_head_facts()` for one symbol. `NULL` for the empty argument, for the
+# operators the readers below take apart, and for a spelling
+# `rlang::as_string()` could answer differently from `as.character()`: one that
+# is not ASCII, or holds the `<U+` escape `expr_var_names()` describes.
+static_symbol_facts <- function(symbol) {
+  name <- as.character(symbol)
+  if (!nzchar(name)) {
+    return(NULL)
+  }
+  facts <- static_name_facts[[name]]
+  if (!is.null(facts)) {
+    return(facts)
+  }
+  if (name %in% c("(", "~", "::", ":::") || grepl("[^ -~]|<U\\+", name)) {
+    return(NULL)
+  }
+  derived <- derived_spelling_families()
+  written <- setdiff(static_spelling_families(), derived)
+  families <- written[vapply(written, function(family) {
+    name %in% static_spelling_names(family)
+  }, logical(1))]
+  masks <- c("margin_mask", "dplyr_mask", "tidyr_mask", "data_pipe")
+  whole <- is.null(language_capture_formal(name)) && !any(masks %in% families)
+  facts <- list(
+    name = name,
+    families = c(families, derived),
+    ordinary = whole && !is_reflective_evaluation(name) &&
+      !identical(name, "function"),
+    whole = whole
+  )
+  static_name_facts[[name]] <- facts
+  facts
+}
+
+# Whether `is_redundant_parens()` could accept a call, read from its head: `(`,
+# qualified or not, or a class that leaves the question to rlang.
+may_be_parenthesized <- function(expr) {
+  if (!is.call(expr)) {
+    return(FALSE)
+  }
+  # Before the head is read, since a quosure warns when it is subset.
+  if (is.object(expr)) {
+    return(TRUE)
+  }
+  if (is.symbol(expr[[1L]])) {
+    return(identical(expr[[1L]], quote(`(`)))
+  }
+  is.call(expr[[1L]]) && length(expr[[1L]]) == 3L &&
+    identical(expr[[1L]][[3L]], quote(`(`))
 }
 
 # Whether `rlang::call_name()` and `rlang::call_ns()` may be asked about this
@@ -648,7 +786,8 @@ unparenthesized_call <- function(expr) {
 # The optional filter uses the namespace matching rules of `rlang::is_call()`.
 # An empty string matches only an unqualified pair.
 is_redundant_parens <- function(expr, ns = NULL) {
-  is.call(expr) && rlang::is_call(expr, "(", ns = ns) && length(expr) == 2L
+  may_be_parenthesized(expr) && length(expr) == 2L &&
+    rlang::is_call(expr, "(", ns = ns)
 }
 
 # Whether unwrapping answers a different node, which is what a reader that
@@ -658,7 +797,7 @@ is_redundant_parens <- function(expr, ns = NULL) {
 # part may be R's empty argument, and `unparenthesized_value()` stops at one
 # rather than answering it.
 is_parenthesized <- function(expr) {
-  !identical(unparenthesized_value(expr), expr)
+  may_be_parenthesized(expr) && !identical(unparenthesized_value(expr), expr)
 }
 
 # Whether a pair of parentheses wraps R's empty argument. This is the question
@@ -741,6 +880,9 @@ is_empty_argument <- function(quo) {
 # a walk written the old way is one grep away rather than a signal nobody sees
 # until a caller installs a handler.
 static_call_head <- function(expr) {
+  if (is.call(expr) && !may_be_parenthesized(expr)) {
+    return(expr[[1L]])
+  }
   if (rlang::is_quosure(expr)) {
     return(quote(`~`))
   }
@@ -764,6 +906,10 @@ static_call_head <- function(expr) {
 #
 # `test-utils.R` scans the namespace for both spellings.
 static_call_args <- function(expr) {
+  if (is.call(expr) && !may_be_parenthesized(expr)) {
+    # What `as.list()` answers for a call without a class, undispatched.
+    return(as.vector(expr, "list")[-1L])
+  }
   if (rlang::is_quosure(expr)) {
     return(list(rlang::quo_get_expr(expr)))
   }
@@ -778,7 +924,7 @@ static_call_args <- function(expr) {
 # (#174). Asked of a part read by subscript, never of one bound to a name,
 # which is the rule above.
 is_name_part <- function(part) {
-  !rlang::is_missing(part) && rlang::is_symbol(part)
+  !missing(part) && is.symbol(part) && nzchar(as.character(part))
 }
 
 # The names `all.vars()` reads from `expr`, spelled as the data spells them. A
@@ -929,13 +1075,13 @@ rebuild_static_call <- function(expr, args, head = static_call_head(expr)) {
   # rather than inserting `.` into it, so a pair the rebuilt argument lost goes
   # back however its head reads (ADR 0019, *a rebuilt call keeps the caller's
   # pair*).
-  if (!is.null(static_spelling_name(expr, "data_pipe")) &&
-        length(args) == 2L &&
+  if (length(args) == 2L &&
+        !is.null(static_spelling_name(expr, "data_pipe")) &&
         is_parenthesized(static_call_args(expr)[[2L]]) &&
         !is_parenthesized(args[[2L]])) {
     args[[2L]] <- rlang::call2("(", args[[2L]])
   }
-  rebuilt <- rlang::call2(head, !!!args)
+  rebuilt <- call_from_parts(head, args)
   # Argument names live in the call's own pairlist tags rather than in an
   # attribute, so this replaces nothing `call2()` just set.
   attributes(rebuilt) <- attributes(expr)
@@ -943,7 +1089,8 @@ rebuild_static_call <- function(expr, args, head = static_call_head(expr)) {
   # one pair goes back around the rebuilt call unless it is a qualified name, a
   # function literal or a `list()` or `c()` collection (ADR 0019, *a rebuilt
   # call keeps the caller's pair*).
-  if (!identical(unparenthesized_call(expr), expr) &&
+  if (may_be_parenthesized(expr) &&
+        !identical(unparenthesized_call(expr), expr) &&
         !rlang::is_call(rebuilt, c("::", ":::", "function")) &&
         !rlang::is_call(rebuilt, c("list", "c"), ns = c("", "base"))) {
     return(rlang::call2("(", rebuilt))
@@ -951,11 +1098,19 @@ rebuild_static_call <- function(expr, args, head = static_call_head(expr)) {
   # dplyr expands an unnamed top-level across(). Keep a call whose head is
   # parenthesized on its per-group evaluation path even when the head is
   # qualified (ADR 0019).
-  if (identical(static_spelling_name(expr, "selection"), "across") &&
-        is_parenthesized(static_call_head(expr))) {
+  if (is_parenthesized(static_call_head(expr)) &&
+        identical(static_spelling_name(expr, "selection"), "across")) {
     return(rlang::call2("(", rebuilt))
   }
   rebuilt
+}
+
+# `rlang::call2(head, !!!args)`, for arguments already in a list.
+call_from_parts <- function(head, args) {
+  if (is.symbol(head) || is.call(head)) {
+    return(as.call(c(list(head), args)))
+  }
+  rlang::call2(head, !!!args)
 }
 
 # The name each of a call's arguments was given, empty where it was passed
@@ -1098,6 +1253,9 @@ language_capture_formal <- function(call_name) {
 captured_call_parts <- function(expr,
                                 call_name = static_call_name(expr),
                                 bound = character()) {
+  if (isTRUE(static_head_facts(expr)$whole)) {
+    return(rep(FALSE, length(expr) - 1L))
+  }
   args <- static_call_args(expr)
   captured <- rep(FALSE, length(args))
   formal <- language_capture_formal(call_name)
@@ -1233,6 +1391,9 @@ rewrite_function_formals <- function(formals, rewrite) {
 evaluated_call_args <- function(expr,
                                 call_name = static_call_name(expr),
                                 bound = character()) {
+  if (isTRUE(static_head_facts(expr)$whole)) {
+    return(as.vector(expr, "list")[-1L])
+  }
   captured <- captured_call_parts(expr, call_name, bound = bound)
   args <- static_call_args(expr)
   if (is_bquote_capture(expr, captured)) {
@@ -1309,6 +1470,125 @@ map_call_parts <- function(expr, map, head = static_call_head(expr)) {
   rebuild_static_call(expr, stats::setNames(mapped, names(parts)), head = head)
 }
 
+# Every name `expr` spells, function defaults and captured language included,
+# for a search to rule itself out by before it visits a node. `NULL` where the
+# names written are not the whole answer and only the visit can tell: language
+# built from a string, a `bquote()` whose splicing is refused, a node carrying
+# a class, and a constructed call whose head or qualified name no parser
+# writes, which `static_call_name()` may raise on.
+#
+# The answers for the latest expressions are kept, because one verb call asks
+# about the same argument from several readers. An expression is found by the
+# address of its node. Its entry holds that node, so the address is not reused
+# and the node cannot change under it, and the answer depends on nothing else.
+spelled_names <- function(expr) {
+  if (!is.call(expr)) {
+    return(all.names(expr))
+  }
+  node <- rlang::obj_address(expr)
+  index <- match(node, spelled_names_kept$nodes)
+  if (!is.na(index)) {
+    return(spelled_names_kept$entries[[index]]$names)
+  }
+  read <- read_spelled_names(expr)
+  if (isTRUE(read$holdable)) {
+    index <- spelled_names_kept$latest %% length(spelled_names_kept$nodes) + 1L
+    spelled_names_kept$latest <- index
+    # An interrupt between these must leave no address with another's names.
+    spelled_names_kept$nodes[[index]] <- ""
+    spelled_names_kept$entries[[index]] <- list(expr = expr, names = read$names)
+    spelled_names_kept$nodes[[index]] <- node
+  }
+  read$names
+}
+
+spelled_names_kept <- new.env(parent = emptyenv())
+spelled_names_kept$nodes <- character(16L)
+spelled_names_kept$entries <- vector("list", 16L)
+spelled_names_kept$latest <- 0L
+
+# `spelled_names()` read from the nodes, one level of the call at a time.
+# `holdable` says every leaf is a symbol or a constant a parser writes, so an
+# entry outliving the verb call retains none of the caller's data.
+read_spelled_names <- function(expr) {
+  names <- all.names(expr)
+  if (any(names %in% c("as.name", "as.symbol", "str2lang", "str2expression",
+                       "parse", "bquote"))) {
+    return(NULL)
+  }
+  operators <- any(names %in% structural_operators())
+  holdable <- TRUE
+  level <- list(expr)
+  repeat {
+    types <- vapply(level, typeof, character(1))
+    calls <- level[types == "language"]
+    formals <- if (operators) level[types == "pairlist"]
+    leaves <- level[!types %in% c("language", "pairlist", "symbol", "NULL")]
+    holdable <- holdable && all(vapply(leaves, is_written_constant, logical(1)))
+    if (length(calls) == 0L && length(formals) == 0L) {
+      return(list(names = names, holdable = holdable))
+    }
+    # The parts of a quosure keep its class, so rlang would see it subset.
+    if (any(vapply(calls, is.object, logical(1)))) {
+      return(NULL)
+    }
+    parts <- lapply(calls, as.vector, "list")
+    heads <- lapply(parts, `[[`, 1L)
+    symbols <- vapply(heads, is.symbol, logical(1))
+    heads[symbols] <- lapply(heads[symbols], as.character)
+    if (!all(nzchar(heads[symbols])) ||
+          !all(symbols | vapply(heads, is.call, logical(1)) |
+                 vapply(heads, is.function, logical(1))) ||
+          holds_empty_argument(parts[heads %in% c("<-", "=")]) ||
+          (operators && !all(vapply(parts, has_written_parts, logical(1))))) {
+      return(NULL)
+    }
+    if (length(formals) > 0L) {
+      parts <- c(parts, lapply(formals, as.vector, "list"))
+      names <- c(names, unlist(lapply(formals, function(defaults) {
+        lapply(as.vector(defaults, "list"), all.names)
+      })))
+    }
+    level <- unlist(parts, recursive = FALSE, use.names = FALSE)
+  }
+}
+
+is_written_constant <- function(value) {
+  is.atomic(value) &&
+    ((length(value) == 1L && is.null(attributes(value))) ||
+       inherits(value, "srcref"))
+}
+
+# Whether any of these calls' elements is R's empty argument.
+holds_empty_argument <- function(parts) {
+  any(vapply(
+    unlist(parts, recursive = FALSE), identical, logical(1), quote(expr = )
+  ))
+}
+
+# The operators a call's parts are read differently under.
+structural_operators <- function() c("(", "~", "::", ":::", "function")
+
+# Whether a call's elements, head first, are ones the parser writes under a
+# structural operator, or hold none of those operators outside its head.
+has_written_parts <- function(parts) {
+  arguments <- parts[-1L]
+  symbols <- arguments[vapply(arguments, is.symbol, logical(1))]
+  if (any(vapply(symbols, as.character, character(1)) %in%
+            structural_operators())) {
+    return(FALSE)
+  }
+  if (!is.symbol(parts[[1L]])) {
+    return(TRUE)
+  }
+  switch(as.character(parts[[1L]]),
+    `::` = ,
+    `:::` = length(symbols) == 2L && length(arguments) == 2L,
+    `function` = length(arguments) >= 2L,
+    TRUE
+  )
+}
+
 # The two walks below hold their own worklist rather than making one R call
 # per level of the caller's expression, so an expression is walked as deep as
 # R evaluates it (ADR 0044's amendment, #1860).
@@ -1322,18 +1602,17 @@ map_call_parts <- function(expr, map, head = static_call_head(expr)) {
 # value in a list.
 search_language <- function(expr, visit, state = NULL, first = FALSE) {
   nodes <- list(expr)
-  states <- list(state)
+  # `NULL` while every pending node is visited with `state`.
+  states <- NULL
   size <- 1L
   found <- list()
   while (size > 0L) {
+    if (!is.null(states)) {
+      state <- states[[size]]
+    }
     # Read by subscript, so an empty argument reaches `visit` as R's missing
     # marker rather than being bound here.
-    answer <- visit(nodes[[size]], states[[size]])
-    part_state <- if ("state" %in% names(answer)) {
-      answer["state"]
-    } else {
-      states[size]
-    }
+    answer <- visit(nodes[[size]], state)
     size <- size - 1L
     if (!is.null(answer$value)) {
       if (first) {
@@ -1341,11 +1620,19 @@ search_language <- function(expr, visit, state = NULL, first = FALSE) {
       }
       found[length(found) + 1L] <- list(answer$value)
     }
-    parts <- answer$parts
-    for (index in rev(seq_along(parts))) {
-      size <- size + 1L
-      nodes[size] <- parts[index]
-      states[size] <- part_state
+    count <- length(answer$parts)
+    if (count > 0L) {
+      pushed <- size + seq_len(count)
+      nodes[pushed] <- answer$parts[count:1L]
+      if ("state" %in% names(answer)) {
+        if (is.null(states)) {
+          states <- rep(list(state), size)
+        }
+        states[pushed] <- answer["state"]
+      } else if (!is.null(states)) {
+        states[pushed] <- list(state)
+      }
+      size <- size + count
     }
   }
   if (first) NULL else found
@@ -1364,7 +1651,24 @@ search_language <- function(expr, visit, state = NULL, first = FALSE) {
 # identical to one already named. A part built from another's rewrite -- the
 # operand `rewrite_evaluated_language()` quotes into a capture's body --
 # differs on that run, so it is rewritten in turn and `map` runs once more.
-rewrite_language <- function(expr, enter, state = NULL) {
+#
+# The first `shallow` levels recurse, which runs each `map` once; the worklist
+# takes over beneath them, so the stack stays bounded however deep `expr` is.
+rewrite_language <- function(expr, enter, state = NULL, shallow = 12L) {
+  if (shallow == 0L) {
+    return(rewrite_deep_language(expr, enter, state))
+  }
+  step <- enter(expr, state)
+  if (is.null(step$map)) {
+    return(step$value)
+  }
+  step$finish(step$map(function(part, part_state = NULL) {
+    rewrite_language(part, enter, part_state, shallow - 1L)
+  }))
+}
+
+# `rewrite_language()` from a worklist.
+rewrite_deep_language <- function(expr, enter, state) {
   pending <- function(node, node_state, parent, index) {
     frame <- new.env(parent = emptyenv())
     frame$node <- list(node)
@@ -1572,6 +1876,11 @@ static_callee_name <- function(callee) {
   if (is_name_part(callee)) {
     return(rlang::as_name(callee))
   }
+  facts <- static_head_facts(callee)
+  if (!is.null(facts) && (is.null(facts$name) ||
+                            !facts$name %in% function_naming_names())) {
+    return(NULL)
+  }
   if (!rlang::is_call(callee)) {
     named <- static_character_value(callee)
     if (is.null(named) || length(named) != 1L) {
@@ -1642,6 +1951,12 @@ function_naming_formal <- function(call_name) {
   )
 }
 
+# The calls `function_naming_formal()` answers for, which may name a callee
+# from a string.
+function_naming_names <- function() {
+  c("match.fun", "getFunction", "get", "get0")
+}
+
 # The primitives that resolve a name given as a string. Each searches ordinary
 # lexical scope from an environment that, under a data mask, is the mask, so a
 # name one of them is handed is a mask read exactly as the symbol is.
@@ -1709,6 +2024,9 @@ evaluated_language_index <- function(expr, call_name = static_call_name(expr)) {
 # list(a = 1))` reads the share, measured rather than assumed. Which of the two
 # an argument evaluates to is not decidable here.
 evaluated_language_parts <- function(expr, call_name = static_call_name(expr)) {
+  if (!is.null(call_name) && !is_reflective_evaluation(call_name)) {
+    return(list())
+  }
   index <- evaluated_language_index(expr, call_name = call_name)
   if (index == 0L) {
     return(list())
@@ -1729,6 +2047,12 @@ evaluated_language_parts <- function(expr, call_name = static_call_name(expr)) {
 # nothing to compare, so refusing on one would reject `eval(built)` wherever it
 # appears, which is legal code and always was.
 searched_call_parts <- function(expr, call_name = static_call_name(expr)) {
+  facts <- static_head_facts(expr)
+  if (isTRUE(facts$ordinary) && !is.null(facts$name)) {
+    # A qualified name is a computed head too.
+    parts <- as.vector(expr, "list")
+    return(if (is.symbol(expr[[1L]])) parts[-1L] else parts)
+  }
   language <- evaluated_language_parts(expr, call_name = call_name)
   if (is.null(language)) {
     language <- list()

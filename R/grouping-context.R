@@ -261,7 +261,10 @@ check_grouping_helper_args <- function(dots) {
     }
     list(parts = searched_call_parts(expr))
   }
-  lapply(dots, function(dot) search_language(rlang::quo_get_expr(dot), visit))
+  lapply(dots, function(dot) {
+    expr <- rlang::quo_get_expr(dot)
+    if (may_spell_family(expr, "grouping")) search_language(expr, visit)
+  })
   invisible(NULL)
 }
 

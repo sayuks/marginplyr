@@ -1,0 +1,98 @@
+# A search of a summary expression is skipped where the expression spells no
+# name from a written list, and a call headed by an ordinary name is read from
+# that name alone. Each expression here has its answer from one listed name, so
+# a list that loses the name answers for it differently.
+
+test_that("a search is made for each name that alone can give it an answer", {
+  env <- new.env()
+  rebinding <- c(
+    "x <- 1", "x = 1", "x <<- 1", "for (x in 1) NULL", "assign('x', 1)",
+    "delayedAssign('x', 1)", "makeActiveBinding('x', f, e)",
+    "list2env(list(x = 1), e)", "do.call('list2env', list(list(x = 1), e))",
+    "rlang::exec('list2env', list(x = 1), e)",
+    "rlang::invoke('list2env', list(list(x = 1), e))",
+    "match.fun('assign')('x', 1)", "getFunction('assign')('x', 1)",
+    "get('assign')('x', 1)", "get0('assign')('x', 1)"
+  )
+  for (code in rebinding) {
+    expect_identical(
+      lookup_rebound_names(str2lang(code), env), "x", info = code
+    )
+  }
+
+  reparenting <- c(
+    "parent.env(e) <- emptyenv()", "`parent.env<-`(e, emptyenv())",
+    "do.call('parent.env<-', list(e, emptyenv()))",
+    "rlang::exec('parent.env<-', e, emptyenv())",
+    "rlang::invoke('parent.env<-', list(e, emptyenv()))",
+    "rlang::env_poke_parent(e, emptyenv())"
+  )
+  for (code in reparenting) {
+    found <- lookup_reparented_environments(str2lang(code), env, character())
+    expect_length(found, 1L)
+  }
+
+  # The names of these calls are only in their strings.
+  for (reader in c("str2lang(", "str2expression(", "parse(text = ")) {
+    code <- paste0("eval(", reader, "'cur_group_id()'))")
+    expect_identical(
+      find_summary_context_helpers(str2lang(code)), "cur_group_id", info = code
+    )
+  }
+  # A refusal is one of the answers a skipped search would lose.
+  expect_error(
+    find_summary_context_helpers(quote(base::bquote(f(..(x)), splice = TRUE))),
+    class = "marginplyr_error"
+  )
+})
+
+test_that("a call read from its head is the call read part by part", {
+  families <- static_spelling_families()
+  names <- unique(c(
+    unlist(lapply(families, static_spelling_names)),
+    "quote", "substitute", "bquote", "expr", "quo", "expression", "function",
+    "eval", "eval.parent", "eval_tidy", "eval_bare", "match.fun",
+    "getFunction", "get", "get0", "(", "~", "::", ":::", "sum", "\u00e9",
+    "<U+00E9>"
+  ))
+  heads <- c(
+    lapply(names, as.name),
+    lapply(names, function(name) call("::", quote(base), as.name(name))),
+    list(quote((sum)), quote(f(x)), quote((function(x) x)), sum)
+  )
+  calls <- lapply(heads, function(head) as.call(list(head, quote(x), quote(y))))
+  read <- function(expr) {
+    list(
+      static_call_name(expr), static_call_ns(expr), static_callee_name(expr),
+      captured_call_parts(expr), evaluated_call_args(expr),
+      searched_call_parts(expr), independent_mask_call_parts(expr),
+      lapply(families, static_spelling_name, expr = expr),
+      lapply(families, static_spelling_reference_name, expr = expr)
+    )
+  }
+  from_head <- lapply(calls, read)
+  local_mocked_bindings(static_head_facts = function(expr) NULL)
+  expect_identical(from_head, lapply(calls, read))
+})
+
+test_that("a literal branch is read under each call that writes one", {
+  # Each `share` is the branch's own binding, so no share is read.
+  result <- summarize_with_margins(
+    data.frame(g = "a", v = 1),
+    total = sum(v),
+    share = share_of_total(total),
+    chosen = {
+      # jarl-ignore if_always_true: The literal condition is the input.
+      if (TRUE) share <- 2
+      share
+    },
+    switched = {
+      # jarl-ignore implicit_assignment: The assigning arm is the input.
+      switch("a", a = share <- 3)
+      share
+    },
+    .grouping = rollup(g)
+  )
+  expect_identical(result$chosen, c(2, 2))
+  expect_identical(result$switched, c(3, 3))
+})

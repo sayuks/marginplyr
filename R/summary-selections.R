@@ -458,6 +458,7 @@ data_piped_call <- function(expr) {
 # verb name, and the arguments to search. A call a data pipe supplies is read
 # once, as piped.
 find_refusing_calls <- function(expr, rules) {
+  if (!may_spell_family(expr, names(rules))) return(list())
   search_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(NULL)
@@ -1355,11 +1356,13 @@ named_frame_argument <- function(value, label) {
 # Whether an evaluated part of a summary contains an ordinary selection helper.
 # The caller uses this only to decide which original dots need local deferral.
 contains_summary_selection <- function(expr) {
+  if (!may_spell_family(expr, "selection")) return(FALSE)
   isTRUE(search_language(expr, visit_summary_selection, first = TRUE))
 }
 
 # Whether a call's evaluated parts contain an ordinary selection helper.
 has_nested_summary_selection <- function(expr) {
+  if (!may_spell_family(expr, "selection")) return(FALSE)
   rlang::is_call(expr) && any(vapply(
     searched_call_parts(expr, call_name = static_call_name(expr)),
     contains_summary_selection,
@@ -2585,6 +2588,7 @@ preflight_static_selection <- function(dot, selection_proxy) {
 }
 
 find_summary_context_helpers <- function(expr) {
+  if (!may_spell_family(expr, "refused")) return(character())
   found <- search_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(NULL)
