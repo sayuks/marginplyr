@@ -4571,19 +4571,15 @@ share_kind_modifier <- function(kind) {
   share_kind_rule(kind)$modifier
 }
 
-# The kind a written helper name resolves to, or `NULL` when it names no
-# helper.
+# The kind of the share helper called `name`, or `NULL` for `NULL`. The caller
+# holds a name the share family lists.
 share_named_kind <- function(name) {
   if (is.null(name)) {
     return(NULL)
   }
   rules <- share_kind_rules()
   helpers <- vapply(rules, `[[`, character(1), "helper")
-  kind <- names(rules)[match(name, helpers, nomatch = 0L)]
-  if (length(kind) == 0L) {
-    return(NULL)
-  }
-  kind
+  names(rules)[[match(name, helpers)]]
 }
 
 # A node that is no call, and a name no share helper carries, both answer
