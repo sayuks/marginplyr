@@ -382,7 +382,7 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
 test_that("a forwarded `.` holds no grouping column on dtplyr", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
-  data <- data.frame(g = c("a", "a", "b"), h = 1, v = c(1, 2, 4))
+  data <- data.frame(g = c("a", "a", "b"), h = 1, v = c(1, 2, 4), .w = 1)
   for (dot in rlang::quos(
     across(v, \(x, k, n) toString(names(n)), k = g, n = .),
     across(v, \(x, k, n, m) max(n), k = g, n = max(.), m = v),
@@ -399,7 +399,8 @@ test_that("a forwarded `.` holds no grouping column on dtplyr", {
       v, \(x, k, n) n, k = g, n = ncol(.) + sum(get("v", inherits = FALSE))
     ),
     across(v, \(x, k, n) n, k = g, n = ncol(.) + lengths(mget("v"))[[1]]),
-    across(v, \(x, k, n) n, k = g, n = ncol(.) + exists("v", inherits = FALSE))
+    across(v, \(x, k, n) n, k = g, n = ncol(.) + exists("v", inherits = FALSE)),
+    across(v, \(x, k, n) n, k = g, n = ncol(.) + exists(".w", inherits = FALSE))
   )) {
     native <- dplyr::collect(
       dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
@@ -417,14 +418,14 @@ test_that("a forwarded `.` holds no grouping column on dtplyr", {
     dtplyr::lazy_dt(data), !!dot, p = share_of_parent(v),
     .by = g, .grouping = rollup(h)
   ))
-  expect_identical(sort(observed$v), c(11, 11, 12, 12))
+  expect_identical(sort(observed$v), c(12, 12, 13, 13))
   names(data)[[1L]] <- ".N"
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data),
     across(v, \(x, k, n) nchar(max(k)) * 10 + length(n), k = .N, n = .),
     .by = .N
   ))
-  expect_identical(observed$v, c(12, 12))
+  expect_identical(observed$v, c(13, 13))
 })
 
 test_that("a generated dtplyr lambda changes only the call it stands for", {

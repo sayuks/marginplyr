@@ -179,6 +179,12 @@
   where you make the call and it calls none of `get()`, `get0()`, `mget()`,
   `exists()`, `eval()`, `evalq()` and `with()` (#2129).
 
+* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
+  `...` beside a grouping column no longer stands for the summarized column. As
+  in `dplyr::summarise()`, `.` is the group's data, so `n = length(.)` counts
+  its columns, and `.x` is your variable, or an error where you define none. A
+  `.` or `.x` that something in the argument binds keeps that meaning (#2129).
+
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
   as in `across(v, (f), region)`, up first where you make the call. Some
