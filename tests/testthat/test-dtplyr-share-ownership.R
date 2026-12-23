@@ -92,3 +92,84 @@ test_that("ownership analysis does not execute caller code", {
     expect_identical(observed$calls, 0L)
   }
 })
+
+test_that("dtplyr shares allow environment lookups beside special columns", {
+  skip_if_suggest_absent("dtplyr")
+  rlang::local_bindings(
+    marginplyr_lookup_env = new.env(parent = emptyenv()),
+    marginplyr_lookup_key = "z",
+    .env = globalenv()
+  )
+  calls <- list(
+    list(
+      expr = quote(with(list(a = 1), is.null(get0(
+        "z", envir = marginplyr_lookup_env
+      )))),
+      expected = rep(TRUE, 3)
+    ),
+    list(
+      expr = quote(with(list(a = 1), exists(
+        "z", envir = marginplyr_lookup_env
+      ) && TRUE)),
+      expected = rep(FALSE, 3)
+    ),
+    list(
+      expr = quote(eval(
+        quote(exists("z", envir = marginplyr_lookup_env) && TRUE),
+        list(a = 1)
+      )),
+      expected = rep(FALSE, 3)
+    )
+  )
+  specials <- c(".BY", ".SD", ".GRP", ".NGRP", ".SDall", ".xSD", ".iSD")
+  for (column in specials) {
+    input <- data.frame(g = c("a", "a", "b"), value = 1:3)
+    names(input)[[2L]] <- column
+    measure <- rlang::sym(column)
+    lambda <- rlang::parse_expr(sprintf(
+      paste0(
+        "(function() { %s <- 1; is.null(get0(",
+        "'z', envir = marginplyr_lookup_env)) })()"
+      ),
+      column
+    ))
+    cases <- c(calls, list(list(expr = lambda, expected = rep(TRUE, 3))))
+    for (case in cases) {
+      dot <- rlang::new_quosure(case$expr, globalenv())
+      for (helper in c("share_of_parent", "share_of_total")) {
+        query <- summarize_with_margins(
+          dtplyr::lazy_dt(input),
+          m = sum(!!measure),
+          k = !!dot,
+          p = !!rlang::call2(helper, quote(m)),
+          .grouping = rollup(g)
+        )
+        actual <- dplyr::collect(query)
+        expect_equal(actual$m, c(3, 3, 6))
+        expect_identical(actual$k, case$expected)
+        expect_equal(actual$p, c(0.5, 0.5, 1))
+      }
+    }
+  }
+  by_input <- data.frame(g = c("a", "a", "b"), .BY = 1:3)
+  unresolved <- rlang::new_quosure(
+    quote(eval(
+      quote(
+        exists(marginplyr_lookup_key, envir = marginplyr_lookup_env) && TRUE
+      ),
+      list(a = 1)
+    )),
+    globalenv()
+  )
+  expect_error(
+    summarize_with_margins(
+      dtplyr::lazy_dt(by_input),
+      m = sum(.BY),
+      k = !!unresolved,
+      p = share_of_total(m),
+      .grouping = rollup(g)
+    ),
+    "explicit evaluation",
+    class = "marginplyr_error"
+  )
+})

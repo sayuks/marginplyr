@@ -761,7 +761,7 @@ lookup_environment_value <- function(expr, bound, lookup) {
     } else {
       static_character_value(expr[[3L]])
     }
-    if (!is.null(name) && length(name) == 1L && !is.null(lookup)) {
+    if (!is.null(name) && length(name) == 1L && !is.null(lookup$env)) {
       return(lookup_environment_value(
         rlang::sym(name), character(),
         list(env = lookup$env, mask = character(), rebound = lookup$rebound)
@@ -772,7 +772,7 @@ lookup_environment_value <- function(expr, bound, lookup) {
     return(NULL)
   }
   name <- rlang::as_name(expr)
-  if (is.null(lookup) || name %in% c(bound, lookup$mask, lookup$rebound)) {
+  if (is.null(lookup$env) || name %in% c(bound, lookup$mask, lookup$rebound)) {
     return(NULL)
   }
   current <- lookup$env
