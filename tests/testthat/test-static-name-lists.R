@@ -122,7 +122,7 @@ test_that("the names of an expression are kept only for code", {
   for (reference in references) {
     expect_false(held(structure(quote(f(x)), wholeSrcref = reference)))
   }
-  expect_false(held(structure(quote({ x }), srcref = list(1:2))))
+  expect_false(held(structure(call("{", 1), srcref = list(1:2))))
   marked <- quote(function(y = 2) y)
   attr(marked[[2L]], "note") <- 1:2
   expect_false(held(marked))
