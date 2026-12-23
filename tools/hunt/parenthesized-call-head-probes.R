@@ -2,7 +2,8 @@
 # parenthesized, `(base::as.integer)(2.7)` or a selection helper's
 # `(dplyr::if_any)(...)` (#2024), beside the parenthesized shapes earlier
 # decisions fixed (#1970, #1582, #1602, #1826), on DuckDB, SQLite, a local
-# data frame, dtplyr and Arrow.
+# data frame, dtplyr and Arrow. The other cases are calls a read of the head or
+# of the spelled names could misread or retain (#2160).
 #
 # `rows` is the collected Margin rows of one adapter: `rollup` is
 # `rollup(g)` on the default adapter, `portable` the same call with `.id` and
@@ -26,8 +27,7 @@ inputs <- list(
   arrow = function() arrow::arrow_table(data)
 )
 
-# Each case is the summary's arguments. `native = FALSE` marks one with no
-# `dplyr::summarise()` counterpart, a Grouping helper or a share.
+# Each case is the summary's arguments.
 `%>%` <- magrittr::`%>%`
 case <- function(..., native = TRUE) {
   list(dots = rlang::quos(...), native = native)
@@ -273,4 +273,35 @@ for (holder in names(holders)) {
       released
     }
   })
+}
+
+edits <- list(
+  argument = function(call, held) {
+    rlang::node_poke_car(rlang::node_cdr(call), held)
+  },
+  attribute = function(call, held) data.table::setattr(call, "held", held)
+)
+for (edit in names(edits)) {
+  for (again in c(FALSE, TRUE)) {
+    part <- if (again) "read_again" else "left"
+    probes[[paste("local", "released", edit, part, sep = "|")]] <- local({
+      poke <- edits[[edit]]
+      again <- again
+      function() {
+        released <- FALSE
+        local({
+          held <- new.env()
+          # jarl-ignore implicit_assignment: The finalizer records the release.
+          reg.finalizer(held, function(env) released <<- TRUE)
+          call <- rlang::call2("identity", quote(max(v)))
+          margin(data, rlang::quos(s = !!call), "rollup")
+          poke(call, held)
+          if (again) outcome(margin(data, rlang::quos(s = !!call), "rollup"))
+        })
+        for (pass in 1:3) gc()
+        stopifnot(released)
+        released
+      }
+    })
+  }
 }

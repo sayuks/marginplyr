@@ -450,6 +450,8 @@ test_that("asking about one family builds none another table owns", {
   # separates on #179's authority. The table holds one builder per family so
   # that it does not, and this is what says so rather than the comment.
   local_mocked_bindings(
+    static_name_facts = new.env(parent = emptyenv()),
+    static_spelling_kept = new.env(parent = emptyenv()),
     share_kind_rules = function() stop("the share family was built"),
     grouping_kind_rules = function() stop("the constructor family was built")
   )

@@ -547,11 +547,10 @@ has_plain_symbol_head <- function(named) {
     !identical(named[[1L]], quote(`~`))
 }
 
-# What a call's head alone decides, for the heads nearly every node has: an
-# ordinary symbol, `pkg::name` over two of them, a function object, or another
-# call that spells no name, in parentheses or not. `NULL` for anything else -- a
-# node that is no call, a call carrying a class, or a head that `(`, `~`, `::`
-# or `:::` could be read out of -- which leaves the answer to the readers below.
+# What a call's head alone decides, for the heads nearly every node has: a
+# symbol `static_symbol_facts()` reads, `pkg::name` over two symbols, a function
+# object, or another call that spells no name, in parentheses or not. `NULL` for
+# anything else, which leaves the answer to the readers below.
 #
 # `name` is the name `static_call_name()` answers. `whole` says that
 # `language_capture_formal()` lists no formal of that name and that it is in no
@@ -604,9 +603,9 @@ nameless_head_facts <- list(name = NULL, ordinary = TRUE, whole = TRUE)
 static_name_facts <- new.env(parent = emptyenv())
 
 # `static_head_facts()` for one symbol. `NULL` for the empty argument, for the
-# operators the readers below take apart, and for a spelling
-# `rlang::as_string()` could answer differently from `as.character()`: one that
-# is not ASCII, or holds the `<U+` escape `expr_var_names()` describes.
+# operators the readers below take apart, and for a spelling that is not
+# printable ASCII or holds the `<U+` escape `expr_var_names()` describes, which
+# `rlang::as_string()` could answer differently from `as.character()`.
 static_symbol_facts <- function(symbol) {
   name <- as.character(symbol)
   if (!nzchar(name)) {
@@ -624,7 +623,7 @@ static_symbol_facts <- function(symbol) {
   families <- written[vapply(written, function(family) {
     name %in% static_spelling_names(family)
   }, logical(1))]
-  masks <- c("margin_mask", "dplyr_mask", "tidyr_mask", "data_pipe")
+  masks <- c(independent_mask_families, "data_pipe")
   whole <- is.null(language_capture_formal(name)) && !any(masks %in% families)
   facts <- list(
     name = name,
@@ -1467,8 +1466,8 @@ may_spell_name <- function(expr, names) {
 #
 # The answers for the latest expressions are kept, because one verb call asks
 # about the same argument from several readers. An expression is found by the
-# address of its node. Its entry holds that node, so the address is not reused,
-# and a copy to tell a node edited in place by.
+# address of its node, and is the one kept where it equals the entry's copy. The
+# node itself is not kept, since its caller can still put a value in it.
 spelled_names <- function(expr) {
   if (!is.call(expr)) {
     names <- all.names(expr)
@@ -1490,7 +1489,7 @@ spelled_names <- function(expr) {
     # An interrupt between these must leave no address with another's names.
     spelled_names_kept$nodes[[index]] <- ""
     spelled_names_kept$entries[[index]] <- list(
-      expr = expr, copy = rlang::duplicate(expr), names = read$names
+      copy = rlang::duplicate(expr), names = read$names
     )
     spelled_names_kept$nodes[[index]] <- node
   }
@@ -1503,9 +1502,6 @@ spelled_names_kept$entries <- vector("list", 16L)
 spelled_names_kept$latest <- 0L
 
 # `spelled_names()` read from the nodes, one level of the call at a time.
-# `holdable` says every node may outlive the verb call in an entry: each leaf
-# passes `is_written_constant()`, and each call and list of formals
-# `has_written_attributes()`.
 read_spelled_names <- function(expr) {
   names <- all.names(expr)
   if (may_hide_names(names)) {
@@ -1587,7 +1583,6 @@ has_written_attributes <- function(node) {
     value <- values[[name]]
     switch(name,
       names = TRUE,
-      # One reference for each statement of a `{`.
       srcref = is.list(value) &&
         all(vapply(value, is_written_srcref, logical(1))),
       srcfile = inherits(value, "srcfile"),

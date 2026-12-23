@@ -71,7 +71,8 @@ test_that("a search is made for each name that alone can give it an answer", {
 test_that("a call no parser writes is answered as the search answers it", {
   heads <- list(
     call("(", quote(`~`)), call("::"), call(":::"), call("function"),
-    call("function", quote(x)), 1, quote(expr = )
+    call("function", quote(x)), 1, quote(expr = ),
+    call("::", quote(base), quote(f(x)))
   )
   escaped <- as.name("<U+0063>ur_group_id")
   calls <- c(lapply(heads, function(head) as.call(list(head, 1))), list(
@@ -110,6 +111,21 @@ test_that("the names of an expression are kept only for code", {
     expect_false(held(marked))
   }
   expect_false(held(as.call(list(sum, 1))))
+
+  # A value beside a source reference that is otherwise as the parser writes it.
+  file <- structure(new.env(), class = "srcfile")
+  references <- list(
+    structure(1:8, srcfile = file),
+    structure(1:8, class = "srcref", srcfile = file, note = 1:2),
+    structure(list(1:2), class = "srcref", srcfile = file)
+  )
+  for (reference in references) {
+    expect_false(held(structure(quote(f(x)), wholeSrcref = reference)))
+  }
+  expect_false(held(structure(quote({ x }), srcref = list(1:2))))
+  marked <- quote(function(y = 2) y)
+  attr(marked[[2L]], "note") <- 1:2
+  expect_false(held(marked))
 })
 
 test_that("an expression edited in place is read again", {

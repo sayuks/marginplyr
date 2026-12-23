@@ -287,13 +287,15 @@ input_argument_index <- function(args, formal) {
   input
 }
 
+independent_mask_families <- c("margin_mask", "dplyr_mask", "tidyr_mask")
+
 # The input formal of a statically named independent data-mask operation, or
 # `NULL` where the call names none.
 independent_mask_input <- function(expr) {
   if (isTRUE(static_head_facts(expr)$whole)) {
     return(NULL)
   }
-  for (family in c("margin_mask", "dplyr_mask", "tidyr_mask")) {
+  for (family in independent_mask_families) {
     name <- static_spelling_name(expr, family)
     if (!is.null(name)) {
       return(static_spelling_rule(family)$inputs[[name]])
