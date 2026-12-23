@@ -442,7 +442,7 @@ test_that("a foreign qualifier is not the same request", {
   }
 })
 
-test_that("asking about one family builds no other", {
+test_that("asking about one family builds none another table owns", {
   # `static_spelling_rules()` derives the share family from `share_kind_rules()`
   # and the constructor family from `grouping_kind_rules()`. Built eagerly that
   # would make a grouping-family lookup evaluate the contextual-share module for

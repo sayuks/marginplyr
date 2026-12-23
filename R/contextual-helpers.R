@@ -14,8 +14,8 @@
 # outright is a family whose names exist nowhere else.
 #
 # Each entry is a function rather than a value, so asking about one family
-# builds that family and no other. That is what keeps this module's dependency
-# running the way `design/architecture.md` requires: built eagerly, a
+# builds none that another table owns. That is what keeps this module's
+# dependency running the way `design/architecture.md` requires: built eagerly, a
 # `grouping_helper_name()` lookup would evaluate `share_kind_rules()` and make
 # the grouping-context rewrite reach into the contextual-share module for a
 # fact that is not about shares, which is exactly what #179 separated. Nothing
@@ -344,13 +344,9 @@ static_spelling_namespaces <- function(family) {
   static_spelling_rule(family)$namespaces
 }
 
-# Whether a search of `expr` for a name of these families could answer one,
-# read from the names `expr` spells. `FALSE` rules the search out; `TRUE`
-# leaves it to the search, which also reads where each name is written.
+# `may_spell_name()` for the names of these families.
 may_spell_family <- function(expr, families) {
-  spelled <- spelled_names(expr)
-  is.null(spelled) ||
-    any(unlist(lapply(families, static_spelling_names)) %in% spelled)
+  may_spell_name(expr, unlist(lapply(families, static_spelling_names)))
 }
 
 # The one qualifier a rewrite writes back, where a family has more than one

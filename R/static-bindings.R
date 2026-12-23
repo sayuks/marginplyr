@@ -239,9 +239,8 @@ lookup_rebindings <- function(expr, env = emptyenv(), mask = character(),
 # The calls in `expr` that may rebind a name, each with the environment its
 # enclosing quosure captured or `env` outside one, in the order written.
 rebinding_calls <- function(expr, env) {
-  spelled <- spelled_names(expr)
-  if (!is.null(spelled) && !any(
-    c(rebinding_callee_names, function_naming_names()) %in% spelled
+  if (!may_spell_name(
+    expr, c(rebinding_callee_names, names(function_naming_formals))
   )) {
     return(list())
   }

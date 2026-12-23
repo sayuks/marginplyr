@@ -8907,12 +8907,9 @@ removal_retained_bound <- function(expr, bound, is_concat) {
 # An unreadable target is TRUE; no caller expression is run.
 lookup_reparented_environments <- function(
   expr, env, mask, rebound = lookup_rebound_names(expr, env, mask)) {
-  spelled <- spelled_names(expr)
-  # Every rlang mutation is searched, not only the one that sets a parent:
-  # reading any of them raises where a bound value holds an empty argument.
-  if (!is.null(spelled) && !any(
-    c("parent.env", "parent.env<-", rlang_scope_mutation_names, "do.call",
-      "exec", "invoke", function_naming_names()) %in% spelled
+  if (!may_spell_name(
+    expr, c("parent.env", "parent.env<-", rlang_scope_mutation_names,
+            "do.call", "exec", "invoke", names(function_naming_formals))
   )) {
     return(list())
   }

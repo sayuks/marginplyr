@@ -308,8 +308,8 @@ constructors from `grouping_kind_rules()` — so a helper added to either is
 recognized without being written down twice. This module therefore reads two
 deep modules as well as `R/utils.R`, and both of those two read it back;
 stated baldly that is a cycle, and what keeps it from being one in practice is
-that every entry in the table is a function, so a family lookup evaluates that
-family's owner and no other. `R/utils.R` reads the operation-ownership
+that every entry in the table is a function, so a family lookup evaluates no
+other module's table than that family's owner's. `R/utils.R` reads the operation-ownership
 families through `independent_mask_call_parts()` and the selection family
 when rebuilding calls; it does not evaluate the share family.
 
@@ -320,7 +320,7 @@ itself, asking about the spellings it owns — a module reading its own table
 through a shared reader, which is what the section above describes rather than
 what it forbids. What it forbids is the grouping-context rewrite reaching into
 the contextual-share module for a fact that is not about shares, and a
-`grouping_helper_name()` lookup evaluates the grouping family alone. Built
+`grouping_helper_name()` lookup evaluates no family another table owns. Built
 eagerly it would evaluate every family the table holds, which is that reach
 arriving one module further out; `test-contextual-helpers.R` asserts it does
 not.

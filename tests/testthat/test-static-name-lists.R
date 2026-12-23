@@ -35,10 +35,13 @@ test_that("a search is made for each name that alone can give it an answer", {
 
   # The names of these calls are only in their strings.
   for (reader in c("str2lang(", "str2expression(", "parse(text = ")) {
-    code <- paste0("eval(", reader, "'cur_group_id()'))")
-    expect_identical(
-      find_summary_context_helpers(str2lang(code)), "cur_group_id", info = code
-    )
+    read <- paste0("eval(", reader, "'cur_group_id()'))")
+    for (code in c(read, paste0("function(x = ", read, ") x"))) {
+      expect_identical(
+        find_summary_context_helpers(str2lang(code)), "cur_group_id",
+        info = code
+      )
+    }
   }
   for (reader in c("as.name", "as.symbol")) {
     code <- paste0("across(v, eval(", reader, "('share_of_total')))")
@@ -62,13 +65,41 @@ test_that("a call no parser writes is answered as the search answers it", {
     call("(", quote(`~`)), call("::"), call(":::"), call("function"),
     call("function", quote(x)), 1, quote(expr = )
   )
-  calls <- lapply(heads, function(head) as.call(list(head, 1)))
+  escaped <- as.name("<U+0063>ur_group_id")
+  calls <- c(lapply(heads, function(head) as.call(list(head, 1))), list(
+    as.call(list(escaped)), escaped,
+    call("function", list(x = quote(cur_group_id())), quote(x))
+  ))
   read <- function(expr) {
     tryCatch(find_summary_context_helpers(expr), error = conditionMessage)
   }
   answers <- lapply(calls, read)
   local_mocked_bindings(spelled_names = function(expr) NULL)
   expect_identical(answers, lapply(calls, read))
+})
+
+test_that("the names of an expression are kept only for code", {
+  held <- function(expr) isTRUE(read_spelled_names(expr)$holdable)
+  written <- "f(x, n = 'a', -1L, (function(y = 2) { y })(NULL))"
+  for (keep in c(TRUE, FALSE)) {
+    expect_true(held(parse(text = written, keep.source = keep)[[1L]]))
+  }
+
+  marked <- quote(f(x))
+  attr(marked, "note") <- 1:2
+  values <- list(1:2, pairlist(a = 1:2), new.env(), list(1), marked,
+                 structure(1, note = 1:2))
+  for (value in values) {
+    expect_false(held(as.call(list(quote(f), value))))
+  }
+  expect_false(held(as.call(list(sum, 1))))
+})
+
+test_that("an expression edited in place is read again", {
+  expr <- quote(identity(x))
+  expect_identical(spelled_names(expr), c("identity", "x"))
+  rlang::node_poke_car(rlang::node_cdr(expr), quote(y))
+  expect_identical(spelled_names(expr), c("identity", "y"))
 })
 
 test_that("a call read from its head is the call read part by part", {

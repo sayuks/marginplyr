@@ -107,7 +107,46 @@ cases <- list(
     s = sum(v, na.rm = TRUE) + (base::as.integer)(2.7) + grouping_id(),
     native = FALSE
   ),
-  beside_key = case(s = paste0(g, (base::as.integer)(2.7)), native = FALSE)
+  beside_key = case(s = paste0(g, (base::as.integer)(2.7)), native = FALSE),
+  default_group_id = case(
+    s = (function(x = cur_group_id()) x)(), native = FALSE
+  ),
+  default_group_id_str2lang = case(
+    s = (function(x = eval(str2lang("cur_group_id()"))) x)(), native = FALSE
+  ),
+  default_group_id_str2expression = case(
+    s = (function(x = eval(str2expression("cur_group_id()"))) x)(),
+    native = FALSE
+  ),
+  default_group_id_parse = case(
+    s = (function(x = eval(parse(text = "cur_group_id()"))) x)(),
+    native = FALSE
+  ),
+  default_group_rows_str2lang = case(
+    s = sum((function(x = eval(str2lang("cur_group_rows()"))) x)()),
+    native = FALSE
+  ),
+  body_group_id_str2lang = case(
+    s = (function(x) eval(str2lang("cur_group_id()")))(), native = FALSE
+  ),
+  default_across_str2lang = case(
+    s = ncol((function(x = eval(str2lang("across(c(v, w), sum)"))) x)()),
+    native = FALSE
+  ),
+  escaped_share = case(
+    t = sum(v),
+    s = !!as.call(list(as.name("<U+0073>hare_of_total"), quote(t))),
+    native = FALSE
+  ),
+  escaped_group_id = case(
+    s = !!as.call(list(as.name("<U+0063>ur_group_id"))), native = FALSE
+  ),
+  list_formals_group_id = case(
+    s = !!as.call(list(
+      as.name("function"), list(x = quote(cur_group_id())), quote(x)
+    )),
+    native = FALSE
+  )
 )
 
 # Rows with the Grand total last and the groups in order.
@@ -186,4 +225,44 @@ for (input in names(inputs)) {
       }
     }
   }
+}
+
+for (part in c("head", "argument")) {
+  probes[[paste("local", "edited", part, sep = "|")]] <- local({
+    part <- part
+    function() {
+      call <- quote(identity(max(v)))
+      margin(data, rlang::quos(s = !!call), "rollup")
+      if (part == "head") {
+        rlang::node_poke_car(call, quote(cur_group_id))
+        rlang::node_poke_cdr(call, NULL)
+      } else {
+        rlang::node_poke_car(rlang::node_cdr(call), quote(cur_group_id()))
+      }
+      ordered(margin(data, rlang::quos(s = !!call), "rollup"))
+    }
+  })
+}
+
+holders <- list(
+  list = function(held) rlang::expr(length(!!list(held))),
+  pairlist = function(held) rlang::expr(length(!!pairlist(held))),
+  attribute = function(held) structure(quote(identity(1)), held = held)
+)
+for (holder in names(holders)) {
+  probes[[paste("local", "released", holder, sep = "|")]] <- local({
+    build <- holders[[holder]]
+    function() {
+      released <- FALSE
+      local({
+        held <- new.env()
+        # jarl-ignore implicit_assignment: The finalizer records the release.
+        reg.finalizer(held, function(env) released <<- TRUE)
+        margin(data, rlang::quos(s = !!build(held)), "rollup")
+      })
+      for (pass in 1:3) gc()
+      stopifnot(released)
+      released
+    }
+  })
 }
