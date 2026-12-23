@@ -26,6 +26,11 @@
   row per input row. On an Arrow input, such a read written `.data[["region"]]`
   is refused; it returned `NA` (#1969, #2118).
 
+* On a dtplyr input, a `first()` or `last()` of more than a grouping column that
+  `across()` passes through `...`, such as `across(v, paste0, first(list(g)))`,
+  is now refused where it does not return one value per group. It returned
+  several rows per group (#2129).
+
 * On a dtplyr input, an integer `median()` beside a summary that reads a
   grouping column inside an aggregate, such as `max(region)`, now fails with
   data.table's type error when some groups have an odd and others an even number
@@ -163,6 +168,32 @@
 * On a dtplyr input, a function literal in a one-entry `list()` given to
   `across()` with `.names` now reads the input's columns. The call failed, or
   used your variable of the column's name when there was one (#2116).
+
+* On a dtplyr input, a function in `across()` that takes a grouping column
+  through `...`, or that computes the source of a share, now keeps the `.x` and
+  `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
+  the summarized column, which could return a wrong value. Except in the source
+  of a share, a `function` literal outside `list()` that takes a grouping column
+  through `...` now reads your variable before a column of the same name, as
+  `dplyr::summarise()` does, when every variable and function it uses is defined
+  where you make the call and it calls none of `get()`, `get0()`, `mget()`,
+  `exists()`, `eval()`, `evalq()` and `with()` (#2129).
+
+* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
+  `...` beside a grouping column no longer stands for the summarized column. As
+  in `dplyr::summarise()`, `.` is the group's data, so `n = length(.)` counts
+  its columns, and `.x` is your variable, or an error where you define none. A
+  `.` or `.x` that something in the argument binds keeps that meaning (#2129).
+
+* On a dtplyr input, `across()` that takes a grouping column through `...`, or
+  that computes the source of a share, now looks a function name in parentheses,
+  as in `across(v, (f), region)`, up first where you make the call. Some
+  such calls failed, or used a function of that name where the input was made
+  (#2129).
+
+* On a dtplyr input, `across()` that passes a grouping column to `n_distinct` or
+  `[[` through `...` can now use your variables in the same argument, as in
+  `across(v, n_distinct, paste0(max(g), sep))`. The call failed (#2156).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).

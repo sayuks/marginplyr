@@ -1305,37 +1305,31 @@ wrap_dtplyr_share_across <- function(expr, checks, call) {
   rebuild_static_call(expr, call_args)
 }
 
-# The argument a dtplyr lambda binds to each column it is mapped over. Named
-# as a string rather than written bare, so that static analysis reads the
-# pronoun as data rather than as a variable this function expects to find.
-dtplyr_lambda_pronoun <- function() {
-  rlang::sym(".x")
+# What a generated `~` lambda writes for the column it is mapped over until
+# `resolve_dtplyr_lambda_inputs()` spells it for dtplyr. It is a call to this
+# function, so no name the caller writes, and no key named `.x`, is read as it.
+dtplyr_lambda_input <- function() {
+  rlang::call2(marginplyr_private_call("dtplyr_lambda_input"))
 }
 
 inline_dtplyr_forwarded_fn <- function(fn, forwarded_args) {
   rlang::call2(
-    "~",
-    rlang::call2(
-      fn,
-      dtplyr_lambda_pronoun(),
-      !!!forwarded_args
-    )
+    "~", rlang::call2(fn, dtplyr_lambda_input(), !!!forwarded_args)
   )
 }
 
 wrap_dtplyr_share_function <- function(fn, mapping, forwarded_args, call) {
-  value <- if (rlang::is_call(fn, "~")) {
-    fn[[2L]]
+  # In a lambda the caller wrote, `.x` means what native dtplyr makes of it.
+  if (rlang::is_call(fn, "~")) {
+    lambda_input <- quote(.x)
+    value <- fn[[2L]]
   } else {
-    rlang::call2(
-      fn,
-      dtplyr_lambda_pronoun(),
-      !!!forwarded_args
-    )
+    lambda_input <- dtplyr_lambda_input()
+    value <- rlang::call2(fn, lambda_input, !!!forwarded_args)
   }
   input <- rlang::call2(
     marginplyr_private_call("dtplyr_share_input_name"),
-    dtplyr_lambda_pronoun()
+    lambda_input
   )
   mapping_expr <- rlang::call2(
     marginplyr_private_call("new_share_validation_mapping"),
