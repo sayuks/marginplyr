@@ -892,7 +892,63 @@ dot_calls <- list(
   length = list("across(v, \\(x, k, n) length(n), k = g, n = .)", "a"),
   names = list("across(v, \\(x, k, n) toString(names(n)), k = g, n = .)", "a"),
   nrow_control = list("across(v, \\(x, k, n) n, k = g, n = nrow(.))", "a"),
-  name_control = list("across(v, \\(x, k, n) sum(n), k = g, n = v)", "a")
+  name_control = list("across(v, \\(x, k, n) sum(n), k = g, n = v)", "a"),
+  read_expr = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = rlang::expr(.SD))"
+  ), "a"),
+  read_expr_dot = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = rlang::expr(nrow(.)))"
+  ), "a"),
+  read_bquote = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = bquote(nrow(.SD)))"
+  ), "a"),
+  read_formula = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = list(~ .SD)[[1]])"
+  ), "a"),
+  read_body = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = body(\\(z) nrow(.SD)))"
+  ), "a"),
+  read_alist = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = alist(.SD)[[1]])"
+  ), "a"),
+  read_exprs = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = rlang::exprs(.SD)[[1]])"
+  ), "a"),
+  read_expression = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = expression(.SD)[[1]])"
+  ), "a"),
+  read_quote_control = list(paste(
+    "across(v, \\(x, k, n) toString(deparse(n)), k = g,",
+    "n = quote(nrow(.SD)))"
+  ), "a"),
+  written_sd = list(paste(
+    "across(v, \\(x, k, n) deparse(substitute(n)), k = g,",
+    "n = .SD)"
+  ), "a"),
+  written_sd_nrow = list(paste(
+    "across(v, \\(x, k, n) deparse(substitute(n)), k = g,",
+    "n = nrow(.SD))"
+  ), "a"),
+  written_dot = list(paste(
+    "across(v, \\(x, k, n) deparse(substitute(n)), k = g,",
+    "n = .)"
+  ), "a"),
+  written_dot_nrow = list(paste(
+    "across(v, \\(x, k, n) deparse(substitute(n)), k = g,",
+    "n = nrow(.))"
+  ), "a"),
+  written_control = list(paste(
+    "across(v, \\(x, k, n) deparse(substitute(n)), k = g,",
+    "n = sum(v))"
+  ), "a")
 )
 dot_probe <- function(call, verb) {
   force(call)
@@ -917,5 +973,71 @@ probes <- c(
   stats::setNames(
     lapply(dot_calls, dot_probe, "dplyr::summarise"),
     paste0("n:dot|", names(dot_calls))
+  )
+)
+
+sd_calls <- list(
+  sd_formal =
+    "across(v, \\(x, k, n) n, k = g, n = max(sapply(1, \\(.SD) .SD)))",
+  sd_local = "across(v, \\(x, k, n) n, k = g, n = local({.SD <- 5; .SD}))",
+  sd_field = "across(v, \\(x, k, n) n, k = g, n = list(.SD = 5)$.SD)",
+  dot_expr =
+    "across(v, \\(x, k, n) n, k = g, n = deparse(rlang::expr(.)))",
+  dot_bquote = "across(v, \\(x, k, n) n, k = g, n = deparse(bquote(.)))",
+  sd_control = "across(v, \\(x, k, n) n, k = g, n = ncol(.SD))",
+  dot_control = "across(v, \\(x, k, n) n, k = g, n = ncol(.))",
+  dot_nested_control =
+    "across(v, \\(x, k, n) n, k = g, n = max(sapply(1:2, \\(z) ncol(.))))",
+  dot_quote_control =
+    "across(v, \\(x, k, n) n, k = g, n = deparse(quote(.)))",
+  abort_message = paste(
+    "across(v, \\(x, k) { eval(1); paste(max(k), .x,",
+    "tryCatch(rlang::abort('mine'), error = conditionMessage)) }, k = g)"
+  ),
+  no_abort_control =
+    "across(v, \\(x, k) { eval(1); paste(max(k), .x) }, k = g)"
+)
+sd_share_calls <- list(
+  abort = "\\(x) tryCatch(rlang::abort('mine'), error = %h)",
+  abort_control = "\\(x) tryCatch(stop('mine'), error = %h)"
+)
+sd_share_calls <- lapply(sd_share_calls, function(call) {
+  handler <- "\\(e) if (conditionMessage(e) == 'mine') .x else 0"
+  paste0(
+    "across(v, ", sub("%h", handler, call, fixed = TRUE),
+    "), p = share_of_total(v)"
+  )
+})
+sd_probe <- function(text, verb, local = FALSE) {
+  force(text)
+  force(verb)
+  force(local)
+  function() {
+    input <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+    if (!local) input <- dtplyr::lazy_dt(input)
+    env <- list2env(list(input = input, .x = 5), parent = globalenv())
+    sorted(eval(
+      parse(text = paste0(verb, "(input, ", text, ", .by = g)")), env
+    ))
+  }
+}
+probes <- c(
+  probes,
+  stats::setNames(
+    lapply(
+      c(sd_calls, sd_share_calls), sd_probe,
+      "marginplyr::summarize_with_margins"
+    ),
+    paste0("m:sd|", names(c(sd_calls, sd_share_calls)))
+  ),
+  stats::setNames(
+    lapply(sd_calls, sd_probe, "dplyr::summarise"),
+    paste0("n:sd|", names(sd_calls))
+  ),
+  stats::setNames(
+    lapply(
+      sd_share_calls, sd_probe, "marginplyr::summarize_with_margins", TRUE
+    ),
+    paste0("l:sd|", names(sd_share_calls))
   )
 )

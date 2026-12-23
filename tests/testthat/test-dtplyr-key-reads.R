@@ -385,8 +385,15 @@ test_that("a forwarded `.` holds no grouping column on dtplyr", {
   data <- data.frame(g = c("a", "a", "b"), h = 1, v = c(1, 2, 4))
   for (dot in rlang::quos(
     across(v, \(x, k, n) toString(names(n)), k = g, n = .),
-    across(v, \(x, k, n) max(n), k = g, n = max(.)),
-    across(v, \(x, k, n) rlang::expr_text(n), k = g, n = quote(.))
+    across(v, \(x, k, n, m) max(n), k = g, n = max(.), m = v),
+    across(v, \(x, k, n) rlang::expr_text(n), k = g, n = quote(.)),
+    across(v, \(x, k, n) rlang::expr_text(n), k = g, n = bquote(.)),
+    across(v, \(x, k, n) rlang::expr_text(substitute(n)), k = g, n = nrow(.)),
+    across(v, \(x, k, n) n, k = g, n = max(sapply(
+      # data.table fixes the name `.SD`, which the caller binds here.
+      1, \(.SD) .SD # nolint: object_name_linter.
+    ))),
+    across(v, \(x, k, n) n, k = g, n = list(.SD = 5)$.SD)
   )) {
     native <- dplyr::collect(
       dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
@@ -556,6 +563,16 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
     ), .by = g
   ))
   expect_identical(observed$v, c("a-", "b-"))
+  # An error raised in a literal given the caller's `.x` keeps its message.
+  observed <- dplyr::collect(summarize_with_margins(
+    data, !!rlang::new_quosure(quote(across(v, function(x) {
+      tryCatch(rlang::abort("mine"), error = function(e) {
+        if (conditionMessage(e) == "mine") .x else 0
+      })
+    })), rlang::env(.x = 5)),
+    p = share_of_total(v), .by = g
+  ))
+  expect_identical(observed$v, c(5, 5))
   # A formal of the literal is bound in a function nested in it.
   dot <- rlang::new_quosure(
     quote(across(v, function(x, k, f) {
