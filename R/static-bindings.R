@@ -202,16 +202,15 @@ is_package_environment <- function(env) {
 # unresolved setter keys invalidate every external binding proof.
 # `visible_removals` also invalidates finite removals in existing environments.
 lookup_rebound_names <- function(expr, env = emptyenv(), mask = character(),
-                                 function_lookup = FALSE,
                                  visible_removals = FALSE) {
-  rebindings <- lookup_rebindings(expr, env, mask, visible_removals)
-  if (function_lookup) rebindings$function_rebound else rebindings$rebound
+  lookup_rebindings(expr, env, mask, visible_removals)$rebound
 }
 
-# Both answers of `lookup_rebound_names()`: `rebound` for a value lookup, and
-# `function_rebound`, which includes replacement roots and skips plain
-# assignments of literal non-function values. Written assignments come first,
-# since the mutation callees read after them are resolved against those.
+# `rebound` is what `lookup_rebound_names()` answers, for a value lookup.
+# `function_rebound` is for a function lookup: it includes replacement roots
+# and skips plain assignments of literal non-function values. Written
+# assignments come first, since the mutation callees read after them are
+# resolved against those.
 # Parent mutations are tracked separately by lookup_reparented_environments().
 lookup_rebindings <- function(expr, env = emptyenv(), mask = character(),
                               visible_removals = FALSE) {

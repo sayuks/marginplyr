@@ -1535,11 +1535,12 @@ read_spelled_names <- function(expr) {
     parts <- lapply(calls, as.vector, "list")
     heads <- lapply(parts, `[[`, 1L)
     symbols <- vapply(heads, is.symbol, logical(1))
-    heads[symbols] <- lapply(heads[symbols], as.character)
-    if (!all(nzchar(heads[symbols])) ||
+    named <- parts[symbols]
+    callees <- vapply(heads[symbols], as.character, character(1))
+    if (!all(nzchar(callees)) ||
           !all(symbols | vapply(heads, is.call, logical(1)) |
                  vapply(heads, is.function, logical(1))) ||
-          holds_empty_argument(parts[heads %in% c("<-", "=")]) ||
+          holds_empty_argument(named[callees %in% c("<-", "=")]) ||
           (operators && !all(vapply(parts, has_written_parts, logical(1))))) {
       return(NULL)
     }
@@ -1566,8 +1567,9 @@ holds_empty_argument <- function(parts) {
   ))
 }
 
-# The operators a call's parts are read differently under.
-structural_operators <- function() c("(", "~", "::", ":::", "function")
+# The operators a search may raise on where a call holds one as no parser
+# writes it.
+structural_operators <- function() c("~", "::", ":::", "function")
 
 # Whether a call's elements, head first, are ones the parser writes under a
 # structural operator, or hold none of those operators outside its head.

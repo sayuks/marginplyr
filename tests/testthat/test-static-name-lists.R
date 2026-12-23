@@ -25,7 +25,8 @@ test_that("a search is made for each name that alone can give it an answer", {
     "do.call('parent.env<-', list(e, emptyenv()))",
     "rlang::exec('parent.env<-', e, emptyenv())",
     "rlang::invoke('parent.env<-', list(e, emptyenv()))",
-    "rlang::env_poke_parent(e, emptyenv())"
+    "rlang::env_poke_parent(e, emptyenv())",
+    "match.fun('parent.env<-')(e, emptyenv())"
   )
   for (code in reparenting) {
     found <- lookup_reparented_environments(str2lang(code), env, character())
@@ -39,11 +40,35 @@ test_that("a search is made for each name that alone can give it an answer", {
       find_summary_context_helpers(str2lang(code)), "cur_group_id", info = code
     )
   }
+  for (reader in c("as.name", "as.symbol")) {
+    code <- paste0("across(v, eval(", reader, "('share_of_total')))")
+    expect_identical(share_expression_kind(str2lang(code)), "total",
+                     info = code)
+  }
+  # A default is not among the names `all.names()` answers.
+  expect_identical(
+    find_summary_context_helpers(quote(function(x = cur_group_id()) x)),
+    "cur_group_id"
+  )
   # A refusal is one of the answers a skipped search would lose.
   expect_error(
     find_summary_context_helpers(quote(base::bquote(f(..(x)), splice = TRUE))),
     class = "marginplyr_error"
   )
+})
+
+test_that("a call no parser writes is answered as the search answers it", {
+  heads <- list(
+    call("(", quote(`~`)), call("::"), call(":::"), call("function"),
+    call("function", quote(x)), 1, quote(expr = )
+  )
+  calls <- lapply(heads, function(head) as.call(list(head, 1)))
+  read <- function(expr) {
+    tryCatch(find_summary_context_helpers(expr), error = conditionMessage)
+  }
+  answers <- lapply(calls, read)
+  local_mocked_bindings(spelled_names = function(expr) NULL)
+  expect_identical(answers, lapply(calls, read))
 })
 
 test_that("a call read from its head is the call read part by part", {
@@ -73,6 +98,24 @@ test_that("a call read from its head is the call read part by part", {
   from_head <- lapply(calls, read)
   local_mocked_bindings(static_head_facts = function(expr) NULL)
   expect_identical(from_head, lapply(calls, read))
+})
+
+test_that("a part whose visit answers no state is read under its parent's", {
+  visit <- function(expr, state) {
+    if (!is.call(expr)) return(list(value = paste0(expr, state)))
+    answer <- list(parts = as.list(expr)[-1L])
+    if (identical(expr[[1L]], quote(inner))) answer$state <- "i"
+    answer
+  }
+  expect_identical(
+    search_language(quote(f(a, inner(g(b)), c)), visit, "o"),
+    list("ao", "bi", "co")
+  )
+})
+
+test_that("only a named carrier takes a written definition", {
+  expect_null(scope_definition_write("x", 1))
+  expect_null(scope_definition_write(quote(body("x")), 1))
 })
 
 test_that("a literal branch is read under each call that writes one", {
