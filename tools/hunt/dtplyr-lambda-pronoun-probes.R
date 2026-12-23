@@ -613,7 +613,29 @@ global_calls <- list(
   subset2_quosure = list(
     100, "across(v, `[[`, !!rlang::quo(nchar(max(g)) * .x / 100))"
   ),
-  n_distinct_control = list(100, "across(v, n_distinct, paste0(max(g), .x))")
+  n_distinct_control = list(100, "across(v, n_distinct, paste0(max(g), .x))"),
+  dot_global = list(100, "across(v, %f, k = g, n = ncol(.) + .x)"),
+  sd_global = list(100, "across(v, %f, k = g, n = ncol(.SD) + .x)"),
+  dot_function = list(100, "across(v, %f, k = g, n = sum(sapply(., max)))"),
+  dot_beside_global = list(100, paste(
+    "across(v, \\(x, k, n, m) paste0(max(k), ncol(n), m), k = g,",
+    "n = ., m = .x)"
+  )),
+  dot_earlier = list(100, paste(
+    "i = 1, across(v, \\(x, k, n, m) paste0(max(k), ncol(n), sum(m)),",
+    "k = g, n = ., m = i)"
+  )),
+  dot_and_x = list(100, "across(v, %f, k = g, n = nrow(.) * .x)"),
+  dot_and_x_list =
+    list(100, "across(v, list(a = %f), k = g, n = nrow(.) * .x)"),
+  dot_beside_x = list(100, paste(
+    "across(v, \\(x, k, n, m) paste0(max(k), n, m), k = g,",
+    "n = nrow(.), m = .x)"
+  )),
+  dot_lapply = list(100, "across(v, %f, k = g, n = unlist(lapply(., max)))"),
+  dot_global_control = list(100, "across(v, %f, k = g, n = nrow(.))"),
+  dot_control = list(100, "across(v, %f, k = g, n = ncol(.))"),
+  earlier_control = list(100, "i = 1, across(v, %f, k = g, n = i)")
 )
 # The caller is the global environment, where dtplyr writes `...x` for a bound
 # `.x`.
@@ -984,6 +1006,20 @@ sd_calls <- list(
   dot_expr =
     "across(v, \\(x, k, n) n, k = g, n = deparse(rlang::expr(.)))",
   dot_bquote = "across(v, \\(x, k, n) n, k = g, n = deparse(bquote(.)))",
+  dot_get = paste(
+    "across(v, \\(x, k, n) n, k = g,",
+    "n = ncol(.) + sum(get('v', inherits = FALSE)))"
+  ),
+  dot_mget = paste(
+    "across(v, \\(x, k, n) n, k = g,",
+    "n = ncol(.) + sum(unlist(mget('v'))))"
+  ),
+  dot_exists = paste(
+    "across(v, \\(x, k, n) n, k = g,",
+    "n = ncol(.) + exists('v', inherits = FALSE))"
+  ),
+  dot_get_control =
+    "across(v, \\(x, k, n) n, k = g, n = ncol(.) + sum(get('v')))",
   sd_control = "across(v, \\(x, k, n) n, k = g, n = ncol(.SD))",
   dot_control = "across(v, \\(x, k, n) n, k = g, n = ncol(.))",
   dot_nested_control =

@@ -1591,14 +1591,22 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
 
 # Evaluate `call` where `.SD` lacks the columns `held`. The step is grouped by a
 # private copy of each key, so data.table leaves the key in `.SD`, where native
-# dtplyr has no key (#2148).
+# dtplyr has no key (#2148). `call` is an argument, because `all.vars()` skips
+# the head of a call, and data.table and `restore_dtplyr_pronouns()` find the
+# names `call` reads with it.
 drop_held_from_sd <- function(call, held) {
   rlang::call2(
-    call("function", as.pairlist(alist(.SD = )), call, NULL),
-    rlang::call2(
-      marginplyr_private_call("select_unheld_columns"), quote(.SD), held
-    )
+    marginplyr_private_call("with_unheld_sd"), call, quote(.SD), held
   )
+}
+
+# The copy of the caller's frame keeps its columns where `get()` and `exists()`
+# find them without `inherits`.
+with_unheld_sd <- function(call, data, held) {
+  env <- parent.frame()
+  mask <- list2env(as.list(env, all.names = TRUE), parent = env)
+  mask$.SD <- select_unheld_columns(data, held)
+  eval(substitute(call), mask)
 }
 
 select_unheld_columns <- function(data, held) {

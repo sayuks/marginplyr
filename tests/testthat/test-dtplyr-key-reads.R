@@ -393,7 +393,13 @@ test_that("a forwarded `.` holds no grouping column on dtplyr", {
       # data.table fixes the name `.SD`, which the caller binds here.
       1, \(.SD) .SD # nolint: object_name_linter.
     ))),
-    across(v, \(x, k, n) n, k = g, n = list(.SD = 5)$.SD)
+    across(v, \(x, k, n) n, k = g, n = list(.SD = 5)$.SD),
+    # The columns stay in the frame these look in.
+    across(
+      v, \(x, k, n) n, k = g, n = ncol(.) + sum(get("v", inherits = FALSE))
+    ),
+    across(v, \(x, k, n) n, k = g, n = ncol(.) + lengths(mget("v"))[[1]]),
+    across(v, \(x, k, n) n, k = g, n = ncol(.) + exists("v", inherits = FALSE))
   )) {
     native <- dplyr::collect(
       dplyr::summarise(dtplyr::lazy_dt(data), !!dot, .by = g)
@@ -850,7 +856,14 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
     across(v, function(x, k, m) paste0(max(k), m), k = g, m = local({
       marginplyr_global <- 9
       paste0(marginplyr_global, .x)
-    }))
+    })),
+    # data.table binds a global name only where `all.vars()` finds it in `j`.
+    across(v, function(x, k, n) paste(max(k), n), k = g, n = paste(
+      sum(.SD$i), marginplyr_global
+    )),
+    across(v, function(x, k, n) paste(max(k), n), k = g, n = sum(
+      sapply(., is.numeric)
+    ))
   )
   for (value in list("i", 100)) {
     rlang::local_bindings(
@@ -869,6 +882,17 @@ test_that("a caller's `.x` is not the column a dtplyr lambda reads", {
       )
     }
   }
+  # An earlier summary read beside a `.SD` is refused as native dtplyr does.
+  dots <- rlang::new_quosures(lapply(rlang::exprs(
+    w = 1,
+    across(
+      v, function(x, k, n, m) paste(max(k), nrow(n), m), k = g, n = .SD, m = w
+    )
+  ), rlang::new_quosure, env = globalenv()))
+  expect_error(
+    summarize_with_margins(step, !!!dots, .by = g),
+    "refers to a variable created earlier in this summarise()", fixed = TRUE
+  )
   rlang::local_bindings(.x = "i", i = 7, .env = globalenv())
   dot <- rlang::new_quosure(quote(across(
     v, function(x, k, n) paste0(max(k), n), k = g, n = .env[[.x]]
