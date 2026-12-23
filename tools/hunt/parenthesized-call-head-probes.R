@@ -2,7 +2,8 @@
 # parenthesized, `(base::as.integer)(2.7)` or a selection helper's
 # `(dplyr::if_any)(...)` (#2024), beside the parenthesized shapes earlier
 # decisions fixed (#1970, #1582, #1602, #1826), on DuckDB, SQLite, a local
-# data frame, dtplyr and Arrow.
+# data frame, dtplyr and Arrow. The other cases are calls a read of the head or
+# of the spelled names could misread or retain (#2160).
 #
 # `rows` is the collected Margin rows of one adapter: `rollup` is
 # `rollup(g)` on the default adapter, `portable` the same call with `.id` and
@@ -26,8 +27,7 @@ inputs <- list(
   arrow = function() arrow::arrow_table(data)
 )
 
-# Each case is the summary's arguments. `native = FALSE` marks one with no
-# `dplyr::summarise()` counterpart, a Grouping helper or a share.
+# Each case is the summary's arguments.
 `%>%` <- magrittr::`%>%`
 case <- function(..., native = TRUE) {
   list(dots = rlang::quos(...), native = native)
@@ -107,7 +107,46 @@ cases <- list(
     s = sum(v, na.rm = TRUE) + (base::as.integer)(2.7) + grouping_id(),
     native = FALSE
   ),
-  beside_key = case(s = paste0(g, (base::as.integer)(2.7)), native = FALSE)
+  beside_key = case(s = paste0(g, (base::as.integer)(2.7)), native = FALSE),
+  default_group_id = case(
+    s = (function(x = cur_group_id()) x)(), native = FALSE
+  ),
+  default_group_id_str2lang = case(
+    s = (function(x = eval(str2lang("cur_group_id()"))) x)(), native = FALSE
+  ),
+  default_group_id_str2expression = case(
+    s = (function(x = eval(str2expression("cur_group_id()"))) x)(),
+    native = FALSE
+  ),
+  default_group_id_parse = case(
+    s = (function(x = eval(parse(text = "cur_group_id()"))) x)(),
+    native = FALSE
+  ),
+  default_group_rows_str2lang = case(
+    s = sum((function(x = eval(str2lang("cur_group_rows()"))) x)()),
+    native = FALSE
+  ),
+  body_group_id_str2lang = case(
+    s = (function(x) eval(str2lang("cur_group_id()")))(), native = FALSE
+  ),
+  default_across_str2lang = case(
+    s = ncol((function(x = eval(str2lang("across(c(v, w), sum)"))) x)()),
+    native = FALSE
+  ),
+  escaped_share = case(
+    t = sum(v),
+    s = !!as.call(list(as.name("<U+0073>hare_of_total"), quote(t))),
+    native = FALSE
+  ),
+  escaped_group_id = case(
+    s = !!as.call(list(as.name("<U+0063>ur_group_id"))), native = FALSE
+  ),
+  list_formals_group_id = case(
+    s = !!as.call(list(
+      as.name("function"), list(x = quote(cur_group_id())), quote(x)
+    )),
+    native = FALSE
+  )
 )
 
 # Rows with the Grand total last and the groups in order.
@@ -185,5 +224,84 @@ for (input in names(inputs)) {
           probe_for(input, name, mode, output)
       }
     }
+  }
+}
+
+for (part in c("head", "argument")) {
+  probes[[paste("local", "edited", part, sep = "|")]] <- local({
+    part <- part
+    function() {
+      call <- quote(identity(max(v)))
+      margin(data, rlang::quos(s = !!call), "rollup")
+      if (part == "head") {
+        rlang::node_poke_car(call, quote(cur_group_id))
+        rlang::node_poke_cdr(call, NULL)
+      } else {
+        rlang::node_poke_car(rlang::node_cdr(call), quote(cur_group_id()))
+      }
+      ordered(margin(data, rlang::quos(s = !!call), "rollup"))
+    }
+  })
+}
+
+holders <- list(
+  list = function(held) rlang::expr(length(!!list(held))),
+  pairlist = function(held) rlang::expr(length(!!pairlist(held))),
+  attribute = function(held) structure(quote(identity(1)), held = held),
+  srcref = function(held) structure(quote(identity(1)), srcref = held),
+  srcfile = function(held) structure(quote(identity(1)), srcfile = held),
+  whole_srcref = function(held) {
+    structure(quote(identity(1)), wholeSrcref = held)
+  },
+  srcref_class = function(held) {
+    rlang::expr(length(!!structure(1:3, class = "srcref", held = held)))
+  }
+)
+for (holder in names(holders)) {
+  probes[[paste("local", "released", holder, sep = "|")]] <- local({
+    build <- holders[[holder]]
+    function() {
+      released <- FALSE
+      local({
+        held <- new.env()
+        # jarl-ignore implicit_assignment: The finalizer records the release.
+        reg.finalizer(held, function(env) released <<- TRUE)
+        margin(data, rlang::quos(s = !!build(held)), "rollup")
+      })
+      for (pass in 1:3) gc()
+      stopifnot(released)
+      released
+    }
+  })
+}
+
+edits <- list(
+  argument = function(call, held) {
+    rlang::node_poke_car(rlang::node_cdr(call), held)
+  },
+  attribute = function(call, held) data.table::setattr(call, "held", held)
+)
+for (edit in names(edits)) {
+  for (again in c(FALSE, TRUE)) {
+    part <- if (again) "read_again" else "left"
+    probes[[paste("local", "released", edit, part, sep = "|")]] <- local({
+      poke <- edits[[edit]]
+      again <- again
+      function() {
+        released <- FALSE
+        local({
+          held <- new.env()
+          # jarl-ignore implicit_assignment: The finalizer records the release.
+          reg.finalizer(held, function(env) released <<- TRUE)
+          call <- rlang::call2("identity", quote(max(v)))
+          margin(data, rlang::quos(s = !!call), "rollup")
+          poke(call, held)
+          if (again) outcome(margin(data, rlang::quos(s = !!call), "rollup"))
+        })
+        for (pass in 1:3) gc()
+        stopifnot(released)
+        released
+      }
+    })
   }
 }

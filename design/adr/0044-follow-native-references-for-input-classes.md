@@ -124,7 +124,9 @@ own worklist rather than making one R call per level, so the depth at which
 the Margin verb stops is the reference's and not the package's. R's node
 stack and expression limit are not the package's to raise, and a walk making
 one call per level reached them at a fifth of the depth `dplyr::summarise()`
-evaluates.
+evaluates. A walk may recurse for a bounded number of levels before its
+worklist takes over, as `rewrite_language()` does (#2160): that costs the stack
+the same however deep the structure is.
 
 Its cases are the value walk for a share marker (#1851), the expression walks
 of the summary path in `R/summary-selections.R`, `R/share.R`,

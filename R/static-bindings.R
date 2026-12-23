@@ -149,7 +149,9 @@ ordinary_function_binding <- function(name, env, owners = character(),
   allowed <- c(
     list(baseenv(), asNamespace("base")),
     lapply(owners, asNamespace),
-    lapply(intersect(paste0("package:", owners), search()), as.environment)
+    if (length(owners) > 0L) {
+      lapply(intersect(paste0("package:", owners), search()), as.environment)
+    }
   )
   current <- env
   while (!identical(current, emptyenv())) {
@@ -200,49 +202,70 @@ is_package_environment <- function(env) {
 # unresolved setter keys invalidate every external binding proof.
 # `visible_removals` also invalidates finite removals in existing environments.
 lookup_rebound_names <- function(expr, env = emptyenv(), mask = character(),
-                                 function_lookup = FALSE,
                                  visible_removals = FALSE) {
-  rebound <- expression_rebound_names(expr)
-  written <- if (function_lookup) {
-    expression_rebound_names(expr, function_lookup = TRUE)
-  } else {
-    rebound
-  }
-  unique(c(written, expression_rebound_names(expr, list(
-    env = env, mask = mask, rebound = rebound,
-    function_rebound = expression_rebound_names(expr, function_lookup = TRUE),
-    visible_removals = visible_removals
-  ), function_lookup = function_lookup)))
+  lookup_rebindings(expr, env, mask, visible_removals)$rebound
 }
 
-# Rebindings visible in evaluated syntax. The first pass supplies ordinary
-# assignments before the second pass resolves mutation callees against them.
-# Function lookup includes replacement roots and skips plain assignments of
-# literal non-function values. Parent mutations are tracked separately by
-# lookup_reparented_environments().
-expression_rebound_names <- function(expr, lookup = NULL,
-                                     function_lookup = FALSE) {
-  found <- search_language(expr, function(expr, lookup) {
-    if (rlang::is_quosure(expr) && !is.null(lookup)) {
-      lookup$env <- rlang::quo_get_env(expr)
-    }
+# `rebound` is what `lookup_rebound_names()` answers, for a value lookup.
+# `function_rebound` is for a function lookup: it includes replacement roots
+# and skips plain assignments of literal non-function values. Written
+# assignments come first, since the mutation callees read after them are
+# resolved against those.
+# Parent mutations are tracked separately by lookup_reparented_environments().
+lookup_rebindings <- function(expr, env = emptyenv(), mask = character(),
+                              visible_removals = FALSE) {
+  calls <- rebinding_calls(expr, env)
+  if (length(calls) == 0L) {
+    return(list(rebound = character(), function_rebound = character()))
+  }
+  names_of <- function(lookup, function_lookup) {
+    unique(as.character(unlist(lapply(calls, function(call) {
+      if (!is.null(lookup)) lookup$env <- call$env
+      call_rebound_names(call$expr, lookup, function_lookup)
+    }), use.names = FALSE)))
+  }
+  rebound <- names_of(NULL, FALSE)
+  function_rebound <- names_of(NULL, TRUE)
+  lookup <- list(
+    env = env, mask = mask, rebound = rebound,
+    function_rebound = function_rebound, visible_removals = visible_removals
+  )
+  list(
+    rebound = unique(c(rebound, names_of(lookup, FALSE))),
+    function_rebound = unique(c(function_rebound, names_of(lookup, TRUE)))
+  )
+}
+
+# The calls in `expr` that may rebind a name, each with the environment its
+# enclosing quosure captured or `env` outside one, in the order written.
+rebinding_calls <- function(expr, env) {
+  if (!may_spell_name(
+    expr, c(rebinding_callee_names, names(function_naming_formals))
+  )) {
+    return(list())
+  }
+  search_language(expr, function(expr, env) {
     if (!rlang::is_call(expr)) {
       return(NULL)
     }
-    if (is_parenthesized(expr)) {
-      return(list(parts = list(unparenthesized_value(expr)), state = lookup))
+    if (rlang::is_quosure(expr)) {
+      env <- rlang::quo_get_env(expr)
     }
+    if (is_parenthesized(expr)) {
+      return(list(parts = list(unparenthesized_value(expr)), state = env))
+    }
+    callee <- resolved_callee_name(expr)
     list(
-      value = call_rebound_names(expr, lookup, function_lookup),
+      value = if (!is.null(callee) && callee %in% rebinding_callee_names) {
+        list(expr = expr, env = env)
+      },
       parts = rebinding_call_parts(expr),
-      state = lookup
+      state = env
     )
-  }, state = lookup)
-  unique(as.character(unlist(found, use.names = FALSE)))
+  }, state = env)
 }
 
-# The names `expr`, a call, rebinds itself, as `expression_rebound_names()`
-# reads them.
+# The names `expr`, a call `rebinding_calls()` found, rebinds itself.
 call_rebound_names <- function(expr, lookup, function_lookup) {
   assigned <- lookup_assignment_names(expr, replacement = function_lookup)
   if (function_lookup && rlang::is_call(expr, c("<-", "=")) &&
@@ -264,8 +287,12 @@ call_rebound_names <- function(expr, lookup, function_lookup) {
   assigned
 }
 
-# The parts of a call `expression_rebound_names()` reads beneath it.
+# The parts of a call `rebinding_calls()` reads beneath it.
 rebinding_call_parts <- function(expr) {
+  facts <- static_head_facts(expr)
+  if (isTRUE(facts$ordinary) && !is.null(facts$name)) {
+    return(searched_call_parts(expr))
+  }
   parts <- c(evaluated_call_args(expr), evaluated_language_parts(expr))
   head <- static_call_head(expr)
   if (!rlang::is_symbol(head)) {
@@ -393,7 +420,10 @@ scope_mutation_names <- function() {
 # or arguments. An unreadable do.call() argument list retains unknown targets.
 scope_mutation_call <- function(expr, bound, lookup) {
   name <- resolved_callee_name(expr)
-  if (!is.null(name) && name %in% names(rlang_scope_mutations())) {
+  if (is.null(name) || !name %in% rebinding_callee_names) {
+    return(NULL)
+  }
+  if (name %in% rlang_scope_mutation_names) {
     return(rlang_scope_mutation_call(expr, name, bound, lookup))
   }
   deferred <- call_builder_as_do_call(expr, name, function(expr, name) {
@@ -404,8 +434,7 @@ scope_mutation_call <- function(expr, bound, lookup) {
   if (!is.null(deferred)) {
     return(scope_mutation_call(deferred, bound, lookup))
   }
-  if (is.null(name) ||
-        !name %in% c(scope_mutation_names(), "do.call")) {
+  if (!name %in% c(scope_mutation_names(), "do.call")) {
     return(NULL)
   }
   head <- static_call_head(expr)
@@ -454,7 +483,7 @@ scope_mutation_call <- function(expr, bound, lookup) {
   if (scope_callee_is_shadowed(head, name, callee_bound, callee_lookup)) {
     return(NULL)
   }
-  rlang::call2(name, !!!parts)
+  call_from_parts(as.name(name), parts)
 }
 
 # rlang's removals and enclosure setters, each translating its matched
@@ -540,6 +569,16 @@ rlang_scope_mutations <- function() {
     }
   )
 }
+
+rlang_scope_mutation_names <- names(rlang_scope_mutations())
+
+# The callees that call the function their first argument names.
+naming_callee_names <- c("do.call", "exec", "invoke")
+
+rebinding_callee_names <- c(
+  "<-", "=", "<<-", "for", "assign", "delayedAssign", "makeActiveBinding",
+  scope_mutation_names(), naming_callee_names, rlang_scope_mutation_names
+)
 
 # An rlang removal or enclosure setter named as the callee, as the base call
 # rlang_scope_mutations() reads it as. NULL when the callee is not rlang's

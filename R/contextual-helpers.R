@@ -14,8 +14,8 @@
 # outright is a family whose names exist nowhere else.
 #
 # Each entry is a function rather than a value, so asking about one family
-# builds that family and no other. That is what keeps this module's dependency
-# running the way `design/architecture.md` requires: built eagerly, a
+# builds no other that another table owns. That is what keeps this module's
+# dependency running the way `design/architecture.md` requires: built eagerly, a
 # `grouping_helper_name()` lookup would evaluate `share_kind_rules()` and make
 # the grouping-context rewrite reach into the contextual-share module for a
 # fact that is not about shares, which is exactly what #179 separated. Nothing
@@ -229,6 +229,9 @@ mask_inputs <- function(formal, operations) {
 # in the enclosing scope; the remaining arguments belong to the nested call
 # (ADR 0019, *Amendment: independent data-mask ownership*).
 independent_mask_call_parts <- function(expr) {
+  if (isTRUE(static_head_facts(expr)$whole)) {
+    return(rep(FALSE, length(expr) - 1L))
+  }
   args <- static_call_args(expr)
   owned <- rep(FALSE, length(args))
   formal <- independent_mask_input(expr)
@@ -284,10 +287,15 @@ input_argument_index <- function(args, formal) {
   input
 }
 
+independent_mask_families <- c("margin_mask", "dplyr_mask", "tidyr_mask")
+
 # The input formal of a statically named independent data-mask operation, or
 # `NULL` where the call names none.
 independent_mask_input <- function(expr) {
-  for (family in c("margin_mask", "dplyr_mask", "tidyr_mask")) {
+  if (isTRUE(static_head_facts(expr)$whole)) {
+    return(NULL)
+  }
+  for (family in independent_mask_families) {
     name <- static_spelling_name(expr, family)
     if (!is.null(name)) {
       return(static_spelling_rule(family)$inputs[[name]])
@@ -306,13 +314,29 @@ static_spelling_families <- function() {
 # An invariant rather than a Package condition (ADR 0015): a family name is
 # written in this package's own source, so an unknown one is a typo in a call
 # no caller can reach and not something a caller can rewrite.
+#
+# A family that writes its own names out is built once a session. One that
+# derives them from another table is built whenever it is asked for.
 static_spelling_rule <- function(family) {
+  rule <- static_spelling_kept[[family]]
+  if (!is.null(rule)) {
+    return(rule)
+  }
   build <- static_spelling_rules()[[family]]
   if (is.null(build)) {
     stop("Unknown static-spelling family: ", family, call. = FALSE)
   }
-  build()
+  rule <- build()
+  if (!family %in% derived_spelling_families()) {
+    static_spelling_kept[[family]] <- rule
+  }
+  rule
 }
+
+static_spelling_kept <- new.env(parent = emptyenv())
+
+# The families whose names another table owns.
+derived_spelling_families <- function() c("share", "grouping_constructor")
 
 static_spelling_names <- function(family) {
   unname(static_spelling_rule(family)$names)
@@ -320,6 +344,11 @@ static_spelling_names <- function(family) {
 
 static_spelling_namespaces <- function(family) {
   static_spelling_rule(family)$namespaces
+}
+
+# `may_spell_name()` for the names of these families.
+may_spell_family <- function(expr, families) {
+  may_spell_name(expr, unlist(lapply(families, static_spelling_names)))
 }
 
 # The one qualifier a rewrite writes back, where a family has more than one
@@ -356,17 +385,23 @@ contextual_helper_families <- function() {
 # Asked of any expression, not only of a call: a node that is no call has no
 # name, and no name matches.
 static_spelling_name <- function(expr, family) {
+  facts <- static_head_facts(expr)
+  if (!is.null(facts) && !family %in% facts$families) {
+    return(NULL)
+  }
   name <- static_call_name(expr)
-  if (is.null(name) || !name %in% static_spelling_names(family)) {
+  if (is.null(name)) {
+    return(NULL)
+  }
+  rule <- static_spelling_rule(family)
+  if (!name %in% rule$names) {
     return(NULL)
   }
   namespace <- static_call_ns(expr)
-  owners <- static_spelling_namespaces(family)
-  if (!is.null(namespace) && !namespace %in% owners) {
+  if (!is.null(namespace) && !namespace %in% rule$namespaces) {
     return(NULL)
   }
-  if (name %in% static_spelling_rule(family)$argless_only &&
-        length(static_call_args(expr)) > 0L) {
+  if (name %in% rule$argless_only && length(static_call_args(expr)) > 0L) {
     return(NULL)
   }
   name
@@ -408,6 +443,9 @@ is_any_static_spelling_call <- function(expr, families) {
 # unwrapping to it, and under `is_redundant_parens()` this restarted on the
 # node it was called with (#349).
 static_spelling_reference_name <- function(expr, family) {
+  if (!is.null(static_head_facts(expr))) {
+    return(NULL)
+  }
   if (is_parenthesized(expr)) {
     return(static_spelling_reference_name(
       unparenthesized_value(expr),
