@@ -572,11 +572,13 @@ rlang_scope_mutations <- function() {
 
 rlang_scope_mutation_names <- names(rlang_scope_mutations())
 
+# The callees that call the function their first argument names.
+naming_callee_names <- c("do.call", "exec", "invoke")
+
 # The callees `call_rebound_names()` answers for.
 rebinding_callee_names <- c(
   "<-", "=", "<<-", "for", "assign", "delayedAssign", "makeActiveBinding",
-  scope_mutation_names(), "do.call", "exec", "invoke",
-  rlang_scope_mutation_names
+  scope_mutation_names(), naming_callee_names, rlang_scope_mutation_names
 )
 
 # An rlang removal or enclosure setter named as the callee, as the base call

@@ -553,14 +553,13 @@ has_plain_symbol_head <- function(named) {
 # node that is no call, a call carrying a class, or a head that `(`, `~`, `::`
 # or `:::` could be read out of -- which leaves the answer to the readers below.
 #
-# `name` is the name `static_call_name()` answers. `whole` says each argument is
-# evaluated where the call is: none is captured as language, and none belongs to
-# an independent data-mask operation or a data pipe. `ordinary` says also that
-# the call evaluates no language and is no function literal.
-# A head spelling no name is `ordinary` too, though the function it computes
-# may be one that evaluates language. `families` are the static-spelling
-# families that may list the name: every family deriving its names is among
-# them, since those are not read here.
+# `name` is the name `static_call_name()` answers. `whole` says that
+# `language_capture_formal()` lists no formal of that name and that it is in no
+# family of independent data-mask operations or data pipes. `ordinary` says also
+# that `is_reflective_evaluation()` does not list it and that it is not
+# `function`. A head spelling no name is both. `families` are the
+# static-spelling families that may list the name: every family deriving its
+# names is among them, since those are not read here.
 static_head_facts <- function(expr) {
   if (!is.call(expr) || is.object(expr)) {
     return(NULL)
@@ -1504,8 +1503,9 @@ spelled_names_kept$entries <- vector("list", 16L)
 spelled_names_kept$latest <- 0L
 
 # `spelled_names()` read from the nodes, one level of the call at a time.
-# `holdable` says a parser could have written every node, so an entry outliving
-# the verb call retains code and no other value of the caller's.
+# `holdable` says every node may outlive the verb call in an entry: each leaf
+# passes `is_written_constant()`, and each call and list of formals
+# `has_written_attributes()`.
 read_spelled_names <- function(expr) {
   names <- all.names(expr)
   if (may_hide_names(names)) {
@@ -1568,12 +1568,33 @@ may_hide_names <- function(names) {
 is_written_constant <- function(value) {
   is.atomic(value) &&
     ((length(value) == 1L && is.null(attributes(value))) ||
-       inherits(value, "srcref"))
+       is_written_srcref(value))
 }
 
+is_written_srcref <- function(value) {
+  is.integer(value) && inherits(value, "srcref") &&
+    all(names(attributes(value)) %in% c("srcfile", "class")) &&
+    inherits(attr(value, "srcfile"), "srcfile")
+}
+
+# Whether a node carries no attribute but its names and source references.
 has_written_attributes <- function(node) {
-  all(names(attributes(node)) %in%
-        c("names", "srcref", "srcfile", "wholeSrcref"))
+  values <- attributes(node)
+  if (is.null(values)) {
+    return(TRUE)
+  }
+  all(vapply(names(values), function(name) {
+    value <- values[[name]]
+    switch(name,
+      names = TRUE,
+      # One reference for each statement of a `{`.
+      srcref = is.list(value) &&
+        all(vapply(value, is_written_srcref, logical(1))),
+      srcfile = inherits(value, "srcfile"),
+      wholeSrcref = is_written_srcref(value),
+      FALSE
+    )
+  }, logical(1)))
 }
 
 # Whether any of these calls' elements is R's empty argument.
@@ -1587,8 +1608,9 @@ holds_empty_argument <- function(parts) {
 # writes it.
 structural_operators <- function() c("~", "::", ":::", "function")
 
-# Whether a call's elements, head first, are ones the parser writes under a
-# structural operator, or hold none of those operators outside its head.
+# Whether a call's elements, head first, hold no structural operator among the
+# arguments, and hold two symbols after `::` or `:::` and formals after
+# `function`.
 has_written_parts <- function(parts) {
   arguments <- parts[-1L]
   symbols <- arguments[vapply(arguments, is.symbol, logical(1))]

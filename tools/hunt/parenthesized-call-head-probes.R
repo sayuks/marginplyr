@@ -247,7 +247,15 @@ for (part in c("head", "argument")) {
 holders <- list(
   list = function(held) rlang::expr(length(!!list(held))),
   pairlist = function(held) rlang::expr(length(!!pairlist(held))),
-  attribute = function(held) structure(quote(identity(1)), held = held)
+  attribute = function(held) structure(quote(identity(1)), held = held),
+  srcref = function(held) structure(quote(identity(1)), srcref = held),
+  srcfile = function(held) structure(quote(identity(1)), srcfile = held),
+  whole_srcref = function(held) {
+    structure(quote(identity(1)), wholeSrcref = held)
+  },
+  srcref_class = function(held) {
+    rlang::expr(length(!!structure(1:3, class = "srcref", held = held)))
+  }
 )
 for (holder in names(holders)) {
   probes[[paste("local", "released", holder, sep = "|")]] <- local({

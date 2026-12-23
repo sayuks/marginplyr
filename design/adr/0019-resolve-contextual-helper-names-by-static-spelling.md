@@ -116,9 +116,9 @@ rather than descriptive: what a Contextual helper promises is that a caller
 binding cannot win, and asserting that of a constructor would assert the
 opposite of the entry above.
 
-Every entry in the table is a function, so asking about one family builds none
-that another table owns (#2160). That is not an optimization: the share family
-derives from `share_kind_rules()`, so an eagerly built table would make a
+Every entry in the table is a function, so asking about one family builds no
+other that another table owns (#2160). That is not an optimization: the share
+family derives from `share_kind_rules()`, so an eagerly built table would make a
 `grouping_helper_name()` lookup evaluate the contextual-share module for a fact
 that is not about shares — the reach `design/architecture.md` separates on
 #179's authority, arriving one module further out. `test-contextual-helpers.R`

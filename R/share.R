@@ -8909,7 +8909,7 @@ lookup_reparented_environments <- function(
   expr, env, mask, rebound = lookup_rebound_names(expr, env, mask)) {
   if (!may_spell_name(
     expr, c("parent.env", "parent.env<-", rlang_scope_mutation_names,
-            "do.call", "exec", "invoke", names(function_naming_formals))
+            naming_callee_names, names(function_naming_formals))
   )) {
     return(list())
   }

@@ -33,6 +33,14 @@ test_that("a search is made for each name that alone can give it an answer", {
     expect_length(found, 1L)
   }
 
+  for (operator in c("<-", "=")) {
+    empty <- as.call(list(as.name(operator), quote(y), quote(expr = )))
+    expect_error(
+      lookup_reparented_environments(empty, env, character()),
+      "missing", info = operator
+    )
+  }
+
   # The names of these calls are only in their strings.
   for (reader in c("str2lang(", "str2expression(", "parse(text = ")) {
     read <- paste0("eval(", reader, "'cur_group_id()'))")
@@ -79,7 +87,10 @@ test_that("a call no parser writes is answered as the search answers it", {
 })
 
 test_that("the names of an expression are kept only for code", {
-  held <- function(expr) isTRUE(read_spelled_names(expr)$holdable)
+  held <- function(expr) {
+    spelled_names(expr)
+    rlang::obj_address(expr) %in% spelled_names_kept$nodes
+  }
   written <- "f(x, n = 'a', -1L, (function(y = 2) { y })(NULL))"
   for (keep in c(TRUE, FALSE)) {
     expect_true(held(parse(text = written, keep.source = keep)[[1L]]))
@@ -88,9 +99,15 @@ test_that("the names of an expression are kept only for code", {
   marked <- quote(f(x))
   attr(marked, "note") <- 1:2
   values <- list(1:2, pairlist(a = 1:2), new.env(), list(1), marked,
-                 structure(1, note = 1:2))
+                 structure(1, note = 1:2),
+                 structure(1:2, class = "srcref"))
   for (value in values) {
     expect_false(held(as.call(list(quote(f), value))))
+  }
+  for (name in c("srcref", "srcfile", "wholeSrcref")) {
+    marked <- quote(f(x))
+    attr(marked, name) <- new.env()
+    expect_false(held(marked))
   }
   expect_false(held(as.call(list(sum, 1))))
 })
@@ -139,8 +156,8 @@ test_that("a part whose visit answers no state is read under its parent's", {
     answer
   }
   expect_identical(
-    search_language(quote(f(a, inner(g(b)), c)), visit, "o"),
-    list("ao", "bi", "co")
+    search_language(quote(f(a, inner(g(b, d)), c)), visit, "o"),
+    list("ao", "bi", "di", "co")
   )
 })
 

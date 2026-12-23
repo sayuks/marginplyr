@@ -14,7 +14,7 @@
 # outright is a family whose names exist nowhere else.
 #
 # Each entry is a function rather than a value, so asking about one family
-# builds none that another table owns. That is what keeps this module's
+# builds no other that another table owns. That is what keeps this module's
 # dependency running the way `design/architecture.md` requires: built eagerly, a
 # `grouping_helper_name()` lookup would evaluate `share_kind_rules()` and make
 # the grouping-context rewrite reach into the contextual-share module for a
