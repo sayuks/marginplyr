@@ -205,24 +205,37 @@ grouping_id <- function(...) {
 }
 
 # `helpers`, an environment or `NULL`, collects the marker of each helper
-# rewritten, for `grouping_helpers_reach_sql()`.
+# rewritten, for `grouping_helpers_reach_sql()`. `unchanging`, an environment or
+# `NULL`, keeps the rewrites no grouping set or target changes, those of the
+# dots without a helper, for the next rewrite of the same `dots`.
 rewrite_grouping_dots <- function(dots,
                                   plan,
                                   grouping_set = NULL,
                                   sql = FALSE,
                                   con = NULL,
                                   mark_outputs = FALSE,
-                                  helpers = NULL) {
+                                  helpers = NULL,
+                                  unchanging = NULL) {
   stopifnot(is.list(dots), inherits(plan, "margin_grouping_plan"))
 
   rewritten <- lapply(
-    dots,
-    function(quo) {
+    seq_along(dots),
+    function(index) {
+      quo <- dots[[index]]
       expr <- rlang::quo_get_expr(quo)
-      rewritten <- rewrite_grouping_expr(
-        expr, plan = plan, grouping_set = grouping_set, sql = sql, con = con,
-        helpers = helpers
-      )
+      kept <- if (index <= length(unchanging$dots)) unchanging$dots[[index]]
+      if (!is.null(kept) && identical(kept$expr, expr)) {
+        rewritten <- kept$rewritten
+      } else {
+        compiled <- new.env(parent = emptyenv())
+        rewritten <- rewrite_grouping_expr(
+          expr, plan = plan, grouping_set = grouping_set, sql = sql, con = con,
+          helpers = helpers, compiled = compiled
+        )
+        if (is.environment(unchanging) && is.null(compiled$helper)) {
+          unchanging$dots[[index]] <- list(expr = expr, rewritten = rewritten)
+        }
+      }
       if (mark_outputs) {
         rewritten <- mark_grouping_output_values(
           expr, rewritten, rlang::quo_get_env(quo)
@@ -238,8 +251,9 @@ rewrite_grouping_dots <- function(dots,
 # and returns nothing. The refusals are those `rewrite_grouping_dots()` raises,
 # and they depend on the call and the plan but not on the grouping set, so one
 # rewrite against the first set decides them and its result is discarded.
-check_grouping_helper_calls <- function(dots, plan) {
-  rewrite_grouping_dots(dots, plan, grouping_set = plan$sets[[1L]], sql = FALSE)
+check_grouping_helper_calls <- function(dots, plan, unchanging = NULL) {
+  rewrite_grouping_dots(dots, plan, grouping_set = plan$sets[[1L]], sql = FALSE,
+                        unchanging = unchanging)
   invisible(NULL)
 }
 
@@ -268,25 +282,31 @@ check_grouping_helper_args <- function(dots) {
   invisible(NULL)
 }
 
+# `compiled`, an environment or `NULL`, is left holding the name of a helper
+# the rewrite compiled.
 rewrite_grouping_expr <- function(expr,
                                   plan,
                                   grouping_set,
                                   sql,
                                   con,
-                                  helpers = NULL) {
+                                  helpers = NULL,
+                                  compiled = NULL) {
   rewrite_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(list(value = expr))
     }
     helper <- grouping_helper_name(expr)
     if (!is.null(helper)) {
-      compiled <- compile_grouping_helper(
+      if (!is.null(compiled)) {
+        compiled$helper <- helper
+      }
+      value <- compile_grouping_helper(
         expr, helper, plan, grouping_set, sql, con
       )
       if (!is.null(helpers)) {
-        compiled <- mark_grouping_helper(compiled, helpers)
+        value <- mark_grouping_helper(value, helpers)
       }
-      return(list(value = compiled))
+      return(list(value = value))
     }
     # A helper the caller quoted is language data rather than a request to
     # compile, so the rewrite descends past it: `deparse1(quote(

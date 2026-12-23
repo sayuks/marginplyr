@@ -1,0 +1,571 @@
+# `R/sql-render.R` writes the SQL of a query dbplyr could render itself, and
+# `R/sql-layers.R` and the data frame helpers in `R/margin-metadata.R` build
+# what a dplyr verb could return. The answer of dbplyr or of the verb is the
+# value each has to give, so every expectation here asks for it and compares.
+
+sql_layer_table <- function(dialect) {
+  sql_layer_source(getExportedValue("dbplyr", dialect)(), "t")
+}
+
+sql_layer_source <- function(con, name) {
+  dbplyr::tbl_lazy(
+    data.frame(a = "x", b = "y", v = 1L, w = 2), con, name = name
+  )
+}
+
+# Queries of the shapes generated layers and a caller's own verbs leave, and of
+# the kinds a render hands back to dbplyr.
+#
+# The verbs below read `data`'s columns by name, which codetools cannot follow.
+# nolint start: object_usage_linter.
+sql_layer_queries <- function(data) {
+  # A verb takes this call, and dbplyr refuses it when it translates it.
+  refused <- quote(paste(a, collapse = ""))
+  branch <- dplyr::mutate(data, a = as.character(a), b = "Total")
+  missing <- quote(dplyr::if_else(is.na(a), 1L, 0L))
+  # dbplyr refuses the name, which its data mask binds to a function.
+  masked <- dbplyr::tbl_lazy(
+    data.frame(`~` = "x", v = 1L, check.names = FALSE),
+    dbplyr::remote_con(data)
+  )
+  # Aggregates without `na.rm = TRUE`, which dbplyr warns about.
+  loud <- dplyr::summarise(data, m = sum(v), l = mean(w), .by = a)
+  list(
+    source = data,
+    constants = dplyr::mutate(data, a = "Total", b = NA, id = 1L),
+    conversions = dplyr::mutate(data, a = as.character(a), z = v + 1),
+    repeated = dplyr::mutate(data, y = !!missing, z = !!missing),
+    quoted_names = dplyr::mutate(data, `a b` = b, `q"x` = a, `e'` = "e'"),
+    pronoun_names = dplyr::mutate(data, `TRUE` = a, `.env` = b),
+    masked_name = dplyr::select(masked, dplyr::all_of(c("v", "~"))),
+    masked_order = dplyr::mutate(
+      dbplyr::window_order(masked, .data[["~"]]), z = v + 1
+    ),
+    projection = dplyr::select(data, q = a, v),
+    literal_sql = dplyr::mutate(data, z = dbplyr::sql("1")),
+    several_sql = dplyr::mutate(data, z = dbplyr::sql(c("1", "2"))),
+    named_sql = dplyr::mutate(data, z = dbplyr::sql(c(n = "1"))),
+    filtered = dplyr::filter(data, v > 1, a %in% c("x", "y")),
+    filtered_sql = dplyr::filter(data, dbplyr::sql(c("1", "2"))),
+    nothing = dplyr::filter(data, FALSE),
+    summary = dplyr::summarise(
+      data, n = dplyr::n(), m = sum(v, na.rm = TRUE), .by = c(a, b)
+    ),
+    loud_summaries = dplyr::union_all(loud, loud),
+    loud_several_sql = dplyr::summarise(
+      data, m = sum(v), z = dbplyr::sql(c("1", "2"))
+    ),
+    having = dplyr::filter(
+      dplyr::summarise(data, n = dplyr::n(), .by = a), n > 1
+    ),
+    windows = dplyr::mutate(
+      data, r = sum(v, na.rm = TRUE), s = max(w, na.rm = TRUE), .by = a
+    ),
+    loud_window = dplyr::mutate(data, r = sum(v), s = mean(w)),
+    mixed_window = dplyr::mutate(data, r = sum(v, na.rm = TRUE), z = v + 1),
+    ordered_window = dplyr::mutate(
+      dbplyr::window_order(data, a, dplyr::desc(b)), r = cumsum(v),
+      s = cumsum(w)
+    ),
+    framed_window = dplyr::mutate(
+      dbplyr::window_frame(dbplyr::window_order(data, a), -1, 0),
+      r = sum(v, na.rm = TRUE)
+    ),
+    arranged = dplyr::arrange(data, a, dplyr::desc(b)),
+    limited = dplyr::mutate(head(dplyr::arrange(data, a), 2), z = 1),
+    distinct = dplyr::distinct(data, a, b),
+    join = dplyr::mutate(dplyr::left_join(data, data, by = "a"), z = 1),
+    nested_union = dplyr::mutate(
+      dplyr::union_all(dplyr::union_all(branch, data), branch), id = "k"
+    ),
+    set_union = dplyr::union(data, branch),
+    tables = dplyr::union_all(
+      dplyr::mutate(data, z = 1L), dplyr::mutate(
+        sql_layer_source(dbplyr::remote_con(data), "other"), z = 2L
+      )
+    ),
+    refused = dplyr::mutate(data, a = !!refused),
+    refused_operand = dplyr::union_all(
+      data, dplyr::mutate(data, a = !!refused)
+    ),
+    refused_after_warning = dplyr::summarise(
+      data, m = sum(v), a = !!refused, .by = b
+    )
+  )
+}
+# nolint end
+
+# What `expr` returns, or the condition it fails with, and what it signals.
+sql_layer_outcome <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  note <- function(cnd) {
+    seen$signals <- c(seen$signals, list(class(cnd), conditionMessage(cnd)))
+    tryInvokeRestart("muffleWarning")
+    tryInvokeRestart("muffleMessage")
+  }
+  value <- tryCatch(
+    withCallingHandlers(expr, warning = note, message = note),
+    error = function(cnd) {
+      list(class(cnd), conditionMessage(cnd), conditionCall(cnd))
+    }
+  )
+  list(value = value, signals = seen$signals)
+}
+
+# dbplyr signals some of its conditions once per session and withholds others
+# where `TESTTHAT` is set, which would leave a comparison without them.
+local_dbplyr_conditions <- function(frame = parent.frame()) {
+  withr::local_envvar(TESTTHAT = "", .local_envir = frame)
+  rlang::local_options(
+    rlib_warning_verbosity = "verbose", rlib_message_verbosity = "verbose",
+    .frame = frame
+  )
+}
+
+column <- function(name) rlang::call2("[[", quote(.data), name)
+
+test_that("a query renders and builds as dbplyr renders and builds it", {
+  local_dbplyr_conditions()
+
+  # A connection that names its dialect, and one that names none.
+  for (dialect in c("simulate_mssql", "simulate_dbi")) {
+    queries <- sql_layer_queries(sql_layer_table(dialect))
+    for (label in names(queries)) {
+      query <- queries[[label]]
+      info <- paste(dialect, label)
+      expect_identical(
+        sql_layer_outcome(sql_render_layers(query)),
+        sql_layer_outcome(dbplyr::sql_render(query)), info = info
+      )
+      expect_identical(
+        sql_layer_outcome(dbplyr::sql_build(sql_mark_layers(query))),
+        sql_layer_outcome(dbplyr::sql_build(query)), info = info
+      )
+    }
+  }
+})
+
+# `sql_layer_outcome()` muffles a warning before R could raise it as an error.
+test_that("a warning that `options(warn = 2)` raises is raised", {
+  local_dbplyr_conditions()
+  labels <- c("loud_summaries", "loud_window", "refused_after_warning")
+  queries <- sql_layer_queries(sql_layer_table("simulate_mssql"))[labels]
+  withr::local_options(warn = 2)
+  raised <- function(expr) {
+    cnd <- expect_error(expr)
+    list(class(cnd), conditionMessage(cnd), conditionCall(cnd))
+  }
+
+  for (label in labels) {
+    query <- queries[[label]]
+    expect_identical(
+      raised(sql_render_layers(query)), raised(dbplyr::sql_render(query)),
+      info = label
+    )
+    expect_identical(
+      raised(dbplyr::sql_build(sql_mark_layers(query))),
+      raised(dbplyr::sql_build(query)), info = label
+    )
+  }
+})
+
+test_that("a dialect's own clauses are written as dbplyr writes them", {
+  local_dbplyr_conditions()
+
+  for (dialect in available_simulators(c(
+    "simulate_access", "simulate_hana", "simulate_hive", "simulate_impala",
+    "simulate_mariadb", "simulate_mysql", "simulate_odbc", "simulate_oracle",
+    "simulate_postgres", "simulate_redshift", "simulate_snowflake",
+    "simulate_spark_sql", "simulate_sqlite", "simulate_teradata"
+  ))) {
+    data <- sql_layer_table(dialect)
+    summary <- dplyr::filter(
+      dplyr::summarise(data, v = sum(v, na.rm = TRUE), .by = a), v > 1L
+    )
+    query <- dplyr::union_all(
+      dplyr::mutate(data, a = "Total", b = as.character(b), k = TRUE),
+      dplyr::union_all(
+        dplyr::mutate(data, w = cumsum(w), .by = a, .order = b),
+        dplyr::mutate(head(dplyr::arrange(summary, v), 2), b = "z", `k l` = a)
+      )
+    )
+    # The class of a finished result is what routes `show_query()`,
+    # `collect()` and a caller's later verbs here.
+    expect_identical(
+      sql_layer_outcome(dbplyr::sql_render(sql_mark_layers(query))),
+      sql_layer_outcome(dbplyr::sql_render(query)), info = dialect
+    )
+  }
+})
+
+test_that("a render follows the SQL options a caller sets", {
+  data <- sql_layer_table("simulate_postgres")
+  query <- dplyr::mutate(
+    dplyr::union_all(data, dplyr::mutate(data, a = "Total")), z = 1L
+  )
+
+  for (options in list(
+    dbplyr::sql_options(cte = TRUE), dbplyr::sql_options(use_star = FALSE),
+    dbplyr::sql_options(qualify_all_columns = TRUE)
+  )) {
+    expect_identical(
+      dbplyr::sql_render(sql_mark_layers(query), sql_options = options),
+      dbplyr::sql_render(query, sql_options = options)
+    )
+  }
+})
+
+# `local_mocked_s3_method()` looks for a generic by name from the test itself.
+sql_translation <- dbplyr::sql_translation
+dbplyr_edition <- dbplyr::dbplyr_edition
+
+test_that("a connection of dbplyr's first edition is refused", {
+  local_mocked_s3_method(
+    "dbplyr_edition", "marginplyr_test_first_edition", function(con) 1L
+  )
+  con <- dbplyr::simulate_dbi("marginplyr_test_first_edition")
+  # Its columns need no translation.
+  query <- dplyr::mutate(sql_layer_source(con, "t"), z = !!column("a"))
+
+  expect_error(dbplyr::sql_render(query), "1st edition")
+  expect_identical(
+    sql_layer_outcome(sql_render_layers(query)),
+    sql_layer_outcome(dbplyr::sql_render(query))
+  )
+})
+
+# A `pool::Pool` is an environment, so an attribute set on it stays with the
+# caller, and dbplyr would then read the dialect of one render from it.
+test_that("a connection that is a reference is rendered and left as it was", {
+  con <- structure(new.env(), class = class(dbplyr::simulate_dbi()))
+  held <- attributes(con)
+  data <- sql_layer_source(con, "t")
+  query <- dplyr::mutate(data, a = "Total", z = v + 1)
+
+  expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
+  expect_identical(attributes(con), held)
+
+  result <- summarize_with_margins(
+    data, total = sum(v, na.rm = TRUE), .grouping = rollup(a)
+  )
+  expect_identical(
+    dbplyr::sql_render(result),
+    dbplyr::sql_render(summarize_with_margins(
+      sql_layer_table("simulate_dbi"), total = sum(v, na.rm = TRUE),
+      .grouping = rollup(a)
+    ))
+  )
+  expect_identical(attributes(con), held)
+})
+
+# A table whose dialect translates as PostgreSQL's does, after calling `asked`,
+# and writes a call of `pair()` as two columns.
+local_counted_table <- function(asked, frame = parent.frame()) {
+  local_mocked_s3_method(
+    "sql_translation", "marginplyr_test_counted_dialect",
+    function(con) {
+      asked()
+      translation <- NextMethod()
+      translation$scalar$pair <- function(x) dbplyr::sql(c("1", "2"))
+      translation
+    },
+    frame = frame
+  )
+  con <- dbplyr::simulate_postgres()
+  dialect <- dbplyr::sql_dialect(con)
+  class(dialect) <- c("marginplyr_test_counted_dialect", class(dialect))
+  dbplyr::tbl_lazy(
+    data.frame(a = "x", v = 1L), dbplyr::with_dialect(con, dialect)
+  )
+}
+
+# Without this, a render that handed every query to dbplyr would pass each
+# comparison above.
+test_that("one render asks a dialect for its translation table once", {
+  asked <- 0L
+  # jarl-ignore implicit_assignment: The callback counts its calls.
+  data <- local_counted_table(function() asked <<- asked + 1L)
+  query <- dplyr::union_all(
+    dplyr::mutate(data, a = as.character(a), z = v + 1),
+    dplyr::mutate(data, a = "Total", z = v - 1)
+  )
+
+  asked <- 0L
+  own <- dbplyr::sql_render(query)
+  expect_gt(asked, 1L)
+
+  asked <- 0L
+  expect_identical(sql_render_layers(query), own)
+  expect_identical(asked, 1L)
+})
+
+test_that("a summary a dialect writes as two columns is left to dbplyr", {
+  query <- dplyr::summarise(local_counted_table(function() NULL), z = pair(a))
+  own <- dbplyr::sql_render(query)
+
+  expect_match(as.character(own), "1 AS .*2 AS ")
+  expect_identical(sql_render_layers(query), own)
+})
+
+# A later dbplyr may hold one field more in a query.
+test_that("a query that holds an unknown field is left to dbplyr", {
+  queries <- sql_layer_queries(sql_layer_table("simulate_dbi"))
+  for (label in names(queries)) {
+    data <- queries[[label]]
+    expect_identical(sql_own_query(data, "mutate"), data$lazy_query,
+                     info = label)
+    data$lazy_query$later_field <- "later"
+    expect_null(sql_own_query(data, "mutate"), info = label)
+  }
+
+  # What `sql_build()` answers for a query it hands to dbplyr.
+  local_mocked_bindings(
+    sql_build = function(op, ...) class(op), .package = "dbplyr"
+  )
+  state <- sql_render_state(
+    dbplyr::remote_con(queries$source), dbplyr::sql_options()
+  )
+  for (label in c("conversions", "nested_union", "summary")) {
+    query <- queries[[label]]$lazy_query
+    query$later_field <- "later"
+    expect_identical(sql_build_layers(query, state), class(query),
+                     info = label)
+  }
+  union <- queries$refused_operand$lazy_query
+  union$later_field <- "later"
+  expect_identical(sql_build_layers(union, state), class(union))
+})
+
+test_that("a generated layer is the one dbplyr's own verb builds", {
+  # A verb quotes its caller's argument in the errors it raises, so the loops
+  # below bind the names `R/sql-layers.R` passes.
+  expr_sets <- list(
+    list(a = rlang::expr(as.character(!!column("a")))),
+    list(a = "Total", b = NA), list(a = column("b")),
+    list(k = column("a"), l = column("b")),
+    # The second reads what the first writes, which takes two layers.
+    list(k = column("a"), l = column("k")),
+    list(a = NULL), list(..1 = 1L)
+  )
+  column_sets <- list(
+    c("b", "a"), c(q = "a", b = "b"), c(a = "b", b = "a"), c(..1 = "a")
+  )
+  term_sets <- list(
+    list(column("a")),
+    list(
+      rlang::expr(dplyr::if_else(is.na(!!column("a")), 1L, 0L)),
+      rlang::expr(dplyr::desc(!!column("b")))
+    )
+  )
+
+  data <- sql_layer_table("simulate_dbi")
+  queries <- sql_layer_queries(data)[c(
+    "source", "conversions", "projection", "summary", "windows",
+    "ordered_window", "limited", "distinct", "join", "nested_union"
+  )]
+  queries$computed_order <- dplyr::arrange(
+    dplyr::mutate(data, z = v + 1), z, a
+  )
+  queries$constant_order <- dplyr::arrange(data, 1L)
+  queries$semi_join <- dplyr::semi_join(
+    dbplyr::window_order(data, a, dplyr::desc(b)), data, by = "b"
+  )
+  # A source can hold a name that no layer of dbplyr's own may.
+  queries$dotted <- dbplyr::tbl_lazy(
+    data.frame(a = "x", b = "y", `..1` = 1L, check.names = FALSE),
+    dbplyr::simulate_dbi()
+  )
+  queries$repeated <- dbplyr::tbl_lazy(
+    # jarl-ignore duplicated_arguments: A repeated column name is the input.
+    data.frame(a = "x", b = "y", a = "z", check.names = FALSE),
+    dbplyr::simulate_dbi()
+  )
+  queries$grouped <- dplyr::group_by(data, a)
+
+  for (label in names(queries)) {
+    data <- queries[[label]]
+    expect_same <- function(direct, verb) {
+      expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb),
+                       info = label)
+    }
+    for (exprs in expr_sets) {
+      expect_same(sql_mutate_columns(data, exprs),
+                  dplyr::mutate(data, !!!exprs))
+    }
+    for (columns in column_sets) {
+      expect_same(sql_select_columns(data, columns),
+                  dplyr::select(data, dplyr::all_of(columns)))
+    }
+    columns <- c(q = "a")
+    expect_same(sql_rename_columns(data, columns),
+                dplyr::rename(data, dplyr::all_of(columns)))
+    for (terms in term_sets) {
+      expect_same(sql_arrange_columns(data, terms),
+                  dplyr::arrange(data, !!!terms))
+    }
+    expect_same(sql_filter_constant(data, FALSE), dplyr::filter(data, FALSE))
+    expect_same(sql_ungroup(data), dplyr::ungroup(data))
+    expect_same(sql_outer_layer(data$lazy_query),
+                dbplyr::lazy_select_query(data$lazy_query))
+  }
+})
+
+test_that("a name is refused where vctrs refuses it", {
+  names <- c("a", "..", "...", "...1", "..0", "..1", "..01", "..10", "..1x",
+             "..x1", "..+1", ".. 1")
+  accepted <- vapply(names, function(name) {
+    is.null(rlang::catch_cnd(
+      vctrs::vec_as_names(name, repair = "check_unique"), "error"
+    ))
+  }, logical(1))
+
+  expect_true(any(accepted) && !all(accepted))
+  expect_identical(vapply(names, margin_names_unique, logical(1)), accepted)
+  for (refused in list(c("a", "a"), c("a", ""), c("a", NA))) {
+    expect_false(margin_names_unique(refused))
+  }
+})
+
+test_that("a name a data mask binds is not read as a column", {
+  masked <- union(
+    ls(rlang::as_data_mask(list(a = 1L)), all.names = TRUE),
+    c(".data", ".__tidyselect__.")
+  )
+  expect_true(all(c("~", ".env") %in% masked))
+  con <- dbplyr::simulate_dbi()
+  for (name in c("a", "if", "NULL", "all_of", "..0", "..1", "..x", masked)) {
+    symbol <- as.name(name)
+    if (sql_plain_column(symbol)) {
+      expect_identical(as.character(dbplyr::translate_sql_(list(symbol), con)),
+                       as.character(dbplyr::sql_escape_ident(con, name)))
+    }
+  }
+
+  data <- data.frame(.env = "x", v = 1L)
+  expect_error(expand_with_margins(data, .grouping = rollup(.env)),
+               "Can't select columns with `.env`", fixed = TRUE)
+})
+
+test_that("a data frame helper returns what its dplyr verb returns", {
+  plain <- data.frame(
+    a = c("x", NA), f = factor(c("l", NA)), o = ordered(c("h", "l")),
+    d = as.Date("2024-01-01") + 0:1, v = 1:2
+  )
+  marked <- structure(plain, note = "kept")
+  marked$v <- structure(1:2, label = "labelled")
+  # A list-based class vctrs does not read as a vector.
+  foreign <- plain
+  foreign$o <- structure(list(1, 2), class = "marginplyr_test_column")
+  frames <- list(
+    base = plain, tibble = dplyr::as_tibble(plain), marked = marked,
+    foreign = foreign, empty = plain[0L, ],
+    dotted = stats::setNames(plain, c("a", "f", "o", "d", "..1"))
+  )
+  from <- c("a", "f")
+  to <- c("k", "a")
+
+  for (label in names(frames)) {
+    data <- frames[[label]]
+    expect_same <- function(direct, verb) {
+      expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb),
+                       info = label)
+    }
+    expect_same(
+      lead_margin_columns(data, c("f", "a")),
+      dplyr::relocate(data, dplyr::all_of(c("f", "a")))
+    )
+    expect_same(
+      mutate_known_values(data, list(a = "Total", id = 1L)),
+      dplyr::mutate(data, a = "Total", id = 1L)
+    )
+    copies <- list(k = column("a"), l = column("o"))
+    expect_same(
+      copy_known_columns(data, c("a", "o"), c("k", "l")),
+      dplyr::mutate(data, !!!copies)
+    )
+    expect_same(
+      rename_known_columns(data, from, to),
+      dplyr::rename(data, !!!stats::setNames(from, to))
+    )
+  }
+})
+
+test_that("a data.table that miscounts its rows is left to dplyr", {
+  skip_if_suggest_absent("data.table")
+  data <- vctrs::new_data_frame(
+    list(m = matrix(1:4, 2L), a = c("x", "y")), n = 2L
+  )
+  # `setDT()` warns that it keeps the matrix as it is.
+  suppressWarnings(data.table::setDT(data))
+  expect_identical(nrow(data), 4L)
+  expect_same <- function(direct, verb) {
+    expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb))
+  }
+  # A verb quotes its caller's argument in the errors it raises.
+  copies <- list(k = column("a"))
+  expect_same(copy_known_columns(data, "a", "k"),
+              dplyr::mutate(data, !!!copies))
+  values <- list(id = 1L)
+  expect_same(mutate_known_values(data, values),
+              dplyr::mutate(data, !!!values))
+})
+
+test_that("a class with its own verbs keeps them", {
+  answer <- function(.data, ...) "own"
+  for (verb in c("mutate", "select", "rename", "relocate", "arrange", "filter",
+                 "ungroup")) {
+    assign(verb, getExportedValue("dplyr", verb))
+    local_mocked_s3_method(verb, "marginplyr_test_own_verbs", answer)
+  }
+  own <- function(data) {
+    class(data) <- c("marginplyr_test_own_verbs", class(data))
+    data
+  }
+
+  table <- own(sql_layer_table("simulate_dbi"))
+  expect_identical(sql_mutate_columns(table, list(a = "Total")), "own")
+  expect_identical(sql_select_columns(table, "a"), "own")
+  expect_identical(sql_rename_columns(table, c(q = "a")), "own")
+  expect_identical(sql_arrange_columns(table, list(column("a"))), "own")
+  expect_identical(sql_filter_constant(table, FALSE), "own")
+  expect_identical(sql_ungroup(table), "own")
+
+  frame <- own(data.frame(a = "x", b = "y"))
+  expect_identical(lead_margin_columns(frame, "b"), "own")
+  expect_identical(mutate_known_values(frame, list(a = "Total")), "own")
+  expect_identical(copy_known_columns(frame, "a", "k"), "own")
+  expect_identical(rename_known_columns(frame, "a", "k"), "own")
+})
+
+tidyselect_data_proxy <- tidyselect::tidyselect_data_proxy
+tidyselect_data_has_predicates <- tidyselect::tidyselect_data_has_predicates
+
+# As sparklyr's `tbl_spark` does, which reads the types from its schema.
+test_that("a lazy table that answers its columns' types keeps predicates", {
+  local_mocked_s3_method(
+    "tidyselect_data_has_predicates", "marginplyr_test_typed",
+    function(x) TRUE
+  )
+  types <- list(a = "", b = "", v = 1L, w = 2)
+  local_mocked_s3_method(
+    "tidyselect_data_proxy", "marginplyr_test_typed",
+    function(x) {
+      vars <- dbplyr::op_vars(x)
+      columns <- lapply(vars, function(name) types[[name]] %||% NA)
+      vctrs::new_data_frame(stats::setNames(columns, vars), n = 1L)
+    }
+  )
+  data <- sql_layer_table("simulate_dbi")
+  class(data) <- c("marginplyr_test_typed", class(data))
+
+  plan <- inspect_grouping(
+    data, .grouping = rollup(where(is.character)), .format = "list"
+  )
+  expect_identical(plan$included, list(c("a", "b"), "a", character()))
+
+  result <- summarize_with_margins(
+    data, dplyr::across(where(is.numeric), ~ sum(.x, na.rm = TRUE)),
+    .grouping = rollup(where(is.character))
+  )
+  expect_identical(dbplyr::op_vars(result), c("a", "b", "v", "w"))
+})

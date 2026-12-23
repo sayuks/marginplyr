@@ -15,7 +15,7 @@ sqlite_boolean_word <- function(names) {
 sqlite_boolean_input_relation <- function(data, aliases) {
   con <- dbplyr::remote_con(data)
   columns <- sqlite_boolean_names(margin_col_names(data), aliases)
-  input <- dbplyr::sql_render(sql_quote_generated_columns(data))
+  input <- sql_render_layers(sql_quote_generated_columns(data))
   dplyr::tbl(con, sqlite_positional_relation(con, input, columns),
              vars = columns)
 }
@@ -57,8 +57,8 @@ sqlite_boolean_public_query <- function(result) {
 # The alias map was allocated before the input acquired its private names.
 sqlite_boolean_projection <- function(result, aliases) {
   public <- names(aliases)[aliases %in% dbplyr::op_vars(result$lazy_query)]
-  result$lazy_query <- dbplyr::lazy_select_query(result$lazy_query)
-  result <- dplyr::rename(result, dplyr::all_of(aliases[public]))
+  result$lazy_query <- sql_outer_layer(result$lazy_query)
+  result <- sql_rename_columns(result, aliases[public])
   class(result$lazy_query) <- c("lazy_margin_public_query",
                                 class(result$lazy_query))
   result
@@ -72,8 +72,11 @@ sqlite_boolean_projection <- function(result, aliases) {
 sql_build.lazy_margin_public_query <- function(op, con, ...,
                                                sql_options = NULL) {
   op <- sql_quote_generated_query(op)
-  query <- NextMethod()
-  sql <- dbplyr::sql_render(query, con = con, sql_options = sql_options)
+  # The classes `NextMethod()` would dispatch on, rendered without the CTEs
+  # that a query already built holds none of.
+  class(op) <- setdiff(class(op), "lazy_margin_public_query")
+  sql_options$cte <- FALSE
+  sql <- sql_render_layers(op, con = con, sql_options = sql_options)
   relation <- dplyr::tbl(con, sql, vars = dbplyr::op_vars(op))
   dbplyr::sql_build(relation, con = con, sql_options = sql_options)
 }
@@ -261,8 +264,8 @@ sqlite_boolean_source_in_place <- function(data, aliases, backend) {
   bound <- aliases[intersect(names(aliases), dbplyr::op_vars(query))]
   source <- data
   source$lazy_query <- query
-  source <- dplyr::rename(sqlite_boolean_input_relation(source, bound),
-                          dplyr::all_of(bound))
+  source <- sql_rename_columns(sqlite_boolean_input_relation(source, bound),
+                               bound)
   query <- source$lazy_query
   for (layer in rev(layers)) {
     layer$x <- query

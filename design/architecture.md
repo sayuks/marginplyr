@@ -325,6 +325,35 @@ eagerly it would evaluate every family the table holds, which is that reach
 arriving one module further out; `test-contextual-helpers.R` asserts it does
 not.
 
+### Generated SQL layers (`R/sql-layers.R`)
+
+Builds the projections, renames, orders and constant filters marginplyr adds to
+a dbplyr query, without the tidy evaluation a dplyr verb runs to learn what its
+caller wrote. Its functions take the names and expressions the package itself
+holds, and each returns the query the verb it is named after returns. It
+decides nothing about which layer an operation needs.
+
+A function here calls the verb where a class ahead of `tbl_lazy` has its own
+method for it, and for any query whose result it does not know, one with a
+field that `sql_known_layer()` does not name included. The fields of a
+`lazy_select_query` are dbplyr's, which is what this module gives up for its
+speed: `test-sql-layers.R` compares every function with its verb, so a dbplyr
+release that changes them fails there.
+
+### Rendering (`R/sql-render.R`)
+
+Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives,
+asking the backend for its translation table once instead of once for every
+column of every layer. `sql_mark_layers()` puts a class on a finished result's
+query, so that `show_query()`, `collect()` and a caller's later verbs reach
+this module through dbplyr's own generics.
+
+It holds nothing between renders, and it sends no query. A layer it does not
+know goes to `dbplyr::sql_build()`, and a query it fails on is rendered again by
+dbplyr, so that a refusal is dbplyr's own. Its state travels as an attribute of
+the connection, so a connection that is a reference, whose attributes are the
+caller's own, is left to dbplyr whole.
+
 ### Contextual shares (`R/share.R`)
 
 One deep private module owns every contextual-share responsibility: request
@@ -666,7 +695,9 @@ The remaining functions that change the suspension register no exit action:
 the five tracked calls' entry shields (ADR 0027),
 `sqlite_with_compute_savepoint()`, `sqlite_compute_name_resolves()`,
 `sqlite_virtual_sources_clear()`, `coalesce_margin_interrupts()` and
-`probe_share_dialect_answer()`.
+`probe_share_dialect_answer()`. `sql_render_state()` changes neither: the
+`dbplyr::with_dialect()` it calls sets an attribute on a copy of the
+connection, and the scan reads the name as that of a scoped helper.
 
 A suspension covers only those polls. A non-zero `Sys.sleep()` on Unix
 delivers a pending interrupt inside it. `R_ProcessEvents()` raises an expired

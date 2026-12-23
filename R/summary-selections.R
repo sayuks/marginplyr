@@ -645,20 +645,16 @@ bind_local_position <- function(expr, env, prefix, position, value) {
 # 0022's amendment *each wrapped local summary labels apart* decides. A call
 # dplyr expands keeps its head for that expansion (ADR 0019).
 separate_local_across_labels <- function(dots) {
+  unnamed <- !nzchar(rlang::names2(dots))
+  if (length(dots) < 2L || !any(unnamed)) {
+    return(dots)
+  }
   labels <- summary_argument_labels(dots)
-  across <- vapply(
-    dots,
-    function(dot) {
-      identical(
-        data_frame_valued_summary_kind(rlang::quo_get_expr(dot)), "across"
-      )
-    },
-    logical(1)
-  )
-  shared <- labels %in% labels[duplicated(labels)] &
-    !nzchar(rlang::names2(dots)) & across
-  for (i in which(shared)) {
-    dots[[i]] <- hoist_local_across_arguments(dots[[i]], i)
+  for (i in which(labels %in% labels[duplicated(labels)] & unnamed)) {
+    kind <- data_frame_valued_summary_kind(rlang::quo_get_expr(dots[[i]]))
+    if (identical(kind, "across")) {
+      dots[[i]] <- hoist_local_across_arguments(dots[[i]], i)
+    }
   }
   dots
 }
@@ -1389,16 +1385,16 @@ visit_summary_selection <- function(expr, state) {
 # but carries R's empty argument, so no output names can be read from it,
 # and dplyr refuses it in the `across()` argument -- the condition the same
 # call raises without a share, where dplyr already answers it (#1664).
-refuse_empty_across_names <- function(dots, data_proxy, data_vars,
+#
+# `holds_share` says for each dot whether it holds a share helper.
+refuse_empty_across_names <- function(dots, holds_share, data_proxy, data_vars,
                                       group_vars) {
-  if (!any(vapply(dots, function(dot) {
-    contains_share_helper(rlang::quo_get_expr(dot))
-  }, logical(1)))) {
+  if (!any(holds_share)) {
     return(invisible(NULL))
   }
   for (i in seq_along(dots)) {
     expr <- rlang::quo_get_expr(dots[[i]])
-    if (is_across_call(expr) && !contains_share_helper(expr) &&
+    if (is_across_call(expr) && !holds_share[[i]] &&
           is_injected_empty_argument(parse_across_arguments(expr)$names)) {
       selection_proxy <- empty_summary_outputs_proxy(
         dots[seq_len(i - 1L)], summary_selection_proxy(
@@ -1437,6 +1433,7 @@ empty_summary_outputs_proxy <- function(earlier, selection_proxy) {
   selection_proxy
 }
 
+# `has_shares` says whether `preflight_shares()` found a share helper in `dots`.
 plan_summary_expressions <- function(dots,
                                      data_proxy,
                                      data_vars,
@@ -1444,17 +1441,30 @@ plan_summary_expressions <- function(dots,
                                      backend_kind,
                                      set_id_name,
                                      call,
+                                     has_shares,
                                      local_data = NULL) {
   stopifnot(inherits(plan, "margin_grouping_plan"))
   group_vars <- c(plan$by, plan$dimensions)
-  refuse_empty_across_names(dots, data_proxy, data_vars, group_vars)
-  if (!is.null(local_data) && first_across_needs_planning(dots)) {
+  # Which dots hold a share helper, before anything below rewrites one.
+  holds_share <- if (has_shares) {
+    vapply(
+      dots,
+      function(dot) contains_share_helper(rlang::quo_get_expr(dot)),
+      logical(1)
+    )
+  } else {
+    rep(FALSE, length(dots))
+  }
+  refuse_empty_across_names(dots, holds_share, data_proxy, data_vars,
+                            group_vars)
+  if (has_shares && !is.null(local_data) &&
+        first_across_needs_planning(dots)) {
     return(plan_first_local_across(
       dots, local_data, data_vars, group_vars, plan, call,
       planner = function(resolved) {
         plan_summary_expressions(
           resolved, data_proxy, data_vars, plan, backend_kind,
-          set_id_name, call
+          set_id_name, call, has_shares = has_shares
         )
       }
     ))
@@ -1474,21 +1484,13 @@ plan_summary_expressions <- function(dots,
   # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
   # 0019, *Amendment: independent data-mask ownership*).
   exempt_pick_input <- identical(backend_kind, "dtplyr")
-  has_shares <- any(vapply(
-    dots,
-    function(dot) contains_share_helper(rlang::quo_get_expr(dot)),
-    logical(1)
-  ))
   deferred <- rep(FALSE, length(dots))
   nested_deferred <- rep(FALSE, length(dots))
   if (defer_local) {
-    independent_shares <- shares_use_named_summaries(dots)
+    independent_shares <- has_shares && shares_use_named_summaries(dots)
     prior_ordinary <- FALSE
-    for (i in seq_along(dots)) {
+    for (i in which(!holds_share)) {
       expr <- rlang::quo_get_expr(dots[[i]])
-      if (contains_share_helper(expr)) {
-        next
-      }
       selection_kind <- data_frame_valued_summary_kind(expr)
       # A nested selection can execute in a scope created by its enclosing
       # expression; that scope is not available during share planning.
@@ -1511,10 +1513,7 @@ plan_summary_expressions <- function(dots,
     data_vars = data_vars,
     group_vars = group_vars
   )
-  if (
-    defer_local && length(dots) > 0L &&
-      !contains_share_helper(rlang::quo_get_expr(dots[[1L]]))
-  ) {
+  if (defer_local && length(dots) > 0L && !holds_share[[1L]]) {
     preflight_static_selection(dots[[1L]], selection_proxy)
   }
   first_selection <- NULL
@@ -1547,6 +1546,7 @@ plan_summary_expressions <- function(dots,
       dots[[1L]] <- rlang::quo_set_expr(first, rebuild_static_call(expr, args))
     }
   }
+  settled <- new.env(parent = emptyenv())
   if (!defer_local || has_shares) {
     dots <- resolve_summary_selections(
       dots,
@@ -1554,12 +1554,13 @@ plan_summary_expressions <- function(dots,
       caller_labels = caller_labels,
       shield_independent_masks = shield_independent_masks,
       exempt_pick_input = exempt_pick_input,
-      skip_shares = TRUE,
+      skip_shares = holds_share,
       defer_local = deferred,
       defer_nested_local = nested_deferred,
       skip_nested_deferred = TRUE,
       skip_deferred = TRUE,
-      selection_proxy = selection_proxy
+      selection_proxy = selection_proxy,
+      settled = settled
     )
   }
   if (defer_local && has_shares) {
@@ -1665,11 +1666,7 @@ plan_summary_expressions <- function(dots,
         })
       }
     )
-    share_positions <- which(vapply(
-      original_dots,
-      function(dot) contains_share_helper(rlang::quo_get_expr(dot)),
-      logical(1)
-    ))
+    share_positions <- which(holds_share)
     share_positions <- share_positions[
       share_positions %in% summary_plan$origin_positions
     ]
@@ -1716,7 +1713,8 @@ plan_summary_expressions <- function(dots,
     defer_local = deferred,
     defer_nested_local = nested_deferred,
     forbidden_names = if (defer_local) selection_state else character(),
-    selection_proxy = selection_proxy
+    selection_proxy = selection_proxy,
+    settled = settled
   )
   # Share planning above and the candidates here recognize a frame constructor
   # by its call's head, and a respelled `data.frame()` call has another.
@@ -1781,7 +1779,8 @@ resume_local_selection <- function(warnings) {
   }
 }
 
-# Whether share planning needs the first direct local across call's names.
+# Whether share planning needs the first direct local across call's names, for
+# `dots` that hold a share helper.
 # Only the shape dplyr expands before groups uses this preparation (ADR 0019).
 first_across_needs_planning <- function(dots) {
   if (length(dots) == 0L || nzchar(rlang::names2(dots)[[1L]]) ||
@@ -1807,9 +1806,7 @@ first_across_needs_planning <- function(dots) {
     }, dots)
     if (!shares_use_named_summaries(static_dots)) return(FALSE)
   }
-  length(parsed$additional) == 0L && any(vapply(dots, function(dot) {
-    contains_share_helper(rlang::quo_get_expr(dot))
-  }, logical(1))) && across_unpack_is_false(
+  length(parsed$additional) == 0L && across_unpack_is_false(
     parsed$unpack,
     rlang::quo_get_env(dots[[1L]])
   )
@@ -2087,13 +2084,24 @@ is_literal_summary_selection <- function(cols, available, allow_names = TRUE) {
   FALSE
 }
 
+# The position of the last dot that is an unnamed `across()`, or 0 for none.
+last_unnamed_across <- function(dots) {
+  unnamed <- which(!nzchar(rlang::names2(dots)))
+  across <- vapply(dots[unnamed], function(dot) {
+    is_across_call(rlang::quo_get_expr(dot))
+  }, logical(1))
+  max(unnamed[across], 0L)
+}
+
 # Resolves local names using a known summary schema and context-only templates.
 # Selector helpers must take constant arguments without caller callbacks.
+# Only an unnamed `across()` takes a resolved name, so no dot after the last is
+# read.
 cache_local_context_names <- function(dots, selection_proxy, group_vars) {
   available <- names(selection_proxy)
   complete <- TRUE
   rebound <- character()
-  for (i in seq_along(dots)) {
+  for (i in seq_len(last_unnamed_across(dots))) {
     complete <- complete && !unresolved_lookup_name() %in% rebound
     dot <- dots[[i]]
     expr <- rlang::quo_get_expr(dot)
@@ -2490,12 +2498,12 @@ predictable_local_across_names <- function(dots, input_names) {
   predicted <- character()
   rebound <- character()
   arg_names <- rlang::names2(dots)
-  for (i in seq_along(dots)) {
+  for (i in seq_len(last_unnamed_across(dots))) {
     dot <- dots[[i]]
     name <- arg_names[[i]]
     expr <- rlang::quo_get_expr(dot)
     lookup <- list(env = rlang::quo_get_env(dot), rebound = rebound)
-    if (is_across_call(expr) && !nzchar(name) && !contains_share_helper(expr)) {
+    if (is_across_call(expr) && !nzchar(name)) {
       output <- predict_local_across_names(dot, available, lookup)
       predicted <- c(predicted, output)
       available <- union(available, output)
@@ -2620,10 +2628,12 @@ find_summary_context_helpers <- function(expr) {
 # fixed keys and grouping dimensions. Keeping the exclusion here makes the
 # planning, rewriting, and output-name readers agree on one selection context.
 summary_selection_proxy <- function(data_proxy, data_vars, group_vars) {
-  dplyr::select(
-    data_proxy,
-    dplyr::all_of(setdiff(data_vars, unique(group_vars)))
-  )
+  columns <- setdiff(data_vars, unique(group_vars))
+  if (inherits(data_proxy, "tbl_lazy")) {
+    return(sql_select_columns(data_proxy, columns))
+  }
+  frame_columns(data_proxy, columns) %||%
+    dplyr::select(data_proxy, dplyr::all_of(columns))
 }
 
 # `caller_labels` is what a refusal quotes the failing dot by, and is passed in
@@ -2632,6 +2642,9 @@ summary_selection_proxy <- function(data_proxy, data_vars, group_vars) {
 # (ADR 0022).
 # The final resolution supplies `across_backend` for backend-specific
 # rewrites after the planning pass has read the selection aliases.
+# `skip_shares` says which dots the pass leaves as they are, for the share they
+# hold. `settled`, an environment or `NULL`, keeps the expressions a pass read
+# in full and rewrote no call of, which a later pass leaves as they are.
 resolve_summary_selections <- function(dots,
                                        group_vars,
                                        caller_labels,
@@ -2644,8 +2657,13 @@ resolve_summary_selections <- function(dots,
                                        defer_nested_local = FALSE,
                                        forbidden_names = character(),
                                        skip_nested_deferred = FALSE,
-                                       skip_deferred = FALSE) {
+                                       skip_deferred = FALSE,
+                                       settled = NULL) {
   stopifnot(length(dots) == length(caller_labels))
+  if (length(skip_shares) == 1L) {
+    skip_shares <- rep(skip_shares, length(dots))
+  }
+  stopifnot(length(skip_shares) == length(dots))
   if (length(defer_local) == 1L) {
     defer_local <- rep(defer_local, length(dots))
   }
@@ -2668,15 +2686,11 @@ resolve_summary_selections <- function(dots,
       } else {
         forbidden_names
       }
-      if (skip_deferred && defer_local[[i]]) {
+      if (skip_shares[[i]] || (skip_deferred && defer_local[[i]]) ||
+            any(vapply(settled$exprs, identical, logical(1), expr))) {
         return(dot)
       }
-      if (
-        skip_shares &&
-          contains_share_helper(expr)
-      ) {
-        return(dot)
-      }
+      found <- new.env(parent = emptyenv())
       expr <- tryCatch(
         rewrite_summary_selections(
           expr,
@@ -2690,7 +2704,8 @@ resolve_summary_selections <- function(dots,
           skip_nested_deferred = skip_nested_deferred,
           group_vars = group_vars,
           forbidden_names = dot_forbidden_names,
-          top_level_unnamed = !nzchar(rlang::names2(dots)[[i]])
+          top_level_unnamed = !nzchar(rlang::names2(dots)[[i]]),
+          found = found
         ),
         error = function(cnd) {
           if (is_unsupported_predicate(cnd)) {
@@ -2699,6 +2714,10 @@ resolve_summary_selections <- function(dots,
           stop(cnd)
         }
       )
+      if (is.environment(settled) && is.null(found$rewritten) &&
+            !(skip_nested_deferred && defer_nested_local[[i]])) {
+        settled$exprs <- c(settled$exprs, list(expr))
+      }
       rlang::new_quosure(expr, env = rlang::quo_get_env(dot))
     }
   ) |>
@@ -2717,7 +2736,8 @@ rewrite_summary_selections <- function(expr,
                                        group_vars = character(),
                                        forbidden_names = character(),
                                        top_level_unnamed = FALSE,
-                                       expand_local_pick = TRUE) {
+                                       expand_local_pick = TRUE,
+                                       found = NULL) {
   rewrite_language(
     expr,
     function(expr, state) {
@@ -2728,7 +2748,8 @@ rewrite_summary_selections <- function(expr,
         shield_independent_masks = shield_independent_masks,
         exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
-        forbidden_names = forbidden_names
+        forbidden_names = forbidden_names,
+        found = found
       )
     },
     state = list(
@@ -2752,7 +2773,8 @@ summary_selection_rewrite_step <- function(expr,
                                            shield_independent_masks,
                                            exempt_pick_input,
                                            group_vars,
-                                           forbidden_names) {
+                                           forbidden_names,
+                                           found) {
   if (!rlang::is_call(expr)) {
     return(list(value = expr))
   }
@@ -2818,27 +2840,17 @@ summary_selection_rewrite_step <- function(expr,
         shield_independent_masks = shield_independent_masks,
         exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
-        forbidden_names = forbidden_names
+        forbidden_names = forbidden_names,
+        found = found
       )
     }
   )
 }
 
-# A call whose parts `rewrite_summary_selections()` has rewritten, rewritten
-# itself: shielded where it owns an independent mask, and resolved where it is
-# a selection helper. `state` is the one `summary_selection_rewrite_step()`
-# entered the call with, its environment the quosure's where the call is one.
-finish_selection_rewrite <- function(expr,
-                                     state,
-                                     data_proxy,
-                                     across_backend,
-                                     shield_independent_masks,
-                                     exempt_pick_input,
-                                     group_vars,
-                                     forbidden_names) {
-  env <- state$env
-  defer_local <- state$defer_local
-  top_level_unnamed <- state$top_level_unnamed
+# `expr`, a call whose parts are rewritten, shielded where it owns an
+# independent mask, and `NULL` where it owns none to shield.
+shield_independent_operation <- function(expr, shield_independent_masks,
+                                         exempt_pick_input) {
   if (identical(shield_independent_masks, "pipe") &&
         !is.null(shielded_step_input(expr)) &&
         !(exempt_pick_input &&
@@ -2862,10 +2874,39 @@ finish_selection_rewrite <- function(expr,
       nested_mask_thunk, expr
     )))
   }
+  NULL
+}
 
-  call_name <- static_spelling_name(expr, "selection")
-  if (is.null(call_name)) {
+# A call whose parts `rewrite_summary_selections()` has rewritten, rewritten
+# itself: shielded where it owns an independent mask, and resolved where it is
+# a selection helper. `state` is the one `summary_selection_rewrite_step()`
+# entered the call with, its environment the quosure's where the call is one.
+# `found`, an environment or `NULL`, is left holding `rewritten` for a call of
+# either kind.
+finish_selection_rewrite <- function(expr,
+                                     state,
+                                     data_proxy,
+                                     across_backend,
+                                     shield_independent_masks,
+                                     exempt_pick_input,
+                                     group_vars,
+                                     forbidden_names,
+                                     found) {
+  env <- state$env
+  defer_local <- state$defer_local
+  top_level_unnamed <- state$top_level_unnamed
+  shielded <- shield_independent_operation(
+    expr, shield_independent_masks, exempt_pick_input
+  )
+  call_name <- if (is.null(shielded)) static_spelling_name(expr, "selection")
+  if (is.null(shielded) && is.null(call_name)) {
     return(expr)
+  }
+  if (is.environment(found)) {
+    found$rewritten <- TRUE
+  }
+  if (!is.null(shielded)) {
+    return(shielded)
   }
 
   # The head is qualified before either branch reads the call, so every rebuild
@@ -3867,10 +3908,9 @@ resolve_summary_selection <- function(expr, env, data_proxy,
 }
 
 summary_all_of_expr <- function(selected, data_proxy) {
-  source_names <- get_col_names(
-    data_proxy,
-    dplyr::everything()
-  )[unname(selected)]
+  source_names <- known_col_names(data_proxy) %||%
+    get_col_names(data_proxy, dplyr::everything())
+  source_names <- source_names[unname(selected)]
   output_names <- names(selected)
   if (!identical(output_names, source_names)) {
     source_names <- stats::setNames(source_names, output_names)
@@ -4146,7 +4186,9 @@ check_across_name_count <- function(expanded, template, column) {
 known_across_source_names <- function(expr, env, data_proxy) {
   parsed <- parse_across_arguments(expr)
   selected <- resolve_summary_selection(parsed$cols, env, data_proxy)
-  get_col_names(data_proxy, dplyr::everything())[unname(selected)]
+  names <- known_col_names(data_proxy) %||%
+    get_col_names(data_proxy, dplyr::everything())
+  names[unname(selected)]
 }
 
 # `"1"` is what `{.fn}` expands to for a statically single function or an

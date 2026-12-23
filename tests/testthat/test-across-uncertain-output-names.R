@@ -996,3 +996,33 @@ test_that("a delayed caller constant read by a later across() stays unread", {
   )), caller), "unknown preceding ordinary summary `x_t`")
   expect_identical(reads, 0L)
 })
+
+test_that("an across call follows a summary that rebinds or injects a name", {
+  data <- data.frame(g = c("a", "a", "b"), v = 1:3, w = c(2, 4, 6))
+  injected <- rlang::quo(v)
+  removed <- summarize_with_margins(
+    data,
+    s = {
+      held <- 1
+      rm(held)
+      sum(v)
+    },
+    dplyr::across(w, sum), .grouping = rollup(g)
+  )
+  shared <- summarize_with_margins(
+    data, s = sum(!!injected), dplyr::across(w, sum),
+    sh = share_of_total(s), .grouping = rollup(g)
+  )
+
+  expect_identical(removed$w, c(6, 6, 12))
+  expect_identical(removed$s, c(3L, 3L, 6L))
+  expect_identical(shared[names(removed)], removed)
+  expect_identical(shared$sh, c(0.5, 0.5, 1))
+  expect_error(
+    summarize_with_margins(
+      data, s = sum(v), dplyr::across(w, sum, .names = absent_name),
+      sh = share_of_total(s), .grouping = rollup(g)
+    ),
+    "absent_name"
+  )
+})

@@ -531,6 +531,8 @@ summarize_with_margins <- function(.data,
     call = call
   )
 
+  first_holds_share <- length(share_kinds) > 0L &&
+    contains_share_helper(rlang::quo_get_expr(dots[[1L]]))
   # Whether the plan-name hook below is yet to make its call from names alone,
   # the one ahead of typed metadata.
   plan_names <- new.env(parent = emptyenv())
@@ -557,10 +559,7 @@ summarize_with_margins <- function(.data,
     strip_duckplyr = TRUE,
     validate_grouping = share_grouping_spec_validator(share_kinds),
     validate_plan_names = function(fixed, dimensions, data_vars, complete) {
-      if (
-        complete && length(dots) > 0L &&
-          !contains_share_helper(rlang::quo_get_expr(dots[[1L]]))
-      ) {
+      if (complete && length(dots) > 0L && !first_holds_share) {
         preflight_static_selection(
           dots[[1L]],
           grouping_name_proxy(setdiff(data_vars, c(fixed$columns, dimensions)))
@@ -587,7 +586,8 @@ summarize_with_margins <- function(.data,
   execution <- with_duckplyr_prudence(.data, call, execute_margin_summary(
     operation,
     dots,
-    check_share_source = .check_share_source
+    check_share_source = .check_share_source,
+    has_share_helpers = length(share_kinds) > 0L
   ))
   typed_dimensions <- names(operation$margin_labels)[vapply(
     operation$margin_labels,
@@ -609,7 +609,7 @@ summarize_with_margins <- function(.data,
   )
   # A source key and a summary output both reach generated `.env` references.
   sql_env_column <- operation$backend$is_sql &&
-    ".env" %in% get_col_names(execution$result, dplyr::everything())
+    ".env" %in% margin_col_names(execution$result)
   sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
   sqlite_boolean_column <- live_sqlite_margin_result(operation) &&
     length(sqlite_boolean_columns(dplyr::tbl_vars(execution$result))) > 0L
@@ -648,7 +648,10 @@ summarize_with_margins <- function(.data,
   as_duckplyr_result(result, .data, expansion = FALSE, call = call)
 }
 
-execute_margin_summary <- function(operation, dots, check_share_source) {
+# `has_share_helpers` says whether `preflight_shares()` found a share helper in
+# `dots`.
+execute_margin_summary <- function(operation, dots, check_share_source,
+                                   has_share_helpers) {
   check_margin_operation(operation)
   with_margin_error_call(
     {
@@ -662,6 +665,7 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
         backend_kind = operation$backend$kind,
         set_id_name = operation$set_id_name,
         call = operation$call,
+        has_shares = has_share_helpers,
         local_data = if (identical(operation$backend$kind, "local")) {
           operation$data
         } else {
@@ -766,7 +770,10 @@ execute_margin_summary <- function(operation, dots, check_share_source) {
       # A Grouping helper's refusals are decided by the call and the plan, so
       # ADR 0005 places them ahead of the label query below; staging rewrites
       # the same dots again, per branch.
-      check_grouping_helper_calls(dots, plan)
+      summaries$unchanging_rewrites <- new.env(parent = emptyenv())
+      check_grouping_helper_calls(
+        dots, plan, unchanging = summaries$unchanging_rewrites
+      )
       # The Arrow share refusal needs only the planned requests, so it too
       # precedes the label query (ADR 0005).
       if (

@@ -480,7 +480,9 @@ Config/testthat/start-first:
     parenthesized-call-head,
     grouping-helper-case-match-subject,
     sql-window-fragment-adapter,
-    static-name-lists
+    static-name-lists,
+    diagnostic-lines,
+    sql-layers
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

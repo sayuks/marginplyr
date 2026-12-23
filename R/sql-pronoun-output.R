@@ -8,7 +8,7 @@ sql_name_needs_quoting <- function(names) {
 # The caller passes an unrendered lazy result; summary expressions stay lexical.
 sql_quote_generated_columns <- function(result) {
   result$lazy_query <- sql_quote_generated_query(result$lazy_query)
-  result
+  sql_mark_layers(result)
 }
 
 # Quote generated references in a lazy query and its nested inputs.

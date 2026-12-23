@@ -77,6 +77,81 @@ standard_margin_frame <- function(data) {
     identical(class(data), c("data.table", "data.frame"))
 }
 
+# The columns `columns` of the base data frame or tibble `data`, as dplyr's
+# `select()` and `relocate()` return them; NULL where one of those has to
+# decide.
+frame_columns <- function(data, columns) {
+  names <- names(data)
+  if (!standard_margin_frame(data) || inherits(data, "data.table") ||
+        !margin_names_unique(names) || has_dot_dot_name(names) ||
+        !all(columns %in% names) || anyDuplicated(columns)) {
+    return(NULL)
+  }
+  selected <- data[columns]
+  # `[` drops the attributes of a base data frame, which dplyr restores.
+  if (inherits(data, "tbl_df")) {
+    selected
+  } else {
+    dplyr::dplyr_reconstruct(selected, data)
+  }
+}
+
+# Whether the columns of `data` can be set without `dplyr::mutate()`: a standard
+# frame whose `nrow()` is the number of its row names. A data.table counts the
+# length of its first column, which a matrix or a data frame there makes another
+# number.
+settable_margin_frame <- function(data) {
+  standard_margin_frame(data) && nrow(data) == .row_names_info(data, 2L)
+}
+
+# `dplyr::mutate(data, !!!values)` for a data frame `data` and a named list of
+# package-written `values`.
+mutate_known_values <- function(data, values) {
+  constant <- vapply(values, function(value) {
+    is.atomic(value) && length(value) == 1L && is.null(attributes(value))
+  }, logical(1))
+  if (!settable_margin_frame(data) || !all(constant)) {
+    return(dplyr::mutate(data, !!!values))
+  }
+  dplyr::dplyr_col_modify(data, values)
+}
+
+# Whether `column` is an atomic vector no package's methods read: one without a
+# class, or of a base class.
+plain_margin_vector <- function(column) {
+  base_classes <- list(
+    "factor", c("ordered", "factor"), "Date", c("POSIXct", "POSIXt")
+  )
+  is.atomic(column) && is.null(dim(column)) && (
+    !is.object(column) ||
+      any(vapply(base_classes, identical, logical(1), class(column)))
+  )
+}
+
+# `data` with its columns `from` copied to the new columns `to`, as
+# `dplyr::mutate()` copies them. The caller holds names in `from` that a column
+# pronoun reads.
+copy_known_columns <- function(data, from, to) {
+  copies <- stats::setNames(unclass(data)[from], to)
+  if (!settable_margin_frame(data) ||
+        !all(vapply(copies, plain_margin_vector, logical(1)))) {
+    copies <- stats::setNames(lapply(from, margin_column_pronoun), to)
+    return(dplyr::mutate(data, !!!copies))
+  }
+  dplyr::dplyr_col_modify(data, copies)
+}
+
+# `dplyr::rename()` of the columns `from` of the data frame `data` to `to`.
+rename_known_columns <- function(data, from, to) {
+  names <- names(data)
+  names[match(from, names, nomatch = 0L)] <- to[from %in% names]
+  if (!standard_margin_frame(data) || !all(from %in% names(data)) ||
+        !margin_names_unique(names(data)) || !margin_names_unique(names)) {
+    return(dplyr::rename(data, !!!stats::setNames(from, to)))
+  }
+  rlang::set_names(data, names)
+}
+
 # Dataset metadata excludes fields describing the actual frame structure.
 # The caller holds a frame `standard_margin_frame()` accepts.
 margin_frame_metadata <- function(data) {
