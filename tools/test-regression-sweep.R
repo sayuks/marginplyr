@@ -1003,6 +1003,20 @@ expect(
   "makePSOCKcluster() did not receive an explicit short setup_timeout"
 )
 unlink(cluster_args)
+# A sandbox can deny the local socket the route needs, which the run reports.
+cluster_probes <- path("cluster.R")
+writeLines(c("options(marginplyr.sweep_fork = FALSE)", readLines(kind_probes)),
+           cluster_probes)
+clustered <- with_workers(
+  "2", "run", parallel_library, cluster_probes, path("cluster.rds")
+)
+if (clustered$status == 0L) {
+  expect(identical(serial_result, readRDS(path("cluster.rds"))),
+         "The PSOCK run differs from the serial one")
+} else {
+  refused(clustered, "Failed to start 2 sweep worker processes")
+  cat("The PSOCK route was refused a local socket.\n")
+}
 serial_fallback <- with_workers(
   "1", "run", parallel_library, failing_cluster_probes,
   path("cluster-serial.rds")
@@ -1026,9 +1040,14 @@ expect(all(file.copy(
 )), "Copying the probe files failed")
 writeLines(c(
   "parallel <- FALSE",
-  "probes <- lapply(1:20, function(i) function() Sys.getpid())",
+  "probes <- lapply(1:20, function(i) function() {",
+  "  Sys.sleep(0.1)",
+  "  Sys.getpid()",
+  "})",
   "names(probes) <- paste0(\"p\", 1:20)"
 ), in_directory("one-process-probes.R"))
+writeLines(readLines(in_directory("one-process-probes.R"))[-1L],
+           in_directory("shared-probes.R"))
 writeLines("stop(\"not a probe file\")", in_directory("helper.R"))
 whole_directory <- with_workers(
   "4", "run", parallel_library, shQuote(sweep_directory), path("directory-a")
@@ -1036,7 +1055,8 @@ whole_directory <- with_workers(
 succeeds(whole_directory)
 expect(
   identical(list.files(path("directory-a")),
-            c("group-probes.rds", "kind-probes.rds", "one-process-probes.rds")),
+            c("group-probes.rds", "kind-probes.rds", "one-process-probes.rds",
+              "shared-probes.rds")),
   "The directory run did not write one result per probe file"
 )
 expect(
@@ -1049,7 +1069,11 @@ expect(
   length(unique(readRDS(path("directory-a/one-process-probes.rds")))) == 1L,
   "`parallel <- FALSE` did not keep a file to one process"
 )
-unlink(in_directory("one-process-probes.R"))
+expect(
+  length(unique(readRDS(path("directory-a/shared-probes.rds")))) > 1L,
+  "No two workers shared a file of a directory"
+)
+unlink(in_directory(c("one-process-probes.R", "shared-probes.R")))
 succeeds(with_workers(
   "1", "run", first, shQuote(sweep_directory), path("directory-b")
 ))
@@ -1064,7 +1088,8 @@ expect(
           fixed = TRUE),
   again$output
 )
-unlink(path("directory-a/one-process-probes.rds"))
+unlink(path(c("directory-a/one-process-probes.rds",
+              "directory-a/shared-probes.rds")))
 directories <- in_repo("compare", path("directory-b"), path("directory-a"))
 expect(
   directories$status == 0L &&
@@ -1089,15 +1114,67 @@ expect(
   broken$output
 )
 
+# A probe file whose process ends before it leaves its probes fails alone.
+writeLines("quit(save = \"no\")", in_directory("broken-probes.R"))
+quitting <- with_workers(
+  "2", "run", parallel_library, shQuote(sweep_directory), path("directory-e")
+)
+refused(quitting, "Sweep worker for broken-probes.R failed")
+expect(
+  identical(readRDS(path("directory-e/kind-probes.rds")), serial_result),
+  quitting$output
+)
+unlink(in_directory("broken-probes.R"))
+
+# A result is cached for the probe file its workers read, not for what the file
+# holds once they end, and workers that read it on both sides of an edit stop
+# the run. The first file's probe edits the file, and the second is edited by
+# each process that sources it after the parent.
+edit_directory <- path("edited")
+dir.create(edit_directory)
+edited_probes <- file.path(edit_directory, "edited-probes.R")
+for (probes in c(edited_probes, edit_directory)) {
+  writeLines(c(
+    "probes <- list(a = function() {",
+    sprintf("  writeLines(\"probes <- list(a = function() 'new')\", %s)",
+            deparse(edited_probes)),
+    sprintf("  \"%s\"", basename(probes)),
+    "})"
+  ), edited_probes)
+  out <- path(paste0("edited-out-", basename(probes)))
+  for (value in c(basename(probes), "new")) {
+    succeeds(with_workers("1", "run", first, probes, out))
+    result <- if (dir.exists(out)) file.path(out, "edited-probes.rds") else out
+    expect(identical(readRDS(result)$a, value),
+           "A result was cached for a probe file it was not run from")
+  }
+}
+sourced_marker <- path("sourced-marker")
+growing_probes <- path("growing.R")
+writeLines(c(
+  sprintf("if (file.exists(%s)) {", deparse(sourced_marker)),
+  sprintf("  cat(\"grown <- TRUE\\n\", file = %s, append = TRUE)",
+          deparse(growing_probes)),
+  "}",
+  sprintf("invisible(file.create(%s))", deparse(sourced_marker)),
+  "probes <- list(a = function() 1, b = function() 2)"
+), growing_probes)
+refused(
+  with_workers("2", "run", first, growing_probes, path("growing.rds")),
+  "changed while the probes ran"
+)
+
 # The columns and subqueries dbplyr names are numbered from the start of each
-# unit, whichever worker runs it, and an option a unit sets does not reach the
-# next one.
+# unit, whichever worker runs it.
 counted_probes <- path("counted.R")
 writeLines(c(
   "count <- function() {",
-  "  options(dbplyr_column_name = getOption(\"dbplyr_column_name\") + 1,",
+  "  options(dbplyr_column_name = getOption(\"dbplyr_column_name\", 0) + 1,",
+  "          dbplyr_subquery_name =",
+  "            getOption(\"dbplyr_subquery_name\", 0) + 1,",
   "          digits = getOption(\"digits\") + 1L)",
-  "  c(getOption(\"dbplyr_column_name\"), getOption(\"digits\"))",
+  "  c(getOption(\"dbplyr_column_name\"),",
+  "    getOption(\"dbplyr_subquery_name\"), getOption(\"digits\"))",
   "}",
   "probes <- list(a = count, b = count, c = count)"
 ), counted_probes)
@@ -1106,7 +1183,7 @@ succeeds(with_workers(
 ))
 counted <- readRDS(path("counted.rds"))
 expect(
-  identical(unname(unclass(counted)[1:3]), rep(list(c(1, 8)), 3L)),
+  identical(unname(unclass(counted)[1:3]), rep(list(c(1, 1, 8)), 3L)),
   "A unit started from the options another one left"
 )
 

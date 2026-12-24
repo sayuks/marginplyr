@@ -278,8 +278,7 @@ kept <- function(value) {
   value
 }
 
-# The two calls of one input, case and plan, each made and collected once for
-# the outputs that read it.
+# The outputs that share one input, case and plan.
 call_group <- function(input, case, plan) {
   force(input)
   force(case)

@@ -47,12 +47,12 @@
 # in the directory EXCHANGE, where it also leaves its results, and the parent
 # puts them in the probe file's order. Where R can fork, a forked child starts
 # each worker, and elsewhere a PSOCK cluster does. Set
-# `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count: `1`
-# runs every probe of a file in the parent, and `2` or more shares them even
-# when there are fewer than 100. A probe file whose probes share a resource its
-# workers cannot each own leaves `parallel <- FALSE` beside `probes`, which
-# runs it in one process whatever the setting says. A worker whose `context`
-# differs from that of the process that opened the file stops the run.
+# `MARGINPLYR_SWEEP_WORKERS` to a positive integer to choose the count, where
+# `2` or more shares a file's probes even when there are fewer than 100. A probe
+# file whose probes share a resource its workers cannot each own leaves
+# `parallel <- FALSE` beside `probes`, which runs it in one process whatever the
+# setting says. A worker whose `context` differs from that of the process that
+# opened the file stops the run.
 #
 # `compare` reads two outputs, BASE then HEAD. A miss is a probe BASE returns
 # and HEAD fails, or returns not `identical()`. A probe BASE fails and HEAD
@@ -312,8 +312,8 @@ worker_setting <- function() {
   as.integer(setting)
 }
 
-# Below this many probes an unset `MARGINPLYR_SWEEP_WORKERS` runs them in the
-# parent, since starting workers costs more than they save.
+# Below this many probes a run of one file with `MARGINPLYR_SWEEP_WORKERS`
+# unset starts no workers, which would cost more than they save.
 parallel_threshold <- 100L
 
 # The number of processes that run `probe_env`'s probes, 1 for the parent
@@ -350,7 +350,7 @@ core_count <- function() {
   if (is.na(cores)) {
     stop("Could not count this machine's cores to share the probes among ",
          "workers. Set `MARGINPLYR_SWEEP_WORKERS` to the number of worker ",
-         "processes, `1` to run them all in this one.", call. = FALSE)
+         "processes.", call. = FALSE)
   }
   cores
 }
@@ -427,9 +427,9 @@ run_unit <- function(unit, recorder) {
 }
 
 # Runs the units of `probe_env` whose index `take()` accepts, asked in file
-# order. Every unit starts from the options the first one started from. dbplyr
-# counts the columns and subqueries it names in two of them, so the names a
-# unit's queries hold do not depend on which units this process ran before it.
+# order. dbplyr counts the columns and subqueries it names in two options, reset
+# for each unit so the names its queries hold do not depend on which units this
+# process ran before it.
 run_units <- function(probe_env, take = function(index) TRUE) {
   units <- probe_units(probe_env)
   namespace <- asNamespace("marginplyr")
@@ -455,14 +455,15 @@ save_whole <- function(object, file) {
   file.rename(partial, file)
 }
 
-# The outcomes the cache holds for the probe file `probes`, which leaves
-# `context`, on the build of `pool`; NULL when it holds none.
-cached_outcomes <- function(pool, probes, context) {
-  if (is.null(pool$key)) {
-    return(NULL)
-  }
-  file <- result_path(pool$key, probes, context)
-  entry <- if (file.exists(file)) {
+# The cache file of the probe file `probes` as it reads now; NULL when BUILD is
+# a library directory.
+cache_file <- function(pool, probes, context) {
+  if (!is.null(pool$key)) result_path(pool$key, probes, context)
+}
+
+# The outcomes the cache holds in `file`; NULL when it holds none.
+cached_outcomes <- function(pool, file) {
+  entry <- if (!is.null(file) && file.exists(file)) {
     tryCatch(readRDS(file), error = function(cnd) NULL)
   }
   if (identical(entry$versions, pool$versions)) entry$outcomes
@@ -492,12 +493,13 @@ claim <- function(...) dir.create(file.path(...), showWarnings = FALSE)
 file_directory <- function(pool, index) file.path(pool$exchange, index)
 
 # Tells the other processes what the file `index` holds: `units`, how many are
-# to run, `shared`, whether more than one process may run them, and `context`.
-share_plan <- function(pool, index, probe_env, units) {
+# to run, `shared`, whether more than one process may run them, `context`, and
+# `cache`, what `cache_file()` gave when the process read the file.
+share_plan <- function(pool, index, probe_env, units, cache) {
   directory <- file_directory(pool, index)
   dir.create(file.path(directory, "claims"))
   save_whole(list(units = units, shared = !isFALSE(probe_env$parallel),
-                  context = probe_env$context),
+                  context = probe_env$context, cache = cache),
              file.path(directory, "plan.rds"))
 }
 
@@ -509,18 +511,20 @@ sweep_worker <- function(exchange, index) {
   .libPaths(pool$libraries)
   probes <- pool$files$probes[[index]]
   probe_env <- load_probes(probes)
+  cache <- cache_file(pool, probes, probe_env$context)
   if (!file.exists(file.path(directory, "plan.rds"))) {
-    cached <- cached_outcomes(pool, probes, probe_env$context)
+    cached <- cached_outcomes(pool, cache)
     if (!is.null(cached)) {
       save_whole(cached, file.path(directory, "cached.rds"))
-      return(share_plan(pool, index, probe_env, 0L))
+      return(share_plan(pool, index, probe_env, 0L, cache))
     }
-    share_plan(pool, index, probe_env, length(probe_units(probe_env)))
+    share_plan(pool, index, probe_env, length(probe_units(probe_env)), cache)
   }
   results <- run_units(probe_env, function(unit) {
     !file.exists(file.path(directory, "failed")) &&
       claim(directory, "claims", unit)
   })
+  results["cache"] <- list(cache)
   save_whole(results, tempfile("result-", directory, ".rds"))
 }
 
@@ -541,7 +545,8 @@ units_left <- function(pool, index) {
 }
 
 # The file an idle worker slot works on next: one that no process has opened,
-# or else the one with the most units left for it. NA when none has any.
+# or else the one with the most units left for it. NA when `units_left()` is
+# below 1 for every file.
 next_file <- function(pool) {
   files <- seq_len(nrow(pool$files))
   repeat {
@@ -561,7 +566,7 @@ next_file <- function(pool) {
   }
 }
 
-# Runs worker processes one after another until no file has units left. Each
+# Runs worker processes one after another until `next_file()` gives none. Each
 # sources one probe file, so what the file attaches, registers or connects to
 # reaches no other file's probes. `command` is Rscript and this script.
 work_slot <- function(pool, command) {
@@ -575,7 +580,8 @@ work_slot <- function(pool, command) {
       c(shQuote(command[[2L]]), "worker", shQuote(pool$exchange), index),
       stdout = FALSE, stderr = log
     )
-    if (!identical(status, 0L)) {
+    if (!identical(status, 0L) ||
+          !file.exists(file.path(directory, "plan.rds"))) {
       writeLines(
         c(paste0("Sweep worker for ", basename(pool$files$probes[[index]]),
                  " failed with exit status ", status, ":"), readLines(log)),
@@ -670,7 +676,7 @@ join_results <- function(results, context) {
   outcomes
 }
 
-# What the workers left for the file `index`: its `outcomes`, and `context`
+# What the workers left for the file `index`: its `outcomes`, and `cache`
 # unless `cached` says they are the ones the cache holds.
 collect_file <- function(pool, index) {
   directory <- file_directory(pool, index)
@@ -688,9 +694,15 @@ collect_file <- function(pool, index) {
   if (length(results) == 0L) {
     stop("No sweep worker left a result.", call. = FALSE)
   }
-  context <- readRDS(file.path(directory, "plan.rds"))$context
-  list(outcomes = join_results(results, context), cached = FALSE,
-       context = context)
+  plan <- readRDS(file.path(directory, "plan.rds"))
+  outcomes <- join_results(results, plan$context)
+  for (result in results) {
+    if (!identical(result$cache, plan$cache)) {
+      stop("The probe file or this script changed while the probes ran.",
+           call. = FALSE)
+    }
+  }
+  list(outcomes = outcomes, cached = FALSE, cache = plan$cache)
 }
 
 # Saves what `collect_file()` returned for the file `index`, for a revision to
@@ -700,11 +712,9 @@ finish_file <- function(pool, index, collected, note = NULL) {
   saveRDS(outcomes, pool$files$out[[index]])
   if (collected$cached) {
     note <- " (cached)"
-  } else if (!is.null(pool$key)) {
-    save_whole(
-      list(outcomes = outcomes, versions = pool$versions),
-      result_path(pool$key, pool$files$probes[[index]], collected$context)
-    )
+  } else if (!is.null(collected$cache)) {
+    save_whole(list(outcomes = outcomes, versions = pool$versions),
+               collected$cache)
   }
   cat(length(outcomes), " probes, ",
       sum(vapply(outcomes, inherits, NA, "sweep_error")), " errors", note,
@@ -715,19 +725,19 @@ finish_file <- function(pool, index, collected, note = NULL) {
 run_file <- function(pool, requested) {
   probes <- pool$files$probes
   probe_env <- load_probes(probes)
-  cached <- cached_outcomes(pool, probes, probe_env$context)
+  cache <- cache_file(pool, probes, probe_env$context)
+  cached <- cached_outcomes(pool, cache)
   if (!is.null(cached)) {
     return(finish_file(pool, 1L, list(outcomes = cached, cached = TRUE)))
   }
   workers <- plan_workers(probe_env, requested)
   if (workers == 1L) {
-    context <- probe_env$context
-    outcomes <- join_results(list(run_units(probe_env)), context)
+    outcomes <- join_results(list(run_units(probe_env)), probe_env$context)
     return(finish_file(pool, 1L, list(outcomes = outcomes, cached = FALSE,
-                                      context = context)))
+                                      cache = cache)))
   }
   claim(file_directory(pool, 1L), "opened")
-  share_plan(pool, 1L, probe_env, length(probe_units(probe_env)))
+  share_plan(pool, 1L, probe_env, length(probe_units(probe_env)), cache)
   run_slots(pool, workers)
   finish_file(pool, 1L, collect_file(pool, 1L),
               paste0(" (", workers, " workers)"))

@@ -191,7 +191,7 @@ outcome <- function(code) {
   tryCatch(code, error = function(cnd) cnd)
 }
 
-# One case on one input in every mode, beside one run of `native_rows()`.
+# One case on one input in every mode.
 case_group <- function(input, name) {
   force(input)
   force(name)

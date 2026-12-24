@@ -229,8 +229,6 @@ probes <- lapply(cases, function(case) {
   function() run_case(case, case$names)
 })
 names(probes) <- paste(names(cases), "dot_dot", sep = "|")
-# Cases that differ only in their dot-dot names, a name's last field, have one
-# twin.
 probe_groups <- lapply(
   unname(split(names(cases), sub("[|][^|]*$", "", names(cases)))),
   function(sharing) {
