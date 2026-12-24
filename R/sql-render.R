@@ -49,8 +49,8 @@ sql_refused_by_dbplyr <- function(attempt, own) {
 # the whole query. The options or the dialect may ask for a select list this
 # file does not write, and dbplyr refuses a connection of its first edition,
 # which a layer of plain columns here would not notice. `options(warn = 2)`
-# raises as an error a warning that dbplyr gives once, which
-# `sql_refused_by_dbplyr()` would lose by reading the query again.
+# raises as an error a warning that dbplyr gives once, and `warning.expression`
+# can, which `sql_refused_by_dbplyr()` would lose by reading the query again.
 sql_render_state <- function(con, sql_options) {
   # `with_dialect()` below sets an attribute, which reaches the caller's own
   # connection where that is a reference, as a `pool::Pool` is.
@@ -61,6 +61,7 @@ sql_render_state <- function(con, sql_options) {
   named <- inherits(dialect, "sql_dialect")
   if (!isTRUE(sql_options$use_star) || isTRUE(getOption("dbplyr_use_colour")) ||
         isTRUE(getOption("warn") >= 2) ||
+        !is.null(getOption("warning.expression")) ||
         (!inherits(con, "sql_dialect") && dbplyr::dbplyr_edition(con) < 2) ||
         (named && isTRUE(dialect$has$star_table_prefix))) {
     return(NULL)
@@ -251,12 +252,10 @@ sql_write_source <- function(from, alias, state, lvl) {
   wrapped
 }
 
-# Which columns of `query` call window functions, or NULL unless
-# sql_layer_clauses() can write the layer: every column is one expression, and
-# the layer signals nothing dbplyr would signal elsewhere. dbplyr translates a
-# layer's window order and groups even where no column reads them, so an order
-# has to pass sql_order_term() and a group has to be a column. Window columns
-# are translated apart from the others, so no other column of their layer can
+# Which columns of `query` call window functions. dbplyr translates a layer's
+# window order and groups even where no column reads them, so an order has to
+# pass sql_order_term() and a group has to be a column. Window columns are
+# translated apart from the others, so no other column of their layer can
 # signal.
 sql_layer_windows <- function(query, state) {
   exprs <- query$select$expr
@@ -401,7 +400,6 @@ sql_window_expr <- function(expr, state) {
   any(heads %in% c(state$window, NA))
 }
 
-# The names of the functions `expr` calls; NA for a head that is no name.
 sql_call_heads <- function(expr) {
   if (!is.call(expr)) {
     return(NULL)

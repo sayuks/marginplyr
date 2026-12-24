@@ -4,7 +4,7 @@ margin_col_names <- function(data) {
   if (standard_margin_frame(data)) {
     return(as.character(names(data)))
   }
-  query <- sql_own_query(data, "tbl_vars")
+  query <- sql_own_query(data)
   as.character(if (is.null(query)) {
     dplyr::tbl_vars(data)
   } else {
@@ -52,12 +52,12 @@ arrow_source_names <- function(.data) {
 }
 
 # `get_col_names(data, dplyr::everything())`, without the selection for a lazy
-# SQL table that dbplyr's own `select()` answers for or a standard data frame,
+# SQL table that dbplyr's own methods answer for or a standard data frame,
 # whose names tidyselect accepts. A
 # data.table is selected from: `dplyr::select()` drops the element names of its
 # columns in place, and what reads the table next has to find them gone.
 all_col_names <- function(data) {
-  if (!is.null(sql_own_query(data, "select")) ||
+  if (!is.null(sql_own_query(data)) ||
         (standard_margin_frame(data) && !inherits(data, "data.table"))) {
     names <- margin_col_names(data)
     if (margin_names_unique(names)) {

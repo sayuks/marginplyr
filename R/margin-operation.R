@@ -764,7 +764,7 @@ drop_margin_staged_identifier <- function(result, staged_id, backend) {
   if (is.data.frame(result) || backend$kind %in% c("dtplyr", "arrow")) {
     return(dplyr::mutate(result, !!staged_id := NULL))
   }
-  sql_select_columns(result, setdiff(margin_col_names(result), staged_id))
+  sql_select_columns(result, setdiff(dbplyr::op_vars(result), staged_id))
 }
 
 # `reorder_margin_columns()` of a finished local, dtplyr or Arrow `result`.

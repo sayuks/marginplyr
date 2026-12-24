@@ -2624,7 +2624,7 @@ summarize_margin_union <- function(.data,
             dplyr::mutate(result, !!placeholder := NULL)
           } else if (backend$is_sql) {
             sql_select_columns(
-              result, setdiff(margin_col_names(result), placeholder)
+              result, setdiff(dbplyr::op_vars(result), placeholder)
             )
           } else {
             dplyr::select(result, -dplyr::all_of(placeholder))

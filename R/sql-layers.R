@@ -7,8 +7,7 @@
 # `dplyr::mutate(data, !!!exprs)` for package-written `exprs`: a named list of
 # literals, column pronouns, and calls on them that dbplyr translates.
 sql_mutate_columns <- function(data, exprs) {
-  # `dplyr::mutate()` selects the columns it returns.
-  query <- sql_direct_query(data, c("mutate", "select"))
+  query <- sql_direct_query(data)
   resolved <- lapply(exprs, sql_resolve_pronouns)
   if (is.null(query) || !sql_layer_independent(resolved)) {
     return(dplyr::mutate(data, !!!exprs))
@@ -40,7 +39,7 @@ sql_mutate_columns <- function(data, exprs) {
 # `dplyr::select(data, dplyr::all_of(columns))` for names the package holds;
 # `columns` may be named, each name renaming its column.
 sql_select_columns <- function(data, columns) {
-  query <- sql_direct_query(data, "select")
+  query <- sql_direct_query(data)
   if (!is.null(query)) {
     names(columns) <- names(columns) %||% columns
     query <- sql_projection(query, columns)
@@ -55,7 +54,7 @@ sql_select_columns <- function(data, columns) {
 # `dplyr::rename(data, dplyr::all_of(columns))` for a named vector `columns`
 # of names the package holds.
 sql_rename_columns <- function(data, columns) {
-  query <- sql_direct_query(data, "rename")
+  query <- sql_direct_query(data)
   renamed <- if (!is.null(query)) {
     vars <- dbplyr::op_vars(query)
     names(vars) <- vars
@@ -75,12 +74,12 @@ sql_rename_columns <- function(data, columns) {
 # `data` with the known columns `leading` first and its other columns after
 # them: `reorder_margin_columns()` for an ungrouped SQL result.
 sql_lead_columns <- function(data, leading) {
-  sql_select_columns(data, unique(c(leading, margin_col_names(data))))
+  sql_select_columns(data, unique(c(leading, dbplyr::op_vars(data))))
 }
 
 # `dplyr::filter(data, value)` for a logical constant `value`.
 sql_filter_constant <- function(data, value) {
-  query <- sql_direct_query(data, "filter")
+  query <- sql_direct_query(data)
   if (is.null(query)) {
     return(dplyr::filter(data, !!value))
   }
@@ -108,7 +107,7 @@ sql_filter_constant <- function(data, value) {
 # `dplyr::arrange(data, !!!terms)` for a list of package-written `terms` that
 # is not empty.
 sql_arrange_columns <- function(data, terms) {
-  query <- sql_direct_query(data, "arrange")
+  query <- sql_direct_query(data)
   vars <- if (!is.null(query)) dbplyr::op_vars(query)
   if (is.null(query) || !margin_names_unique(vars)) {
     return(dplyr::arrange(data, !!!terms))
@@ -126,7 +125,7 @@ sql_arrange_columns <- function(data, terms) {
 
 # `data` without groups: `dplyr::ungroup(data)`.
 sql_ungroup <- function(data) {
-  query <- sql_own_query(data, c("ungroup", "group_by"))
+  query <- sql_own_query(data)
   if (is.null(query)) {
     return(margin_ungroup(data))
   }
@@ -140,7 +139,7 @@ sql_ungroup <- function(data) {
 # columns, or NULL where dbplyr's own `group_by()` and `summarise()` would not
 # handle it.
 sql_group_columns <- function(data, columns) {
-  query <- sql_own_query(data, c("group_by", "summarise"))
+  query <- sql_own_query(data)
   vars <- if (!is.null(query)) dbplyr::op_vars(query)
   if (is.null(query) || length(query$group_vars) > 0L ||
         !margin_names_unique(vars) || anyDuplicated(columns) ||
@@ -151,21 +150,25 @@ sql_group_columns <- function(data, columns) {
   data
 }
 
-# `sql_own_query(data, verbs)` where it holds no groups; NULL otherwise.
-sql_direct_query <- function(data, verbs) {
-  query <- sql_own_query(data, verbs)
+# `sql_own_query(data)` where it holds no groups; NULL otherwise.
+sql_direct_query <- function(data) {
+  query <- sql_own_query(data)
   if (length(query$group_vars) == 0L) query
 }
 
-# The lazy query of `data` when dbplyr's own method answers for it to each of
-# the dplyr generics `verbs`; NULL otherwise.
-sql_own_query <- function(data, verbs) {
+# The dplyr generics this file answers for. dbplyr's method for one calls
+# others, so a class with its own method for any of them is left to dplyr for
+# all.
+sql_verbs <- c("mutate", "select", "rename", "relocate", "filter", "arrange",
+               "group_by", "ungroup", "summarise", "tbl_vars")
+
+sql_own_query <- function(data) {
   if (!inherits(data, "tbl_lazy")) {
     return(NULL)
   }
   # `$` on a lazy table is a dbplyr method that checks the name it is given.
   query <- .subset2(data, "lazy_query")
-  if (sql_known_layer(query) && sql_plain_tbl(data, verbs, "dplyr")) {
+  if (sql_known_layer(query) && sql_plain_tbl(data, sql_verbs, "dplyr")) {
     query
   }
 }
@@ -191,16 +194,10 @@ sql_known_layer <- function(query) {
 sql_plain_tbl <- function(data, generics, package) {
   classes <- class(data)
   classes <- classes[seq_len(match("tbl_lazy", classes) - 1L)]
-  registry <- asNamespace(package)[[".__S3MethodsTable__."]]
-  for (class in classes) {
-    for (method in paste0(generics, ".", class)) {
-      if (!is.null(registry[[method]]) ||
-            exists(method, envir = globalenv(), mode = "function")) {
-        return(FALSE)
-      }
-    }
-  }
-  TRUE
+  methods <- as.vector(outer(generics, classes, paste, sep = "."))
+  !any(methods %in% names(asNamespace(package)[[".__S3MethodsTable__."]])) &&
+    all(vapply(mget(methods, envir = globalenv(), mode = "function",
+                    ifnotfound = list(NULL), inherits = TRUE), is.null, NA))
 }
 
 # Whether vctrs accepts `names` as unique, which dbplyr asks of the columns of
@@ -269,7 +266,6 @@ sql_projection_layer <- function(query) {
               query$select$name)
 }
 
-# Whether `query` is a select layer whose clauses hold column names alone.
 sql_names_layer <- function(query) {
   inherits(query, "lazy_select_query") &&
     !identical(query$select_operation, "summarise") &&

@@ -334,8 +334,8 @@ Its functions take the names and expressions the package itself holds, and
 return the query a verb would. It decides nothing about which layer an
 operation needs.
 
-Where a class ahead of `tbl_lazy` has its own method for the verb, and for any
-query whose result this module does not know, one of a class or with a field
+Where a class ahead of `tbl_lazy` has its own method for one of `sql_verbs`, and
+for any query whose result this module does not know, one of a class or with a field
 that `sql_known_layer()` does not name included, the verb is called;
 `sql_group_columns()` returns `NULL` there instead. The fields of dbplyr's
 queries are what this module gives up for its speed: `test-sql-layers.R`
@@ -346,7 +346,6 @@ fields fails there.
 
 Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives
 (ADR 0048).
-`sql_mark_layers()` puts a class on a finished result's query, so that
 `show_query()`, `collect()` and a caller's later verbs reach this module through
 dbplyr's own generics.
 

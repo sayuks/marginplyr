@@ -136,3 +136,11 @@ test_that("upstream reserved input names retain upstream restrictions", {
     )
   }
 })
+
+test_that("a data frame with duplicated column names is refused", {
+  data <- stats::setNames(data.frame(c("x", "y"), 1:2, 3:4), c("a", "v", "v"))
+  for (run in list(summarize_with_margins, nest_with_margins)) {
+    expect_error(run(data, .grouping = rollup(a)),
+                 class = "vctrs_error_names_must_be_unique")
+  }
+})

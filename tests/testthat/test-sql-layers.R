@@ -217,6 +217,16 @@ test_that("a warning that `options(warn = 2)` raises is raised", {
   }
 })
 
+# testthat muffles a warning before R reads the option, so this asks the state
+# of a render rather than one.
+test_that("a `warning.expression` leaves the query to dbplyr", {
+  con <- dbplyr::simulate_mssql()
+  expect_false(is.null(sql_render_state(con, dbplyr::sql_options())))
+  old <- options(warning.expression = quote(stop("raised")))
+  on.exit(options(old))
+  expect_null(sql_render_state(con, dbplyr::sql_options()))
+})
+
 test_that("a dialect's own clauses are written as dbplyr writes them", {
   local_dbplyr_conditions()
 
@@ -367,13 +377,12 @@ test_that("a query of an unknown field or class is left to dbplyr", {
   queries <- sql_layer_queries(sql_layer_table("simulate_dbi"))
   for (label in names(queries)) {
     data <- queries[[label]]
-    expect_identical(sql_own_query(data, "mutate"), data$lazy_query,
-                     info = label)
+    expect_identical(sql_own_query(data), data$lazy_query, info = label)
     later <- data
     later$lazy_query$later_field <- "later"
-    expect_null(sql_own_query(later, "mutate"), info = label)
+    expect_null(sql_own_query(later), info = label)
     class(data$lazy_query) <- c("lazy_later_query", "lazy_query")
-    expect_null(sql_own_query(data, "mutate"), info = label)
+    expect_null(sql_own_query(data), info = label)
   }
 
   # Where a query holds the layer, from its outermost layer inwards.
@@ -677,6 +686,43 @@ test_that("a lazy table's own `select()` decides its columns", {
     dbplyr::sql_render(sql_mutate_columns(table, values)),
     dbplyr::sql_render(dplyr::mutate(table, !!!values))
   )
+})
+
+test_that("a class with its own method for one verb is left to dplyr", {
+  for (verb in c("mutate", "select", "rename", "relocate", "filter", "arrange",
+                 "group_by", "ungroup", "summarise", "tbl_vars")) {
+    assign(verb, getExportedValue("dplyr", verb))
+    own <- paste0("marginplyr_test_own_", verb)
+    local_mocked_s3_method(verb, own, function(...) "own")
+    table <- sql_layer_table("simulate_dbi")
+    class(table) <- c(own, class(table))
+    expect_null(sql_own_query(table), info = verb)
+  }
+})
+
+test_that("a lazy table's own grouping verbs and names are asked", {
+  group_by <- dplyr::group_by
+  tbl_vars <- dplyr::tbl_vars
+  answer <- function(.data, ...) "own"
+  local_mocked_s3_method("group_by", "marginplyr_test_own_groups", answer)
+  local_mocked_s3_method(
+    "tbl_vars", "marginplyr_test_hides_v",
+    function(x) setdiff(NextMethod(), "v")
+  )
+  own <- function(class) {
+    table <- sql_layer_table("simulate_dbi")
+    class(table) <- c(class, class(table))
+    table
+  }
+
+  expect_identical(sql_ungroup(own("marginplyr_test_own_groups")), "own")
+  expect_identical(margin_col_names(own("marginplyr_test_hides_v")),
+                   c("a", "b", "w"))
+  result <- summarize_with_margins(
+    own("marginplyr_test_hides_v"), v = sum(w, na.rm = TRUE),
+    .grouping = rollup(a)
+  )
+  expect_identical(dbplyr::op_vars(result), c("a", "v"))
 })
 
 sql_render <- dbplyr::sql_render

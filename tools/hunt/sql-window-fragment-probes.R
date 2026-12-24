@@ -707,9 +707,68 @@ own_select_probe <- function(table, name, call) {
   function() own_select_calls[[call]](table)
 }
 
+raising <- list(stops = quote(stop("raised")), none = NULL)
+# An `expression` probe is whether the Margin verb fails over an input that
+# dbplyr warns about where the `warning.expression` option is `expression`.
+expression_probe <- function(dialect, expression, verb) {
+  force(dialect)
+  force(expression)
+  run <- key_verbs[[verb]]
+  environment(run) <- globalenv()
+  function() {
+    # The sweep muffles a warning before R reads the option, so another process
+    # runs the verb.
+    callr::r(function(facts, dialect, expression, run) {
+      suppressMessages(library(dplyr))
+      library(marginplyr)
+      options(rlib_warning_verbosity = "verbose",
+              warning.expression = expression)
+      con <- getExportedValue("dbplyr", dialect)()
+      # `v` is an NSE column name evaluated by `mutate()`.
+      # nolint next: object_usage_linter.
+      input <- mutate(dbplyr::tbl_lazy(facts, con), s = sum(v))
+      tryCatch({
+        dbplyr::sql_render(run(input))
+        FALSE
+      }, error = function(cnd) TRUE)
+    }, list(facts, dialect, expression, run), env = c(TESTTHAT = ""))
+  }
+}
+
+registerS3method("tbl_vars", "marginplyr_probe_hides_s", function(x) {
+  setdiff(NextMethod(), "s")
+}, envir = asNamespace("dplyr"))
+# An `own_vars` probe is the columns of a summary `s` of a lazy table, whose
+# class answers `tbl_vars()` without `s` where `hides` is `TRUE`.
+own_vars_probe <- function(table, hides) {
+  if (hides) {
+    class(table) <- c("marginplyr_probe_hides_s", class(table))
+  }
+  function() {
+    # `v` and `h` are NSE column names evaluated by the Margin verb.
+    # nolint start: object_usage_linter.
+    dbplyr::op_vars(summarize_with_margins(
+      table, s = sum(v, na.rm = TRUE), n = n(), .grouping = rollup(h)
+    ))
+    # nolint end
+  }
+}
+
 probes <- list()
+for (dialect in c("simulate_sqlite", "simulate_postgres", "simulate_mssql")) {
+  for (name in names(raising)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(dialect, "expression", name, verb, sep = "|")]] <-
+        expression_probe(dialect, raising[[name]], verb)
+    }
+  }
+}
 for (backend in names(cons)) {
   con <- cons[[backend]]
+  for (hides in c(TRUE, FALSE)) {
+    probes[[paste(backend, "own_vars", hides, sep = "|")]] <-
+      own_vars_probe(tbl(con, "facts_1976"), hides)
+  }
   for (call in names(own_select_calls)) {
     for (name in c(names(own_select), "none")) {
       probes[[paste(backend, "own_select", name, call, sep = "|")]] <-

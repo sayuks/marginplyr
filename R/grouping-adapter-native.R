@@ -172,7 +172,7 @@ summarize_margin_native <- function(.data,
     names(labels) <- labelled_dimensions
     result <- sql_mutate_columns(result, labels)
     result <- sql_select_columns(
-      result, setdiff(margin_col_names(result), flag_names)
+      result, setdiff(dbplyr::op_vars(result), flag_names)
     )
   }
 
