@@ -846,17 +846,21 @@ test_that("a connection's own `sql_query_wrap()` is asked at each depth", {
   expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
 })
 
-test_that("an S4 connection's own quoting is asked", {
+test_that("the quoting an S4 connection inherits is asked", {
+  parent <- "MarginplyrTestQuotes"
+  child <- "MarginplyrTestInheritsQuotes"
   where <- new.env(parent = asNamespace("DBI"))
-  class <- "MarginplyrTestQuotes"
-  methods::setClass(class, contains = "DBIConnection", where = where)
-  methods::setMethod(
-    "dbQuoteString", c(class, "character"),
-    function(conn, x, ...) DBI::SQL(paste0("~", x, "~")), where = where
-  )
-  local_mocked_s3_method("dbplyr_edition", class, function(con) 2L)
+  methods::setClass(parent, contains = "DBIConnection", where = where)
+  withr::defer(methods::removeClass(parent, where = where))
+  methods::setClass(child, contains = parent, where = where)
+  withr::defer(methods::removeClass(child, where = where))
+  sql_escape_string <- dbplyr::sql_escape_string
+  local_mocked_s3_method("sql_escape_string", parent, function(con, x) {
+    dbplyr::sql(paste0("~", x, "~"))
+  })
+  local_mocked_s3_method("dbplyr_edition", parent, function(con) 2L)
   data <- dbplyr::tbl_lazy(
-    data.frame(a = "x"), methods::new(methods::getClass(class, where = where))
+    data.frame(a = "x"), methods::new(methods::getClass(child, where = where))
   )
   query <- dplyr::mutate(data, b = "Total")
   expect_match(dbplyr::sql_render(query), "~Total~")
@@ -875,7 +879,7 @@ test_that("a DuckDB probe shares a render only of layers that name columns", {
 
 test_that("a source dbplyr warns about is asked each time", {
   local_dbplyr_conditions()
-  data <- sql_layer_source(dbplyr::simulate_sqlite(), I("\"a`b\""))
+  data <- sql_layer_source(dbplyr::simulate_mysql(), I("\"a`b\""))
   query <- dplyr::union_all(dplyr::filter(data, v > 1L),
                             dplyr::filter(data, v > 2L))
   own <- sql_layer_outcome(dbplyr::sql_render(query))
@@ -896,7 +900,7 @@ test_that("a union takes its columns' order from a table's own `select()`", {
     class(selected) <- classes
     selected
   })
-  table <- sql_layer_table("simulate_sqlite")
+  table <- sql_layer_table("simulate_mysql")
   class(table) <- c(reverses, class(table))
   result <- summarize_with_margins(
     table, s = sum(v, na.rm = TRUE), n = dplyr::n(), .grouping = rollup(a)
