@@ -249,7 +249,9 @@ for (part in c("head", "argument")) {
   probes[[paste("local", "edited", part, sep = "|")]] <- local({
     part <- part
     function() {
-      call <- quote(identity(max(v)))
+      # The edits below write into the call, which `quote()` alone would take
+      # from this function's body, shared by both parts.
+      call <- rlang::duplicate(quote(identity(max(v))))
       margin(data, rlang::quos(s = !!call), "rollup")
       if (part == "head") {
         rlang::node_poke_car(call, quote(cur_group_id))
