@@ -87,6 +87,13 @@ sql_render_state <- function(con, sql_options) {
   # A connection that names its dialect spares dbplyr building one per call.
   state$con <- if (named) state$translator else con
   state$options <- sql_options
+  wraps <- paste0("sql_query_wrap.", setdiff(
+    class(dialect), c("DBIConnection", "sql_dialect")
+  ))
+  state$reuses <- !any(vapply(wraps, function(method) {
+    !is.null(asNamespace("dbplyr")[[".__S3MethodsTable__."]][[method]]) ||
+      exists(method, envir = globalenv(), mode = "function")
+  }, NA))
   state$names <- state$quoted <- character()
   state$translated <- list()
   state$aliases <- list()
@@ -177,6 +184,10 @@ sql_build_layers <- function(query, state, layer = dbplyr::select_query) {
   if (identical(class(query), c("lazy_union_query", "lazy_query"))) {
     # dbplyr builds the later operands first.
     tables <- lapply(query$unions$table, function(table) {
+      if (!sql_plain_tbl(table, "sql_build", "dbplyr")) {
+        return(dbplyr::sql_build(table, con = state$con,
+                                 sql_options = state$options))
+      }
       sql_build_layers(table$lazy_query, state, layer)
     })
     return(dbplyr::union_query(
@@ -226,10 +237,13 @@ sql_write_layers <- function(built, state, subquery = FALSE, lvl = 0) {
   ))
 }
 
-# `dbplyr::sql_query_wrap()` of the rendered source `from`. What a backend
-# writes after a subquery depends on its alias alone, and a table's reference
-# on nothing but its path and alias, so `state` holds both.
+# `dbplyr::sql_query_wrap()` of the rendered source `from`. What dbplyr's own
+# method writes after a subquery depends on its alias alone, and a table's
+# reference on nothing but its path and alias, so `state` holds both.
 sql_write_source <- function(from, alias, state, lvl) {
+  if (!state$reuses) {
+    return(dbplyr::sql_query_wrap(state$con, from, name = alias, lvl = lvl))
+  }
   if (!inherits(from, "sql")) {
     key <- paste(c(alias, class(from), as.character(from)), collapse = "\n")
     if (is.null(state$tables[[key]])) {

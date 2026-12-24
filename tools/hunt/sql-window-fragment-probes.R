@@ -706,6 +706,81 @@ own_select_probe <- function(table, name, call) {
   function() own_select_calls[[call]](table)
 }
 
+own_methods <- list(
+  proxy = list("tidyselect_data_proxy", "tidyselect", function(x) {
+    proxy <- NextMethod()
+    proxy[setdiff(names(proxy), "v")]
+  }),
+  groups = list("group_vars", "dplyr", function(x) {
+    intersect("g", dbplyr::op_vars(x))
+  }),
+  build = list("sql_build", "dbplyr", function(op, con, ...) {
+    built <- NextMethod()
+    if (inherits(built, "select_query")) built$limit <- 1000
+    built
+  })
+)
+for (name in names(own_methods)) {
+  own <- own_methods[[name]]
+  registerS3method(own[[1L]], paste0("marginplyr_probe_own_", name), own[[3L]],
+                   envir = asNamespace(own[[2L]]))
+}
+own_method_calls <- list(
+  inspect = function(table) {
+    inspect_grouping(table, .grouping = rollup(everything()),
+                     .format = "list")$included
+  },
+  across = function(table) {
+    dbplyr::sql_render(summarize_with_margins(
+      table, across(everything(), ~ max(.x, na.rm = TRUE)),
+      .grouping = rollup(h)
+    ))
+  },
+  count = function(table) {
+    dbplyr::sql_render(
+      summarize_with_margins(table, n = n(), .grouping = rollup(h))
+    )
+  }
+)
+# An `own_method` probe is what the Margin verb returns, as text where it is a
+# query, and the messages it gives.
+own_method_probe <- function(table, name, call) {
+  force(call)
+  class(table) <- c(paste0("marginplyr_probe_own_", name), class(table))
+  function() {
+    given <- character()
+    value <- withCallingHandlers(
+      own_method_calls[[call]](table),
+      message = function(cnd) {
+        given <<- c(given, conditionMessage(cnd))
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(value = if (is.list(value)) value else as.character(value),
+         given = given)
+  }
+}
+
+wrap_with_depth <- function(con, from, name = NULL, ..., lvl = 0) {
+  wrapped <- NextMethod()
+  if (inherits(from, "sql")) {
+    wrapped <- dbplyr::sql(paste0(wrapped, " /* ", lvl, " */"))
+  }
+  wrapped
+}
+registerS3method("sql_query_wrap", "marginplyr_probe_wraps", wrap_with_depth,
+                 envir = asNamespace("dbplyr"))
+# An `own_wrap` probe is the SQL for a connection of `class`, whose own
+# `sql_query_wrap()` writes the depth it is given where one is registered.
+own_wrap_probe <- function(class, verb) {
+  force(class)
+  force(verb)
+  function() {
+    input <- dbplyr::tbl_lazy(facts, dbplyr::simulate_dbi(class))
+    as.character(dbplyr::sql_render(key_verbs[[verb]](input)))
+  }
+}
+
 raising <- list(stops = quote(stop("raised")), none = NULL)
 # An `expression` probe is whether the Margin verb fails over an input that
 # dbplyr warns about where the `warning.expression` option is `expression`.
@@ -859,6 +934,27 @@ for (backend in names(cons)) {
       output <- if (name == "window") "once" else "count"
       probes[[paste(backend, helper, name, output, sep = "|")]] <-
         warning_probe(con, spec, output)
+    }
+  }
+}
+for (class in c("marginplyr_probe_wraps", "marginplyr_probe_plain")) {
+  for (verb in names(key_verbs)) {
+    probes[[paste("dbi", "own_wrap", class, verb, sep = "|")]] <-
+      own_wrap_probe(class, verb)
+  }
+}
+own_method_tables <- c(
+  lapply(cons, tbl, "facts_1976"),
+  lapply(c(mssql = "simulate_mssql", postgres_dialect = "simulate_postgres"),
+         function(dialect) {
+           dbplyr::tbl_lazy(facts, getExportedValue("dbplyr", dialect)())
+         })
+)
+for (backend in names(own_method_tables)) {
+  for (name in c(names(own_methods), "none")) {
+    for (call in names(own_method_calls)) {
+      probes[[paste(backend, "own_method", name, call, sep = "|")]] <-
+        own_method_probe(own_method_tables[[backend]], name, call)
     }
   }
 }

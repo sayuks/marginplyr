@@ -187,11 +187,23 @@ sql_known_layer <- function(query) {
   ))
 }
 
+# The classes ahead of `tbl_lazy` that dbplyr and this package give a table,
+# its connection's own aside.
+sql_tbl_classes <- c(
+  "tbl_sql", "tbl_dbi", "marginplyr_labelled_result", "marginplyr_duckdb_env",
+  "marginplyr_duckdb_selection", "marginplyr_sqlite_typed_result"
+)
+
 # Whether the lazy table `data` reaches dbplyr's own method for each of
-# `generics` from `package`: no class ahead of `tbl_lazy` has one.
+# `generics` from `package`. A class from elsewhere is refused whatever methods
+# it has, because dbplyr's methods call generics beyond `generics`.
 sql_plain_tbl <- function(data, generics, package) {
   classes <- class(data)
   classes <- classes[seq_len(match("tbl_lazy", classes) - 1L)]
+  known <- c(sql_tbl_classes, paste0("tbl_", class(dbplyr::remote_con(data))))
+  if (!all(classes %in% known)) {
+    return(FALSE)
+  }
   methods <- as.vector(outer(generics, classes, paste, sep = "."))
   !any(methods %in% names(asNamespace(package)[[".__S3MethodsTable__."]])) &&
     all(vapply(mget(methods, envir = globalenv(), mode = "function",

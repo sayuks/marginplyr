@@ -334,9 +334,10 @@ Its functions take the names and expressions the package itself holds, and
 return the query a verb would. It decides nothing about which layer an
 operation needs.
 
-Where a class ahead of `tbl_lazy` has its own method for one of `sql_verbs`, and
-for any query whose result this module does not know, one of a class or with a field
-that `sql_known_layer()` does not name included, the verb is called;
+Where a class ahead of `tbl_lazy` is not one dbplyr or marginplyr gives, or has
+its own method for one of `sql_verbs`, and for any query whose result this
+module does not know, one of a class or with a field that `sql_known_layer()`
+does not name included, the verb is called;
 `sql_group_columns()` returns `NULL` there instead. The fields of dbplyr's
 queries are what this module gives up for its speed: `test-sql-layers.R`
 compares its functions with the verbs, so a dbplyr release that changes the

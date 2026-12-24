@@ -654,11 +654,10 @@ test_that("a class with its own verbs keeps them", {
 
   # A script's own method stands in the global environment, unregistered.
   script <- "marginplyr_test_script"
-  method <- paste0("select.", script)
+  method <- paste0("select.tbl_", script)
   assign(method, answer, envir = globalenv())
   withr::defer(rm(list = method, envir = globalenv()))
-  table <- sql_layer_table("simulate_dbi")
-  class(table) <- c(script, class(table))
+  table <- sql_layer_source(dbplyr::simulate_dbi(script), "t")
   expect_identical(sql_select_columns(table, "a"), "own")
 
   frame <- own(data.frame(a = "x", b = "y"))
@@ -688,14 +687,21 @@ test_that("a lazy table's own `select()` decides its columns", {
   )
 })
 
-test_that("a class with its own method for one verb is left to dplyr", {
+test_that("a table of an unknown class is left to dplyr", {
+  table <- sql_layer_table("simulate_dbi")
+  expect_identical(sql_own_query(table), table$lazy_query)
+  class(table) <- c("marginplyr_test_unknown", class(table))
+  expect_null(sql_own_query(table))
+})
+
+test_that("a connection's table with its own method is left to dplyr", {
   for (verb in c("mutate", "select", "rename", "relocate", "filter", "arrange",
                  "group_by", "ungroup", "summarise", "tbl_vars")) {
     assign(verb, getExportedValue("dplyr", verb))
     own <- paste0("marginplyr_test_own_", verb)
-    local_mocked_s3_method(verb, own, function(...) "own")
-    table <- sql_layer_table("simulate_dbi")
-    class(table) <- c(own, class(table))
+    table <- sql_layer_source(dbplyr::simulate_dbi(own), "t")
+    expect_identical(sql_own_query(table), table$lazy_query, info = verb)
+    local_mocked_s3_method(verb, paste0("tbl_", own), function(...) "own")
     expect_null(sql_own_query(table), info = verb)
   }
 })
@@ -779,4 +785,73 @@ test_that("a lazy table that answers its columns' types keeps predicates", {
     .grouping = rollup(where(is.character))
   )
   expect_identical(dbplyr::op_vars(result), c("a", "b", "v", "w"))
+})
+
+test_that("a lazy table's own proxy, groups and build are asked", {
+  group_vars <- dplyr::group_vars
+  hides_v <- "marginplyr_test_proxy_hides_v"
+  grouped <- "marginplyr_test_answers_groups"
+  limited <- "marginplyr_test_builds_limit"
+  local_mocked_s3_method("tidyselect_data_proxy", hides_v, function(x) {
+    proxy <- NextMethod()
+    proxy[setdiff(names(proxy), "v")]
+  })
+  local_mocked_s3_method("group_vars", grouped, function(x) "a")
+  local_mocked_s3_method("sql_build", limited, function(op, con, ...) {
+    built <- NextMethod()
+    built$limit <- 7
+    built
+  })
+  own <- function(class) {
+    table <- sql_layer_table("simulate_dbi")
+    class(table) <- c(class, class(table))
+    table
+  }
+
+  expect_null(sql_own_query(own(hides_v)))
+  expect_null(sql_own_query(own(grouped)))
+  union <- dplyr::union_all(
+    sql_layer_table("simulate_dbi"), dplyr::filter(own(limited), a == "x")
+  )
+  expect_match(dbplyr::sql_render(union), "LIMIT 7")
+  expect_identical(sql_render_layers(union), dbplyr::sql_render(union))
+})
+
+sql_query_wrap <- dbplyr::sql_query_wrap
+
+test_that("a connection's own `sql_query_wrap()` is asked at each depth", {
+  local_mocked_s3_method(
+    "sql_query_wrap", "marginplyr_test_wraps",
+    function(con, from, name = NULL, ..., lvl = 0) {
+      dbplyr::sql(paste0(NextMethod(), " /* ", lvl, " */"))
+    }
+  )
+  data <- dbplyr::tbl_lazy(
+    data.frame(a = "x", v = 1L), dbplyr::simulate_dbi("marginplyr_test_wraps")
+  )
+  first <- dplyr::filter(data, dplyr::row_number(v) == 1L)
+  part <- dplyr::filter(dplyr::mutate(first, n = dplyr::n()), n > 0L)
+  query <- dplyr::union_all(
+    part, dplyr::filter(part, dplyr::row_number(a) == 1L)
+  )
+  expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
+})
+
+dbplyr_edition <- dbplyr::dbplyr_edition
+
+test_that("an S4 connection's own quoting is asked", {
+  where <- new.env(parent = asNamespace("DBI"))
+  class <- "MarginplyrTestQuotes"
+  methods::setClass(class, contains = "DBIConnection", where = where)
+  methods::setMethod(
+    "dbQuoteString", c(class, "character"),
+    function(conn, x, ...) DBI::SQL(paste0("~", x, "~")), where = where
+  )
+  local_mocked_s3_method("dbplyr_edition", class, function(con) 2L)
+  data <- dbplyr::tbl_lazy(
+    data.frame(a = "x"), methods::new(methods::getClass(class, where = where))
+  )
+  query <- dplyr::mutate(data, b = "Total")
+  expect_match(dbplyr::sql_render(query), "~Total~")
+  expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
 })
