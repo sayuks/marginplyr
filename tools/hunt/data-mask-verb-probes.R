@@ -1,7 +1,5 @@
-# Probes for `regression-sweep.R`: `group_by_prepare()`, `distinct_prepare()`,
-# `tidyr::unnest()` and `tidyr::unnest_legacy()` written inside a summary, in
-# bare, qualified, `%>%`, `%!>%` and `|>` spellings (#1965). DuckDB values are
-# sorted, because row order is not guaranteed.
+# Probes for `regression-sweep.R` (#1965, #2161). DuckDB values are sorted,
+# because row order is not guaranteed.
 suppressMessages({
   library(dplyr)
   library(tidyr)

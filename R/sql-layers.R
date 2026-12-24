@@ -136,8 +136,7 @@ sql_ungroup <- function(data) {
 }
 
 # `data`, which holds no groups, grouped by the names `columns` of its own
-# columns, or NULL where dbplyr's own `group_by()` and `summarise()` would not
-# handle it.
+# columns, or NULL.
 sql_group_columns <- function(data, columns) {
   query <- sql_own_query(data)
   vars <- if (!is.null(query)) dbplyr::op_vars(query)
@@ -156,9 +155,8 @@ sql_direct_query <- function(data) {
   if (length(query$group_vars) == 0L) query
 }
 
-# The dplyr generics this file answers for. dbplyr's method for one calls
-# others, so a class with its own method for any of them is left to dplyr for
-# all.
+# dbplyr's method for one of these generics calls others, so a class with its
+# own method for any of them is left to dplyr for all.
 sql_verbs <- c("mutate", "select", "rename", "relocate", "filter", "arrange",
                "group_by", "ungroup", "summarise", "tbl_vars")
 
@@ -255,8 +253,6 @@ sql_layer_independent <- function(exprs) {
   TRUE
 }
 
-# Whether `query` only passes columns through under their own names, so that a
-# computed layer replaces its select list instead of nesting.
 sql_projection_layer <- function(query) {
   inherits(query, "lazy_select_query") &&
     query$select_operation %in% c("select", "mutate") &&

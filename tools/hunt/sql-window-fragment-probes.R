@@ -1,8 +1,7 @@
-# Probes for `regression-sweep.R`: a summary's `sql()` fragment holding a
-# window clause, on DuckDB, PostgreSQL and SQLite (#1976). PostgreSQL connects
-# through the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`,
-# `PGDATABASE`). `context` reports whether that connection succeeded, so a
-# kept result is reused only for a run that did the same.
+# Probes for `regression-sweep.R` (#1976, #2161). PostgreSQL connects through
+# the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`).
+# `context` reports whether that connection succeeded, so a kept result is
+# reused only for a run that did the same.
 #
 # A `ref` probe stops unless the Margin verb's rows equal what
 # `dplyr::summarise()` with the same summaries returns at each explicit grain

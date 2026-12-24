@@ -1,6 +1,4 @@
-# Probes for `regression-sweep.R`: SQLite set-operation and collapsed inputs
-# reached through joins, over a table whose fourth column is an unreferenced
-# Boolean word (`TRUE`, `fAlSe`) or its Boolean-free twin (`word`).
+# Probes for `regression-sweep.R`.
 #
 # `sql` is the rendered query of a call that collects, and fails where
 # collecting fails, so a repaired call is a repair rather than a changed

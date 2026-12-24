@@ -645,9 +645,8 @@ sql_render.marginplyr_duckdb_selection <- function(query, con = NULL, ...) {
   sql
 }
 
-# Whether `query`, the lazy query of a zero-row read, only names columns of one
-# relation, or orders its outermost layer by them. Rendering it signals no
-# warning or message, so the probe and the caller's read can share one render.
+# Whether the probe and the caller's read can share one render of `query`, the
+# lazy query of a zero-row read.
 duckdb_selection_is_plain <- function(query) {
   if (all(vapply(query$order_by, sql_order_term, NA))) {
     # The zero-row limit keeps the ORDER BY, which dbplyr drops with a warning
