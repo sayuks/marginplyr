@@ -363,6 +363,16 @@ test_that("a dtplyr summary that expands to no output keeps the Grand total", {
   }
 })
 
+test_that("a summary with no summaries keeps its grand total on Arrow", {
+  skip_if_suggest_absent("arrow")
+
+  result <- summarize_with_margins(
+    arrow::arrow_table(g = c("a", "a", "b")), .grouping = rollup(g)
+  )
+
+  expect_setequal(dplyr::collect(result)$g, c("a", "b", "Total"))
+})
+
 # The grand total branch of a summary with nothing to summarize groups by
 # nothing and selects nothing, and the label and identifier `mutate()`s layered
 # on that query gave dbplyr a `lazy_select_query` it could not render: the

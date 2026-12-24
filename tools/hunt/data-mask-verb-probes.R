@@ -1,7 +1,5 @@
-# Probes for `regression-sweep.R`: `group_by_prepare()`, `distinct_prepare()`,
-# `tidyr::unnest()` and `tidyr::unnest_legacy()` written inside a summary, in
-# bare, qualified, `%>%`, `%!>%` and `|>` spellings (#1965). DuckDB values are
-# sorted, because row order is not guaranteed.
+# Probes for `regression-sweep.R` (#1965, #2161). DuckDB values are sorted,
+# because row order is not guaranteed.
 suppressMessages({
   library(dplyr)
   library(tidyr)
@@ -149,6 +147,51 @@ probes$caller_unnest_grouping_id <-
   caller_unnest(quote(unnest(v, grouping_id())), FALSE)
 probes$caller_unnest_share_alias <-
   caller_unnest(quote(unnest(v, total)), TRUE)
+
+m <- matrix(1:4, 2)
+bound <- rlang::env()
+bindings <- list(
+  env_bind = quote({
+    rlang::env_bind(bound, y = m[, 1])
+    sum(v)
+  }),
+  env_poke = quote({
+    rlang::env_poke(bound, "y", m[, 1])
+    sum(v)
+  }),
+  switch_arm = quote({
+    rlang::env_bind(bound, y = switch("a", a = , b = 1))
+    sum(v)
+  }),
+  trailing_comma = quote({
+    # jarl-ignore missing_argument: The empty argument is the case.
+    rlang::env_bind(bound, y = 1, )
+    sum(v)
+  }),
+  with_bindings = quote(rlang::with_bindings(sum(v), y = m[, 1], .env = bound)),
+  local_bindings = quote({
+    rlang::local_bindings(y = m[, 1], .env = bound)
+    sum(v)
+  }),
+  no_empty_argument = quote({
+    rlang::env_bind(bound, y = m[1, 1])
+    sum(v)
+  }),
+  base_assign = quote({
+    assign("y", m[, 1], envir = bound)
+    sum(v)
+  })
+)
+for (name in names(bindings)) {
+  probes[[paste0("binding_", name)]] <- local({
+    binding <- bindings[[name]]
+    function() margins(n = !!binding)
+  })
+  probes[[paste0("binding_", name, "_share")]] <- local({
+    binding <- bindings[[name]]
+    function() margins(n = !!binding, p = share_of_total(n))
+  })
+}
 
 con <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbWriteTable(con, "d", as.data.frame(d))

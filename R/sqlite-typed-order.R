@@ -45,7 +45,7 @@ sqlite_direct_execution_sql <- function(result,
                                         con = dbplyr::remote_con(result),
                                         ..., sql_options = NULL) {
   if (!isTRUE(sql_options$cte)) {
-    return(dbplyr::sql_render(
+    return(sql_render_layers(
       result, con = con, ..., sql_options = sql_options
     ))
   }
@@ -106,7 +106,7 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
   } else {
     list()
   }
-  public_columns <- as.character(dplyr::tbl_vars(ordered))
+  public_columns <- margin_col_names(ordered)
   # Reuse public value columns; the remaining order terms need their own
   # projections in SQLite's compound SELECT.
   public_terms <- lapply(public_columns, margin_column_pronoun)
@@ -117,7 +117,7 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
   projected <- !nzchar(key_names)
   key_names[projected] <- new_margin_internal_names(
     sum(projected),
-    used_names = c(operation$data_vars, dplyr::tbl_vars(unsorted)),
+    used_names = c(operation$data_vars, margin_col_names(unsorted)),
     prefix = "..marginplyr_order_",
     backend = operation$backend
   )
@@ -125,13 +125,11 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
     lapply(terms[projected], sqlite_order_value), key_names[projected]
   )
   staged <- if (length(keys) > 0L) {
-    dplyr::mutate(unsorted, !!!keys)
+    sql_mutate_columns(unsorted, keys)
   } else {
     unsorted
   }
-  staged <- dplyr::select(
-    staged, dplyr::all_of(public_columns), dplyr::all_of(key_names[projected])
-  )
+  staged <- sql_select_columns(staged, c(public_columns, key_names[projected]))
   anchor <- sql_margin_type_anchor(
     operation$data, staged, source_columns = source_columns,
     declared_types = declared_types
@@ -161,7 +159,7 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
   )))
   boolean_aliases <- stats::setNames(new_margin_internal_names(
     length(boolean_columns),
-    used_names = c(operation$data_vars, dplyr::tbl_vars(staged)),
+    used_names = c(operation$data_vars, margin_col_names(staged)),
     prefix = "..marginplyr_boolean_", backend = operation$backend
   ), boolean_columns)
   if (length(boolean_aliases) > 0L) {
@@ -251,7 +249,8 @@ sql_render.marginplyr_sqlite_typed_result <- function(query, ...,
                                                       lvl = 0) {
   if (lvl > 0 || !sqlite_typed_result_direct(query)) {
     query <- sqlite_boolean_derived_query(query)
-    return(NextMethod())
+    query <- sql_next_classes(query, "marginplyr_sqlite_typed_result")
+    return(sql_render_layers(query, ..., sql_options = sql_options, lvl = lvl))
   }
   union <- attr(query, "marginplyr_typed_union")
   keys <- attr(query, "marginplyr_order_keys")
@@ -286,7 +285,7 @@ collect.marginplyr_sqlite_typed_result <- function(x, ..., n = Inf,
   if (length(attr(x, "marginplyr_order_keys")) == 0L &&
         !boolean_output && !anchor_only) {
     out <- dplyr::collect(
-      attr(x, "marginplyr_public_query"), ..., n = n,
+      sql_mark_layers(attr(x, "marginplyr_public_query")), ..., n = n,
       warn_incomplete = warn_incomplete, sql_options = sql_options
     )
   } else {
@@ -873,7 +872,7 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
     if (pronoun_output) {
       # dbplyr's compute() selects every column by symbol before creating the
       # table; tidyselect reads generated `.data` and `.env` as pronouns.
-      anchor_sql <- dbplyr::sql_render(anchor, sql_options = anchor_options)
+      anchor_sql <- sql_render_layers(anchor, sql_options = anchor_options)
       dbplyr::db_compute(
         con, destination, anchor_sql, temporary = create_temporary,
         overwrite = overwrite && !publish,
@@ -886,7 +885,8 @@ compute.marginplyr_sqlite_typed_result <- function(x, name = NULL,
       # dbplyr's compute() refuses before creating a table, so a destination
       # is set for the path read below.
       dplyr::compute(
-        anchor, name = destination, temporary = create_temporary,
+        sql_mark_layers(anchor), name = destination,
+        temporary = create_temporary,
         overwrite = overwrite && !publish,
         unique_indexes = create_unique_indexes,
         indexes = create_indexes, analyze = FALSE, ...,

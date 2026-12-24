@@ -28,7 +28,7 @@ abort_marginplyr <- function(message,
   env <- rlang::caller_env()
   expanded <- vapply(
     message,
-    cli::format_inline,
+    if (cli_writes_plainly()) known_diagnostic_line else cli::format_inline,
     character(1),
     .envir = env,
     USE.NAMES = FALSE
@@ -45,6 +45,70 @@ abort_marginplyr <- function(message,
     # `cli_abort(.envir =)` trimmed.
     .frame = env
   )
+}
+
+# Whether cli writes a line in plain text: in no colour, with no link, and
+# under no theme or open container but its own. A template, its values and the
+# session's character encoding then decide the line.
+cli_writes_plainly <- function() {
+  if (cli::num_ansi_colors() > 1L || cli::ansi_has_hyperlink_support() ||
+        !is.null(getOption("cli.theme")) ||
+        !is.null(getOption("cli.user_theme")) ||
+        isTRUE(getOption("cli.warn_inline_newlines")) ||
+        nzchar(Sys.getenv("CLI_NO_BUILTIN_THEME"))) {
+    return(FALSE)
+  }
+  if (is.null(cli::default_app())) {
+    # cli starts one under the options read above.
+    return(TRUE)
+  }
+  themes <- Filter(nrow, cli::cli_list_themes())
+  length(themes) == 1L && all(themes[[1L]]$cnt %in% c(NA, "body"))
+}
+
+# `cli::format_inline(template, .envir = .envir)`, where the caller holds a
+# `cli_writes_plainly()` session. cli matches each rule of its theme against
+# every span it styles, so the line is kept and answers for the same template
+# and values again.
+known_diagnostic_line <- function(template, .envir) {
+  values <- diagnostic_values(template, .envir)
+  if (is.null(values)) {
+    return(cli::format_inline(template, .envir = .envir))
+  }
+  key <- rlang::hash(list(template, values, cli::is_utf8_output(),
+                          Sys.getlocale("LC_CTYPE")))
+  line <- diagnostic_lines[[key]]
+  if (is.null(line)) {
+    line <- cli::format_inline(template, .envir = .envir)
+    if (length(diagnostic_lines) >= 256L) {
+      rm(list = names(diagnostic_lines), envir = diagnostic_lines)
+    }
+    diagnostic_lines[[key]] <- line
+  }
+  line
+}
+
+diagnostic_lines <- new.env(parent = emptyenv())
+
+diagnostic_values <- function(template, env) {
+  expression <- "\\{[^{}.?][^{}]*\\}"
+  markup <- "\\{([?]|[.][a-z]+ )[^{}]*\\}"
+  rest <- gsub(expression, "", template)
+  while (grepl(markup, rest)) {
+    rest <- gsub(markup, "", rest)
+  }
+  if (grepl("[{}]", rest)) {
+    return(NULL)
+  }
+  written <- regmatches(template, gregexpr(expression, template))[[1L]]
+  values <- lapply(substring(written, 2L, nchar(written) - 1L), function(code) {
+    eval(str2lang(code), env)
+  })
+  plain <- vapply(values, function(value) {
+    inherits(value, "cli_noprint") ||
+      (typeof(value) %in% c("character", "integer") && !is.object(value))
+  }, logical(1))
+  if (all(plain)) values
 }
 
 # The conditions a chain holds, outermost first: the condition given, then each

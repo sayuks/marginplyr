@@ -571,10 +571,12 @@ check_observed_label_collision <- function(data,
   }
 
   aliases <- character()
+  query <- NULL
   if (is.data.frame(data)) {
     # Read the stored columns used by branch mutation. A subclass's
     # as_tibble() can supply presentation values in their place.
     data <- vctrs::new_data_frame(unclass(data)[read_cols], n = nrow(data))
+    query <- count_bare_labels(data, margin_labels)
   } else {
     if (inherits(data, "tbl_sql") &&
           inherits(dbplyr::remote_con(data), "SQLiteConnection") &&
@@ -589,7 +591,11 @@ check_observed_label_collision <- function(data,
     # inherited ordering (#1585). Arrow cannot project away a column named
     # twice among its sort keys, so its ordering goes before the projection.
     data <- drop_unlimited_arrow_order(data)
-    data <- dplyr::select(.data = data, dplyr::all_of(selected))
+    data <- if (inherits(data, "tbl_lazy")) {
+      sql_select_columns(data, selected)
+    } else {
+      dplyr::select(.data = data, dplyr::all_of(selected))
+    }
     data <- drop_unlimited_sql_order(data)
   }
   # A lazy SQL or Arrow count is named apart from the columns, because an output
@@ -604,7 +610,7 @@ check_observed_label_collision <- function(data,
       prefix = "..marginplyr_label_count_"
     )
   }
-  query <- margin_safe_column_reads(
+  query <- query %||% margin_safe_column_reads(
     data, read_cols, function(source, safe_name) {
       checks <- lapply(
         read_cols,
@@ -656,6 +662,9 @@ check_observed_label_collision <- function(data,
       }
     }
   )
+  if (inherits(query, "tbl_lazy")) {
+    query <- sql_mark_layers(query)
+  }
   found <- with_sent_query(
     "observed_label_collision", query, dplyr::collect(query)
   )
@@ -678,6 +687,17 @@ check_observed_label_collision <- function(data,
     found,
     on_collision = on_collision
   )
+}
+
+count_bare_labels <- function(data, margin_labels) {
+  bare <- vapply(data, function(column) {
+    is.atomic(column) && is.null(attributes(column))
+  }, logical(1))
+  if (all(bare)) {
+    vctrs::new_data_frame(Map(function(column, label) {
+      sum(as.character(column) == label, na.rm = TRUE)
+    }, data, margin_labels[names(data)]), n = 1L)
+  }
 }
 
 # The columns a collision was found in and the labels that collided with them,
@@ -812,7 +832,7 @@ mutate_margin_labels <- function(.data, expressions) {
       if (inherits(.data, arrow_input_classes())) {
         arrow_splice_call(quote(dplyr::mutate), .data, expressions)
       } else {
-        dplyr::mutate(.data, !!!expressions)
+        mutate_known_values(.data, expressions)
       }
     }
   )
@@ -1081,14 +1101,19 @@ label_margin_branch <- function(.data,
     )
   }
 
+  leading <- c(plan$by, plan$dimensions)
+  if (inherits(.data, "tbl_lazy")) {
+    return(sql_lead_columns(.data, leading))
+  }
+  columns <- margin_col_names(.data)
+  ordered <- if (is.data.frame(.data)) {
+    frame_columns(.data, unique(c(leading, columns)))
+  }
   # dtplyr can turn a pure reorder into a projection that evaluates specials.
-  margin_safe_column_reads(
-    .data, margin_col_names(.data),
+  ordered %||% margin_safe_column_reads(
+    .data, columns,
     function(source, safe_name) {
-      keys <- vapply(
-        c(plan$by, plan$dimensions), safe_name, character(1),
-        USE.NAMES = FALSE
-      )
+      keys <- vapply(leading, safe_name, character(1), USE.NAMES = FALSE)
       reorder_margin_columns(source, keys)
     }
   )

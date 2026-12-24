@@ -1,6 +1,4 @@
-# Probes for `regression-sweep.R`: SQLite set-operation and collapsed inputs
-# reached through joins, over a table whose fourth column is an unreferenced
-# Boolean word (`TRUE`, `fAlSe`) or its Boolean-free twin (`word`).
+# Probes for `regression-sweep.R`.
 #
 # `sql` is the rendered query of a call that collects, and fails where
 # collecting fails, so a repaired call is a repair rather than a changed
@@ -911,6 +909,35 @@ for (join_name in names(rf_joins)) {
         }
       }
     }
+  }
+}
+
+count_warnings <- function(code) {
+  count <- 0L
+  withr::with_envvar(c(TESTTHAT = ""), withCallingHandlers(
+    code,
+    warning = function(cnd) {
+      count <<- count + 1L
+      invokeRestart("muffleWarning")
+    }
+  ))
+  count
+}
+warned_probe <- function(word, verb) {
+  force(word)
+  force(verb)
+  function() {
+    count_warnings(verbs[[verb]](
+      # `v` is an NSE column name evaluated by `mutate()`.
+      # nolint next: object_usage_linter.
+      mutate(tbl(con, paste0("facts_", word)), r = cumsum(v))
+    ))
+  }
+}
+probes <- list()
+for (word in c("TRUE", "fAlSe", "word")) {
+  for (verb in names(verbs)) {
+    probes[[paste("warned", word, verb, sep = "|")]] <- warned_probe(word, verb)
   }
 }
 probe_groups <- group_store$groups

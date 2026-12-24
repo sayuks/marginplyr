@@ -492,7 +492,7 @@ finalize_margin_operation <- function(operation, execution,
   stopifnot(inherits(execution, "marginplyr_margin_execution"))
   stopifnot(rlang::is_bool(anchor_query))
   sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
-  result <- margin_ungroup(execution$result)
+  result <- sql_ungroup(execution$result)
   factor_info <- execution$factor_info
   if (is.null(factor_info)) {
     factor_info <- operation$column_info$factors
@@ -509,7 +509,11 @@ finalize_margin_operation <- function(operation, execution,
     operation$set_id_name,
     execution$output_order
   )
-  result <- reorder_margin_columns(result, margin_cols)
+  result <- if (operation$backend$is_sql) {
+    sql_lead_columns(result, margin_cols)
+  } else {
+    lead_margin_columns(result, margin_cols)
+  }
 
   unsorted <- result
   final_anchor <- length(type_anchor_columns) > 0L &&
@@ -535,7 +539,7 @@ finalize_margin_operation <- function(operation, execution,
   }
   if (is.data.frame(result) && margin_sorting(operation)) {
     # A subclass arrange method can move columns while ordering rows.
-    result <- reorder_margin_columns(result, margin_cols)
+    result <- lead_margin_columns(result, margin_cols)
   }
   needs_unsorted_anchor <- anchor_query &&
     live_sqlite_margin_result(operation) &&
@@ -600,6 +604,9 @@ finalize_margin_operation <- function(operation, execution,
   # A typed SQLite result seals its public graph beside its companions.
   if (!inherits(result, "marginplyr_sqlite_typed_result")) {
     result <- seal_margin_compound(result)
+    if (operation$backend$is_sql) {
+      result <- sql_mark_layers(result)
+    }
   }
   if (sql_env_column &&
         inherits(dbplyr::remote_con(operation$data), "duckdb_connection")) {
@@ -689,6 +696,8 @@ order_margin_result <- function(operation, result, execution) {
         # redirecting the order to the session's collation, and is what stops
         # `arrange()` reading that option and warning about it.
         dplyr::arrange(data, !!!terms, .locale = "C")
+      } else if (operation$backend$is_sql) {
+        sql_arrange_columns(data, terms)
       } else {
         dplyr::arrange(data, !!!terms)
       }
@@ -755,7 +764,18 @@ drop_margin_staged_identifier <- function(result, staged_id, backend) {
   if (is.data.frame(result) || backend$kind %in% c("dtplyr", "arrow")) {
     return(dplyr::mutate(result, !!staged_id := NULL))
   }
-  dplyr::select(result, -dplyr::all_of(staged_id))
+  if (!backend$is_sql) {
+    return(dplyr::select(result, -dplyr::all_of(staged_id)))
+  }
+  sql_select_columns(result, setdiff(dbplyr::op_vars(result), staged_id))
+}
+
+# `reorder_margin_columns()` of `result`.
+lead_margin_columns <- function(result, leading) {
+  columns <- if (is.data.frame(result)) {
+    frame_columns(result, unique(c(leading, names(result))))
+  }
+  columns %||% reorder_margin_columns(result, leading)
 }
 
 # Dictionary value types keyed by the result columns the sort key must cast.

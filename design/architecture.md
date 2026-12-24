@@ -325,6 +325,38 @@ eagerly it would evaluate every family the table holds, which is that reach
 arriving one module further out; `test-contextual-helpers.R` asserts it does
 not.
 
+### Generated SQL layers (`R/sql-layers.R`)
+
+Builds a projection, rename, order or constant filter on a dbplyr query without
+calling a dplyr verb; see
+[ADR 0048](adr/0048-build-and-render-generated-sql-layers-directly.md) for why.
+Its functions take the names and expressions the package itself holds, and
+return the query a verb would. It decides nothing about which layer an
+operation needs.
+
+Where a class ahead of `tbl_lazy` is not one dbplyr or marginplyr gives, or has
+its own method for one of `sql_verbs`, and for any query whose result this
+module does not know, one of a class or with a field that `sql_known_layer()`
+does not name included, the verb is called;
+`sql_group_columns()` returns `NULL` there instead. The fields of dbplyr's
+queries are what this module gives up for its speed: `test-sql-layers.R`
+compares its functions with the verbs, so a dbplyr release that changes the
+fields fails there.
+
+### Rendering (`R/sql-render.R`)
+
+Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives
+(ADR 0048).
+`show_query()`, `collect()` and a caller's later verbs reach this module through
+dbplyr's own generics.
+
+It holds nothing between renders, and it sends no query. A query with a
+layer `sql_known_layer()` does not know goes to dbplyr whole, a layer of a kind
+this module does not write goes to `dbplyr::sql_build()`, and a query it fails
+on is rendered again by dbplyr, so that a refusal is dbplyr's own. Its state
+travels as an attribute of the connection, so a connection that is a reference,
+whose attributes are the caller's own, is left to dbplyr whole.
+
 ### Contextual shares (`R/share.R`)
 
 One deep private module owns every contextual-share responsibility: request
@@ -487,8 +519,8 @@ inline style per subject, `{?}` for every plural, and caller-derived text
 interpolated as a value rather than concatenated into the template. See
 [ADR 0023](adr/0023-author-diagnostics-in-the-cli-idiom.md).
 
-The expansion happens as the condition is raised — `cli::format_inline()` per
-element, then `rlang::abort()` — rather than when it is read.
+The expansion happens as the condition is raised, and then `rlang::abort()`,
+rather than when it is read.
 `cli::cli_abort()` would format at retrieval, and that pass collapses a run of
 whitespace inside an interpolated value as readily as inside the template, so a
 column the caller named `a  b` was named `a b` in the refusal. Raising expanded
@@ -666,7 +698,9 @@ The remaining functions that change the suspension register no exit action:
 the five tracked calls' entry shields (ADR 0027),
 `sqlite_with_compute_savepoint()`, `sqlite_compute_name_resolves()`,
 `sqlite_virtual_sources_clear()`, `coalesce_margin_interrupts()` and
-`probe_share_dialect_answer()`.
+`probe_share_dialect_answer()`. `sql_render_state()` changes neither: the
+`dbplyr::with_dialect()` it calls sets an attribute on a copy of the
+connection, and the scan reads the name as that of a scoped helper.
 
 A suspension covers only those polls. A non-zero `Sys.sleep()` on Unix
 delivers a pending interrupt inside it. `R_ProcessEvents()` raises an expired

@@ -81,7 +81,8 @@ duckdb_metadata_tokens <- function(sql) {
 # span's contents are SQL there. A session links the one engine its duckdb
 # package carries, under that package's version.
 duckdb_backtick_identifiers <- function() {
-  utils::packageVersion("duckdb") >= "2.0.0"
+  # The namespace names its version without a read of its DESCRIPTION.
+  numeric_version(getNamespaceVersion("duckdb")) >= "2.0.0"
 }
 
 # Remove only parentheses enclosing a complete token expression.
@@ -177,13 +178,14 @@ duckdb_metadata_relations <- function(tokens, functions = FALSE) {
   sources <- c("from", "pivot", "pivot_wider", "unpivot", "pivot_longer")
   # SUMMARIZE, DESCRIBE and SHOW bind their source to report its columns.
   statements <- c("table", "summarize", "describe", "show")
+  identifier <- duckdb_identifier_token(tokens)
   for (i in seq_along(tokens)) {
     token <- tokens[[i]]
     n <- length(frames)
     frame <- frames[[n]]
     # WITH's final definition precedes the main query's TABLE/SELECT position.
     if (i %in% query_starts) frame$start <- TRUE
-    qualified <- duckdb_identifier_token(token) &&
+    qualified <- identifier[[i]] &&
       ((i > 1L && tokens[[i - 1L]] == "." && !quoted[[i - 1L]]) ||
          (frame$expect && i < length(tokens) &&
             tokens[[i + 1L]] == "." && !quoted[[i + 1L]]))
@@ -418,6 +420,9 @@ duckdb_metadata_catalog <- function(con) {
   catalog$duckplyr_view <- unstored &
     grepl("^as_tbl_duckplyr_", catalog$relation_name)
   catalog$duckplyr_macro <- duckdb_duckplyr_macros(catalog)
+  if (nrow(catalog) > 0L) {
+    attr(catalog, "marginplyr_keys") <- duckdb_catalog_keys(catalog)
+  }
   catalog
 }
 
@@ -482,19 +487,11 @@ duckdb_stored_macros <- function(macros) {
 duckdb_metadata_catalog_match <- function(parts, catalog, namespace = NULL,
                                           kinds = c("table", "view")) {
   if (!nrow(catalog) || length(parts) > 3L) return(integer())
-  identifiers <- c("database_name", "schema_name", "relation_name",
-                   "default_database", "search_path")
-  catalog[identifiers] <- lapply(catalog[identifiers], sql_ascii_lower)
-  default <- catalog$default_database[[1L]]
-  tokens <- duckdb_metadata_tokens(catalog$search_path[[1L]])
-  separators <- which(tokens == "," & !attr(tokens, "quoted"))
-  starts <- c(1L, separators + 1L)
-  ends <- c(separators - 1L, length(tokens))
-  configured <- if (length(tokens)) lapply(seq_along(starts), function(i) {
-    path <- tokens[seq.int(starts[[i]], ends[[i]])]
-    path <- path[seq.int(1L, length(path), by = 2L)]
-    if (length(path) == 1L) c(default, path) else path
-  }) else list()
+  keys <- duckdb_catalog_keys(catalog)
+  rows <- which(keys$relation_name == parts[[length(parts)]] &
+                  catalog$kind %in% kinds)
+  if (length(rows) == 0L) return(integer())
+  default <- keys$default
   view_paths <- if (!is.null(namespace) &&
                       !namespace[[1L]] %in% c("temp", "system")) {
     view_db <- sql_ascii_lower(namespace[[1L]])
@@ -507,7 +504,7 @@ duckdb_metadata_catalog_match <- function(parts, catalog, namespace = NULL,
   } else {
     list()
   }
-  paths <- c(list(c("temp", "main")), view_paths, configured,
+  paths <- c(list(c("temp", "main")), view_paths, keys$configured,
              list(c(default, "main"), c("system", "main"),
                   c("system", "pg_catalog")))
   if (length(parts) == 3L) {
@@ -515,7 +512,7 @@ duckdb_metadata_catalog_match <- function(parts, catalog, namespace = NULL,
   } else if (length(parts) == 2L) {
     prefix <- parts[[1L]]
     # Two-part names can qualify a schema or an attached database.
-    if (prefix %in% catalog$database_name) {
+    if (prefix %in% keys$database_name) {
       paths <- Filter(function(path) {
         path[[1L]] == prefix && nzchar(path[[2L]])
       }, paths)
@@ -530,13 +527,36 @@ duckdb_metadata_catalog_match <- function(parts, catalog, namespace = NULL,
     }
   }
   for (path in paths) {
-    matched <- which(catalog$database_name == path[[1L]] &
-                       catalog$schema_name == path[[2L]] &
-                       catalog$relation_name == utils::tail(parts, 1L) &
-                       catalog$kind %in% kinds)
+    matched <- rows[which(keys$database_name[rows] == path[[1L]] &
+                            keys$schema_name[rows] == path[[2L]])]
     if (length(matched)) return(matched[[1L]])
   }
   integer()
+}
+
+# The names of a duckdb_metadata_catalog() snapshot as DuckDB compares them,
+# and its configured search path as database and schema pairs. The snapshot
+# carries them; one with rows added or removed since has them derived again.
+duckdb_catalog_keys <- function(catalog) {
+  keys <- attr(catalog, "marginplyr_keys", exact = TRUE)
+  if (!is.null(keys) && length(keys$relation_name) == nrow(catalog)) {
+    return(keys)
+  }
+  default <- sql_ascii_lower(catalog$default_database[[1L]])
+  tokens <- duckdb_metadata_tokens(sql_ascii_lower(catalog$search_path[[1L]]))
+  separators <- which(tokens == "," & !attr(tokens, "quoted"))
+  starts <- c(1L, separators + 1L)
+  ends <- c(separators - 1L, length(tokens))
+  configured <- if (length(tokens)) lapply(seq_along(starts), function(i) {
+    path <- tokens[seq.int(starts[[i]], ends[[i]])]
+    path <- path[seq.int(1L, length(path), by = 2L)]
+    if (length(path) == 1L) c(default, path) else path
+  }) else list()
+  c(
+    lapply(catalog[c("database_name", "schema_name", "relation_name")],
+           sql_ascii_lower),
+    list(default = default, configured = configured)
+  )
 }
 
 # Which rows of a duckdb_metadata_catalog() snapshot are macros or table macros

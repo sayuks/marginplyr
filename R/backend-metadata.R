@@ -1,7 +1,15 @@
 # Read column names from backend metadata without applying selection rules.
 # Newly produced local summary names need not be valid tidyselect names.
 margin_col_names <- function(data) {
-  as.character(dplyr::tbl_vars(data))
+  if (standard_margin_frame(data)) {
+    return(as.character(names(data)))
+  }
+  query <- sql_own_query(data)
+  as.character(if (is.null(query)) {
+    dplyr::tbl_vars(data)
+  } else {
+    dbplyr::op_vars(query)
+  })
 }
 
 # Names retained anywhere in a reusable Arrow input's source graph, including
@@ -41,6 +49,22 @@ arrow_source_names <- function(.data) {
   unique(c(columns, unlist(
     lapply(sources, arrow_source_names), use.names = FALSE
   )))
+}
+
+# `get_col_names(data, dplyr::everything())`, without the selection for a lazy
+# SQL table that dbplyr's own methods answer for or a standard data frame,
+# whose names tidyselect accepts. A
+# data.table is selected from: `dplyr::select()` drops the element names of its
+# columns in place, and what reads the table next has to find them gone.
+all_col_names <- function(data) {
+  if (!is.null(sql_own_query(data)) ||
+        (standard_margin_frame(data) && !inherits(data, "data.table"))) {
+    names <- margin_col_names(data)
+    if (margin_names_unique(names)) {
+      return(names)
+    }
+  }
+  get_col_names(data, dplyr::everything())
 }
 
 get_col_names <- function(data, ...) {
@@ -589,11 +613,18 @@ dtplyr_selection_proxy <- function(.data, env = .data[["env"]]) {
 # `duckdb_dynamic_pivot_probe()` renders only for the text it sends elsewhere.
 # The rendered statement is checked against the catalog reader the caller
 # attached (ADR 0020). Its refusal is classed so that the audit render raises
-# it rather than recording it, and the statement is never sent.
+# it rather than recording it, and the statement is never sent. An environment
+# attached as `marginplyr_duckdb_held` keeps the statement for the next render
+# of the same read.
 #' @exportS3Method dbplyr::sql_render
 #' @noRd
 sql_render.marginplyr_duckdb_selection <- function(query, con = NULL, ...) {
-  sql <- NextMethod()
+  held <- attr(query, "marginplyr_duckdb_held", exact = TRUE)
+  if (!is.null(held$sql)) {
+    return(held$sql)
+  }
+  plain <- sql_next_classes(query, "marginplyr_duckdb_selection")
+  sql <- sql_render_layers(plain, con = con, ...)
   tryCatch(
     validate_duckdb_csv_metadata(
       sql, attr(query, "marginplyr_duckdb_catalog", exact = TRUE)
@@ -603,11 +634,29 @@ sql_render.marginplyr_duckdb_selection <- function(query, con = NULL, ...) {
       stop(cnd)
     }
   )
-  dbplyr::build_sql(
+  sql <- dbplyr::build_sql(
     "SELECT * FROM system.main.query(",
     as.character(sql), ")",
     con = con %||% dbplyr::remote_con(query)
   )
+  if (!is.null(held)) {
+    held$sql <- sql
+  }
+  sql
+}
+
+# Whether the probe and the caller's read can share one render of `query`, the
+# lazy query of a zero-row read.
+duckdb_selection_is_plain <- function(query) {
+  if (all(vapply(query$order_by, sql_order_term, NA))) {
+    # The zero-row limit keeps the ORDER BY, which dbplyr drops with a warning
+    # from a layer without one.
+    query["order_by"] <- list(NULL)
+  }
+  while (sql_names_layer(query)) {
+    query <- query$x
+  }
+  inherits(query, "lazy_base_query")
 }
 
 # Match the specific DuckDB parser refusal, including when dbplyr wraps it.
@@ -739,6 +788,9 @@ grouping_selection_proxy <- function(.data,
       validate_duckdb_csv_query(query$lazy_query, read_catalog)
       attr(query, "marginplyr_duckdb_catalog") <- read_catalog
       class(query) <- c("marginplyr_duckdb_selection", class(query))
+      if (duckdb_selection_is_plain(query$lazy_query)) {
+        attr(query, "marginplyr_duckdb_held") <- new.env(parent = emptyenv())
+      }
       pivot <- duckdb_dynamic_pivot_probe(query)
       if (!is.null(pivot)) {
         abort_duckdb_dynamic_pivot(pivot)
@@ -840,11 +892,9 @@ proxy_columns <- function(data_proxy, cols) {
 # rendering these expressions sends no query (ADR 0020).
 postgres_margin_prototypes <- function(.data, dimensions) {
   con <- dbplyr::remote_con(.data)
-  empty <- dplyr::filter(
-    dplyr::select(.data, dplyr::all_of(dimensions)), FALSE
-  )
+  empty <- sql_filter_constant(sql_select_columns(.data, dimensions), FALSE)
   # dbplyr reads a generated bare `.env` reference as its lexical pronoun.
-  empty_sql <- dbplyr::sql_render(sql_quote_generated_columns(empty))
+  empty_sql <- sql_render_layers(sql_quote_generated_columns(empty))
   stats::setNames(lapply(dimensions, function(column) {
     dbplyr::build_sql(
       "(SELECT ", dbplyr::ident(column), " FROM (", empty_sql,

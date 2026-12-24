@@ -232,7 +232,7 @@ sql_margin_input_relation <- function(.data, backend, data_vars) {
     # Its window ordering is retained separately in input_order.
     .data$lazy_query$order_by <- NULL
   }
-  input_sql <- dbplyr::sql_render(.data)
+  input_sql <- sql_render_layers(.data)
   input_sql <- dbplyr::sql_query_select(
     con, dbplyr::escape(dbplyr::ident(data_vars), con = con),
     dbplyr::sql_query_wrap(con, input_sql)
@@ -240,8 +240,8 @@ sql_margin_input_relation <- function(.data, backend, data_vars) {
   relation <- dplyr::tbl(con, input_sql, vars = data_vars)
   if (length(boolean_columns) > 0L) {
     source <- relation$lazy_query
-    relation <- dplyr::rename(
-      relation, dplyr::all_of(stats::setNames(private_names, boolean_columns))
+    relation <- sql_rename_columns(
+      relation, stats::setNames(private_names, boolean_columns)
     )
     if (".env" %in% data_vars) {
       # Restoring Boolean names creates another projection before finalization.
@@ -266,7 +266,7 @@ sql_margin_source_anchor <- function(.data) {
     anchor <- attr(.data, "marginplyr_public_anchor")
     aliases <- attr(.data, "marginplyr_boolean_aliases")
     if (length(aliases) > 0L) {
-      anchor <- dplyr::rename(anchor, dplyr::all_of(aliases))
+      anchor <- sql_rename_columns(anchor, aliases)
     }
     attr(anchor, "marginplyr_declared_types") <-
       attr(.data, "marginplyr_declared_types")
@@ -295,6 +295,10 @@ sql_margin_source_anchor <- function(.data) {
 sql_margin_type_anchor <- function(.data, branch, source_columns,
                                    declared_types = character(),
                                    source_displays = character()) {
+  branch_columns <- all_col_names(branch)
+  source_columns <- intersect(
+    setdiff(source_columns, names(declared_types)), branch_columns
+  )
   .data <- sql_margin_source_anchor(.data) %||% .data
   if (inherits(.data$lazy_query, "lazy_select_query")) {
     # The anchor is the first compound operand, which cannot carry an ORDER BY
@@ -302,10 +306,6 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
     .data$lazy_query$limit <- NULL
     .data$lazy_query$order_by <- NULL
   }
-  branch_columns <- get_col_names(branch, dplyr::everything())
-  source_columns <- intersect(
-    setdiff(source_columns, names(declared_types)), branch_columns
-  )
   aliases <- character()
   if (inherits(dbplyr::remote_con(.data), "SQLiteConnection")) {
     if (length(sqlite_boolean_columns(source_columns)) == 0L &&
@@ -313,7 +313,7 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
                                          over_select = TRUE)) {
       # Such a layer fails wherever the input is read whole, so the anchor
       # reads only the columns it projects (#1958).
-      .data <- dplyr::select(.data, dplyr::all_of(source_columns))
+      .data <- sql_select_columns(.data, source_columns)
     }
     aliases <- sqlite_boolean_query_aliases(.data)
     aliases <- aliases[intersect(names(aliases), margin_col_names(.data))]
@@ -338,7 +338,7 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
     }
     NA
   }), branch_columns)
-  anchor <- dplyr::filter(.data, FALSE)
+  anchor <- sql_filter_constant(.data, FALSE)
   # dbplyr takes time quadratic in the number of expressions `mutate()` and
   # `transmute()` are handed and linear in the number `select()` is, so only
   # the columns that are not a plain source reference are computed (#1997).
@@ -352,9 +352,9 @@ sql_margin_type_anchor <- function(.data, branch, source_columns,
     return(dplyr::transmute(anchor, !!!projections))
   }
   if (!all(plain)) {
-    anchor <- dplyr::mutate(anchor, !!!projections[!plain])
+    anchor <- sql_mutate_columns(anchor, projections[!plain])
   }
-  dplyr::select(anchor, dplyr::all_of(stats::setNames(sources, branch_columns)))
+  sql_select_columns(anchor, stats::setNames(sources, branch_columns))
 }
 
 # `dots` are the caller's summaries and `type_states` what evaluating each
@@ -497,7 +497,7 @@ rename_margin_branch_columns <- function(data, from, to) {
       margin_column_source(data), to[match(names(data), from)]
     ))
   }
-  dplyr::rename(data, !!!stats::setNames(from, to))
+  rename_known_columns(data, from, to)
 }
 
 # `names()` rather than `get_col_names()`: this runs on data frames only, where
@@ -693,7 +693,7 @@ dtplyr_union_class <- function(column) {
 # unchanged, so the branch keeps `filter()`.
 sqlite_union_operand <- function(branch) {
   if (inherits(branch$lazy_query, "lazy_union_query")) {
-    dplyr::filter(branch, TRUE)
+    sql_filter_constant(branch, TRUE)
   } else {
     branch
   }
@@ -1031,6 +1031,12 @@ summarize_margin_branch <- function(.data,
       summary_by <- NULL
       groups <- "drop"
     }
+    grouped <- sql_group_columns(summary_input, .by)
+    if (!is.null(grouped)) {
+      summary_input <- grouped
+      summary_by <- NULL
+      groups <- "drop"
+    }
     data_prefixes <- c(".", ".d", ".da", ".dat", ".data")
     arrow_input <- inherits(summary_input, arrow_input_classes())
     if (!arrow_input) {
@@ -1149,7 +1155,9 @@ add_grouping_set_id <- function(result,
     result,
     if (inherits(result, "dtplyr_step")) set_id_name else character(),
     function(source, safe_name) {
-      dplyr::mutate(source, !!safe_name(set_id_name) := !!value)
+      mutate_known_values(
+        source, stats::setNames(list(value), safe_name(set_id_name))
+      )
     }
   )
 }
@@ -2002,6 +2010,13 @@ resolve_sql_key_reads <- function(select,
                                   skip = character(),
                                   ident_reads = FALSE) {
   group_vars <- names(key_names)
+  rows <- which(!select$name %in% skip)
+  rows <- rows[vapply(select$expr[rows], function(expr) {
+    (is.call(expr) || is.symbol(expr)) && any(all.names(expr) %in% group_vars)
+  }, logical(1))]
+  if (length(rows) == 0L) {
+    return(select)
+  }
   translation <- dbplyr::sql_translation(con)
   # 0 plain scalar, 1 not translated, 2 aggregate or window: only the
   # strongest context above a read matters, so a state is the largest seen.
@@ -2079,12 +2094,8 @@ resolve_sql_key_reads <- function(select,
       )
     }, state = 0L)
   }
-  for (index in which(!select$name %in% skip)) {
-    expr <- select$expr[[index]]
-    if ((is.call(expr) || is.symbol(expr)) &&
-          any(all.names(expr) %in% group_vars)) {
-      select$expr[[index]] <- rewrite(expr)
-    }
+  for (index in rows) {
+    select$expr[[index]] <- rewrite(select$expr[[index]])
   }
   select
 }
@@ -2226,6 +2237,15 @@ summarize_margin_union <- function(.data,
           margin_column_pronoun(safe_name(name))
         })
         names(key_exprs) <- unname(copies)
+        if (backend$is_sql) {
+          return(sql_mutate_columns(source, key_exprs))
+        }
+        if (is.data.frame(source)) {
+          return(copy_known_columns(
+            source, vapply(names(copies), safe_name, character(1)),
+            unname(copies)
+          ))
+        }
         dplyr::mutate(source, !!!key_exprs)
       }
     )
@@ -2299,7 +2319,8 @@ summarize_margin_union <- function(.data,
           plan = plan,
           grouping_set = grouping_set,
           sql = FALSE,
-          mark_outputs = is.environment(summaries$grouping_type_state)
+          mark_outputs = is.environment(summaries$grouping_type_state),
+          unchanging = summaries$unchanging_rewrites
         )
         if (eager) {
           type_states <- vector("list", length(branch_dots))
@@ -2514,6 +2535,14 @@ summarize_margin_union <- function(.data,
                                       grouping_set)
             removals <- stats::setNames(rep(list(NULL), length(old)), old)
             result <- dplyr::mutate(result, !!!values, !!!removals)
+          } else if (backend$is_sql) {
+            result <- sql_rename_columns(result, rlang::set_names(
+              unname(key_names[grouping_set]), grouping_set
+            ))
+          } else if (is.data.frame(result)) {
+            result <- rename_known_columns(
+              result, unname(key_names[grouping_set]), grouping_set
+            )
           } else {
             result <- dplyr::rename(result, !!!rename_pairs)
           }
@@ -2540,6 +2569,9 @@ summarize_margin_union <- function(.data,
                 }
               )
               names(original_keys) <- unname(parent_key_names)
+              if (backend$is_sql) {
+                return(sql_mutate_columns(source, original_keys))
+              }
               dplyr::mutate(source, !!!original_keys)
             }
           )
@@ -2577,20 +2609,23 @@ summarize_margin_union <- function(.data,
             )
             if (length(output_names) > 0L) {
               output_name <- output_names[[1L]]
-              result <- dplyr::mutate(
-                result,
-                "{output_name}" := dplyr::if_else(
-                  .data[[placeholder]] >= 0L,
-                  .data[[output_name]],
-                  .data[[output_name]]
-                )
-              )
+              output <- margin_column_pronoun(output_name)
+              result <- sql_mutate_columns(result, stats::setNames(list(
+                rlang::expr(dplyr::if_else(
+                  !!margin_column_pronoun(placeholder) >= 0L,
+                  !!output, !!output
+                ))
+              ), output_name))
             }
           }
           # tidyselect refuses dot-dot output names a dtplyr step can hold.
           result <- if (is.data.frame(result) ||
                           identical(backend$kind, "dtplyr")) {
             dplyr::mutate(result, !!placeholder := NULL)
+          } else if (backend$is_sql) {
+            sql_select_columns(
+              result, setdiff(dbplyr::op_vars(result), placeholder)
+            )
           } else {
             dplyr::select(result, -dplyr::all_of(placeholder))
           }
@@ -2632,7 +2667,7 @@ summarize_margin_union <- function(.data,
         unname(parent_key_names)
       )
       anchor <- sql_margin_type_anchor(
-        dplyr::mutate(source_data, !!!anchor_keys),
+        sql_mutate_columns(source_data, anchor_keys),
         branches[[1L]],
         source_columns = c(group_vars, unname(parent_key_names)),
         source_displays = labelled_margin_dimensions(margin_labels)
@@ -2688,7 +2723,7 @@ sql_expand_shared_source <- function(data, backend) {
   boolean_source <- attr(data, "marginplyr_boolean_input_query")
   input <- boolean_source %||% data$lazy_query
   input_columns <- dbplyr::op_vars(input)
-  input_sql <- dbplyr::sql_render(input, con = con)
+  input_sql <- sql_render_layers(input, con = con)
   # The CTE name must not shadow any name in the rendered input.
   input_key <- margin_identifier_key(as.character(input_sql), backend)
   suffix <- 1L
@@ -2703,7 +2738,7 @@ sql_expand_shared_source <- function(data, backend) {
   source <- dplyr::tbl(src, name, vars = input_columns)
   if (!is.null(boolean_source)) {
     names(input_columns) <- columns
-    source <- dplyr::rename(source, dplyr::all_of(input_columns))
+    source <- sql_rename_columns(source, input_columns)
   }
   list(
     source = source,
@@ -2742,7 +2777,7 @@ sql_expand_shared_result <- function(result, shared, backend) {
   }
   sql <- dbplyr::sql(paste0(
     "WITH ", shared$name, binding, "(\n", shared$sql, "\n)\n",
-    dbplyr::sql_render(result)
+    sql_render_layers(result)
   ))
   # SQLite cannot start a later compound operand with WITH.
   sql <- dbplyr::sql_query_select(
@@ -2750,7 +2785,7 @@ sql_expand_shared_result <- function(result, shared, backend) {
   )
   relation <- dplyr::tbl(con, sql, vars = margin_col_names(result))
   if (length(aliases) > 0L) {
-    relation <- dplyr::rename(relation, dplyr::all_of(aliases))
+    relation <- sql_rename_columns(relation, aliases)
   }
   restore_input_window_order(relation, shared$order)
 }
@@ -2900,7 +2935,7 @@ expand_margin_union <- function(.data,
   # A columnless data.table has zero rows and no dimensions to label, so
   # each expansion branch is also empty and columnless.
   empty_columnless_branch <- backend$invents_row_on_column_add &&
-    length(get_col_names(.data, dplyr::everything())) == 0L
+    length(all_col_names(.data)) == 0L
 
   branches <- Map(
     function(grouping_set, set_id) {
@@ -2961,7 +2996,7 @@ expand_margin_union <- function(.data,
     anchor <- sql_margin_type_anchor(
       .data,
       branches[[1L]],
-      source_columns = get_col_names(.data, dplyr::everything()),
+      source_columns = all_col_names(.data),
       source_displays = labelled_margin_dimensions(margin_labels)
     )
     branches <- c(list(anchor), branches)

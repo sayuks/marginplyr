@@ -20,7 +20,8 @@ translate_native_summaries <- function(.data, summaries, plan, call) {
     plan = plan,
     sql = TRUE,
     con = con,
-    helpers = helpers
+    helpers = helpers,
+    unchanging = summaries$unchanging_rewrites
   )
   # After the rewrite, because the rewritten dots are the expressions dplyr
   # will quote.
@@ -119,7 +120,7 @@ summarize_margin_native <- function(.data,
     grouping_backend(.data)$kind, group_vars
   )
   result <- dplyr::summarize(
-    .data = dplyr::group_by(
+    .data = sql_group_columns(.data, group_vars) %||% dplyr::group_by(
       .data,
       dplyr::pick(dplyr::all_of(group_vars))
     ),
@@ -150,7 +151,7 @@ summarize_margin_native <- function(.data,
   if (length(parent_key_names) > 0L) {
     original_keys <- lapply(names(parent_key_names), margin_column_pronoun)
     names(original_keys) <- unname(parent_key_names)
-    result <- dplyr::mutate(result, !!!original_keys)
+    result <- sql_mutate_columns(result, original_keys)
   }
 
   if (needs_display_flags) {
@@ -169,11 +170,14 @@ summarize_margin_native <- function(.data,
       margin_labels[labelled_dimensions]
     )
     names(labels) <- labelled_dimensions
-    result <- dplyr::mutate(result, !!!labels)
-    result <- dplyr::select(result, -dplyr::all_of(flag_names))
+    result <- sql_mutate_columns(result, labels)
+    result <- sql_select_columns(
+      result, setdiff(dbplyr::op_vars(result), flag_names)
+    )
   }
 
-  result
+  # A DuckDB share stage renders this result before it is finished.
+  sql_mark_layers(result)
 }
 
 # Resolve the caller's summary names once, before adding grouping columns that
@@ -185,8 +189,7 @@ native_summary_select <- function(.data, dots) {
   select <- summary$lazy_query$select
   stopifnot(
     is.character(select$name),
-    is.list(select$expr),
-    identical(select$name, get_col_names(summary, dplyr::everything()))
+    is.list(select$expr)
   )
   select
 }
@@ -247,7 +250,7 @@ attach_grouping_sets_query <- function(result, grouping_sets) {
 
   grouping_query <- dbplyr::lazy_query(
     "grouping_sets",
-    x = lazy_query,
+    x = sql_mark_layers(result)$lazy_query,
     grouping_sets = grouping_sets,
     group_vars = character()
   )

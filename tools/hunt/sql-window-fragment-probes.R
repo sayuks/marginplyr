@@ -1,8 +1,7 @@
-# Probes for `regression-sweep.R`: a summary's `sql()` fragment holding a
-# window clause, on DuckDB, PostgreSQL and SQLite (#1976). PostgreSQL connects
-# through the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`,
-# `PGDATABASE`). `context` reports whether that connection succeeded, so a
-# kept result is reused only for a run that did the same.
+# Probes for `regression-sweep.R` (#1976, #2161). PostgreSQL connects through
+# the libpq environment variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`).
+# `context` reports whether that connection succeeded, so a kept result is
+# reused only for a run that did the same.
 #
 # A `ref` probe stops unless the Margin verb's rows equal what
 # `dplyr::summarise()` with the same summaries returns at each explicit grain
@@ -33,6 +32,11 @@ for (backend in names(connect)) {
   DBI::dbWriteTable(con, "over_1976",
                     data.frame(g = facts$g, OVER = facts$v), temporary = TRUE,
                     overwrite = TRUE)
+  for (key in c(".env", "~", ".data", "k")) {
+    DBI::dbWriteTable(con, paste0("key_2161_", key),
+                      stats::setNames(facts, c(key, "h", "v")),
+                      temporary = TRUE, overwrite = TRUE)
+  }
   cons[[backend]] <- con
 }
 context <- c(postgres = "postgres" %in% names(cons))
@@ -570,9 +574,316 @@ message_probe <- function(con, spec, output) {
   )
 }
 
+# A `key` probe stops unless the Margin verb over a window grouped by the column
+# `key` does what dbplyr does with that input: both fail, or both render.
+key_verbs <- list(
+  summarize = function(input) {
+    summarize_with_margins(input, n = n(), .grouping = rollup(h))
+  },
+  expand = function(input) expand_with_margins(input, .grouping = rollup(h))
+)
+key_probe <- function(con, key, verb) {
+  force(con)
+  force(key)
+  force(verb)
+  renders <- function(query) {
+    tryCatch({
+      dbplyr::sql_render(query)
+      TRUE
+    }, error = function(cnd) FALSE)
+  }
+  function() {
+    # `v` is an NSE column name evaluated by `mutate()`.
+    # nolint next: object_usage_linter.
+    input <- mutate(tbl(con, paste0("key_2161_", key)), z = v + 1L,
+                    .by = all_of(key))
+    if (renders(key_verbs[[verb]](input)) != renders(input)) {
+      stop("differs from dbplyr over the same input", call. = FALSE)
+    }
+    TRUE
+  }
+}
+
+constants <- list(raw = as.raw(1), complex = 1i,
+                  difftime = as.difftime(1, units = "mins"), number = 1,
+                  asis = I("a"), as_is_number = I(1), noquote = noquote("x"),
+                  roman = utils::as.roman("X"), glue = glue::as_glue("x"),
+                  invalid = rawToChar(as.raw(255)), text = "a")
+# A `constant` probe is whether the Margin verb fails over an input whose layer
+# holds a constant ahead of a window, and the warnings raised until then.
+constant_probe <- function(table, constant, verb) {
+  force(table)
+  force(constant)
+  force(verb)
+  function() {
+    withr::local_options(rlib_warning_verbosity = "verbose")
+    withr::local_envvar(TESTTHAT = "")
+    # `v` is an NSE column name evaluated by `mutate()`.
+    # nolint next: object_usage_linter.
+    input <- mutate(table, p = !!constant, s = sum(v))
+    raised <- character()
+    failed <- tryCatch(
+      withCallingHandlers({
+        dbplyr::sql_render(key_verbs[[verb]](input))
+        FALSE
+      }, warning = function(cnd) {
+        raised <<- c(raised, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }),
+      error = function(cnd) TRUE
+    )
+    list(failed = failed, raised = raised)
+  }
+}
+
+filters <- list(two = sql(c("1 = 1", "2 = 2")), none = sql(character()),
+                one = sql("1 = 1"), call = quote(1 == 1))
+# A `having` probe is the warnings raised over an input whose summary, itself
+# warned about, is filtered by its value and by `filter`.
+having_probe <- function(table, filter, verb) {
+  force(table)
+  force(filter)
+  force(verb)
+  function() {
+    withr::local_options(rlib_warning_verbosity = "verbose")
+    withr::local_envvar(TESTTHAT = "")
+    # `v`, `s`, `g` and `h` are NSE column names evaluated by the verbs.
+    # nolint start: object_usage_linter.
+    input <- filter(summarise(table, s = sum(v), .by = c(g, h)), s > 1,
+                    !!filter)
+    # nolint end
+    raised <- character()
+    withCallingHandlers(
+      dbplyr::sql_render(key_verbs[[verb]](input)),
+      warning = function(cnd) {
+        raised <<- c(raised, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }
+    )
+    raised
+  }
+}
+
+own_select <- list(
+  keep = function(table, ...) {
+    relocate(select(table, ..., any_of("g")), any_of("g"), .after = last_col())
+  },
+  hide = function(table, ...) select(select(table, -any_of("v")), ...),
+  reverse = function(table, ...) {
+    selected <- select(table, ...)
+    select(selected, all_of(rev(colnames(selected))))
+  }
+)
+own_select_calls <- list(
+  inspect = function(table) {
+    inspect_grouping(table, .grouping = rollup(!v), .format = "list")$included
+  },
+  across = function(table) {
+    collect(arrange(summarize_with_margins(
+      table, across(everything(), ~ max(.x, na.rm = TRUE)),
+      .grouping = rollup(h)
+    ), h))
+  },
+  text = function(table) {
+    as.character(dbplyr::sql_render(
+      summarize_with_margins(table, n = n(), .grouping = rollup(h))
+    ))
+  }
+)
+for (name in names(own_select)) {
+  local({
+    own <- own_select[[name]]
+    own_class <- paste0("marginplyr_probe_", name)
+    registerS3method("select", own_class, function(.data, ...) {
+      classes <- class(.data)
+      class(.data) <- setdiff(classes, own_class)
+      selected <- own(.data, ...)
+      class(selected) <- classes
+      selected
+    }, envir = asNamespace("dplyr"))
+  })
+}
+own_select_probe <- function(table, name, call) {
+  force(table)
+  force(call)
+  class(table) <- c(paste0("marginplyr_probe_", name), class(table))
+  function() own_select_calls[[call]](table)
+}
+
+own_methods <- list(
+  proxy = list("tidyselect_data_proxy", "tidyselect", function(x) {
+    proxy <- NextMethod()
+    proxy[setdiff(names(proxy), "v")]
+  }),
+  groups = list("group_vars", "dplyr", function(x) {
+    intersect("g", dbplyr::op_vars(x))
+  }),
+  build = list("sql_build", "dbplyr", function(op, con, ...) {
+    built <- NextMethod()
+    if (inherits(built, "select_query")) built$limit <- 1000
+    built
+  })
+)
+for (name in names(own_methods)) {
+  own <- own_methods[[name]]
+  registerS3method(own[[1L]], paste0("marginplyr_probe_own_", name), own[[3L]],
+                   envir = asNamespace(own[[2L]]))
+}
+own_method_calls <- list(
+  inspect = function(table) {
+    inspect_grouping(table, .grouping = rollup(everything()),
+                     .format = "list")$included
+  },
+  across = function(table) {
+    dbplyr::sql_render(summarize_with_margins(
+      table, across(everything(), ~ max(.x, na.rm = TRUE)),
+      .grouping = rollup(h)
+    ))
+  },
+  count = function(table) {
+    dbplyr::sql_render(
+      summarize_with_margins(table, n = n(), .grouping = rollup(h))
+    )
+  }
+)
+own_method_probe <- function(table, name, call) {
+  force(call)
+  class(table) <- c(paste0("marginplyr_probe_own_", name), class(table))
+  function() {
+    given <- character()
+    value <- withCallingHandlers(
+      own_method_calls[[call]](table),
+      message = function(cnd) {
+        given <<- c(given, conditionMessage(cnd))
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(value = if (is.list(value)) value else as.character(value),
+         given = given)
+  }
+}
+
+wrap_with_depth <- function(con, from, name = NULL, ..., lvl = 0) {
+  wrapped <- NextMethod()
+  if (inherits(from, "sql")) {
+    wrapped <- dbplyr::sql(paste0(wrapped, " /* ", lvl, " */"))
+  }
+  wrapped
+}
+registerS3method("sql_query_wrap", "marginplyr_probe_wraps", wrap_with_depth,
+                 envir = asNamespace("dbplyr"))
+# An `own_wrap` probe is the SQL for a connection of `class`, whose own
+# `sql_query_wrap()` writes the depth it is given where one is registered.
+own_wrap_probe <- function(class, verb) {
+  force(class)
+  force(verb)
+  function() {
+    input <- dbplyr::tbl_lazy(facts, dbplyr::simulate_dbi(class))
+    as.character(dbplyr::sql_render(key_verbs[[verb]](input)))
+  }
+}
+
+# A `table_name` probe is the number of warnings from rendering the Margin
+# verb over the SQLite table `name`, quoted by the caller. dbplyr warns each
+# time it reads an alias from a name of the caller's that holds one backtick.
+table_name_probe <- function(con, name, verb) {
+  force(con)
+  force(verb)
+  DBI::dbWriteTable(con, name, facts, temporary = TRUE, overwrite = TRUE)
+  function() {
+    query <- suppressWarnings(
+      key_verbs[[verb]](tbl(con, I(paste0("\"", name, "\""))))
+    )
+    warnings_raised(dbplyr::sql_render(query))
+  }
+}
+
+raising <- list(stops = quote(stop("raised")), none = NULL)
+# An `expression` probe is whether the Margin verb fails over an input that
+# dbplyr warns about where the `warning.expression` option is `expression`.
+expression_probe <- function(dialect, expression, verb) {
+  force(dialect)
+  force(expression)
+  run <- key_verbs[[verb]]
+  environment(run) <- globalenv()
+  function() {
+    # The sweep muffles a warning before R reads the option, so another process
+    # runs the verb.
+    callr::r(function(facts, dialect, expression, run) {
+      suppressMessages(library(dplyr))
+      library(marginplyr)
+      options(rlib_warning_verbosity = "verbose",
+              warning.expression = expression)
+      con <- getExportedValue("dbplyr", dialect)()
+      # `v` is an NSE column name evaluated by `mutate()`.
+      # nolint next: object_usage_linter.
+      input <- mutate(dbplyr::tbl_lazy(facts, con), s = sum(v))
+      tryCatch({
+        dbplyr::sql_render(run(input))
+        FALSE
+      }, error = function(cnd) TRUE)
+    }, list(facts, dialect, expression, run), env = c(TESTTHAT = ""))
+  }
+}
+
+registerS3method("tbl_vars", "marginplyr_probe_hides_s", function(x) {
+  setdiff(NextMethod(), "s")
+}, envir = asNamespace("dplyr"))
+# An `own_vars` probe is the columns of a summary `s` of a lazy table, whose
+# class answers `tbl_vars()` without `s` where `hides` is `TRUE`.
+own_vars_probe <- function(table, hides) {
+  if (hides) {
+    class(table) <- c("marginplyr_probe_hides_s", class(table))
+  }
+  function() {
+    # `v` and `h` are NSE column names evaluated by the Margin verb.
+    # nolint start: object_usage_linter.
+    dbplyr::op_vars(summarize_with_margins(
+      table, s = sum(v, na.rm = TRUE), n = n(), .grouping = rollup(h)
+    ))
+    # nolint end
+  }
+}
+
 probes <- list()
+for (dialect in c("simulate_sqlite", "simulate_postgres", "simulate_mssql")) {
+  for (name in names(raising)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(dialect, "expression", name, verb, sep = "|")]] <-
+        expression_probe(dialect, raising[[name]], verb)
+    }
+  }
+}
 for (backend in names(cons)) {
   con <- cons[[backend]]
+  for (hides in c(TRUE, FALSE)) {
+    probes[[paste(backend, "own_vars", hides, sep = "|")]] <-
+      own_vars_probe(tbl(con, "facts_1976"), hides)
+  }
+  for (call in names(own_select_calls)) {
+    for (name in c(names(own_select), "none")) {
+      probes[[paste(backend, "own_select", name, call, sep = "|")]] <-
+        own_select_probe(tbl(con, "facts_1976"), name, call)
+    }
+  }
+  for (name in names(filters)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "having", name, verb, sep = "|")]] <-
+        having_probe(tbl(con, "facts_1976"), filters[[name]], verb)
+    }
+  }
+  for (key in c(".env", "~", ".data", "k")) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "key", key, verb, sep = "|")]] <-
+        key_probe(con, key, verb)
+    }
+  }
+  for (name in names(constants)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "constant", name, verb, sep = "|")]] <-
+        constant_probe(tbl(con, "facts_1976"), constants[[name]], verb)
+    }
+  }
   for (name in names(windows)) {
     if (!backend %in% windows[[name]]$backends) next
     outputs <- "ref"
@@ -641,5 +952,43 @@ for (backend in names(cons)) {
       probes[[paste(backend, helper, name, output, sep = "|")]] <-
         warning_probe(con, spec, output)
     }
+  }
+}
+for (class in c("marginplyr_probe_wraps", "marginplyr_probe_plain")) {
+  for (verb in names(key_verbs)) {
+    probes[[paste("dbi", "own_wrap", class, verb, sep = "|")]] <-
+      own_wrap_probe(class, verb)
+  }
+}
+if ("sqlite" %in% names(cons)) {
+  for (name in c(backtick = "facts`2161", plain = "facts_2161")) {
+    for (verb in names(key_verbs)) {
+      probes[[paste("sqlite", "table_name", name, verb, sep = "|")]] <-
+        table_name_probe(cons$sqlite, name, verb)
+    }
+  }
+}
+own_method_tables <- c(
+  lapply(cons, tbl, "facts_1976"),
+  lapply(c(mssql = "simulate_mssql", postgres_dialect = "simulate_postgres"),
+         function(dialect) {
+           dbplyr::tbl_lazy(facts, getExportedValue("dbplyr", dialect)())
+         })
+)
+for (backend in names(own_method_tables)) {
+  for (name in c(names(own_methods), "none")) {
+    for (call in names(own_method_calls)) {
+      probes[[paste(backend, "own_method", name, call, sep = "|")]] <-
+        own_method_probe(own_method_tables[[backend]], name, call)
+    }
+  }
+}
+for (verb in names(key_verbs)) {
+  for (name in c("infinite", "finite")) {
+    probes[[paste("mssql", "constant", name, verb, sep = "|")]] <-
+      constant_probe(
+        dbplyr::tbl_lazy(facts, con = dbplyr::simulate_mssql()),
+        c(infinite = Inf, finite = 1)[[name]], verb
+      )
   }
 }

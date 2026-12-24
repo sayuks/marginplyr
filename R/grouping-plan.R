@@ -279,7 +279,7 @@ normalize_grouping_input <- function(.data, by_quo) {
   }
 
   check_dropped_arrow_groups(.data, input_groups)
-  .data <- margin_ungroup(.data)
+  .data <- sql_ungroup(.data)
 
   list(data = .data, groups = input_groups)
 }
@@ -451,7 +451,7 @@ prepare_grouping_plan <- function(.data,
         abort_mutable_dtplyr_step()
       }
       remember_sent_query_backend(backend)
-      data_vars <- get_col_names(data, dplyr::everything())
+      data_vars <- all_col_names(data)
       # Recognized captures and fixed keys can use the local receiver once.
       # Discarded validation uses only names and leaves dispatched context
       # data reads to the canonical pass.

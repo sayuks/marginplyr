@@ -18,6 +18,7 @@
       probe_share_dialect: on.exit, suspendInterrupts
       probe_share_dialect_answer: suspendInterrupts
       render_sent_query_sql: on.exit, suspendInterrupts
+      sql_render_state: dbplyr::with_dialect
       sqlite_compute_name_resolves: suspendInterrupts
       sqlite_publish_destination: suspendInterrupts, tryCatch(finally = )
       sqlite_virtual_sources_clear: suspendInterrupts
