@@ -93,16 +93,9 @@ for (input in names(inputs)) {
 
 relation <- function(x) if (inherits(x, "sf")) sf::st_agr(x) else NULL
 facets <- list(result = identity, names = names, relation = relation)
-probes <- list()
-# A probe runs after the loops have moved on, so it holds forced copies.
-probe <- function(call, facet) {
-  force(call)
-  force(facet)
-  function() facet(eval(call, asNamespace("marginplyr")))
-}
-for (name in names(cases)) {
-  for (facet in names(facets)) {
-    probes[[paste(name, facet, sep = "|")]] <-
-      probe(cases[[name]], facets[[facet]])
-  }
-}
+probe_groups <- lapply(names(cases), function(name) {
+  list(
+    setup = function() eval(cases[[name]], asNamespace("marginplyr")),
+    outputs = rlang::set_names(facets, paste(name, names(facets), sep = "|"))
+  )
+})

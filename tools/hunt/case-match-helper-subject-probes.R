@@ -148,38 +148,46 @@ ordered <- function(rows) {
   rows
 }
 
-probe_for <- function(input, case, mode, output) {
+# `code`'s value, or its error as a value, which `kept()` raises again.
+attempt <- function(code) tryCatch(code, error = identity)
+kept <- function(value) {
+  if (inherits(value, "error")) stop(value)
+  value
+}
+
+# One call, made and collected once for the outputs that read it.
+call_group <- function(input, case, mode) {
   force(input)
   force(case)
   force(mode)
-  force(output)
-  switch(
-    output,
-    rows = function() ordered(margin(inputs[[input]](), case, mode)),
-    render = function() {
-      as.character(dbplyr::sql_render(margin(inputs[[input]](), case, mode)))
-    },
-    oracle = function() {
-      actual <- ordered(margin(inputs[[input]](), case, mode))
+  outputs <- list(
+    rows = function(call) kept(call$rows),
+    oracle = function(call) {
+      actual <- kept(call$rows)
       expected <- ordered(margin(data, case, mode))
       if (!isTRUE(all.equal(actual, expected, check.attributes = FALSE))) {
         stop("differs from the local data frame", call. = FALSE)
       }
       TRUE
-    }
+    },
+    render = function(call) as.character(dbplyr::sql_render(kept(call$built)))
+  )
+  outputs <- outputs[c(TRUE, input != "local", input %in% sql_inputs)]
+  names(outputs) <- paste(input, case, mode, names(outputs), sep = "|")
+  list(
+    setup = function() {
+      built <- attempt(margin(inputs[[input]](), case, mode))
+      list(built = built, rows = attempt(ordered(kept(built))))
+    },
+    outputs = outputs
   )
 }
 
-probes <- list()
+probe_groups <- list()
 for (input in names(inputs)) {
   for (case in names(cases)) {
     for (mode in c("native", "portable")) {
-      outputs <- c("rows", if (input != "local") "oracle",
-                   if (input %in% sql_inputs) "render")
-      for (output in outputs) {
-        probes[[paste(input, case, mode, output, sep = "|")]] <-
-          probe_for(input, case, mode, output)
-      }
+      probe_groups <- c(probe_groups, list(call_group(input, case, mode)))
     }
   }
 }

@@ -229,40 +229,56 @@ ordered <- function(rows) {
   rows
 }
 
-outputs_for <- function(input, case, plan) {
+# `code`'s value, or its error as a value, which `kept()` raises again.
+attempt <- function(code) tryCatch(code, error = identity)
+kept <- function(value) {
+  if (inherits(value, "error")) stop(value)
+  value
+}
+
+# The outputs that share one input, case and plan.
+call_group <- function(input, case, plan) {
   force(input)
   force(case)
   force(plan)
-  rows <- function(portable) {
-    ordered(margin(inputs[[input]](), case, plan, portable))
-  }
+  executes <- input != "sql_other"
   outputs <- list(
-    rows = function() rows(FALSE),
-    portable = function() rows(TRUE),
-    agree = function() {
-      if (!isTRUE(all.equal(rows(FALSE), rows(TRUE)))) {
+    rows = function(calls) kept(calls$rows$default),
+    portable = function(calls) kept(calls$rows$portable),
+    agree = function(calls) {
+      rows <- lapply(calls$rows, kept)
+      if (!isTRUE(all.equal(rows$default, rows$portable))) {
         stop("differs from the portable adapter", call. = FALSE)
       }
       TRUE
     },
-    render = function() {
-      as.character(
-        dbplyr::sql_render(margin(inputs[[input]](), case, plan))
-      )
+    render = function(calls) {
+      as.character(dbplyr::sql_render(kept(calls$built$default)))
     }
   )
-  if (input == "sql_other") return(outputs["render"])
-  if (!input %in% sql_inputs) return(outputs[c("rows", "portable", "agree")])
-  outputs
+  outputs <- outputs[c(rep(executes, 3L), input %in% sql_inputs)]
+  names(outputs) <- paste(input, plan, case, names(outputs), sep = "|")
+  list(
+    setup = function() {
+      built <- list(
+        default = attempt(margin(inputs[[input]](), case, plan)),
+        portable = if (executes) {
+          attempt(margin(inputs[[input]](), case, plan, portable = TRUE))
+        }
+      )
+      list(built = built, rows = if (executes) {
+        lapply(built, function(result) attempt(ordered(kept(result))))
+      })
+    },
+    outputs = outputs
+  )
 }
 
-probes <- list()
+probe_groups <- list()
 for (input in names(inputs)) {
   for (plan in names(plans)) {
     for (case in names(cases)) {
-      outputs <- outputs_for(input, case, plan)
-      names(outputs) <- paste(input, plan, case, names(outputs), sep = "|")
-      probes <- c(probes, outputs)
+      probe_groups <- c(probe_groups, list(call_group(input, case, plan)))
     }
   }
 }
@@ -311,6 +327,7 @@ slow_round_outcome <- function(expires, case) {
     }
   )
 }
+probes <- list()
 for (case in c("round_bit", "round_id", "round_subject")) {
   probes[[paste("time_limit", case, "expires", sep = "|")]] <- local({
     case <- case

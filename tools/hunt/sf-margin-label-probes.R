@@ -136,16 +136,26 @@ condition_class <- function(expr) {
       class(cnd)[[1L]]
   })
 }
-dtplyr_probe <- function(input, verb, args, classify = FALSE) {
+# A call's value or error, and which of the two it was, from one run of it.
+dtplyr_group <- function(name, input, verb, args) {
   force(input)
   force(verb)
   force(args)
-  if (classify) {
-    function() condition_class(collect(rlang::inject(verb(input(), !!!args))))
-  } else {
-    function() collect(rlang::inject(verb(input(), !!!args)))
+  value <- function(result) {
+    if (inherits(result, "error")) stop(result)
+    result
   }
+  list(
+    setup = function() {
+      tryCatch(collect(rlang::inject(verb(input(), !!!args))), error = identity)
+    },
+    outputs = rlang::set_names(
+      list(value, function(result) condition_class(value(result))),
+      c(name, paste(name, "class", sep = "|"))
+    )
+  )
 }
+probe_groups <- list()
 for (input in names(dtplyr_inputs)) {
   for (grouping in names(dtplyr_groupings)) {
     for (label in names(labels)) {
@@ -154,13 +164,10 @@ for (input in names(dtplyr_inputs)) {
           list(.grouping = dtplyr_groupings[[grouping]][[1L]]),
           labels[[label]](dtplyr_groupings[[grouping]][[2L]])
         )
-        name <- paste(input, grouping, label, verb, sep = "|")
-        probes[[name]] <- dtplyr_probe(
+        probe_groups <- c(probe_groups, list(dtplyr_group(
+          paste(input, grouping, label, verb, sep = "|"),
           dtplyr_inputs[[input]], verbs[[verb]], args
-        )
-        probes[[paste(name, "class", sep = "|")]] <- dtplyr_probe(
-          dtplyr_inputs[[input]], verbs[[verb]], args, classify = TRUE
-        )
+        )))
       }
     }
   }

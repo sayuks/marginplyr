@@ -110,16 +110,9 @@ facets <- list(
   },
   agr = function(x) if (inherits(x, "sf")) sf::st_agr(x)
 )
-probes <- list()
-# A probe runs after the loops have moved on, so it holds forced copies.
-probe <- function(case, facet) {
-  force(case)
-  force(facet)
-  function() facet(run_case(case))
-}
-for (name in names(cases)) {
-  for (facet in names(facets)) {
-    probes[[paste(name, facet, sep = "|")]] <-
-      probe(cases[[name]], facets[[facet]])
-  }
-}
+probe_groups <- lapply(names(cases), function(name) {
+  list(
+    setup = function() run_case(cases[[name]]),
+    outputs = rlang::set_names(facets, paste(name, names(facets), sep = "|"))
+  )
+})

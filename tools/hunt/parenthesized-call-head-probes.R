@@ -173,34 +173,42 @@ margin <- function(input, dots, mode) {
   # nolint end
 }
 
-# `dplyr::summarise()` at the grains `mode` returns.
-native_rows <- function(input, dots, mode) {
+# `dplyr::summarise()` by `g`, and with the grand total the other two modes
+# return beside it.
+native_rows <- function(input, dots) {
   # `g` is an NSE column name evaluated by `dplyr::summarise()`.
   # nolint next: object_usage_linter.
-  by_g <- ordered(summarise(input, !!!dots, .by = g))
-  if (mode == "by") {
-    return(by_g)
-  }
-  grand <- as.data.frame(collect(summarise(input, !!!dots)))
-  ordered(rbind(by_g, cbind(g = "Total", grand)))
+  by <- outcome(ordered(summarise(input, !!!dots, .by = g)))
+  both <- outcome({
+    if (inherits(by, "error")) stop(by)
+    grand <- as.data.frame(collect(summarise(input, !!!dots)))
+    ordered(rbind(by, cbind(g = "Total", grand)))
+  })
+  list(rollup = both, portable = both, by = by)
 }
 
 outcome <- function(code) {
   tryCatch(code, error = function(cnd) cnd)
 }
 
-probe_for <- function(input, name, mode, output) {
+# One case on one input in every mode.
+case_group <- function(input, name) {
   force(input)
   force(name)
-  force(mode)
-  force(output)
   dots <- cases[[name]]$dots
-  switch(
-    output,
-    rows = function() ordered(margin(inputs[[input]](), dots, mode)),
-    native = function() {
-      actual <- outcome(ordered(margin(inputs[[input]](), dots, mode)))
-      expected <- outcome(native_rows(inputs[[input]](), dots, mode))
+  native <- cases[[name]]$native
+  modes <- c("rollup", "portable", "by")
+  rows <- lapply(modes, function(mode) {
+    function(state) {
+      if (inherits(state$rows[[mode]], "error")) stop(state$rows[[mode]])
+      state$rows[[mode]]
+    }
+  })
+  names(rows) <- paste(input, name, modes, "rows", sep = "|")
+  agree <- lapply(modes, function(mode) {
+    function(state) {
+      actual <- state$rows[[mode]]
+      expected <- state$native[[mode]]
       agree <- if (inherits(expected, "error")) {
         inherits(actual, "error")
       } else {
@@ -211,27 +219,39 @@ probe_for <- function(input, name, mode, output) {
       }
       TRUE
     }
+  })
+  names(agree) <- paste(input, name, modes, "native", sep = "|")
+  list(
+    setup = function() {
+      built <- lapply(rlang::set_names(modes), function(mode) {
+        outcome(margin(inputs[[input]](), dots, mode))
+      })
+      list(
+        rows = lapply(built, function(result) {
+          if (inherits(result, "error")) result else outcome(ordered(result))
+        }),
+        native = if (native) native_rows(inputs[[input]](), dots)
+      )
+    },
+    outputs = c(rows, if (native) agree)
   )
 }
 
-probes <- list()
+probe_groups <- list()
 for (input in names(inputs)) {
   for (name in names(cases)) {
-    for (mode in c("rollup", "portable", "by")) {
-      outputs <- if (cases[[name]]$native) c("rows", "native") else "rows"
-      for (output in outputs) {
-        probes[[paste(input, name, mode, output, sep = "|")]] <-
-          probe_for(input, name, mode, output)
-      }
-    }
+    probe_groups <- c(probe_groups, list(case_group(input, name)))
   }
 }
 
+probes <- list()
 for (part in c("head", "argument")) {
   probes[[paste("local", "edited", part, sep = "|")]] <- local({
     part <- part
     function() {
-      call <- quote(identity(max(v)))
+      # The edits below write into the call, which `quote()` alone would take
+      # from this function's body, shared by both parts.
+      call <- rlang::duplicate(quote(identity(max(v))))
       margin(data, rlang::quos(s = !!call), "rollup")
       if (part == "head") {
         rlang::node_poke_car(call, quote(cur_group_id))

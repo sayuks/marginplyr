@@ -109,70 +109,80 @@ canonical <- function(rows, verb) {
   rows
 }
 
-# Builds one `probe_groups` entry for a `(shape, word, verb)` query, sharing
-# `build`, `collect`, and `sql_render` across its requested `outputs`.
-query_group <- function(prefix, build, verb, outputs, word = NULL,
-                        twin_word = NULL, also = character()) {
-  force(prefix)
+# The value of `code`, or its error as a value, which `kept()` raises again.
+attempt <- function(code) tryCatch(code, error = identity)
+kept <- function(value) {
+  if (inherits(value, "error")) stop(value)
+  value
+}
+
+# One `probe_groups` entry for the queries `build` makes of each of `words`,
+# whose `twin` probes compare with one query of `twin_word`. `stem` gives the
+# probe names of a word before their output, and `also` maps any further output
+# name of a word's query to its twin's.
+query_group <- function(stem, build, verb, outputs, words = c("TRUE", "fAlSe"),
+                        twin_word = "word2",
+                        also = function(word) character()) {
+  force(stem)
   force(build)
   force(verb)
-  force(outputs)
-  force(word)
-  force(twin_word)
   force(also)
-  need_render <- "render" %in% outputs
-  setup <- function() {
-    built <- count_statements(build(word))
-    collected <- tryCatch(count_statements(collect(built$value)),
-                          error = identity)
-    rendered <- if (need_render || !inherits(collected, "error")) {
-      tryCatch(as.character(dbplyr::sql_render(built$value)), error = identity)
+  force(twin_word)
+  compared <- "twin" %in% outputs
+  run <- function(word) {
+    built <- attempt(count_statements(build(word)))
+    if (inherits(built, "error")) {
+      return(list(built = built, collected = built, rendered = built))
+    }
+    collected <- attempt(count_statements(collect(built$value)))
+    rendered <- if (word %in% words && ("render" %in% outputs ||
+                                          !inherits(collected, "error"))) {
+      attempt(as.character(dbplyr::sql_render(built$value)))
     }
     list(built = built, collected = collected, rendered = rendered)
   }
-  make_output <- function(output) {
+  probe <- function(word, output) {
+    force(word)
     switch(
       output,
-      sql = function(state) {
-        if (inherits(state$collected, "error")) stop(state$collected)
-        if (inherits(state$rendered, "error")) stop(state$rendered)
-        state$rendered
+      sql = function(queries) {
+        kept(queries[[word]]$collected)
+        kept(queries[[word]]$rendered)
       },
-      render = function(state) {
-        if (inherits(state$rendered, "error")) stop(state$rendered)
-        state$rendered
+      render = function(queries) kept(queries[[word]]$rendered),
+      rows = function(queries) {
+        canonical(kept(queries[[word]]$collected)$value, verb)
       },
-      rows = function(state) {
-        if (inherits(state$collected, "error")) stop(state$collected)
-        canonical(state$collected$value, verb)
+      compute = function(queries) {
+        canonical(collect(compute(kept(queries[[word]]$built)$value)), verb)
       },
-      compute = function(state) {
-        canonical(collect(compute(state$built$value)), verb)
-      },
-      build = function(state) state$built$count,
-      collect = function(state) {
-        if (inherits(state$collected, "error")) stop(state$collected)
-        state$collected$count
-      },
-      twin = function(state) {
-        if (inherits(state$collected, "error")) stop(state$collected)
-        twin <- count_statements(collect(build(twin_word)))
-        rows <- canonical(state$collected$value, verb)
-        twin_names <- c(stats::setNames(twin_word, word), also)
+      build = function(queries) kept(queries[[word]]$built)$count,
+      collect = function(queries) kept(queries[[word]]$collected)$count,
+      twin = function(queries) {
+        collected <- kept(queries[[word]]$collected)
+        twin <- kept(queries[[twin_word]]$collected)
+        rows <- canonical(collected$value, verb)
+        twin_names <- c(stats::setNames(twin_word, word), also(word))
         renamed <- names(rows) %in% names(twin_names)
         names(rows)[renamed] <- twin_names[names(rows)[renamed]]
-        boolean_count <- state$built$count + state$collected$count
         if (!isTRUE(all.equal(rows, canonical(twin$value, verb))) ||
-              boolean_count != twin$count) {
+              queries[[word]]$built$count + collected$count !=
+                queries[[twin_word]]$built$count + twin$count) {
           stop("differs from the Boolean-free twin", call. = FALSE)
         }
         TRUE
       }
     )
   }
-  out_fns <- lapply(outputs, make_output)
-  names(out_fns) <- paste(prefix, outputs, sep = "|")
-  list(setup = setup, outputs = out_fns)
+  probes <- list()
+  for (word in words) {
+    named <- if (word == twin_word) setdiff(outputs, "twin") else outputs
+    probes[paste(stem(word), named, sep = "|")] <- lapply(named, probe,
+                                                          word = word)
+  }
+  queried <- if (compared) union(words, twin_word) else words
+  list(setup = function() lapply(rlang::set_names(queried), run),
+       outputs = probes)
 }
 
 group_store <- new.env(parent = emptyenv())
@@ -183,7 +193,7 @@ add_group <- function(group) {
 
 # A group evaluates its arguments when it runs, after the loops have moved on,
 # so it holds its own forced copies.
-probe_for <- function(word, source, join, verb, outputs) {
+source_group <- function(source, join, verb, outputs) {
   force(source)
   force(join)
   force(verb)
@@ -191,21 +201,18 @@ probe_for <- function(word, source, join, verb, outputs) {
     verbs[[verb]](joins[[join]](sources[[source]](tbl(con, paste0("facts_",
                                                                   w)))))
   }
-  query_group(paste(word, source, join, verb, sep = "|"), build, verb, outputs,
-              word = word, twin_word = "word")
+  query_group(function(word) paste(word, source, join, verb, sep = "|"), build,
+              verb, outputs, words = words, twin_word = "word")
 }
 
-for (word in words) {
-  for (source in names(sources)) {
-    for (join in names(joins)) {
-      for (verb in names(verbs)) {
-        outputs <- c("sql", "rows", "compute", "build", "collect")
-        if (word != "word") outputs <- c(outputs, "twin")
-        if (join %in% c("right_side", "right", "full")) {
-          outputs <- c(outputs, "render")
-        }
-        add_group(probe_for(word, source, join, verb, outputs))
+for (source in names(sources)) {
+  for (join in names(joins)) {
+    for (verb in names(verbs)) {
+      outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+      if (join %in% c("right_side", "right", "full")) {
+        outputs <- c(outputs, "render")
       }
+      add_group(source_group(source, join, verb, outputs))
     }
   }
 }
@@ -285,11 +292,12 @@ extras <- list(
     left_join(filter(expanded(), !is.na(v)), o(), by = "g")
   }
 )
-extra_probe <- function(input, verb, outputs) {
+extra_group <- function(input, verb, outputs) {
   force(input)
   force(verb)
   build <- function(w) verbs[[verb]](extras[[input]]())
-  query_group(paste("extra", input, verb, sep = "|"), build, verb, outputs)
+  query_group(function(word) paste("extra", input, verb, sep = "|"), build,
+              verb, outputs, words = "TRUE")
 }
 for (input in names(extras)) {
   for (verb in names(verbs)) {
@@ -300,7 +308,7 @@ for (input in names(extras)) {
                      "filtered_table_left")) {
       outputs <- c(outputs, "render")
     }
-    add_group(extra_probe(input, verb, outputs))
+    add_group(extra_group(input, verb, outputs))
   }
 }
 
@@ -338,27 +346,17 @@ nested <- list(
     left_join(mutate(joined, u = v * 2L), o2(), by = "h")
   }
 )
-# A group over `build`, a function of the word, whose twin is `word2`. `also`
-# maps any further output name of the Boolean-word call to its twin's.
-word2_probe <- function(prefix, build, word, verb, outputs,
-                        also = character()) {
-  query_group(prefix, build, verb, outputs, word = word, twin_word = "word2",
-              also = also)
-}
-nested_probe <- function(input, word, verb, outputs) {
+nested_group <- function(input, verb, outputs) {
   force(input)
   force(verb)
-  word2_probe(paste("nested", input, word, verb, sep = "|"),
-              function(w) verbs[[verb]](nested[[input]](w)), word, verb,
-              outputs)
+  query_group(function(word) paste("nested", input, word, verb, sep = "|"),
+              function(w) verbs[[verb]](nested[[input]](w)), verb, outputs)
 }
 for (input in names(nested)) {
-  for (word in c("TRUE", "fAlSe")) {
-    for (verb in names(verbs)) {
-      outputs <- c("sql", "rows", "build", "collect", "twin")
-      if (input == "right_union_word_nested") outputs <- c(outputs, "render")
-      add_group(nested_probe(input, word, verb, outputs))
-    }
+  for (verb in names(verbs)) {
+    outputs <- c("sql", "rows", "build", "collect", "twin")
+    if (input == "right_union_word_nested") outputs <- c(outputs, "render")
+    add_group(nested_group(input, verb, outputs))
   }
 }
 
@@ -404,7 +402,7 @@ folded_shapes <- list(
     left_join(mutate(made, u = v * 2L), o2(), by = "h")
   }
 )
-folded_probe <- function(source, maker, shape, word, verb, outputs) {
+folded_group <- function(source, maker, shape, verb, outputs) {
   force(source)
   force(maker)
   force(shape)
@@ -413,21 +411,20 @@ folded_probe <- function(source, maker, shape, word, verb, outputs) {
     verbs[[verb]](folded_shapes[[shape]](folded_sources[[source]](),
                                          folded_makers[[maker]], w))
   }
-  word2_probe(paste("folded", source, maker, shape, word, verb, sep = "|"),
-              build, word, verb, outputs)
+  query_group(function(word) {
+    paste("folded", source, maker, shape, word, verb, sep = "|")
+  }, build, verb, outputs)
 }
 for (source in names(folded_sources)) {
   for (maker in names(folded_makers)) {
     for (shape in names(folded_shapes)) {
-      for (word in c("TRUE", "fAlSe")) {
-        for (verb in names(verbs)) {
-          outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
-          if (shape == "above_mutate_select" ||
-                (shape == "above_arrange" && source == "table")) {
-            outputs <- c(outputs, "render")
-          }
-          add_group(folded_probe(source, maker, shape, word, verb, outputs))
+      for (verb in names(verbs)) {
+        outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+        if (shape == "above_mutate_select" ||
+              (shape == "above_arrange" && source == "table")) {
+          outputs <- c(outputs, "render")
         }
+        add_group(folded_group(source, maker, shape, verb, outputs))
       }
     }
   }
@@ -465,8 +462,7 @@ right_folded_shapes <- list(
     mutate(make(chained, "z", w), u = v * 2L)
   }
 )
-right_folded_probe <- function(left, right, maker, shape, word, verb,
-                               outputs) {
+right_folded_group <- function(left, right, maker, shape, verb, outputs) {
   force(left)
   force(right)
   force(maker)
@@ -478,20 +474,18 @@ right_folded_probe <- function(left, right, maker, shape, word, verb,
       right_folded_makers[[maker]], w
     ))
   }
-  word2_probe(paste("right_folded", left, right, maker, shape, word, verb,
-                    sep = "|"),
-              build, word, verb, outputs)
+  query_group(function(word) {
+    paste("right_folded", left, right, maker, shape, word, verb, sep = "|")
+  }, build, verb, outputs)
 }
 for (left in names(right_folded_lefts)) {
   for (right in names(right_folded_rights)) {
     for (maker in names(right_folded_makers)) {
       for (shape in names(right_folded_shapes)) {
-        for (word in c("TRUE", "fAlSe")) {
-          for (verb in names(verbs)) {
-            outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
-            add_group(right_folded_probe(left, right, maker, shape, word, verb,
-                                         outputs))
-          }
+        for (verb in names(verbs)) {
+          outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+          add_group(right_folded_group(left, right, maker, shape, verb,
+                                       outputs))
         }
       }
     }
@@ -566,28 +560,27 @@ both_build <- function(left, lw, right, join, above) {
   if (left == "folded") joined <- rename(joined, !!lw := "word")
   both_above[[above]](joined)
 }
-both_probe <- function(left, right, join, above, word, verb, outputs) {
+both_group <- function(left, right, join, above, verb, outputs) {
   force(left)
   force(right)
   force(join)
   force(above)
   force(verb)
   build <- function(w) verbs[[verb]](both_build(left, w, right, join, above))
-  word2_probe(paste("both", left, right, join, above, word, verb, sep = "|"),
-              build, word, verb, outputs)
+  query_group(function(word) {
+    paste("both", left, right, join, above, word, verb, sep = "|")
+  }, build, verb, outputs)
 }
 for (left in c("source", "folded")) {
   for (right in names(both_rights)) {
     for (join in names(both_joins)) {
       for (above in names(both_above)) {
-        for (word in c("TRUE", "fAlSe")) {
-          for (verb in names(verbs)) {
-            outputs <- c("sql", "rows", "build", "collect")
-            if (right != "table" && !join %in% c("cross", "left_keep")) {
-              outputs <- c(outputs, "render")
-            }
-            add_group(both_probe(left, right, join, above, word, verb, outputs))
+        for (verb in names(verbs)) {
+          outputs <- c("sql", "rows", "build", "collect")
+          if (right != "table" && !join %in% c("cross", "left_keep")) {
+            outputs <- c(outputs, "render")
           }
+          add_group(both_group(left, right, join, above, verb, outputs))
         }
       }
     }
@@ -622,23 +615,23 @@ renamed_shapes <- list(
     mutate(mutate(joined, !!w := !!rlang::sym(from)), u = v * 2L)
   }
 )
-renamed_probe <- function(shape, word, verb, outputs) {
+renamed_group <- function(shape, verb, outputs) {
   force(shape)
   force(verb)
   build <- function(w) {
     verbs[[verb]](renamed_shapes[[shape]](renamed_from[[w]], w))
   }
   # A bare `mutate()` keeps the column the word is made from.
-  word2_probe(paste("renamed", shape, word, verb, sep = "|"),
-              build, word, verb, outputs,
-              also = stats::setNames("word3", renamed_from[[word]]))
+  query_group(
+    function(word) paste("renamed", shape, word, verb, sep = "|"), build, verb,
+    outputs,
+    also = function(word) stats::setNames("word3", renamed_from[[word]])
+  )
 }
 for (shape in names(renamed_shapes)) {
-  for (word in c("TRUE", "fAlSe")) {
-    for (verb in names(verbs)) {
-      outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
-      add_group(renamed_probe(shape, word, verb, outputs))
-    }
+  for (verb in names(verbs)) {
+    outputs <- c("sql", "rows", "compute", "build", "collect", "twin")
+    add_group(renamed_group(shape, verb, outputs))
   }
 }
 
@@ -763,22 +756,19 @@ plain_shapes$expanded_left <- function(t) {
 plain_shapes$head_relocate <- function(t) head(relocate(t, v), 2L)
 plain_shapes$arrange_relocate <- function(t) arrange(relocate(t, v), v)
 # nolint end
-plain_probe <- function(shape, word, verb, outputs) {
+plain_group <- function(shape, verb, outputs) {
   force(shape)
   force(verb)
   build <- function(w) {
     verbs[[verb]](plain_shapes[[shape]](tbl(con, paste0("facts_", w))))
   }
-  word2_probe(paste("plain", shape, word, verb, sep = "|"),
-              build, word, verb, outputs)
+  query_group(function(word) paste("plain", shape, word, verb, sep = "|"),
+              build, verb, outputs)
 }
 for (shape in names(plain_shapes)) {
-  for (word in c("TRUE", "fAlSe")) {
-    for (verb in names(verbs)) {
-      outputs <- c("sql", "render", "rows", "compute", "build", "collect",
-                   "twin")
-      add_group(plain_probe(shape, word, verb, outputs))
-    }
+  for (verb in names(verbs)) {
+    outputs <- c("sql", "render", "rows", "compute", "build", "collect", "twin")
+    add_group(plain_group(shape, verb, outputs))
   }
 }
 
@@ -807,7 +797,7 @@ two_word_sources <- list(
   collapse = function(t) collapse(t),
   left = function(t) left_join(t, o(), by = "g")
 )
-two_word_probe <- function(shape, source, word, verb, outputs) {
+two_word_group <- function(shape, source, verb, outputs) {
   force(shape)
   force(source)
   force(verb)
@@ -815,17 +805,16 @@ two_word_probe <- function(shape, source, word, verb, outputs) {
     x <- two_word_sources[[source]](tbl(con, paste0("facts2_", w)))
     verbs[[verb]](two_word_shapes[[shape]](x, renamed_from[[w]]))
   }
-  word2_probe(paste("two_word", shape, source, word, verb, sep = "|"),
-              build, word, verb, outputs)
+  query_group(function(word) {
+    paste("two_word", shape, source, word, verb, sep = "|")
+  }, build, verb, outputs)
 }
 for (shape in names(two_word_shapes)) {
   for (source in names(two_word_sources)) {
-    for (word in c("TRUE", "fAlSe")) {
-      for (verb in names(verbs)) {
-        outputs <- c("sql", "render", "rows", "compute", "build", "collect",
-                     "twin")
-        add_group(two_word_probe(shape, source, word, verb, outputs))
-      }
+    for (verb in names(verbs)) {
+      outputs <- c("sql", "render", "rows", "compute", "build", "collect",
+                   "twin")
+      add_group(two_word_group(shape, source, verb, outputs))
     }
   }
 }
@@ -873,7 +862,7 @@ rf_inputs <- list(
          tbl(con, paste0("right_", renamed_from[[w]])), by = "g")
   }
 )
-rf_probe <- function(join_name, input_name, above_name, word, verb, outputs) {
+rf_group <- function(join_name, input_name, above_name, verb, outputs) {
   force(join_name)
   force(input_name)
   force(above_name)
@@ -882,15 +871,16 @@ rf_probe <- function(join_name, input_name, above_name, word, verb, outputs) {
     x <- rf_inputs[[input_name]](rf_joins[[join_name]], w)
     rf_verbs[[verb]](rf_aboves[[above_name]](x))
   }
-  also <- if (input_name == "both_words") {
-    stats::setNames("word3", renamed_from[[word]])
-  } else {
-    character()
+  also <- function(word) {
+    if (input_name == "both_words") {
+      stats::setNames("word3", renamed_from[[word]])
+    } else {
+      character()
+    }
   }
-  word2_probe(
-    paste("rf_bare", join_name, input_name, above_name, word, verb, sep = "|"),
-    build, word, verb, outputs, also = also
-  )
+  query_group(function(word) {
+    paste("rf_bare", join_name, input_name, above_name, word, verb, sep = "|")
+  }, build, verb, outputs, also = also)
 }
 for (join_name in names(rf_joins)) {
   for (input_name in names(rf_inputs)) {
@@ -900,13 +890,10 @@ for (join_name in names(rf_joins)) {
       c("none", "mutate", "left")
     }
     for (above_name in aboves) {
-      for (word in c("TRUE", "fAlSe")) {
-        for (verb in names(rf_verbs)) {
-          outputs <- c("sql", "render", "rows", "compute", "build", "collect",
-                       "twin")
-          add_group(rf_probe(join_name, input_name, above_name, word, verb,
-                             outputs))
-        }
+      for (verb in names(rf_verbs)) {
+        outputs <- c("sql", "render", "rows", "compute", "build", "collect",
+                     "twin")
+        add_group(rf_group(join_name, input_name, above_name, verb, outputs))
       }
     }
   }
