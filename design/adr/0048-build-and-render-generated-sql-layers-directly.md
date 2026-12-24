@@ -20,10 +20,12 @@ every layer. #2161 holds the measurements.
 ## Decision
 
 1. `R/sql-layers.R` builds a layer directly, and `R/sql-render.R` renders one,
-   where they know every field and class involved. Anything else is handed to
-   the dplyr verb or to `dbplyr::sql_render()`, whole.
-2. The names of dbplyr's query fields are listed once, in `sql_known_layer()`.
-   A query holding a field outside that list is one marginplyr does not know.
+   where they know every field and class involved. A query that holds another
+   is handed whole to the dplyr verb or to `dbplyr::sql_render()`, and a known
+   layer of a kind they do not write to `dbplyr::sql_build()`.
+2. The names of dbplyr's query classes and fields are listed in
+   `sql_known_layer()`. A query of another class, or holding another field, is
+   one marginplyr does not know.
 3. Only functions dbplyr exports are called. `:::` is not used.
 4. The SQL text, the conditions and the queries sent are dbplyr's own.
    `test-sql-layers.R` asks dbplyr or the verb for each and compares, over
@@ -36,12 +38,12 @@ every layer. #2161 holds the measurements.
 | what changes | what happens |
 |---|---|
 | a query gains a field | the verb and dbplyr's own render take over |
-| a query class is renamed | dbplyr's own render takes over |
+| a query class is renamed | the verb and dbplyr's own render take over |
 | a field is renamed or changes its meaning | `test-sql-layers.R` fails |
 | dbplyr writes other SQL for the same query | `test-sql-layers.R` fails |
 
-The first two cost speed and no answer. The last two are why the comparison
-runs on every supported dbplyr rather than against stored text.
+The first two cost speed and no answer. The last two are why the comparison is
+with the dbplyr installed rather than with stored text.
 
 ## Considered options
 

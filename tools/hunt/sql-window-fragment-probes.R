@@ -33,6 +33,11 @@ for (backend in names(connect)) {
   DBI::dbWriteTable(con, "over_1976",
                     data.frame(g = facts$g, OVER = facts$v), temporary = TRUE,
                     overwrite = TRUE)
+  for (key in c(".env", "~", ".data", "k")) {
+    DBI::dbWriteTable(con, paste0("key_2161_", key),
+                      stats::setNames(facts, c(key, "h", "v")),
+                      temporary = TRUE, overwrite = TRUE)
+  }
   cons[[backend]] <- con
 }
 context <- c(postgres = "postgres" %in% names(cons))
@@ -570,9 +575,45 @@ message_probe <- function(con, spec, output) {
   )
 }
 
+# A `key` probe stops unless the Margin verb over a window grouped by the column
+# `key` does what dbplyr does with that input: both fail, or both render.
+key_verbs <- list(
+  summarize = function(input) {
+    summarize_with_margins(input, n = n(), .grouping = rollup(h))
+  },
+  expand = function(input) expand_with_margins(input, .grouping = rollup(h))
+)
+key_probe <- function(con, key, verb) {
+  force(con)
+  force(key)
+  force(verb)
+  renders <- function(query) {
+    tryCatch({
+      dbplyr::sql_render(query)
+      TRUE
+    }, error = function(cnd) FALSE)
+  }
+  function() {
+    # `v` is an NSE column name evaluated by `mutate()`.
+    # nolint next: object_usage_linter.
+    input <- mutate(tbl(con, paste0("key_2161_", key)), z = v + 1L,
+                    .by = all_of(key))
+    if (renders(key_verbs[[verb]](input)) != renders(input)) {
+      stop("differs from dbplyr over the same input", call. = FALSE)
+    }
+    TRUE
+  }
+}
+
 probes <- list()
 for (backend in names(cons)) {
   con <- cons[[backend]]
+  for (key in c(".env", "~", ".data", "k")) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "key", key, verb, sep = "|")]] <-
+        key_probe(con, key, verb)
+    }
+  }
   for (name in names(windows)) {
     if (!backend %in% windows[[name]]$backends) next
     outputs <- "ref"

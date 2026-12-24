@@ -2084,24 +2084,13 @@ is_literal_summary_selection <- function(cols, available, allow_names = TRUE) {
   FALSE
 }
 
-# The position of the last dot that is an unnamed `across()`, or 0 for none.
-last_unnamed_across <- function(dots) {
-  unnamed <- which(!nzchar(rlang::names2(dots)))
-  across <- vapply(dots[unnamed], function(dot) {
-    is_across_call(rlang::quo_get_expr(dot))
-  }, logical(1))
-  max(unnamed[across], 0L)
-}
-
 # Resolves local names using a known summary schema and context-only templates.
 # Selector helpers must take constant arguments without caller callbacks.
-# Only an unnamed `across()` takes a resolved name, so no dot after the last is
-# read.
 cache_local_context_names <- function(dots, selection_proxy, group_vars) {
   available <- names(selection_proxy)
   complete <- TRUE
   rebound <- character()
-  for (i in seq_len(last_unnamed_across(dots))) {
+  for (i in seq_along(dots)) {
     complete <- complete && !unresolved_lookup_name() %in% rebound
     dot <- dots[[i]]
     expr <- rlang::quo_get_expr(dot)
@@ -2498,12 +2487,12 @@ predictable_local_across_names <- function(dots, input_names) {
   predicted <- character()
   rebound <- character()
   arg_names <- rlang::names2(dots)
-  for (i in seq_len(last_unnamed_across(dots))) {
+  for (i in seq_along(dots)) {
     dot <- dots[[i]]
     name <- arg_names[[i]]
     expr <- rlang::quo_get_expr(dot)
     lookup <- list(env = rlang::quo_get_env(dot), rebound = rebound)
-    if (is_across_call(expr) && !nzchar(name)) {
+    if (is_across_call(expr) && !nzchar(name) && !contains_share_helper(expr)) {
       output <- predict_local_across_names(dot, available, lookup)
       predicted <- c(predicted, output)
       available <- union(available, output)

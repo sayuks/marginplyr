@@ -834,12 +834,8 @@ mutate_margin_labels <- function(.data, expressions) {
     function() {
       if (inherits(.data, arrow_input_classes())) {
         arrow_splice_call(quote(dplyr::mutate), .data, expressions)
-      } else if (inherits(.data, "tbl_lazy")) {
-        sql_mutate_columns(.data, expressions)
-      } else if (is.data.frame(.data)) {
-        mutate_known_values(.data, expressions)
       } else {
-        dplyr::mutate(.data, !!!expressions)
+        mutate_known_values(.data, expressions)
       }
     }
   )

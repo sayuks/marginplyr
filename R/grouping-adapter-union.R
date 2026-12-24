@@ -1169,17 +1169,9 @@ add_grouping_set_id <- function(result,
     result,
     if (inherits(result, "dtplyr_step")) set_id_name else character(),
     function(source, safe_name) {
-      if (inherits(source, "tbl_lazy")) {
-        return(sql_mutate_columns(
-          source, stats::setNames(list(value), set_id_name)
-        ))
-      }
-      if (is.data.frame(source)) {
-        return(mutate_known_values(
-          source, stats::setNames(list(value), set_id_name)
-        ))
-      }
-      dplyr::mutate(source, !!safe_name(set_id_name) := !!value)
+      mutate_known_values(
+        source, stats::setNames(list(value), safe_name(set_id_name))
+      )
     }
   )
 }

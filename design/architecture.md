@@ -330,15 +330,16 @@ not.
 Builds the projections, renames, orders and constant filters marginplyr adds to
 a dbplyr query, without the tidy evaluation a dplyr verb runs to learn what its
 caller wrote. Its functions take the names and expressions the package itself
-holds, and each returns the query the verb it is named after returns. It
-decides nothing about which layer an operation needs.
+holds, and return the query a verb would. It decides nothing about which layer
+an operation needs.
 
-A function here calls the verb where a class ahead of `tbl_lazy` has its own
-method for it, and for any query whose result it does not know, one with a
-field that `sql_known_layer()` does not name included. The fields of a
-`lazy_select_query` are dbplyr's, which is what this module gives up for its
-speed: `test-sql-layers.R` compares every function with its verb, so a dbplyr
-release that changes them fails there.
+Where a class ahead of `tbl_lazy` has its own method for the verb, and for any
+query whose result this module does not know, one of a class or with a field
+that `sql_known_layer()` does not name included, the verb is called;
+`sql_group_columns()` returns `NULL` there instead. The fields of dbplyr's
+queries are what this module gives up for its speed: `test-sql-layers.R`
+compares its functions with the verbs, so a dbplyr release that changes the
+fields fails there.
 
 ### Rendering (`R/sql-render.R`)
 
@@ -348,9 +349,10 @@ column of every layer. `sql_mark_layers()` puts a class on a finished result's
 query, so that `show_query()`, `collect()` and a caller's later verbs reach
 this module through dbplyr's own generics.
 
-It holds nothing between renders, and it sends no query. A layer it does not
-know goes to `dbplyr::sql_build()`, and a query it fails on is rendered again by
-dbplyr, so that a refusal is dbplyr's own. Its state travels as an attribute of
+It holds nothing between renders, and it sends no query. A query with a
+layer `sql_known_layer()` does not know goes to dbplyr whole, a layer of a kind
+this module does not write goes to `dbplyr::sql_build()`, and a query it fails
+on is rendered again by dbplyr, so that a refusal is dbplyr's own. Its state travels as an attribute of
 the connection, so a connection that is a reference, whose attributes are the
 caller's own, is left to dbplyr whole.
 

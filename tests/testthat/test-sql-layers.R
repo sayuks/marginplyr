@@ -41,7 +41,9 @@ sql_layer_queries <- function(data) {
     masked_order = dplyr::mutate(
       dbplyr::window_order(masked, .data[["~"]]), z = v + 1
     ),
+    masked_group = dplyr::mutate(masked, z = v + 1, .by = dplyr::all_of("~")),
     projection = dplyr::select(data, q = a, v),
+    renamed = dplyr::rename(data, k = b),
     literal_sql = dplyr::mutate(data, z = dbplyr::sql("1")),
     several_sql = dplyr::mutate(data, z = dbplyr::sql(c("1", "2"))),
     named_sql = dplyr::mutate(data, z = dbplyr::sql(c(n = "1"))),
@@ -75,6 +77,11 @@ sql_layer_queries <- function(data) {
     limited = dplyr::mutate(head(dplyr::arrange(data, a), 2), z = 1),
     distinct = dplyr::distinct(data, a, b),
     join = dplyr::mutate(dplyr::left_join(data, data, by = "a"), z = 1),
+    left_join = dplyr::left_join(data, data, by = c("a", "b")),
+    right_join = dplyr::right_join(data, data, by = c("a", "b")),
+    filtered_join = dplyr::filter(
+      dplyr::left_join(data, data, by = c("a", "b")), v.x > 1
+    ),
     nested_union = dplyr::mutate(
       dplyr::union_all(dplyr::union_all(branch, data), branch), id = "k"
     ),
@@ -127,8 +134,9 @@ column <- function(name) rlang::call2("[[", quote(.data), name)
 test_that("a query renders and builds as dbplyr renders and builds it", {
   local_dbplyr_conditions()
 
-  # A connection that names its dialect, and one that names none.
-  for (dialect in c("simulate_mssql", "simulate_dbi")) {
+  # Connections that name their dialect, the last of which writes a `WINDOW`
+  # clause, and one that names none.
+  for (dialect in c("simulate_mssql", "simulate_dbi", "simulate_postgres")) {
     queries <- sql_layer_queries(sql_layer_table(dialect))
     for (label in names(queries)) {
       query <- queries[[label]]
@@ -307,33 +315,68 @@ test_that("a summary a dialect writes as two columns is left to dbplyr", {
   expect_identical(sql_render_layers(query), own)
 })
 
-# A later dbplyr may hold one field more in a query.
-test_that("a query that holds an unknown field is left to dbplyr", {
+# A later dbplyr may hold one field more in a query, or name its class anew.
+test_that("a query of an unknown field or class is left to dbplyr", {
   queries <- sql_layer_queries(sql_layer_table("simulate_dbi"))
   for (label in names(queries)) {
     data <- queries[[label]]
     expect_identical(sql_own_query(data, "mutate"), data$lazy_query,
                      info = label)
-    data$lazy_query$later_field <- "later"
+    later <- data
+    later$lazy_query$later_field <- "later"
+    expect_null(sql_own_query(later, "mutate"), info = label)
+    class(data$lazy_query) <- c("lazy_later_query", "lazy_query")
     expect_null(sql_own_query(data, "mutate"), info = label)
   }
 
-  # What `sql_build()` answers for a query it hands to dbplyr.
-  local_mocked_bindings(
-    sql_build = function(op, ...) class(op), .package = "dbplyr"
+  # Where a query holds the layer, from its outermost layer inwards.
+  places <- list(
+    list("conversions"), list("nested_union"),
+    list("summary", "x"), list("nested_union", "x", "x"),
+    list("nested_union", "x", "unions", "table", 1L, "lazy_query"),
+    list("semi_join", "x", "y"), list("join", "x", "joins", "table", 1L)
   )
-  state <- sql_render_state(
-    dbplyr::remote_con(queries$source), dbplyr::sql_options()
+  queries$semi_join <- dplyr::mutate(
+    dplyr::semi_join(queries$source, queries$projection, by = "v"), z = 1
   )
-  for (label in c("conversions", "nested_union", "summary")) {
-    query <- queries[[label]]$lazy_query
-    query$later_field <- "later"
-    expect_identical(sql_build_layers(query, state), class(query),
-                     info = label)
+  con <- dbplyr::remote_con(queries$source)
+  # A query handed to dbplyr whole answers "dbplyr".
+  whole <- NULL
+  watched <- function(own) {
+    force(own)
+    function(query, ...) {
+      if (identical(query, whole)) "dbplyr" else own(query, ...)
+    }
   }
-  union <- queries$refused_operand$lazy_query
-  union$later_field <- "later"
-  expect_identical(sql_build_layers(union, state), class(union))
+  local_mocked_bindings(
+    sql_build = watched(dbplyr::sql_build),
+    sql_render = watched(dbplyr::sql_render), .package = "dbplyr"
+  )
+  handed_whole <- function(query) {
+    whole <<- query
+    options <- dbplyr::sql_options()
+    c(
+      identical(sql_render_layers(query, con = con), "dbplyr"),
+      identical(sql_build.lazy_margin_layers_query(
+        query, con, sql_options = options
+      ), "dbplyr")
+    )
+  }
+  add_field <- function(query, place) {
+    if (length(place) == 0L) {
+      query$later_field <- "later"
+    } else {
+      query[[place[[1L]]]] <- add_field(query[[place[[1L]]]], place[-1L])
+    }
+    query
+  }
+  for (place in places) {
+    query <- queries[[place[[1L]]]]$lazy_query
+    info <- paste(place, collapse = " ")
+    expect_identical(handed_whole(query), c(FALSE, FALSE), info = info)
+    query <- add_field(query, place[-1L])
+    expect_identical(handed_whole(query), c(TRUE, TRUE), info = info)
+  }
 })
 
 test_that("a generated layer is the one dbplyr's own verb builds", {
@@ -361,7 +404,8 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
   data <- sql_layer_table("simulate_dbi")
   queries <- sql_layer_queries(data)[c(
     "source", "conversions", "projection", "summary", "windows",
-    "ordered_window", "limited", "distinct", "join", "nested_union"
+    "ordered_window", "limited", "distinct", "join", "left_join", "right_join",
+    "filtered_join", "nested_union"
   )]
   queries$computed_order <- dplyr::arrange(
     dplyr::mutate(data, z = v + 1), z, a
@@ -381,6 +425,8 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
     dbplyr::simulate_dbi()
   )
   queries$grouped <- dplyr::group_by(data, a)
+  queries$framed <- dbplyr::window_frame(dbplyr::window_order(data, a), -1, 0)
+  queries$constant_summary <- dplyr::summarise(data, b = 1L, .by = a)
 
   for (label in names(queries)) {
     data <- queries[[label]]
@@ -403,11 +449,39 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
       expect_same(sql_arrange_columns(data, terms),
                   dplyr::arrange(data, !!!terms))
     }
+    leading <- intersect(c("b", "a"), dbplyr::op_vars(data))
+    expect_same(sql_lead_columns(data, leading),
+                dplyr::relocate(data, dplyr::all_of(leading)))
     expect_same(sql_filter_constant(data, FALSE), dplyr::filter(data, FALSE))
     expect_same(sql_ungroup(data), dplyr::ungroup(data))
     expect_same(sql_outer_layer(data$lazy_query),
                 dbplyr::lazy_select_query(data$lazy_query))
   }
+})
+
+test_that("a summary of columns grouped directly is the one of `group_by()`", {
+  data <- sql_layer_table("simulate_dbi")
+  queries <- sql_layer_queries(data)[c(
+    "source", "conversions", "summary", "ordered_window", "arranged",
+    "limited", "left_join", "nested_union"
+  )]
+  count <- function(data) {
+    dplyr::summarise(data, n = dplyr::n(), .groups = "drop")
+  }
+  columns <- c("b", "a")
+  for (label in names(queries)) {
+    data <- queries[[label]]
+    expect_identical(
+      count(sql_group_columns(data, columns)),
+      count(dplyr::group_by(data, dplyr::pick(dplyr::all_of(columns)))),
+      info = label
+    )
+  }
+
+  data <- queries$source
+  expect_null(sql_group_columns(dplyr::group_by(data, a), "b"))
+  expect_null(sql_group_columns(data, "missing"))
+  expect_null(sql_group_columns(data, c("a", "a")))
 })
 
 test_that("a name is refused where vctrs refuses it", {

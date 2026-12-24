@@ -12,7 +12,8 @@ sql_render_layers <- function(query, con = NULL, ..., sql_options = NULL,
   state <- sql_render_state(con, sql_options)
   if (is.null(state) || isTRUE(sql_options$cte) || ...length() > 0L ||
         (inherits(query, "tbl_lazy") &&
-           !sql_plain_tbl(query, "sql_render", "dbplyr"))) {
+           !sql_plain_tbl(query, "sql_render", "dbplyr")) ||
+        !sql_known_query(query)) {
     return(dbplyr::sql_render(
       sql_unmark_layer(query), con = con, ..., sql_options = sql_options,
       subquery = subquery, lvl = lvl
@@ -158,18 +159,17 @@ sql_build.lazy_margin_layers_query <- function(op, con, ...,
     dbplyr::sql_build(sql_unmark_layer(op), con, ..., sql_options = sql_options)
   }
   state <- sql_render_state(con, sql_options)
-  if (is.null(state)) {
+  if (is.null(state) || !sql_known_query(op)) {
     return(own())
   }
   sql_refused_by_dbplyr(sql_build_layers(op, state), own())
 }
 
-# `dbplyr::sql_build()` of `query`, where `layer` makes one select layer of its
-# clauses.
+# `dbplyr::sql_build()` of `query`, which passed `sql_known_query()`, where
+# `layer` makes one select layer of its clauses.
 sql_build_layers <- function(query, state, layer = dbplyr::select_query) {
   query <- sql_unmark_layer(query)
-  if (identical(class(query), c("lazy_union_query", "lazy_query")) &&
-        sql_known_layer(query)) {
+  if (identical(class(query), c("lazy_union_query", "lazy_query"))) {
     # dbplyr builds the later operands first.
     tables <- lapply(query$unions$table, function(table) {
       sql_build_layers(table$lazy_query, state, layer)
@@ -250,22 +250,23 @@ sql_write_source <- function(from, alias, state, lvl) {
 # Which columns of `query` call window functions, or NULL unless
 # sql_layer_clauses() can write the layer: every column is one expression, and
 # the layer signals nothing dbplyr would signal elsewhere. dbplyr translates a
-# layer's window order even where no column reads it, so each order term is a
-# column. Window columns are translated apart from the others, so no other
-# column of their layer can signal.
+# layer's window order and groups even where no column reads them, so each of
+# them is a column. Window columns are translated apart from the others, so no
+# other column of their layer can signal.
 sql_layer_windows <- function(query, state) {
   exprs <- query$select$expr
   if (!identical(class(query), c("lazy_select_query", "lazy_query")) ||
-        !sql_known_layer(query) || length(exprs) == 0L ||
-        !all(vapply(exprs, sql_single_expr, NA))) {
+        length(exprs) == 0L || !all(vapply(exprs, sql_single_expr, NA))) {
     return(NULL)
   }
   if (identical(query$select_operation, "summarise")) {
     return(integer())
   }
   order <- unlist(unique(query$select$order_vars), use.names = FALSE)
+  groups <- unique(unlist(query$select$group_vars, use.names = FALSE))
   if (length(dbplyr::op_vars(query$x)) == 0L ||
-        !all(vapply(order, sql_order_term, NA))) {
+        !all(vapply(order, sql_order_term, NA)) ||
+        !all(vapply(lapply(groups, as.name), sql_plain_column, NA))) {
     return(NULL)
   }
   window <- vapply(exprs, sql_window_expr, NA, state = state)
@@ -285,6 +286,19 @@ sql_single_expr <- function(expr) {
 sql_order_term <- function(expr) {
   sql_plain_column(expr) || (rlang::is_call(expr, "desc", n = 1L) &&
                                sql_plain_column(expr[[2L]]))
+}
+
+# Whether every layer of `query` passes `sql_known_layer()`.
+sql_known_query <- function(query) {
+  if (inherits(query, "tbl_lazy")) {
+    query <- query$lazy_query
+  }
+  !inherits(query, "lazy_query") || (
+    sql_known_layer(query) && sql_known_query(query$x) &&
+      sql_known_query(query$y) &&
+      all(vapply(c(query$unions$table, query$joins$table), sql_known_query,
+                 NA))
+  )
 }
 
 # The clauses of one select layer as `dbplyr::sql_build()` builds them, or NULL

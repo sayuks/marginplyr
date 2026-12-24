@@ -2,9 +2,9 @@
 # queries, written directly rather than through `dplyr::mutate()`, `select()`
 # and `filter()`. A dbplyr verb runs a tidy evaluation and one trial layer per
 # expression to learn what the caller wrote (#1997); a generated layer already
-# holds its column names and its expressions. Each `sql_*_columns()` function
-# returns the query its dplyr verb would, and calls that verb for any input it
-# does not know how to write.
+# holds its column names and its expressions. A function here returns the query
+# the dplyr verb its header names would, and calls that verb for any input it
+# does not know how to write, except where its header says otherwise.
 
 # `dplyr::mutate(data, !!!exprs)` for package-written `exprs`: a named list of
 # literals, column pronouns, and calls on them that dbplyr translates.
@@ -169,17 +169,20 @@ sql_own_query <- function(data, verbs) {
   }
   # `$` on a lazy table is a dbplyr method that checks the name it is given.
   query <- .subset2(data, "lazy_query")
-  if (inherits(query, "lazy_query") && sql_known_layer(query) &&
-        sql_plain_tbl(data, verbs, "dplyr")) {
+  if (sql_known_layer(query) && sql_plain_tbl(data, verbs, "dplyr")) {
     query
   }
 }
 
-# Whether `query` holds only fields dbplyr's query classes are known to hold,
-# and `grouping_sets`, which `attach_grouping_sets_query()` adds. This file and
-# `R/sql-render.R` would drop a clause they do not know.
+# Whether `query` is of a class dbplyr is known to give a query, or the one
+# `attach_grouping_sets_query()` gives, and holds only fields those are known to
+# hold. This file and `R/sql-render.R` would drop a clause they do not know, and
+# would nest a join they do not recognize.
 sql_known_layer <- function(query) {
-  all(names(query) %in% c(
+  inherits(query, paste0("lazy_", c(
+    "base", "select", "multi_join", "rf_join", "semi_join", "set_op", "union",
+    "grouping_sets"
+  ), "_query")) && all(names(query) %in% c(
     "x", "y", "vars", "name", "group_vars", "order_vars", "frame",
     "select", "where", "group_by", "having", "order_by", "distinct", "limit",
     "select_operation", "unions", "joins", "table_names", "type", "by", "anti",
@@ -339,17 +342,13 @@ sql_projected_order <- function(order, columns, outputs) {
   if (all(is.na(renamed) | renamed == names)) list(terms = order)
 }
 
-# Whether `expr` is a column, a literal, or a call of a function that no
-# dialect translates as a window function, holding no `sql()` text.
+# Whether `expr` is a column, a literal, or a call of the functions
+# `sql_scalar_calls` names alone, holding no `sql()` text.
 sql_scalar_expr <- function(expr) {
-  if (inherits(expr, "sql")) {
-    return(FALSE)
-  }
   if (!is.call(expr)) {
-    return(TRUE)
+    return(!inherits(expr, "sql"))
   }
-  head <- as.character(expr[[1L]])
-  all(head %in% c("as.character", "if_else", "::", "dplyr", ">=")) &&
+  all(as.character(expr[[1L]]) %in% sql_scalar_calls) &&
     all(vapply(as.list(expr)[-1L], sql_scalar_expr, logical(1)))
 }
 

@@ -104,9 +104,11 @@ settable_margin_frame <- function(data) {
   standard_margin_frame(data) && nrow(data) == .row_names_info(data, 2L)
 }
 
-# `dplyr::mutate(data, !!!values)` for a data frame `data` and a named list of
-# package-written `values`.
+# `dplyr::mutate(data, !!!values)` for a named list of package-written `values`.
 mutate_known_values <- function(data, values) {
+  if (inherits(data, "tbl_lazy")) {
+    return(sql_mutate_columns(data, values))
+  }
   constant <- vapply(values, function(value) {
     is.atomic(value) && length(value) == 1L && is.null(attributes(value))
   }, logical(1))

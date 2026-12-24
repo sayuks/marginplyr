@@ -189,8 +189,7 @@ native_summary_select <- function(.data, dots) {
   select <- summary$lazy_query$select
   stopifnot(
     is.character(select$name),
-    is.list(select$expr),
-    identical(select$name, margin_col_names(summary))
+    is.list(select$expr)
   )
   select
 }
