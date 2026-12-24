@@ -141,16 +141,9 @@ facets <- list(
   relation_valid = relation_valid,
   caller_rename = caller_rename
 )
-probes <- list()
-# A probe runs after the loops have moved on, so it holds forced copies.
-probe <- function(call, facet) {
-  force(call)
-  force(facet)
-  function() facet(eval(call, asNamespace("marginplyr")))
-}
-for (name in names(cases)) {
-  for (facet in names(facets)) {
-    probes[[paste(name, facet, sep = "|")]] <-
-      probe(cases[[name]], facets[[facet]])
-  }
-}
+probe_groups <- lapply(names(cases), function(name) {
+  list(
+    setup = function() eval(cases[[name]], asNamespace("marginplyr")),
+    outputs = rlang::set_names(facets, paste(name, names(facets), sep = "|"))
+  )
+})

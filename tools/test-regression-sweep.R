@@ -1013,4 +1013,101 @@ expect(
   "makePSOCKcluster() was called under MARGINPLYR_SWEEP_WORKERS=1"
 )
 
+# A directory's probe files share one set of workers, whose results are those
+# of the files run one by one, and `compare` reads two such directories. A file
+# that fails leaves the others their results, and one that leaves `parallel <-
+# FALSE` has all its probes run by one process.
+sweep_directory <- path("sweep directory")
+dir.create(sweep_directory)
+in_directory <- function(name) file.path(sweep_directory, name)
+expect(all(file.copy(
+  c(kind_probes, group_parallel_probes),
+  in_directory(c("kind-probes.R", "group-probes.R"))
+)), "Copying the probe files failed")
+writeLines(c(
+  "parallel <- FALSE",
+  "probes <- lapply(1:20, function(i) function() Sys.getpid())",
+  "names(probes) <- paste0(\"p\", 1:20)"
+), in_directory("one-process-probes.R"))
+writeLines("stop(\"not a probe file\")", in_directory("helper.R"))
+whole_directory <- with_workers(
+  "4", "run", parallel_library, shQuote(sweep_directory), path("directory-a")
+)
+succeeds(whole_directory)
+expect(
+  identical(list.files(path("directory-a")),
+            c("group-probes.rds", "kind-probes.rds", "one-process-probes.rds")),
+  "The directory run did not write one result per probe file"
+)
+expect(
+  identical(readRDS(path("directory-a/kind-probes.rds")), serial_result) &&
+    identical(readRDS(path("directory-a/group-probes.rds")),
+              readRDS(path("gp-1.rds"))),
+  "The directory run differs from the runs of its files"
+)
+expect(
+  length(unique(readRDS(path("directory-a/one-process-probes.rds")))) == 1L,
+  "`parallel <- FALSE` did not keep a file to one process"
+)
+unlink(in_directory("one-process-probes.R"))
+succeeds(with_workers(
+  "1", "run", first, shQuote(sweep_directory), path("directory-b")
+))
+again <- with_workers(
+  "2", "run", first, shQuote(sweep_directory), path("directory-c")
+)
+expect(
+  again$status == 0L &&
+    grepl("kind-probes.R: 5 probes, 4 errors (cached)", again$output,
+          fixed = TRUE) &&
+    grepl("group-probes.R: 5 probes, 5 errors (cached)", again$output,
+          fixed = TRUE),
+  again$output
+)
+unlink(path("directory-a/one-process-probes.rds"))
+directories <- in_repo("compare", path("directory-b"), path("directory-a"))
+expect(
+  directories$status == 0L &&
+    grepl("== 2 files\n10 probes, 1 misses, 5 repairs", directories$output,
+          fixed = TRUE),
+  directories$output
+)
+unlink(path("directory-a/group-probes.rds"))
+refused(
+  in_repo("compare", path("directory-b"), path("directory-a")),
+  "BASE and HEAD hold different files."
+)
+writeLines("stop(\"broken file\")", in_directory("broken-probes.R"))
+broken <- with_workers(
+  "2", "run", parallel_library, shQuote(sweep_directory), path("directory-d")
+)
+refused(broken, "broken file")
+expect(
+  grepl("broken-probes.R: failed", broken$output, fixed = TRUE) &&
+    identical(readRDS(path("directory-d/kind-probes.rds")), serial_result) &&
+    !file.exists(path("directory-d/broken-probes.rds")),
+  broken$output
+)
+
+# The columns and subqueries dbplyr names are numbered from the start of each
+# unit, whichever worker runs it, and an option a unit sets does not reach the
+# next one.
+counted_probes <- path("counted.R")
+writeLines(c(
+  "count <- function() {",
+  "  options(dbplyr_column_name = getOption(\"dbplyr_column_name\") + 1,",
+  "          digits = getOption(\"digits\") + 1L)",
+  "  c(getOption(\"dbplyr_column_name\"), getOption(\"digits\"))",
+  "}",
+  "probes <- list(a = count, b = count, c = count)"
+), counted_probes)
+succeeds(with_workers(
+  "1", "run", parallel_library, counted_probes, path("counted.rds")
+))
+counted <- readRDS(path("counted.rds"))
+expect(
+  identical(unname(unclass(counted)[1:3]), rep(list(c(1, 8)), 3L)),
+  "A unit started from the options another one left"
+)
+
 cat("Regression sweep command fixtures passed.\n")

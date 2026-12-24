@@ -224,16 +224,21 @@ run_case <- function(case, names) {
   ))
 }
 
-probes <- list()
-# A probe runs after the loops have moved on, so it holds forced copies.
-probe <- function(case, names) {
+probes <- lapply(cases, function(case) {
   force(case)
-  force(names)
-  function() run_case(case, names)
-}
-for (name in names(cases)) {
-  probes[[paste(name, "dot_dot", sep = "|")]] <-
-    probe(cases[[name]], cases[[name]]$names)
-  probes[[paste(name, "twin", sep = "|")]] <-
-    probe(cases[[name]], cases[[name]]$twin)
-}
+  function() run_case(case, case$names)
+})
+names(probes) <- paste(names(cases), "dot_dot", sep = "|")
+# Cases that differ only in their dot-dot names, a name's last field, have one
+# twin.
+probe_groups <- lapply(
+  unname(split(names(cases), sub("[|][^|]*$", "", names(cases)))),
+  function(sharing) {
+    case <- cases[[sharing[[1L]]]]
+    list(
+      setup = function() run_case(case, case$twin),
+      outputs = rlang::rep_named(paste(sharing, "twin", sep = "|"),
+                                 list(identity))
+    )
+  }
+)
