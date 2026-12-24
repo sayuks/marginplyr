@@ -52,11 +52,12 @@ arrow_source_names <- function(.data) {
 }
 
 # `get_col_names(data, dplyr::everything())`, without the selection for a lazy
-# SQL table or a standard data frame whose names tidyselect accepts. A
+# SQL table that dbplyr's own `select()` answers for or a standard data frame,
+# whose names tidyselect accepts. A
 # data.table is selected from: `dplyr::select()` drops the element names of its
 # columns in place, and what reads the table next has to find them gone.
 all_col_names <- function(data) {
-  if (inherits(data, "tbl_lazy") ||
+  if (!is.null(sql_own_query(data, "select")) ||
         (standard_margin_frame(data) && !inherits(data, "data.table"))) {
     names <- margin_col_names(data)
     if (margin_names_unique(names)) {

@@ -637,9 +637,91 @@ constant_probe <- function(table, constant, verb) {
   }
 }
 
+filters <- list(two = sql(c("1 = 1", "2 = 2")), none = sql(character()),
+                one = sql("1 = 1"), call = quote(1 == 1))
+# A `having` probe is the warnings raised over an input whose summary, itself
+# warned about, is filtered by its value and by `filter`.
+having_probe <- function(table, filter, verb) {
+  force(table)
+  force(filter)
+  force(verb)
+  function() {
+    withr::local_options(rlib_warning_verbosity = "verbose")
+    withr::local_envvar(TESTTHAT = "")
+    # `v`, `s`, `g` and `h` are NSE column names evaluated by the verbs.
+    # nolint start: object_usage_linter.
+    input <- filter(summarise(table, s = sum(v), .by = c(g, h)), s > 1,
+                    !!filter)
+    # nolint end
+    raised <- character()
+    withCallingHandlers(
+      dbplyr::sql_render(key_verbs[[verb]](input)),
+      warning = function(cnd) {
+        raised <<- c(raised, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }
+    )
+    raised
+  }
+}
+
+own_select <- list(
+  keep = function(table, ...) {
+    relocate(select(table, ..., any_of("g")), any_of("g"), .after = last_col())
+  },
+  hide = function(table, ...) select(select(table, -any_of("v")), ...)
+)
+own_select_calls <- list(
+  inspect = function(table) {
+    inspect_grouping(table, .grouping = rollup(!v), .format = "list")$included
+  },
+  across = function(table) {
+    collect(arrange(summarize_with_margins(
+      table, across(everything(), ~ max(.x, na.rm = TRUE)),
+      .grouping = rollup(h)
+    ), h))
+  },
+  text = function(table) {
+    as.character(dbplyr::sql_render(
+      summarize_with_margins(table, n = n(), .grouping = rollup(h))
+    ))
+  }
+)
+for (name in names(own_select)) {
+  local({
+    own <- own_select[[name]]
+    own_class <- paste0("marginplyr_probe_", name)
+    registerS3method("select", own_class, function(.data, ...) {
+      classes <- class(.data)
+      class(.data) <- setdiff(classes, own_class)
+      selected <- own(.data, ...)
+      class(selected) <- classes
+      selected
+    }, envir = asNamespace("dplyr"))
+  })
+}
+own_select_probe <- function(table, name, call) {
+  force(table)
+  force(call)
+  class(table) <- c(paste0("marginplyr_probe_", name), class(table))
+  function() own_select_calls[[call]](table)
+}
+
 probes <- list()
 for (backend in names(cons)) {
   con <- cons[[backend]]
+  for (call in names(own_select_calls)) {
+    for (name in c(names(own_select), "none")) {
+      probes[[paste(backend, "own_select", name, call, sep = "|")]] <-
+        own_select_probe(tbl(con, "facts_1976"), name, call)
+    }
+  }
+  for (name in names(filters)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "having", name, verb, sep = "|")]] <-
+        having_probe(tbl(con, "facts_1976"), filters[[name]], verb)
+    }
+  }
   for (key in c(".env", "~", ".data", "k")) {
     for (verb in names(key_verbs)) {
       probes[[paste(backend, "key", key, verb, sep = "|")]] <-

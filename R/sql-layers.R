@@ -7,7 +7,8 @@
 # `dplyr::mutate(data, !!!exprs)` for package-written `exprs`: a named list of
 # literals, column pronouns, and calls on them that dbplyr translates.
 sql_mutate_columns <- function(data, exprs) {
-  query <- sql_direct_query(data, "mutate")
+  # `dplyr::mutate()` selects the columns it returns.
+  query <- sql_direct_query(data, c("mutate", "select"))
   resolved <- lapply(exprs, sql_resolve_pronouns)
   if (is.null(query) || !sql_layer_independent(resolved)) {
     return(dplyr::mutate(data, !!!exprs))
@@ -150,10 +151,9 @@ sql_group_columns <- function(data, columns) {
   data
 }
 
-# The lazy query of `data` when dbplyr's own method for `verb` would handle it
-# and it holds no groups; NULL otherwise.
-sql_direct_query <- function(data, verb) {
-  query <- sql_own_query(data, verb)
+# `sql_own_query(data, verbs)` where it holds no groups; NULL otherwise.
+sql_direct_query <- function(data, verbs) {
+  query <- sql_own_query(data, verbs)
   if (length(query$group_vars) == 0L) query
 }
 
@@ -348,13 +348,36 @@ sql_scalar_expr <- function(expr) {
     all(vapply(as.list(expr)[-1L], sql_scalar_expr, logical(1)))
 }
 
-# A select layer over `query` whose columns `names` hold `exprs`.
+# A select layer over the ungrouped `query`, whose columns `names` hold `exprs`.
 sql_layer <- function(query, names, exprs, operation, where = NULL) {
-  dbplyr::lazy_select_query(
-    query, select = stats::setNames(exprs, names), where = where,
-    select_operation = operation
-  )
+  layer <- sql_layer_template()
+  order <- dbplyr::op_sort(query)
+  frame <- dbplyr::op_frame(query)
+  layer$x <- query
+  layer$select <- if (identical(operation, "mutate")) {
+    sql_layer_select(names, exprs, order, frame)
+  } else {
+    sql_layer_select(names, exprs, NULL, NULL)
+  }
+  layer["where"] <- list(where)
+  layer$select_operation <- operation
+  layer["order_vars"] <- list(order)
+  layer["frame"] <- list(frame)
+  layer
 }
+
+# One layer as this dbplyr builds it, whose other fields `sql_layer()` keeps.
+sql_layer_template <- local({
+  held <- NULL
+  function() {
+    if (is.null(held)) {
+      held <<- dbplyr::lazy_select_query(
+        dbplyr::lazy_frame(a = 1)$lazy_query
+      )
+    }
+    held
+  }
+})
 
 # The select list of one ungrouped layer, whose columns share an order and a
 # frame.

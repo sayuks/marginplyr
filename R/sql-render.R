@@ -126,7 +126,6 @@ sql_quoted_names <- function(names, state) {
   state$quoted[match(names, state$names)]
 }
 
-# Marks a finished query, so that dbplyr's generics reach the methods below.
 sql_mark_layers <- function(data) {
   if (class(data$lazy_query)[[1L]] %in%
         c("lazy_select_query", "lazy_union_query")) {
@@ -384,8 +383,6 @@ sql_window_columns <- function(query, rows, state) {
                     sql_options = dbplyr::sql_options(use_star = FALSE))
 }
 
-# Functions the package calls in the columns it generates, which no dialect
-# translates as window functions.
 sql_scalar_calls <- c(
   "as.character", "as.double", "if_else", "::", "dplyr", "is.na", "-", "+",
   "*", "/", "(", "!", "&", "|", "==", ">=", "%in%", "c"
@@ -422,7 +419,10 @@ sql_call_heads <- function(expr) {
 sql_translate_clause <- function(exprs, state, clause = NULL, window = TRUE) {
   sql <- if (length(exprs) == 0L) {
     character()
-  } else if (is.null(names(exprs))) {
+  } else if (is.null(names(exprs)) &&
+               all(vapply(exprs, sql_single_expr, NA))) {
+    # A vector of SQL text is dbplyr's from the start: translating its
+    # neighbours here first would raise their warnings twice.
     sql_translate_exprs(exprs, state, clause, window)
   }
   if (is.null(sql)) {

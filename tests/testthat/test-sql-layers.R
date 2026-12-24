@@ -73,6 +73,11 @@ sql_layer_queries <- function(data) {
     windows = dplyr::mutate(
       data, r = sum(v, na.rm = TRUE), s = max(w, na.rm = TRUE), .by = a
     ),
+    loud_having = dplyr::filter(
+      dplyr::summarise(data, m = sum(v), .by = a), m > 1,
+      dbplyr::sql(c("1", "2"))
+    ),
+    loud_order = dplyr::arrange(dplyr::mutate(data, r = sum(v)), mean(w)),
     loud_window = dplyr::mutate(data, r = sum(v), s = mean(w)),
     mixed_window = dplyr::mutate(data, r = sum(v, na.rm = TRUE), z = v + 1),
     ordered_window = dplyr::mutate(
@@ -94,6 +99,7 @@ sql_layer_queries <- function(data) {
       data, z = !!rawToChar(as.raw(255)), r = sum(v)
     ),
     infinite_before_window = dplyr::mutate(data, z = Inf, r = sum(v)),
+    refused_over_loud = dplyr::mutate(loud, z = !!as.raw(1), r = sum(m)),
     nested_window = dplyr::mutate(
       data, r = 1 + sum(v, na.rm = TRUE), .by = a
     ),
@@ -146,6 +152,11 @@ sql_layer_outcome <- function(expr) {
     }
   )
   list(value = value, signals = seen$signals)
+}
+
+expect_same <- function(direct, verb, info = NULL) {
+  expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb),
+                   info = info)
 }
 
 # dbplyr signals some of its conditions once per session and withholds others
@@ -439,9 +450,9 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
 
   data <- sql_layer_table("simulate_dbi")
   queries <- sql_layer_queries(data)[c(
-    "source", "conversions", "projection", "summary", "bare_summary",
-    "windows", "ordered_window", "limited", "distinct", "join", "left_join",
-    "right_join", "filtered_join", "nested_union", "literal_sql"
+    "source", "conversions", "projection", "filtered", "summary",
+    "bare_summary", "windows", "ordered_window", "limited", "distinct", "join",
+    "left_join", "right_join", "filtered_join", "nested_union", "literal_sql"
   )]
   queries$computed_order <- dplyr::arrange(
     dplyr::mutate(data, z = v + 1), z, a
@@ -466,30 +477,27 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
 
   for (label in names(queries)) {
     data <- queries[[label]]
-    expect_same <- function(direct, verb) {
-      expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb),
-                       info = label)
-    }
     for (exprs in expr_sets) {
       expect_same(sql_mutate_columns(data, exprs),
-                  dplyr::mutate(data, !!!exprs))
+                  dplyr::mutate(data, !!!exprs), info = label)
     }
     for (columns in column_sets) {
       expect_same(sql_select_columns(data, columns),
-                  dplyr::select(data, dplyr::all_of(columns)))
+                  dplyr::select(data, dplyr::all_of(columns)), info = label)
     }
     columns <- c(q = "a")
     expect_same(sql_rename_columns(data, columns),
-                dplyr::rename(data, dplyr::all_of(columns)))
+                dplyr::rename(data, dplyr::all_of(columns)), info = label)
     for (terms in term_sets) {
       expect_same(sql_arrange_columns(data, terms),
-                  dplyr::arrange(data, !!!terms))
+                  dplyr::arrange(data, !!!terms), info = label)
     }
     leading <- intersect(c("b", "a"), dbplyr::op_vars(data))
     expect_same(sql_lead_columns(data, leading),
-                dplyr::relocate(data, dplyr::all_of(leading)))
-    expect_same(sql_filter_constant(data, FALSE), dplyr::filter(data, FALSE))
-    expect_same(sql_ungroup(data), dplyr::ungroup(data))
+                dplyr::relocate(data, dplyr::all_of(leading)), info = label)
+    expect_same(sql_filter_constant(data, FALSE), dplyr::filter(data, FALSE),
+                info = label)
+    expect_same(sql_ungroup(data), dplyr::ungroup(data), info = label)
   }
 })
 
@@ -574,26 +582,26 @@ test_that("a data frame helper returns what its dplyr verb returns", {
 
   for (label in names(frames)) {
     data <- frames[[label]]
-    expect_same <- function(direct, verb) {
-      expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb),
-                       info = label)
-    }
     expect_same(
       lead_margin_columns(data, c("f", "a")),
-      dplyr::relocate(data, dplyr::all_of(c("f", "a")))
+      dplyr::relocate(data, dplyr::all_of(c("f", "a"))),
+      info = label
     )
     expect_same(
       mutate_known_values(data, list(a = "Total", id = 1L)),
-      dplyr::mutate(data, a = "Total", id = 1L)
+      dplyr::mutate(data, a = "Total", id = 1L),
+      info = label
     )
     copies <- list(k = column("a"), l = column("o"))
     expect_same(
       copy_known_columns(data, c("a", "o"), c("k", "l")),
-      dplyr::mutate(data, !!!copies)
+      dplyr::mutate(data, !!!copies),
+      info = label
     )
     expect_same(
       rename_known_columns(data, from, to),
-      dplyr::rename(data, !!!stats::setNames(from, to))
+      dplyr::rename(data, !!!stats::setNames(from, to)),
+      info = label
     )
   }
 })
@@ -606,9 +614,6 @@ test_that("a data.table that miscounts its rows is left to dplyr", {
   # `setDT()` warns that it keeps the matrix as it is.
   suppressWarnings(data.table::setDT(data))
   expect_identical(nrow(data), 4L)
-  expect_same <- function(direct, verb) {
-    expect_identical(sql_layer_outcome(direct), sql_layer_outcome(verb))
-  }
   # A verb quotes its caller's argument in the errors it raises.
   copies <- list(k = column("a"))
   expect_same(copy_known_columns(data, "a", "k"),
@@ -638,11 +643,40 @@ test_that("a class with its own verbs keeps them", {
   expect_identical(sql_filter_constant(table, FALSE), "own")
   expect_identical(sql_ungroup(table), "own")
 
+  # A script's own method stands in the global environment, unregistered.
+  script <- "marginplyr_test_script"
+  method <- paste0("select.", script)
+  assign(method, answer, envir = globalenv())
+  withr::defer(rm(list = method, envir = globalenv()))
+  table <- sql_layer_table("simulate_dbi")
+  class(table) <- c(script, class(table))
+  expect_identical(sql_select_columns(table, "a"), "own")
+
   frame <- own(data.frame(a = "x", b = "y"))
   expect_identical(lead_margin_columns(frame, "b"), "own")
   expect_identical(mutate_known_values(frame, list(a = "Total")), "own")
   expect_identical(copy_known_columns(frame, "a", "k"), "own")
   expect_identical(rename_known_columns(frame, "a", "k"), "own")
+})
+
+test_that("a lazy table's own `select()` decides its columns", {
+  select <- dplyr::select
+  local_mocked_s3_method(
+    "select", "marginplyr_test_keeps_a", function(.data, ...) {
+      class(.data) <- setdiff(class(.data), "marginplyr_test_keeps_a")
+      dplyr::relocate(dplyr::select(.data, ..., dplyr::all_of("a")),
+                      dplyr::all_of("a"), .after = dplyr::last_col())
+    }
+  )
+  table <- sql_layer_table("simulate_dbi")
+  class(table) <- c("marginplyr_test_keeps_a", class(table))
+
+  expect_identical(all_col_names(table), c("b", "v", "w", "a"))
+  values <- list(id = 1L)
+  expect_identical(
+    dbplyr::sql_render(sql_mutate_columns(table, values)),
+    dbplyr::sql_render(dplyr::mutate(table, !!!values))
+  )
 })
 
 sql_render <- dbplyr::sql_render

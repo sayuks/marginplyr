@@ -227,12 +227,12 @@ rewrite_grouping_dots <- function(dots,
       if (!is.null(kept) && identical(kept$expr, expr)) {
         rewritten <- kept$rewritten
       } else {
-        compiled <- new.env(parent = emptyenv())
+        found <- new.env(parent = emptyenv())
         rewritten <- rewrite_grouping_expr(
           expr, plan = plan, grouping_set = grouping_set, sql = sql, con = con,
-          helpers = helpers, compiled = compiled
+          helpers = helpers, found = found
         )
-        if (is.environment(unchanging) && is.null(compiled$helper)) {
+        if (is.environment(unchanging) && is.null(found$helper)) {
           unchanging$dots[[index]] <- list(expr = expr, rewritten = rewritten)
         }
       }
@@ -283,7 +283,7 @@ check_grouping_helper_args <- function(dots) {
   invisible(NULL)
 }
 
-# `compiled`, an environment or `NULL`, is left holding the name of a helper
+# `found`, an environment or `NULL`, is left holding the name of a helper
 # the rewrite compiled.
 rewrite_grouping_expr <- function(expr,
                                   plan,
@@ -291,15 +291,15 @@ rewrite_grouping_expr <- function(expr,
                                   sql,
                                   con,
                                   helpers = NULL,
-                                  compiled = NULL) {
+                                  found = NULL) {
   rewrite_language(expr, function(expr, state) {
     if (!rlang::is_call(expr)) {
       return(list(value = expr))
     }
     helper <- grouping_helper_name(expr)
     if (!is.null(helper)) {
-      if (!is.null(compiled)) {
-        compiled$helper <- helper
+      if (!is.null(found)) {
+        found$helper <- helper
       }
       value <- compile_grouping_helper(
         expr, helper, plan, grouping_set, sql, con
