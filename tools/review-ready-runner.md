@@ -106,10 +106,9 @@ at the same time: the test suite in `check/`, and everything else in
 `check-rest/`. `review_ready_check_parts` in `tools/review-ready-check-lib.R`
 holds what each part omits, which must be only what the other runs. Both parts
 always run to their end, `check-result.rds` joins their findings, and either
-part's error or warning fails the invocation. The second part has its own
-temporary, cache and home directories, because `--as-cran` reports files left in
-the temporary directory. The console prints its output in one piece when it
-ends.
+part's error or warning fails the invocation, as does a part that was killed.
+The second part has its own temporary, cache and home directories. The console
+prints its output in one piece when it ends.
 
 Metadata access uses short interruptible blocking acquisitions. Followers poll
 live coordination, while the oldest waiter makes one interruptible capacity

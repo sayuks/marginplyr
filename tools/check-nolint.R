@@ -307,10 +307,10 @@ check_nolint <- function(root = ".", files = nolint_candidate_files(root)) {
 }
 
 # The exit status for a run from the repository root; `load = FALSE` when the
-# caller has already loaded the package.
-check_nolint_main <- function(load = TRUE) {
+# caller has already loaded the package. `inert` holds the rows to report. Its
+# default is first read after the package is loaded, which it requires.
+check_nolint_main <- function(load = TRUE, inert = check_nolint(".")) {
   if (load) pkgload::load_all(".", quiet = TRUE)
-  inert <- check_nolint(".")
   if (!nrow(inert)) {
     cat("Every nolint marker names its linters, each suppressing a lint,",
         "and carries a reason comment.\n")

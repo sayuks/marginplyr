@@ -434,10 +434,18 @@ start_review_ready_build <- function(source_root, workspace, r_command,
   list(process = process, log = log, workspace = workspace)
 }
 
+# Ends a build, and what it started and left running.
+stop_review_ready_build <- function(build) {
+  review_ready_stop_process(build$process)
+  build$process$kill_tree()
+  invisible()
+}
+
 # Waits for a started build, prints its output and returns the one tarball.
 collect_review_ready_tarball <- function(build) {
   cat("\n==> Build source tarball\n")
   build$process$wait()
+  stop_review_ready_build(build)
   writeLines(readLines(build$log, warn = FALSE))
   status <- build$process$get_exit_status()
   if (!identical(status, 0L)) {
@@ -526,17 +534,12 @@ review_ready_check_parts <- list(
 
 # Starts the part without the tests. `poll` keeps its output pipe drained and
 # prints the output in one piece once the part has ended; `finish` waits for it.
-start_review_ready_rest <- function(
-  tarball, workspace, env, repos,
-  process_factory = rcmdcheck::rcmdcheck_process$new
-) {
-  # `--as-cran` reports files left in the temporary directory, so a directory
-  # shared with the tests would report theirs.
+start_review_ready_rest <- function(tarball, workspace, env, repos) {
   private <- review_ready_child_env(file.path(workspace, "rest"))
   env[names(private)] <- private
   env[names(review_ready_check_parts$rest$env)] <-
     review_ready_check_parts$rest$env
-  process <- process_factory(
+  process <- rcmdcheck::rcmdcheck_process$new(
     path = tarball, args = review_ready_check_parts$rest$args,
     build_args = NULL, check_dir = file.path(workspace, "check-rest"),
     env = env, repos = repos
@@ -580,15 +583,24 @@ start_review_ready_rest <- function(
 }
 
 # Joins both parts' findings; a finding both report is counted once. Its two
-# copies can differ in elapsed times, and in blank lines, one of which rcmdcheck
-# adds for each empty read of a running check's output.
+# copies can differ in the part's check directory, in elapsed times, and in
+# blank lines, one of which rcmdcheck adds for each empty read of a running
+# check's output.
 merge_review_ready_results <- function(tests, rest) {
   result <- tests
-  result$status <- max(as.integer(tests$status), as.integer(rest$status))
+  # A killed part has a negative status and may have reported no finding.
+  unfinished <- Filter(
+    function(status) !identical(as.integer(status), 0L),
+    list(rest$status, tests$status)
+  )
+  result$status <- if (length(unfinished)) as.integer(unfinished[[1L]]) else 0L
   result$timeout <- isTRUE(tests$timeout) || isTRUE(rest$timeout)
   for (kind in c("errors", "warnings", "notes")) {
     found <- c(rest[[kind]], tests[[kind]])
-    key <- gsub("\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", found)
+    key <- unlist(lapply(list(rest, tests), function(part) {
+      gsub(part$checkdir, "", part[[kind]], fixed = TRUE)
+    }))
+    key <- gsub("\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", key)
     key <- trimws(gsub("[[:space:]]+", " ", key))
     result[[kind]] <- found[!duplicated(key)]
   }
@@ -1224,9 +1236,7 @@ review_ready_check_cli <- function(args, expected_root) {
         build <- start_review_ready_build(
           source_root, run$directory, prerequisites$r, child_env
         )
-        on.exit(
-          review_ready_stop_process(build$process), add = TRUE, after = FALSE
-        )
+        on.exit(stop_review_ready_build(build), add = TRUE, after = FALSE)
       }
       required <- run_review_ready_source(
         source_root, identity, prerequisites,

@@ -1,5 +1,6 @@
 # Exercises the real reporter and process boundary with a small disposable
 # package. Run from the repository root with the review dependencies installed.
+source(".github/scripts/cran-note-policy.R")
 source("tools/review-ready-check-lib.R")
 source("tools/review-ready-progress.R")
 source("tools/review-ready-timing.R")
@@ -53,32 +54,62 @@ local({
     startsWith(failed, "R CMD build failed with status "),
     any(grepl("DESCRIPTION", output, fixed = TRUE))
   )
+  # What a finished build left running ends when the build is collected.
+  stub <- file.path(workspace, "stub")
+  dir.create(stub)
+  writeLines(c(
+    "#!/bin/sh",
+    paste0(
+      shQuote(file.path(R.home("bin"), "Rscript")),
+      " -e 'writeLines(as.character(Sys.getpid()), \"pid\"); ",
+      "file.rename(\"pid\", \"ready\"); Sys.sleep(600)' &"
+    ),
+    "while [ ! -f ready ]; do sleep 0.1; done", "touch stub_1.tar.gz"
+  ), file.path(stub, "R"))
+  Sys.chmod(file.path(stub, "R"), "0755")
+  invisible(capture.output(collect_review_ready_tarball(
+    start_review_ready_build(empty, stub, file.path(stub, "R"))
+  )))
+  left <- as.integer(readLines(file.path(stub, "ready")))
+  deadline <- Sys.time() + 10
+  while (left %in% ps::ps_pids() && Sys.time() < deadline) Sys.sleep(0.1)
+  stopifnot(!left %in% ps::ps_pids())
 
   # Both parts' findings are kept, and one that both report counts once.
   part <- function(status, notes = character(), warnings = character()) {
     list(
       status = status, timeout = FALSE, errors = character(),
-      warnings = warnings, notes = notes, stdout = paste0("part ", status, "\n")
+      warnings = warnings, notes = notes,
+      stdout = paste0("part ", status, "\n"), checkdir = paste0("/dir", status)
     )
   }
   merged <- merge_review_ready_results(
-    part(0L, notes = c("checking a ... [2s/3s] NOTE\n  one", "tests NOTE")),
-    part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  one", "rest NOTE"),
+    part(0L, notes = c("checking a ... [2s/3s] NOTE\n  /dir0/x", "tests NOTE")),
+    part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  /dir1/x", "rest NOTE"),
          warnings = "rest WARNING")
   )
   stopifnot(
     identical(merged$status, 1L),
     identical(merged$warnings, "rest WARNING"),
     identical(merged$notes, c(
-      "checking a ... [4s/9s] NOTE\n\n  one", "rest NOTE", "tests NOTE"
+      "checking a ... [4s/9s] NOTE\n\n  /dir1/x", "rest NOTE", "tests NOTE"
     )),
     identical(merged$stdout, "part 1\npart 0\n"),
-    # Nothing `R CMD check` is told to omit may be missing from both parts.
-    !length(intersect(
-      setdiff(review_ready_check_parts$tests$args, "--as-cran"),
-      review_ready_check_parts$rest$args
-    ))
+    # The tests are all that the part running the rest omits.
+    identical(
+      review_ready_check_parts$rest,
+      list(args = c("--as-cran", "--no-tests"), env = character())
+    )
   )
+  # A part that was killed fails the check, whichever it is.
+  for (statuses in list(c(-9L, 0L), c(0L, -9L), c(-9L, 1L), c(NA, 0L))) {
+    killed <- merge_review_ready_results(part(statuses[[1L]]),
+                                         part(statuses[[2L]]))
+    stopifnot(!review_ready_check_outcome(killed, "unpublished")$passed)
+  }
+  stopifnot(review_ready_check_outcome(
+    merge_review_ready_results(part(0L), part(0L)), "unpublished"
+  )$passed)
   local({
     source("tools/review-ready-lint.R", local = TRUE)
     files <- list.files("tools", "[.]R$", full.names = TRUE)
@@ -86,6 +117,57 @@ local({
     stopifnot(
       length(shards) == 5L, all(lengths(shards) > 0L),
       identical(sort(unlist(shards)), sort(files))
+    )
+  })
+  local({
+    repo <- file.path(workspace, "lint")
+    dir.create(file.path(repo, "R"), recursive = TRUE)
+    dir.create(file.path(repo, "tools"))
+    stopifnot(file.copy(
+      file.path("tools", c("check-nolint.R", "review-ready-lint.R")),
+      file.path(repo, "tools")
+    ))
+    writeLines(
+      c("Package: lintfixture", "Version: 0.0.1"),
+      file.path(repo, "DESCRIPTION")
+    )
+    writeLines(character(), file.path(repo, "NAMESPACE"))
+    # Reports assignments with `=`, and kills the process that reads `killer`.
+    writeLines(c(
+      "assignment <- lintr::assignment_linter()",
+      "linters <- list(fixture = lintr::Linter(function(source_expression) {",
+      '  if (any(grepl("^killer", source_expression$content))) {',
+      "    tools::pskill(Sys.getpid(), 9L)",
+      "  }",
+      "  assignment(source_expression)",
+      '}, linter_level = "expression"))'
+    ), file.path(repo, ".lintr.R"))
+    step <- function(package, tool) {
+      writeLines(package, file.path(repo, "R", "one.R"))
+      writeLines(tool, file.path(repo, "tools", "two.R"))
+      processx::run(
+        file.path(R.home("bin"), "Rscript"),
+        file.path("tools", "review-ready-lint.R"),
+        wd = repo, error_on_status = FALSE, stderr_to_stdout = TRUE,
+        env = c("current", LINTR_ERROR_ON_LINT = "true", GITHUB_ACTIONS = "")
+      )
+    }
+    expect_step <- function(result, passed, text) {
+      if (!identical(result$status == 0L, passed) ||
+            !grepl(text, result$stdout, fixed = TRUE)) {
+        cat(result$stdout)
+        stop("the lint step did not report: ", text, call. = FALSE)
+      }
+    }
+    expect_step(step("a <- 1", "b <- 1"), TRUE, "Every nolint marker")
+    expect_step(step("a = 1", "b <- 1"), FALSE, "R/one.R:1:")
+    expect_step(step("a <- 1", "b = 1"), FALSE, "two.R:1:")
+    expect_step(
+      step("a <- 1", paste0("b <- 1 # no", "lint: line_length_linter.")),
+      FALSE, "names line_length_linter, which suppresses no lint"
+    )
+    expect_step(
+      step("killer <- 1", "b <- 1"), FALSE, "A lint process returned no result"
     )
   })
   repos <- review_ready_offline_repos(workspace)
@@ -212,9 +294,10 @@ local({
     }
     if (mode == "recorder") {
       blocker <- paste0(
+        # Another worker may add a file while this one removes the directory.
         'local({ p <- Sys.getenv("MARGINPLYR_REVIEW_TIMING"); ',
-        "unlink(list.files(p, full.names=TRUE)); ",
-        'unlink(p, recursive=TRUE); writeLines("blocked", p) })'
+        "while (dir.exists(p)) unlink(p, recursive=TRUE); ",
+        'writeLines("blocked", p) })'
       )
       writeLines(blocker, helper)
     }

@@ -39,9 +39,9 @@ Rscript tools/review-ready.R --scope full --reason 'Explain the package-check ob
 ```
 
 `source` runs repository contract consistency and the mandatory six checks,
-then omits heavy verification. `full` runs that same baseline, then waits for
-the shared heavy slot and automatically
-builds and checks the source tarball. The AI makes this judgment; the runner
+then omits heavy verification. `full` runs that same baseline while it builds
+the source tarball, then waits for the shared heavy slot and automatically
+checks that tarball. The AI makes this judgment; the runner
 does not infer scope from paths or reuse a previous result.
 
 Except for the evidence-backed cases below, package-affecting changes require

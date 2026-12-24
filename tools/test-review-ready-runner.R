@@ -255,7 +255,7 @@ local({
       c(
         "check_nolint <- function(root, files) NULL",
         "nolint_candidate_files <- function(root) character()",
-        "check_nolint_main <- function(load = TRUE) {",
+        "check_nolint_main <- function(load = TRUE, inert = NULL) {",
         '  stopifnot(!load, isTRUE(getOption("fixture.loaded")))',
         '  cat("fixture nolint check executed\\n")',
         "0L",
@@ -1505,6 +1505,12 @@ local({
       ) == 1L &&
       grepl("Full package check passed", checked, fixed = TRUE),
     "automatic admission checks submitted source once with ten workers"
+  )
+  stage <- function(text) regexpr(text, checked, fixed = TRUE)[[1L]]
+  expect(
+    stage("==> Build source tarball") > 0L &&
+      stage("==> Build source tarball") < stage("FIFO accepted sequence "),
+    "the tarball is collected before capacity is requested"
   )
   checked_lines <- record_lines(checked)
   count_pattern <- paste0(

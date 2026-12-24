@@ -38,7 +38,7 @@ source tarball beside the baseline checks, because a build needs no heavy
 capacity, and discards it where a baseline check fails. Under the slot one
 `R CMD check --as-cran` runs as two parts at the same time, the tests and
 everything else, and their findings are joined into one result. Each part omits
-only what the other runs, so the check is the one a single process would make.
+only what the other runs.
 The package-aware lint step shares its files among eight processes.
 
 On 2026-11-04, the maintainer selected one slot with eight workers for earlier

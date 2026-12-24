@@ -45,7 +45,7 @@ review_ready_lint_join <- function(parts) {
   lints <- unlist(lapply(parts, unclass), recursive = FALSE)
   if (is.null(lints)) lints <- list()
   names <- vapply(lints, function(lint) lint$filename, character(1))
-  structure(lints[order(names, method = "radix")], class = "lints")
+  structure(lints[order(names)], class = "lints")
 }
 
 review_ready_lint_main <- function(workers = review_ready_lint_workers) {
@@ -87,9 +87,9 @@ review_ready_lint_main <- function(workers = review_ready_lint_workers) {
     print(review_ready_lint_join(lapply(parts, `[[`, scope)))
   }
   inert <- do.call(rbind, lapply(parts, `[[`, "nolint"))
-  # Its own reporting reads the rows the processes measured.
-  nolint$check_nolint <- function(root) inert[order(inert$file, inert$line), ]
-  nolint$check_nolint_main(load = FALSE)
+  nolint$check_nolint_main(
+    load = FALSE, inert = inert[order(inert$file, inert$line), ]
+  )
 }
 
 if (sys.nframe() == 0L) {
