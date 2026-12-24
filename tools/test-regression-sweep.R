@@ -969,6 +969,39 @@ expect(
   worker_failure$output
 )
 
+unlink(worker_marker)
+writeLines(sub("stop(\"worker boom\")", "quit(save = \"no\")",
+               readLines(failing_worker), fixed = TRUE), failing_worker)
+refused(
+  with_workers("2", "run", parallel_library, failing_worker,
+               path("failing-worker.rds")),
+  "Sweep worker for failing-worker.R failed with exit status 0"
+)
+
+# Workers that name their probes differently stop the run. Each probe waits
+# until a second worker has read the file, and then long enough for that worker
+# to claim the other probe.
+naming_marks <- path("naming-marks")
+dir.create(naming_marks)
+renamed_probes <- path("renamed.R")
+writeLines(c(
+  sprintf("marks <- %s", deparse(naming_marks)),
+  "invisible(file.create(file.path(marks, Sys.getpid())))",
+  "wait <- function() {",
+  "  until <- Sys.time() + 20",
+  "  while (length(list.files(marks)) < 3L && Sys.time() < until) {",
+  "    Sys.sleep(0.05)",
+  "  }",
+  "  Sys.sleep(2)",
+  "}",
+  "probes <- rlang::set_names(list(wait, wait), paste0(1:2, Sys.getpid()))"
+), renamed_probes)
+refused(
+  with_workers("2", "run", parallel_library, renamed_probes,
+               path("renamed.rds")),
+  "The workers did not run every probe once."
+)
+
 # The PSOCK route, which is the one where R cannot fork, passes an explicit
 # short `setup_timeout` to cluster startup and points to
 # `MARGINPLYR_SWEEP_WORKERS=1` when `parallel::makePSOCKcluster()` fails. The
@@ -1073,6 +1106,15 @@ expect(
   length(unique(readRDS(path("directory-a/shared-probes.rds")))) > 1L,
   "No two workers shared a file of a directory"
 )
+one_worker <- path("one-worker")
+dir.create(one_worker)
+expect(file.copy(in_directory("shared-probes.R"), one_worker),
+       "Copying the probe file failed")
+succeeds(with_workers("1", "run", parallel_library, one_worker, one_worker))
+expect(
+  length(unique(readRDS(file.path(one_worker, "shared-probes.rds")))) == 1L,
+  "`MARGINPLYR_SWEEP_WORKERS=1` ran a directory in more than one worker"
+)
 unlink(in_directory(c("one-process-probes.R", "shared-probes.R")))
 succeeds(with_workers(
   "1", "run", first, shQuote(sweep_directory), path("directory-b")
@@ -1102,6 +1144,14 @@ refused(
   in_repo("compare", path("directory-b"), path("directory-a")),
   "BASE and HEAD hold different files."
 )
+empty_directory <- path("empty")
+dir.create(empty_directory)
+refused(in_repo("compare", empty_directory, empty_directory),
+        "There is no result file in ")
+refused(
+  in_repo("run", parallel_library, empty_directory, path("directory-none")),
+  "There is no `*-probes.R` file in "
+)
 writeLines("stop(\"broken file\")", in_directory("broken-probes.R"))
 broken <- with_workers(
   "2", "run", parallel_library, shQuote(sweep_directory), path("directory-d")
@@ -1126,10 +1176,11 @@ expect(
 )
 unlink(in_directory("broken-probes.R"))
 
-# A result is cached for the probe file its workers read, not for what the file
-# holds once they end, and workers that read it on both sides of an edit stop
-# the run. The first file's probe edits the file, and the second is edited by
-# each process that sources it after the parent.
+# A result is not cached for what the probe file holds once its workers end.
+# The first file's probe edits it, the second is edited by each process that
+# sources it after the parent, the third by every process that sources it, and
+# the fourth by the other file of its directory, once its own probes run and
+# before that file's worker joins it.
 edit_directory <- path("edited")
 dir.create(edit_directory)
 edited_probes <- file.path(edit_directory, "edited-probes.R")
@@ -1160,8 +1211,44 @@ writeLines(c(
   "probes <- list(a = function() 1, b = function() 2)"
 ), growing_probes)
 refused(
-  with_workers("2", "run", first, growing_probes, path("growing.rds")),
-  "changed while the probes ran"
+  with_workers("2", "run", parallel_library, growing_probes,
+               path("growing.rds")),
+  "changed during the run"
+)
+self_edit <- path("self-edit.R")
+writeLines(c(
+  "probes <- list(a = function() \"old\")",
+  sprintf("cat(\"probes$a <- function() 'new'\\n\", file = %s, append = TRUE)",
+          deparse(self_edit))
+), self_edit)
+refused(
+  with_workers("1", "run", first, self_edit, path("self-edit.rds")),
+  "changed during the run"
+)
+joined_directory <- path("joined")
+dir.create(joined_directory)
+joined_probes <- file.path(joined_directory, "a-probes.R")
+joined_mark <- path("joined-mark")
+writeLines(c(
+  "probes <- lapply(1:40, function(i) function() {",
+  sprintf("  file.create(%s)", deparse(joined_mark)),
+  "  Sys.sleep(0.1)",
+  "})",
+  "names(probes) <- paste0(\"p\", 1:40)"
+), joined_probes)
+writeLines(c(
+  "probes <- list(edit = function() {",
+  "  until <- Sys.time() + 20",
+  sprintf("  while (!file.exists(%s) && Sys.time() < until) Sys.sleep(0.05)",
+          deparse(joined_mark)),
+  sprintf("  cat(\"edited <- TRUE\\n\", file = %s, append = TRUE)",
+          deparse(joined_probes)),
+  "})"
+), file.path(joined_directory, "b-probes.R"))
+refused(
+  with_workers("2", "run", parallel_library, joined_directory,
+               path("joined-out")),
+  "changed during the run"
 )
 
 # The columns and subqueries dbplyr names are numbered from the start of each
