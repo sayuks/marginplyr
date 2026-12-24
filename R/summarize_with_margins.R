@@ -768,8 +768,7 @@ execute_margin_summary <- function(operation, dots, check_share_source,
       }
 
       # A Grouping helper's refusals are decided by the call and the plan, so
-      # ADR 0005 places them ahead of the label query below; staging rewrites
-      # the same dots again, per branch.
+      # ADR 0005 places them ahead of the label query below.
       summaries$unchanging_rewrites <- new.env(parent = emptyenv())
       check_grouping_helper_calls(
         dots, plan, unchanging = summaries$unchanging_rewrites

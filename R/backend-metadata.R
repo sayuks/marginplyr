@@ -51,18 +51,19 @@ arrow_source_names <- function(.data) {
   )))
 }
 
-# The column names of a lazy SQL table or a standard data frame when
-# tidyselect accepts them, or NULL for any other input, whose names
-# `get_col_names()` reads by selecting them. A data.table is such an input:
-# `dplyr::select()` drops the element names of its columns in place, and what
-# reads the table next has to find them gone.
-known_col_names <- function(data) {
-  if (!inherits(data, "tbl_lazy") &&
-        (!standard_margin_frame(data) || inherits(data, "data.table"))) {
-    return(NULL)
+# `get_col_names(data, dplyr::everything())`, without the selection for a lazy
+# SQL table or a standard data frame whose names tidyselect accepts. A
+# data.table is selected from: `dplyr::select()` drops the element names of its
+# columns in place, and what reads the table next has to find them gone.
+all_col_names <- function(data) {
+  if (inherits(data, "tbl_lazy") ||
+        (standard_margin_frame(data) && !inherits(data, "data.table"))) {
+    names <- margin_col_names(data)
+    if (margin_names_unique(names)) {
+      return(names)
+    }
   }
-  names <- margin_col_names(data)
-  if (margin_names_unique(names)) names
+  get_col_names(data, dplyr::everything())
 }
 
 get_col_names <- function(data, ...) {

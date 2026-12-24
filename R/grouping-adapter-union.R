@@ -292,59 +292,13 @@ sql_margin_source_anchor <- function(.data) {
 # that types a set operation strictly one type across the arms (#1586).
 # The query executes only when the caller collects or computes the result
 # (ADR 0020).
-#
-# `source` is `sql_margin_anchor_source()` of the same input, for a caller that
-# anchors two queries which carry the same source columns.
 sql_margin_type_anchor <- function(.data, branch, source_columns,
                                    declared_types = character(),
-                                   source_displays = character(),
-                                   source = NULL) {
+                                   source_displays = character()) {
   branch_columns <- margin_col_names(branch)
   source_columns <- intersect(
     setdiff(source_columns, names(declared_types)), branch_columns
   )
-  source <- source %||% sql_margin_anchor_source(.data, source_columns)
-  stopifnot(identical(source$columns, source_columns))
-  aliases <- source$aliases
-  sql_types <- c(integer = "INTEGER", double = "REAL",
-                 character = "TEXT")
-  projections <- stats::setNames(lapply(branch_columns, function(name) {
-    if (name %in% source_columns) {
-      column <- sqlite_boolean_names(name, aliases)
-      if (name %in% source_displays) {
-        return(rlang::expr(as.character(!!dbplyr::ident(column))))
-      }
-      return(rlang::sym(column))
-    }
-    if (name %in% names(declared_types)) {
-      return(dbplyr::sql(paste0(
-        "CAST(NULL AS ", sql_types[[declared_types[[name]]]], ")"
-      )))
-    }
-    NA
-  }), branch_columns)
-  anchor <- source$anchor
-  # dbplyr takes time quadratic in the number of expressions `mutate()` and
-  # `transmute()` are handed and linear in the number `select()` is, so only
-  # the columns that are not a plain source reference are computed (#1997).
-  plain <- vapply(projections, is.symbol, logical(1))
-  sources <- branch_columns
-  sources[plain] <- vapply(projections[plain], as.character, character(1))
-  # A computed column named like a source a plain column reads -- a caller's
-  # output spelled as a SQLite boolean alias -- would replace that source
-  # before `select()` read it, so such an anchor keeps the one `transmute()`.
-  if (any(branch_columns[!plain] %in% sources[plain])) {
-    return(dplyr::transmute(anchor, !!!projections))
-  }
-  if (!all(plain)) {
-    anchor <- sql_mutate_columns(anchor, projections[!plain])
-  }
-  sql_select_columns(anchor, stats::setNames(sources, branch_columns))
-}
-
-# What `sql_margin_type_anchor()` reads the source columns `source_columns` of
-# `.data` from: a zero-row query and the private names it gives them.
-sql_margin_anchor_source <- function(.data, source_columns) {
   .data <- sql_margin_source_anchor(.data) %||% .data
   if (inherits(.data$lazy_query, "lazy_select_query")) {
     # The anchor is the first compound operand, which cannot carry an ORDER BY
@@ -367,8 +321,40 @@ sql_margin_anchor_source <- function(.data, source_columns) {
       .data <- sqlite_boolean_input_relation(.data, aliases)
     }
   }
-  list(columns = source_columns, aliases = aliases,
-       anchor = sql_filter_constant(.data, FALSE))
+  sql_types <- c(integer = "INTEGER", double = "REAL",
+                 character = "TEXT")
+  projections <- stats::setNames(lapply(branch_columns, function(name) {
+    if (name %in% source_columns) {
+      column <- sqlite_boolean_names(name, aliases)
+      if (name %in% source_displays) {
+        return(rlang::expr(as.character(!!dbplyr::ident(column))))
+      }
+      return(rlang::sym(column))
+    }
+    if (name %in% names(declared_types)) {
+      return(dbplyr::sql(paste0(
+        "CAST(NULL AS ", sql_types[[declared_types[[name]]]], ")"
+      )))
+    }
+    NA
+  }), branch_columns)
+  anchor <- sql_filter_constant(.data, FALSE)
+  # dbplyr takes time quadratic in the number of expressions `mutate()` and
+  # `transmute()` are handed and linear in the number `select()` is, so only
+  # the columns that are not a plain source reference are computed (#1997).
+  plain <- vapply(projections, is.symbol, logical(1))
+  sources <- branch_columns
+  sources[plain] <- vapply(projections[plain], as.character, character(1))
+  # A computed column named like a source a plain column reads -- a caller's
+  # output spelled as a SQLite boolean alias -- would replace that source
+  # before `select()` read it, so such an anchor keeps the one `transmute()`.
+  if (any(branch_columns[!plain] %in% sources[plain])) {
+    return(dplyr::transmute(anchor, !!!projections))
+  }
+  if (!all(plain)) {
+    anchor <- sql_mutate_columns(anchor, projections[!plain])
+  }
+  sql_select_columns(anchor, stats::setNames(sources, branch_columns))
 }
 
 # `dots` are the caller's summaries and `type_states` what evaluating each

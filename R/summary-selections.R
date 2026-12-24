@@ -3897,9 +3897,7 @@ resolve_summary_selection <- function(expr, env, data_proxy,
 }
 
 summary_all_of_expr <- function(selected, data_proxy) {
-  source_names <- known_col_names(data_proxy) %||%
-    get_col_names(data_proxy, dplyr::everything())
-  source_names <- source_names[unname(selected)]
+  source_names <- all_col_names(data_proxy)[unname(selected)]
   output_names <- names(selected)
   if (!identical(output_names, source_names)) {
     source_names <- stats::setNames(source_names, output_names)
@@ -4175,9 +4173,7 @@ check_across_name_count <- function(expanded, template, column) {
 known_across_source_names <- function(expr, env, data_proxy) {
   parsed <- parse_across_arguments(expr)
   selected <- resolve_summary_selection(parsed$cols, env, data_proxy)
-  names <- known_col_names(data_proxy) %||%
-    get_col_names(data_proxy, dplyr::everything())
-  names[unname(selected)]
+  all_col_names(data_proxy)[unname(selected)]
 }
 
 # `"1"` is what `{.fn}` expands to for a statically single function or an

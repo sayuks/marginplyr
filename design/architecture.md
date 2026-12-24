@@ -328,10 +328,11 @@ not.
 ### Generated SQL layers (`R/sql-layers.R`)
 
 Builds the projections, renames, orders and constant filters marginplyr adds to
-a dbplyr query, without the tidy evaluation a dplyr verb runs to learn what its
-caller wrote. Its functions take the names and expressions the package itself
-holds, and return the query a verb would. It decides nothing about which layer
-an operation needs.
+a dbplyr query without calling a dplyr verb; see
+[ADR 0048](adr/0048-build-and-render-generated-sql-layers-directly.md) for why.
+Its functions take the names and expressions the package itself holds, and
+return the query a verb would. It decides nothing about which layer an
+operation needs.
 
 Where a class ahead of `tbl_lazy` has its own method for the verb, and for any
 query whose result this module does not know, one of a class or with a field
@@ -344,10 +345,10 @@ fields fails there.
 ### Rendering (`R/sql-render.R`)
 
 Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives,
-asking the backend for its translation table once instead of once for every
-column of every layer. `sql_mark_layers()` puts a class on a finished result's
-query, so that `show_query()`, `collect()` and a caller's later verbs reach
-this module through dbplyr's own generics.
+asking the backend for its translation table once for each render (ADR 0048).
+`sql_mark_layers()` puts a class on a finished result's query, so that
+`show_query()`, `collect()` and a caller's later verbs reach this module through
+dbplyr's own generics.
 
 It holds nothing between renders, and it sends no query. A query with a
 layer `sql_known_layer()` does not know goes to dbplyr whole, a layer of a kind
@@ -518,8 +519,8 @@ inline style per subject, `{?}` for every plural, and caller-derived text
 interpolated as a value rather than concatenated into the template. See
 [ADR 0023](adr/0023-author-diagnostics-in-the-cli-idiom.md).
 
-The expansion happens as the condition is raised — `cli::format_inline()` per
-element, then `rlang::abort()` — rather than when it is read.
+The expansion happens as the condition is raised, and then `rlang::abort()`,
+rather than when it is read.
 `cli::cli_abort()` would format at retrieval, and that pass collapses a run of
 whitespace inside an interpolated value as readily as inside the template, so a
 column the caller named `a  b` was named `a b` in the refusal. Raising expanded

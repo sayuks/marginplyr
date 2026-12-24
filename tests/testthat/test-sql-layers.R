@@ -57,6 +57,16 @@ sql_layer_queries <- function(data) {
     loud_several_sql = dplyr::summarise(
       data, m = sum(v), z = dbplyr::sql(c("1", "2"))
     ),
+    bare_summary = dplyr::summarise(data, .by = c(a, b, v, w)),
+    two_clauses = dplyr::mutate(
+      dplyr::filter(data, is.na(a)), z = is.na(a)
+    ),
+    masked_desc = dplyr::mutate(
+      dbplyr::window_order(masked, dplyr::desc(.data[["~"]])), z = v + 1
+    ),
+    loud_filtered = dplyr::mutate(
+      dplyr::filter(data, sum(v) > 1), r = sum(v)
+    ),
     having = dplyr::filter(
       dplyr::summarise(data, n = dplyr::n(), .by = a), n > 1
     ),
@@ -405,7 +415,7 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
   queries <- sql_layer_queries(data)[c(
     "source", "conversions", "projection", "summary", "windows",
     "ordered_window", "limited", "distinct", "join", "left_join", "right_join",
-    "filtered_join", "nested_union"
+    "filtered_join", "nested_union", "literal_sql"
   )]
   queries$computed_order <- dplyr::arrange(
     dplyr::mutate(data, z = v + 1), z, a

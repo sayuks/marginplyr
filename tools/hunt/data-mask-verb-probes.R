@@ -150,7 +150,6 @@ probes$caller_unnest_grouping_id <-
 probes$caller_unnest_share_alias <-
   caller_unnest(quote(unnest(v, total)), TRUE)
 
-# A summary that binds a value with an empty argument through rlang (#2158).
 m <- matrix(1:4, 2)
 bound <- rlang::env()
 bindings <- list(

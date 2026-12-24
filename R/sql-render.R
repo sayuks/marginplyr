@@ -1,8 +1,8 @@
-# Rendering of dbplyr queries that asks the backend for each translation once.
-# dbplyr rebuilds a backend's whole translation table for every column of every
-# layer it renders. The functions here build and write the same SQL through the
-# generics dbplyr exports, and leave to dbplyr any layer they do not know. Like
-# dbplyr, they translate every layer, innermost first, before writing any.
+# Rendering of dbplyr queries with one copy of the backend's translation table
+# for each render (ADR 0048). The functions here build and write the same SQL
+# through the generics dbplyr exports, and leave to dbplyr any query they do not
+# know. Like dbplyr, they translate every layer, innermost first, before writing
+# any.
 
 # `dbplyr::sql_render()` of the tbl or lazy query `query`.
 sql_render_layers <- function(query, con = NULL, ..., sql_options = NULL,
@@ -250,9 +250,10 @@ sql_write_source <- function(from, alias, state, lvl) {
 # Which columns of `query` call window functions, or NULL unless
 # sql_layer_clauses() can write the layer: every column is one expression, and
 # the layer signals nothing dbplyr would signal elsewhere. dbplyr translates a
-# layer's window order and groups even where no column reads them, so each of
-# them is a column. Window columns are translated apart from the others, so no
-# other column of their layer can signal.
+# layer's window order and groups even where no column reads them, so an order
+# has to pass sql_order_term() and a group has to be a column. Window columns
+# are translated apart from the others, so no other column of their layer can
+# signal.
 sql_layer_windows <- function(query, state) {
   exprs <- query$select$expr
   if (!identical(class(query), c("lazy_select_query", "lazy_query")) ||
@@ -420,8 +421,7 @@ sql_translate_clause <- function(exprs, state, clause = NULL, window = TRUE) {
 }
 
 # The SQL of each expression in `exprs` as `clause` translates it, or NULL
-# where one translates to other than one expression. One render translates an
-# expression again only where its translation signals a condition.
+# where one translates to other than one expression.
 sql_translate_exprs <- function(exprs, state, clause, window) {
   sql <- character(length(exprs))
   column <- vapply(exprs, sql_plain_column, NA)

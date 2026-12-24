@@ -451,8 +451,7 @@ prepare_grouping_plan <- function(.data,
         abort_mutable_dtplyr_step()
       }
       remember_sent_query_backend(backend)
-      data_vars <- known_col_names(data) %||%
-        get_col_names(data, dplyr::everything())
+      data_vars <- all_col_names(data)
       # Recognized captures and fixed keys can use the local receiver once.
       # Discarded validation uses only names and leaves dispatched context
       # data reads to the canonical pass.

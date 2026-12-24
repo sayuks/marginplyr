@@ -1,10 +1,9 @@
 # The projection and constant-filter layers marginplyr generates on dbplyr
 # queries, written directly rather than through `dplyr::mutate()`, `select()`
-# and `filter()`. A dbplyr verb runs a tidy evaluation and one trial layer per
-# expression to learn what the caller wrote (#1997); a generated layer already
-# holds its column names and its expressions. A function here returns the query
-# the dplyr verb its header names would, and calls that verb for any input it
-# does not know how to write, except where its header says otherwise.
+# and `filter()` (ADR 0048). For the inputs the package gives it, a function
+# here returns the query the dplyr verb its header names would, and calls that
+# verb where it does not write the query itself, except where its header says
+# otherwise.
 
 # `dplyr::mutate(data, !!!exprs)` for package-written `exprs`: a named list of
 # literals, column pronouns, and calls on them that dbplyr translates.
@@ -20,7 +19,6 @@ sql_mutate_columns <- function(data, exprs) {
   if (!margin_names_unique(names(layer))) {
     return(dplyr::mutate(data, !!!exprs))
   }
-  query$group_vars <- character()
   if (all(vapply(layer, is.symbol, logical(1)))) {
     query <- sql_projection(query, vapply(layer, as.character, character(1)))
     if (is.null(query)) {
@@ -86,7 +84,6 @@ sql_filter_constant <- function(data, value) {
   if (is.null(query)) {
     return(dplyr::filter(data, !!value))
   }
-  query$group_vars <- character()
   if (inherits(query, "lazy_multi_join_query")) {
     query$where <- c(query$where, list(value))
   } else if (inherits(query, "lazy_select_query")) {
@@ -164,7 +161,7 @@ sql_direct_query <- function(data, verb) {
 # The lazy query of `data` when dbplyr's own method answers for it to each of
 # the dplyr generics `verbs`; NULL otherwise.
 sql_own_query <- function(data, verbs) {
-  if (!inherits(data, "tbl_lazy") || inherits(data, "dtplyr_step")) {
+  if (!inherits(data, "tbl_lazy")) {
     return(NULL)
   }
   # `$` on a lazy table is a dbplyr method that checks the name it is given.

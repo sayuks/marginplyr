@@ -130,19 +130,14 @@ sqlite_typed_result <- function(operation, unsorted, ordered,
     unsorted
   }
   staged <- sql_select_columns(staged, c(public_columns, key_names[projected]))
-  # The projected order terms are none of the source columns, so both anchors
-  # carry the same ones.
-  source <- sql_margin_anchor_source(operation$data, intersect(
-    setdiff(source_columns, names(declared_types)), public_columns
-  ))
   anchor <- sql_margin_type_anchor(
     operation$data, staged, source_columns = source_columns,
-    declared_types = declared_types, source = source
+    declared_types = declared_types
   )
   typed_union <- combine_margin_branches(list(anchor, staged))
   public_anchor <- sql_margin_type_anchor(
     operation$data, ordered, source_columns = source_columns,
-    declared_types = declared_types, source = source
+    declared_types = declared_types
   )
 
   public_query <- if (length(key_names) == 0L && !is.null(input_anchor)) {

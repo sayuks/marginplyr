@@ -913,4 +913,31 @@ for (join_name in names(rf_joins)) {
     }
   }
 }
+
+count_warnings <- function(code) {
+  count <- 0L
+  withr::with_envvar(c(TESTTHAT = ""), withCallingHandlers(
+    code,
+    warning = function(cnd) {
+      count <<- count + 1L
+      invokeRestart("muffleWarning")
+    }
+  ))
+  count
+}
+warned_probe <- function(word, verb) {
+  force(word)
+  force(verb)
+  function() {
+    count_warnings(verbs[[verb]](
+      mutate(tbl(con, paste0("facts_", word)), r = cumsum(v))
+    ))
+  }
+}
+probes <- list()
+for (word in c("TRUE", "fAlSe", "word")) {
+  for (verb in names(verbs)) {
+    probes[[paste("warned", word, verb, sep = "|")]] <- warned_probe(word, verb)
+  }
+}
 probe_groups <- group_store$groups

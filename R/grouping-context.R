@@ -250,7 +250,8 @@ rewrite_grouping_dots <- function(dots,
 # Refuses an invalid Grouping helper call in `dots` against the compiled `plan`,
 # and returns nothing. The refusals are those `rewrite_grouping_dots()` raises,
 # and they depend on the call and the plan but not on the grouping set, so one
-# rewrite against the first set decides them and its result is discarded.
+# rewrite against the first set decides them. `unchanging` is that
+# function's.
 check_grouping_helper_calls <- function(dots, plan, unchanging = NULL) {
   rewrite_grouping_dots(dots, plan, grouping_set = plan$sets[[1L]], sql = FALSE,
                         unchanging = unchanging)
