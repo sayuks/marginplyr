@@ -1,7 +1,7 @@
 # `R/sql-render.R` writes the SQL of a query dbplyr could render itself, and
 # `R/sql-layers.R` and the data frame helpers in `R/margin-metadata.R` build
 # what a dplyr verb could return. The answer of dbplyr or of the verb is the
-# value each has to give, so every expectation here asks for it and compares.
+# value each has to give.
 
 sql_layer_table <- function(dialect) {
   sql_layer_source(getExportedValue("dbplyr", dialect)(), "t")
@@ -89,6 +89,20 @@ sql_layer_queries <- function(data) {
     ),
     refused_before_window = dplyr::mutate(data, z = !!refused, r = sum(v)),
     constant_before_window = dplyr::mutate(data, z = !!as.raw(1), r = sum(v)),
+    classed_before_window = dplyr::mutate(data, z = !!I("a"), r = sum(v)),
+    invalid_before_window = dplyr::mutate(
+      data, z = !!rawToChar(as.raw(255)), r = sum(v)
+    ),
+    infinite_before_window = dplyr::mutate(data, z = Inf, r = sum(v)),
+    nested_window = dplyr::mutate(
+      data, r = 1 + sum(v, na.rm = TRUE), .by = a
+    ),
+    having_in_order = head(dplyr::arrange(
+      dplyr::filter(
+        dplyr::summarise(data, v = sum(v, na.rm = TRUE), .by = a), v > 1
+      ),
+      sum(v, na.rm = TRUE) > 1
+    ), 2),
     limited = dplyr::mutate(head(dplyr::arrange(data, a), 2), z = 1),
     distinct = dplyr::distinct(data, a, b),
     join = dplyr::mutate(dplyr::left_join(data, data, by = "a"), z = 1),
@@ -265,25 +279,27 @@ test_that("a connection of dbplyr's first edition is refused", {
 # A `pool::Pool` is an environment, so an attribute set on it stays with the
 # caller, and dbplyr would then read the dialect of one render from it.
 test_that("a connection that is a reference is rendered and left as it was", {
-  con <- structure(new.env(), class = class(dbplyr::simulate_dbi()))
-  held <- attributes(con)
-  data <- sql_layer_source(con, "t")
-  query <- dplyr::mutate(data, a = "Total", z = v + 1)
+  for (reference in list(new.env(), methods::new("externalptr"))) {
+    con <- structure(reference, class = class(dbplyr::simulate_dbi()))
+    held <- attributes(con)
+    data <- sql_layer_source(con, "t")
+    query <- dplyr::mutate(data, a = "Total", z = v + 1)
 
-  expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
-  expect_identical(attributes(con), held)
+    expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
+    expect_identical(attributes(con), held)
 
-  result <- summarize_with_margins(
-    data, total = sum(v, na.rm = TRUE), .grouping = rollup(a)
-  )
-  expect_identical(
-    dbplyr::sql_render(result),
-    dbplyr::sql_render(summarize_with_margins(
-      sql_layer_table("simulate_dbi"), total = sum(v, na.rm = TRUE),
-      .grouping = rollup(a)
-    ))
-  )
-  expect_identical(attributes(con), held)
+    result <- summarize_with_margins(
+      data, total = sum(v, na.rm = TRUE), .grouping = rollup(a)
+    )
+    expect_identical(
+      dbplyr::sql_render(result),
+      dbplyr::sql_render(summarize_with_margins(
+        sql_layer_table("simulate_dbi"), total = sum(v, na.rm = TRUE),
+        .grouping = rollup(a)
+      ))
+    )
+    expect_identical(attributes(con), held)
+  }
 })
 
 # A table whose dialect translates as PostgreSQL's does, after calling `asked`,
@@ -423,9 +439,9 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
 
   data <- sql_layer_table("simulate_dbi")
   queries <- sql_layer_queries(data)[c(
-    "source", "conversions", "projection", "summary", "windows",
-    "ordered_window", "limited", "distinct", "join", "left_join", "right_join",
-    "filtered_join", "nested_union", "literal_sql"
+    "source", "conversions", "projection", "summary", "bare_summary",
+    "windows", "ordered_window", "limited", "distinct", "join", "left_join",
+    "right_join", "filtered_join", "nested_union", "literal_sql"
   )]
   queries$computed_order <- dplyr::arrange(
     dplyr::mutate(data, z = v + 1), z, a
@@ -474,8 +490,6 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
                 dplyr::relocate(data, dplyr::all_of(leading)))
     expect_same(sql_filter_constant(data, FALSE), dplyr::filter(data, FALSE))
     expect_same(sql_ungroup(data), dplyr::ungroup(data))
-    expect_same(sql_outer_layer(data$lazy_query),
-                dbplyr::lazy_select_query(data$lazy_query))
   }
 })
 

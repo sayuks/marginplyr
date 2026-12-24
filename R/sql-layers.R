@@ -1,9 +1,8 @@
-# The projection and constant-filter layers marginplyr generates on dbplyr
-# queries, written directly rather than through `dplyr::mutate()`, `select()`
-# and `filter()` (ADR 0048). For the inputs the package gives it, a function
-# here returns the query the dplyr verb its header names would, and calls that
-# verb where it does not write the query itself, except where its header says
-# otherwise.
+# Layers written into a dbplyr query directly rather than through
+# `dplyr::mutate()`, `select()` and `filter()` (ADR 0048). For the inputs the
+# package gives it, a function here returns the query the dplyr verb its header
+# names would, and calls that verb where it does not write the query itself,
+# except where its header says otherwise.
 
 # `dplyr::mutate(data, !!!exprs)` for package-written `exprs`: a named list of
 # literals, column pronouns, and calls on them that dbplyr translates.
@@ -349,18 +348,7 @@ sql_scalar_expr <- function(expr) {
     all(vapply(as.list(expr)[-1L], sql_scalar_expr, logical(1)))
 }
 
-# `dbplyr::lazy_select_query(query)`: every column of `query` in a layer of its
-# own.
-sql_outer_layer <- function(query) {
-  vars <- dbplyr::op_vars(query)
-  if (!margin_names_unique(vars)) {
-    return(dbplyr::lazy_select_query(query))
-  }
-  sql_layer(query, vars, lapply(vars, as.name), "select")
-}
-
-# A select layer over `query` whose columns `names` hold `exprs`, built by
-# dbplyr's own constructor, so that it holds each field that gives one.
+# A select layer over `query` whose columns `names` hold `exprs`.
 sql_layer <- function(query, names, exprs, operation, where = NULL) {
   dbplyr::lazy_select_query(
     query, select = stats::setNames(exprs, names), where = where,
@@ -370,7 +358,7 @@ sql_layer <- function(query, names, exprs, operation, where = NULL) {
 
 # The select list of one ungrouped layer, whose columns share an order and a
 # frame.
-sql_layer_select <- function(names, exprs, order = NULL, frame = NULL) {
+sql_layer_select <- function(names, exprs, order, frame) {
   n <- length(names)
   sql_select_rows(names, exprs, rep(list(character()), n), rep(list(order), n),
                   rep(list(frame), n))

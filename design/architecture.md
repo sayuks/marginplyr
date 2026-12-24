@@ -327,8 +327,8 @@ not.
 
 ### Generated SQL layers (`R/sql-layers.R`)
 
-Builds the projections, renames, orders and constant filters marginplyr adds to
-a dbplyr query without calling a dplyr verb; see
+Builds a projection, rename, order or constant filter on a dbplyr query without
+calling a dplyr verb; see
 [ADR 0048](adr/0048-build-and-render-generated-sql-layers-directly.md) for why.
 Its functions take the names and expressions the package itself holds, and
 return the query a verb would. It decides nothing about which layer an

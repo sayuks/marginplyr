@@ -606,7 +606,10 @@ key_probe <- function(con, key, verb) {
 }
 
 constants <- list(raw = as.raw(1), complex = 1i,
-                  difftime = as.difftime(1, units = "mins"), number = 1)
+                  difftime = as.difftime(1, units = "mins"), number = 1,
+                  asis = I("a"), as_is_number = I(1), noquote = noquote("x"),
+                  roman = utils::as.roman("X"), glue = glue::as_glue("x"),
+                  invalid = rawToChar(as.raw(255)), text = "a")
 # A `constant` probe is whether the Margin verb fails over an input whose layer
 # holds a constant ahead of a window, and the warnings raised until then.
 constant_probe <- function(table, constant, verb) {

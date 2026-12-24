@@ -57,7 +57,7 @@ sqlite_boolean_public_query <- function(result) {
 # The alias map was allocated before the input acquired its private names.
 sqlite_boolean_projection <- function(result, aliases) {
   public <- names(aliases)[aliases %in% dbplyr::op_vars(result$lazy_query)]
-  result$lazy_query <- sql_outer_layer(result$lazy_query)
+  result$lazy_query <- dbplyr::lazy_select_query(result$lazy_query)
   result <- sql_rename_columns(result, aliases[public])
   class(result$lazy_query) <- c("lazy_margin_public_query",
                                 class(result$lazy_query))

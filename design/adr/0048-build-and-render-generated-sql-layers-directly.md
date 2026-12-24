@@ -4,8 +4,8 @@ status: accepted
 
 # Build and render generated SQL layers directly
 
-marginplyr writes the projections, renames, orders and constant filters it
-adds to a dbplyr query into the query object itself, and renders a finished
+marginplyr can write a projection, rename, order or constant filter into a
+dbplyr query object itself, in place of the dplyr verb, and renders a finished
 query through a path of its own. Both read the fields of dbplyr's query
 classes, which dbplyr does not document as an interface (#2161).
 

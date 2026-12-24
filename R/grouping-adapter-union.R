@@ -706,7 +706,7 @@ sqlite_union_operand <- function(branch) {
 seal_margin_compound <- function(result) {
   if (inherits(result, "tbl_lazy") &&
         inherits(result$lazy_query, "lazy_union_query")) {
-    result$lazy_query <- sql_outer_layer(result$lazy_query)
+    result$lazy_query <- dbplyr::lazy_select_query(result$lazy_query)
   }
   result
 }

@@ -93,7 +93,7 @@ sql_render_state <- function(con, sql_options) {
   state
 }
 
-# The translation table of the backend one render writes for, built once.
+# The translation table of the backend one render writes for.
 #' @exportS3Method dbplyr::sql_translation
 #' @noRd
 sql_translation.marginplyr_render_dialect <- function(con) {
@@ -228,7 +228,7 @@ sql_write_layers <- function(built, state, subquery = FALSE, lvl = 0) {
 
 # `dbplyr::sql_query_wrap()` of the rendered source `from`. What a backend
 # writes after a subquery depends on its alias alone, and a table's reference
-# on nothing but its path and alias, so one render asks for each once.
+# on nothing but its path and alias, so `state` holds both.
 sql_write_source <- function(from, alias, state, lvl) {
   if (!inherits(from, "sql")) {
     key <- paste(c(alias, class(from), as.character(from)), collapse = "\n")
@@ -276,16 +276,17 @@ sql_layer_windows <- function(query, state) {
     return(NULL)
   }
   window <- vapply(exprs, sql_window_expr, NA, state = state)
-  quiet <- vapply(exprs[!window], function(expr) {
-    sql_plain_column(expr) || sql_quiet_literal(expr)
-  }, NA)
-  if (!any(window) || all(quiet)) which(window)
+  if (!any(window) || all(vapply(exprs[!window], function(expr) {
+    sql_plain_column(expr) || sql_quiet_literal(expr, state)
+  }, NA))) {
+    which(window)
+  }
 }
 
-# Whether `expr` is a literal that dbplyr's own dialects write quietly.
-sql_quiet_literal <- function(expr) {
-  is.logical(expr) || is.character(expr) ||
-    (is.numeric(expr) && !any(is.infinite(expr) | is.nan(expr)))
+# Whether `expr` is a literal the backend writes without a condition.
+sql_quiet_literal <- function(expr, state) {
+  is.atomic(expr) &&
+    is.null(rlang::catch_cnd(dbplyr::escape(expr, con = state$con)))
 }
 
 # Whether `expr` is one expression rather than none or a vector of SQL text.
