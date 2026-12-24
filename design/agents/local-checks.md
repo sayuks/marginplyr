@@ -190,8 +190,8 @@ admission. Differences are reported; regeneration never repairs the submitting
 worktree. Commit corrections before a fresh invocation. This check does not
 replace Rd validation, example execution or CI's documentation/README checks.
 
-A failed baseline ends that invocation before admission waiting or package
-build/check. Correct and commit the fix explicitly before invoking again.
+A failed baseline ends that invocation before admission waiting or the package
+check. Correct and commit the fix explicitly before invoking again.
 `source` ends after this baseline and reports its SHA, omission and supplied
 reason. It establishes repository consistency and the six checks for that SHA,
 never a full package-check pass.
@@ -203,10 +203,11 @@ its failure boundary. Test cases do not acquire extensions. After preparation,
 across this user's marginplyr clones and worktrees on the Mac. Only the oldest
 live waiter may acquire the stable shared heavy lock; admission starts
 automatically. The [runner guide](../../tools/review-ready-runner.md) owns
-sequencing, ownership checks and state failures. Under that slot it
-builds a tarball and runs `R CMD check --as-cran`, including examples, vignette
-rebuilding, the complete test suite and snapshots once. It sets
-`TESTTHAT_PARALLEL=true`, `TESTTHAT_CPUS=8`, `NOT_CRAN=true` and required-Suggests
+sequencing, ownership checks and state failures. It builds the tarball beside
+the baseline checks, and under that slot runs `R CMD check --as-cran` on it,
+including examples, vignette rebuilding, the complete test suite and snapshots
+once, as two checks at the same time: the tests, and everything else. It sets
+`TESTTHAT_PARALLEL=true`, `TESTTHAT_CPUS=10`, `NOT_CRAN=true` and required-Suggests
 enforcement without coverage measurement. The existing local/offline check
 environment uses empty local CRAN/Bioconductor indexes, disables remote incoming
 and external-clock checks, and retains local future-file-timestamp checking.

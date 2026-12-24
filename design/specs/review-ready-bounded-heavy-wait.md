@@ -53,7 +53,7 @@ repair adds an explicit resource bound to that wait.
    not the mechanism of this repair.
 
 These decisions preserve the mandatory baseline ordering, pinned SHA, source-only
-behavior, eight test workers, progress, artifacts and retention. Runtime changes
+behavior, test worker count, progress, artifacts and retention. Runtime changes
 are confined to heavy-lock acquisition and its failure handling.
 
 ## Why this mechanism

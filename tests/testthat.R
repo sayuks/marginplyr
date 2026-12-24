@@ -51,4 +51,12 @@ if (nzchar(progress_reporter)) {
     Sys.getenv("MARGINPLYR_REVIEW_PROGRESS")
   )
 }
-test_check("marginplyr", reporter = reporter, filter = filter)
+# testthat's own check of the results joins one data frame per test, which takes
+# seconds on the complete suite. The progress reporter has counted the failures.
+test_check(
+  "marginplyr", reporter = reporter, filter = filter,
+  stop_on_failure = !nzchar(progress_reporter)
+)
+if (nzchar(progress_reporter) && attr(reporter, "failed")()) {
+  stop("Test failures.", call. = FALSE)
+}

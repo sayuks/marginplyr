@@ -28,15 +28,26 @@ After successful baseline checks, `full` registers in acceptance order under
 [ADR 0040](0040-learn-local-test-order-and-admit-heavy-checks-fifo.md). Only the
 oldest live waiter may acquire the stable OS-backed advisory heavy lock across
 this user's clones/worktrees on the Mac, then start automatically. Its package
-build/check runs the complete suite and snapshots once with eight testthat workers. Preserve ordinary process/progress reporting,
-the same execution handle, and bounded same-agent investigation. Focused tests
-retain their separate per-worktree allowance with parallelism disabled.
+check runs the complete suite and snapshots once with ten testthat workers.
+Preserve ordinary process/progress reporting, the same execution handle, and
+bounded same-agent investigation. Focused tests retain their separate
+per-worktree allowance with parallelism disabled.
+
+Under #2163, `full` overlaps independent work. It builds the
+source tarball beside the baseline checks, because a build needs no heavy
+capacity, and discards it where a baseline check fails. Under the slot one
+`R CMD check --as-cran` runs as two parts at the same time, the tests and
+everything else, and their findings are joined into one result. Each part omits
+only what the other runs, so the check is the one a single process would make.
+The package-aware lint step shares its files among eight processes.
 
 On 2026-11-04, the maintainer selected one slot with eight workers for earlier
 results and lower mean turnaround than two concurrent four-worker checks; the
 [measurement](../../investigation/review-ready-worker-scaling-2026-11-04.md)
-records the comparison. Timing eligibility and priority models use eight
-workers; earlier four-worker evidence cannot authorize a priority update.
+records the comparison. #2163 raised the count to ten, which leaves no core of
+that Mac free, because eight missed its goal of half the earlier time. Timing
+eligibility and priority models use ten workers; evidence from another count
+cannot authorize a priority update.
 Package CI retains its independently configured worker counts.
 
 Use focused existing process and locking libraries with base R rather than a

@@ -189,7 +189,7 @@ local({
     )
     for (i in seq_along(files)) {
       duration <- durations[[sub("[.]R$", "", sub("^test-", "", files[[i]]))]]
-      pid <- (i - 1L) %% 8L + 1L
+      pid <- (i - 1L) %% 10L + 1L
       write(
         paste(
           c("start", "end"), files[[i]], pid,
@@ -211,7 +211,7 @@ local({
       file.path(timing, "file-results.tsv")
     )
     evidence <- review_ready_timing_evidence(
-      timing, terminal, "Starting 8 test processes."
+      timing, terminal, "Starting 10 test processes."
     )
     saveRDS(evidence, file.path(timing, "evidence.rds"))
     list(root = root, run = run, timing = timing)
@@ -262,7 +262,7 @@ local({
   )
   dir.create(file.path(successful$run, "check"))
   writeLines(
-    "Starting 8 test processes.",
+    "Starting 10 test processes.",
     file.path(successful$run, "check", "testthat.Rout")
   )
   automatic <- capture.output(finish_review_ready_timing(
@@ -410,10 +410,10 @@ local({
     "explicit later-duplicate removal preserves exact native dispatch"
   )
 
-  complete <- c("old", letters[1:7], "tiny", "new", "skip")
+  complete <- c("old", letters[1:9], "tiny", "new", "skip")
   f <- fixture(
     complete,
-    c(old = 20, stats::setNames(rep(20, 7), letters[1:7]),
+    c(old = 20, stats::setNames(rep(20, 9), letters[1:9]),
       tiny = 0.1, new = 100, skip = 0),
     "skip"
   )
@@ -422,7 +422,7 @@ local({
   expect(
     proposal$eligible &&
       identical(
-        proposal$selected, c("new", "old", letters[1:7], "tiny", "skip")
+        proposal$selected, c("new", "old", letters[1:9], "tiny", "skip")
       ),
     paste0(
       "reordering preserves complete registration including lightweight ",
@@ -443,10 +443,10 @@ local({
       "identical-input determinism"
     )
   }
-  set_priority(f, c(letters[1:7], "old", "tiny", "new", "skip"))
+  set_priority(f, c(letters[1:9], "old", "tiny", "new", "skip"))
   updated <- propose(f)
   expect(
-    identical(updated$current, c(letters[1:7], "old", "tiny", "new", "skip")),
+    identical(updated$current, c(letters[1:9], "old", "tiny", "new", "skip")),
     "priority-only changes recalculate against the current complete order"
   )
   expect(
@@ -522,13 +522,15 @@ local({
     "negligible whole-suite gain retains existing order"
   )
   big <- fixture(
-    letters[1:16],
-    stats::setNames(c(rep(20, 8), rep(c(100, 90, 80, 70), 2)), letters[1:16])
+    letters[1:20],
+    stats::setNames(
+      c(rep(20, 10), rep(c(100, 90, 80, 70), 2), 70, 70), letters[1:20]
+    )
   )
   p <- propose(big)
   expect(
     p$adopt_reordering &&
-      identical(p$selected, c(letters[9:16], letters[1:8])) &&
+      identical(p$selected, c(letters[11:20], letters[1:10])) &&
       p$models[["native"]] == 120 && p$models[["selected"]] == 110,
     "ten-second adoption boundary uses whole-suite model"
   )
@@ -787,7 +789,7 @@ local({
     c(
       R_LIBS = paste(c(library, .libPaths()), collapse = .Platform$path.sep),
       TMPDIR = tempdir(),
-      TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "8",
+      TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "10",
       FIXTURE_DISPATCH = dispatch,
       FIXTURE_COMPLETIONS = completions,
       MARGINPLYR_REVIEW_TIMING = "",
@@ -797,13 +799,13 @@ local({
   expect(
     identical(
       readLines(dispatch),
-      paste0("test-", c("new", "old", letters[1:7], "tiny", "skip"), ".R")
+      paste0("test-", c("new", "old", letters[1:9], "tiny", "skip"), ".R")
     ),
     "native controller dispatch follows committed priorities"
   )
   done <- list.files(completions, full.names = TRUE)
   expect(
-    length(done) == 11L &&
+    length(done) == 13L &&
       all(vapply(done, function(p) identical(readLines(p), "done"),
                  logical(1))),
     "native execution runs every file exactly once"

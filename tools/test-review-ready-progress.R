@@ -26,7 +26,7 @@ local({
     'test_that("first", expect_true(TRUE))',
     file.path(package, "tests", "testthat", "test-first.R")
   )
-  for (i in 1:4) {
+  for (i in 1:6) {
     writeLines(
       paste0('test_that("additional ', i, '", expect_true(TRUE))'),
       file.path(
@@ -38,6 +38,56 @@ local({
     "tests/testthat/helper-review-timing.R",
     file.path(package, "tests", "testthat", "helper-review-timing.R")
   ))
+  # A failed build is reported with what it printed.
+  empty <- file.path(workspace, "empty")
+  dir.create(empty)
+  build <- start_review_ready_build(
+    empty, workspace, file.path(R.home("bin"), "R")
+  )
+  output <- capture.output({
+    failed <- tryCatch(
+      collect_review_ready_tarball(build), error = conditionMessage
+    )
+  })
+  stopifnot(
+    startsWith(failed, "R CMD build failed with status "),
+    any(grepl("DESCRIPTION", output, fixed = TRUE))
+  )
+
+  # Both parts' findings are kept, and one that both report counts once.
+  part <- function(status, notes = character(), warnings = character()) {
+    list(
+      status = status, timeout = FALSE, errors = character(),
+      warnings = warnings, notes = notes, stdout = paste0("part ", status, "\n")
+    )
+  }
+  merged <- merge_review_ready_results(
+    part(0L, notes = c("checking a ... [2s/3s] NOTE\n  one", "tests NOTE")),
+    part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  one", "rest NOTE"),
+         warnings = "rest WARNING")
+  )
+  stopifnot(
+    identical(merged$status, 1L),
+    identical(merged$warnings, "rest WARNING"),
+    identical(merged$notes, c(
+      "checking a ... [4s/9s] NOTE\n\n  one", "rest NOTE", "tests NOTE"
+    )),
+    identical(merged$stdout, "part 1\npart 0\n"),
+    # Nothing `R CMD check` is told to omit may be missing from both parts.
+    !length(intersect(
+      setdiff(review_ready_check_parts$tests$args, "--as-cran"),
+      review_ready_check_parts$rest$args
+    ))
+  )
+  local({
+    source("tools/review-ready-lint.R", local = TRUE)
+    files <- list.files("tools", "[.]R$", full.names = TRUE)
+    shards <- review_ready_lint_shards(files, 5L)
+    stopifnot(
+      length(shards) == 5L, all(lengths(shards) > 0L),
+      identical(sort(unlist(shards)), sort(files))
+    )
+  })
   repos <- review_ready_offline_repos(workspace)
   writeLines(
     'test_that("skipped", skip("fixture all skipped"))',
@@ -62,11 +112,11 @@ local({
     file.path(package, "tests", "testthat", "_snaps", "cleanup.md")
   )
   modes <- c(
-    "pass", "delayed", "fail", "worker", "teardown",
+    "pass", "delayed", "fail", "error", "worker", "teardown",
     "startup", "unsupported", "shape", "recorder"
   )
   for (mode in modes) {
-    fail <- mode %in% c("fail", "worker", "teardown", "startup")
+    fail <- mode %in% c("fail", "error", "worker", "teardown", "startup")
     helper <- file.path(package, "tests", "testthat", "helper-worker-startup.R")
     setup_line <- paste0(
       'cat(paste("setup", Sys.getpid(), ',
@@ -90,6 +140,7 @@ local({
       delayed = 'test_that("second", expect_true(TRUE))',
       shape = 'test_that("second", expect_true(TRUE))',
       fail = 'test_that("second", expect_true(FALSE))',
+      error = 'test_that("second", stop("fixture error"))',
       worker = 'test_that("worker exits", quit(status = 17L, save = "no"))',
       teardown = c(
         'withr::defer(stop("fixture teardown failure"), envir = .GlobalEnv)',
@@ -105,7 +156,7 @@ local({
     writeLines(
       review_ready_priority_desc(
         readLines(file.path(package, "DESCRIPTION")),
-        c(paste0("additional-", 1:4), "cleanup", "first", "second", "skipped")
+        c(paste0("additional-", 1:6), "cleanup", "first", "second", "skipped")
       ),
       file.path(package, "DESCRIPTION")
     )
@@ -176,7 +227,7 @@ local({
         error_on = "never",
         repos = repos,
         env = c(
-          TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "8", NOT_CRAN = "true",
+          TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "10", NOT_CRAN = "true",
           MARGINPLYR_REVIEW_TIMING = timing,
           MARGINPLYR_REVIEW_TIMING_HELPER = recorder,
           FIXTURE_CLEANUP = file.path(check_dir, "cleanup.txt"),
@@ -186,9 +237,9 @@ local({
         )
       )
     })
-    # Eight files let native testthat start all eight configured workers.
+    # Ten files let native testthat start all ten configured workers.
     stopifnot(
-      "Starting 8 test processes." %in% trimws(output),
+      "Starting 10 test processes." %in% trimws(output),
       identical(result$status == 0L, !fail),
       identical(length(result$errors) == 0L, !fail)
     )
@@ -219,8 +270,8 @@ local({
     }
     if (mode %in% c("pass", "delayed")) {
       stopifnot(
-        evidence$actual_workers == 8L, nrow(evidence$files) == 8L,
-        all(evidence$files$valid_pair), sum(evidence$files$eligible) == 7L,
+        evidence$actual_workers == 10L, nrow(evidence$files) == 10L,
+        all(evidence$files$valid_pair), sum(evidence$files$eligible) == 9L,
         evidence$files$all_skipped[evidence$files$file == "test-skipped.R"],
         evidence$files$duration[evidence$files$file == "test-cleanup.R"] >= 0.15
       )
@@ -233,7 +284,7 @@ local({
     if (mode == "pass") {
       proposal <- review_ready_priority_propose(package, check_dir)
       stopifnot(
-        proposal$eligible, length(proposal$selected) == 8L,
+        proposal$eligible, length(proposal$selected) == 10L,
         "skipped" %in% proposal$selected,
         !file.exists(file.path(proposal$directory, "priority.patch"))
       )
@@ -292,7 +343,7 @@ local({
     if (mode == "delayed") {
       replay <- as.numeric(readLines(file.path(check_dir, "replay.txt")))
       stopifnot(
-        length(replay) == 8L,
+        length(replay) == 10L,
         any(subset(evidence$observations, event == "end")$wall < min(replay))
       )
     }
@@ -366,12 +417,12 @@ local({
     expected_done <- paste0(
       "done\t",
       c(
-        paste0("test-additional-", 1:4, ".R"),
+        paste0("test-additional-", 1:6, ".R"),
         "test-first.R", "test-second.R", "test-skipped.R", "test-cleanup.R"
       )
     )
     stopifnot(
-      identical(events[[1L]], "total\t8"),
+      identical(events[[1L]], "total\t10"),
       setequal(events[startsWith(events, "done\t")], expected_done),
       identical(tail(events, 1L), "finished")
     )
@@ -387,9 +438,9 @@ local({
     }
     transcript <- review_ready_test_transcript(check_dir)
     tally <- if (fail) {
-      "[ FAIL 1 | WARN 0 | SKIP 1 | PASS 6 ]"
+      "[ FAIL 1 | WARN 0 | SKIP 1 | PASS 8 ]"
     } else {
-      "[ FAIL 0 | WARN 0 | SKIP 1 | PASS 7 ]"
+      "[ FAIL 0 | WARN 0 | SKIP 1 | PASS 9 ]"
     }
     stopifnot(tally %in% trimws(transcript))
   }

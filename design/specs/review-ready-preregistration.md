@@ -49,7 +49,7 @@ file exactly once; list completeness alone does not establish that property.
 Keep the existing full-check recorder and evidence eligibility rules. Every
 file, including a newly appended one, uses the same stable-insertion rule:
 move left only across eligible observations with a duration difference greater
-than both 50% and ten seconds. Adopt a candidate only when the eight-worker
+than both 50% and ten seconds. Adopt a candidate only when the ten-worker
 model estimates at least ten seconds of whole-suite improvement over the
 current committed order. There is no separate measured insertion rule for
 newly registered files.

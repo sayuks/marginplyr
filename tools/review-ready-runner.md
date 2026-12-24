@@ -32,7 +32,7 @@ extension before requesting the heavy slot. It reuses the matching user cache
 offline, or obtains the signed binary from `https://extensions.duckdb.org`.
 Preparation failure ends the invocation before admission; JSON coverage is not
 silently skipped. The parent retains a cache lease until its children finish
-and passes the absolute extension path to build/check. Source scope does not
+and passes the absolute extension path to the check. Source scope does not
 prepare JSON.
 
 Prepare the same cache separately when desired:
@@ -89,12 +89,27 @@ this same preflight; helpers are outside native test discovery.
 Invalid metadata fails before those checks and admission, reporting the
 submitted SHA, duplicate stems and positions. The runner preserves committed
 source; repairs use the recovery procedure below.
+The package-aware lint step runs `tools/review-ready-lint.R`, which shares the
+files among forked processes that call the same lintr functions and the same
+nolint check. A `full` invocation starts `R CMD build` beside the six checks,
+because building needs no shared slot; the tarball is collected only after they
+pass, and a failure of either ends the invocation before admission.
 `source` ends with an explicit heavy-check omission. After those checks pass,
 `full` atomically registers under a shared metadata lock. Acceptance sequence,
 not launch time, orders live waiters across clones and worktrees. Only the
 oldest live waiter may acquire the existing heavy lock; it starts automatically
 through the same command. The runner reports its sequence, changes in earlier
 live-waiter count, and actual elapsed wait at admission, without an ETA.
+
+Under the slot, one `R CMD check --as-cran` of that tarball runs as two parts
+at the same time: the test suite in `check/`, and everything else in
+`check-rest/`. `review_ready_check_parts` in `tools/review-ready-check-lib.R`
+holds what each part omits, which must be only what the other runs. Both parts
+always run to their end, `check-result.rds` joins their findings, and either
+part's error or warning fails the invocation. The second part has its own
+temporary, cache and home directories, because `--as-cran` reports files left in
+the temporary directory. The console prints its output in one piece when it
+ends.
 
 Metadata access uses short interruptible blocking acquisitions. Followers poll
 live coordination, while the oldest waiter makes one interruptible capacity
@@ -125,7 +140,7 @@ Keep it in place while owners or waiters may exist. Its sibling
 `review-ready-fifo/` holds a stable metadata lock, the acceptance counter and
 live invocation guards/records. Neither lock targets nor sequencing expire with
 run retention. No timing history or completed-result ledger is stored there.
-Focused tests have the separate per-worktree allowance in local checks; eight
+Focused tests have the separate per-worktree allowance in local checks; ten
 package workers are not a user-wide process cap.
 
 ## Cancellation
@@ -193,7 +208,7 @@ is not a duration clock.
 
 `evidence.rds` validates those observations after the invocation's terminal
 result. Eligibility requires the same successful full SHA in `result.rds`,
-exactly one valid pair for every discovered file, and the native eight-worker
+exactly one valid pair for every discovered file, and the native ten-worker
 announcement. Each file explicitly marks all-skipped and empty results; neither
 supplies promotion evidence. Failed, cancelled, incomplete or malformed data
 cannot authorize a priority update. Every worker must record the same R
@@ -229,10 +244,11 @@ After timing finalization, a successful eligible full invocation writes one
 `proposal.rds` and, only when membership/order changes, `priority.patch` for
 `DESCRIPTION`. Generation never edits the pinned source, tarball or installed
 metadata. The explanation identifies the measured SHA, archived input hashes,
-file eligibility, current and proposed positions and eight-worker greedy
+file eligibility, current and proposed positions and ten-worker greedy
 schedule estimates. These models are not observed speedups or guarantees.
 Source scope and failed/incomplete/unsupported timing supply no proposal.
-Earlier four-worker evidence is ineligible for the eight-worker model.
+Earlier evidence from four or eight workers is ineligible for the ten-worker
+model.
 Proposal errors report the reason and preserve the actual check result and
 ordinary NOTE handling.
 

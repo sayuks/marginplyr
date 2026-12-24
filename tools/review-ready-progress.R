@@ -54,9 +54,10 @@ review_ready_worker_diag_start <- function(lines) {
 
 # Runs the same source-tarball check while forwarding output and periodic
 # completed-file counts. The process object is retained through terminal wait.
+# `beside` is called at every poll, for work that runs alongside.
 review_ready_progress_check <- function(
   path, args, build_args, check_dir, error_on, env, repos,
-  process_factory = rcmdcheck::rcmdcheck_process$new
+  process_factory = rcmdcheck::rcmdcheck_process$new, beside = function() NULL
 ) {
   stopifnot(identical(error_on, "never"))
   dir.create(check_dir, recursive = TRUE, showWarnings = FALSE)
@@ -84,6 +85,7 @@ review_ready_progress_check <- function(
       children[[as.character(ps::ps_pid(child))]] <- child
     }
     process$poll_io(250L)
+    beside()
     lines <- process$read_output_lines()
     if (length(lines)) cat(paste0(lines, "\n"), sep = "")
     alive <- process$is_alive()

@@ -141,7 +141,7 @@ review_ready_priority_desc <- function(description, priority) {
 
 # Greedy list scheduling uses all observed intervals, including skipped work.
 review_ready_priority_model <- function(order, durations) {
-  workers <- rep(0, 8L)
+  workers <- rep(0, 10L)
   for (file in order) {
     worker <- which.min(workers)
     workers[[worker]] <- workers[[worker]] + durations[[file]]
@@ -244,7 +244,7 @@ review_ready_priority_evidence <- function(root, run) {
   # Defined in tools/review-ready-timing.R and sourced by the caller.
   # nolint next: object_usage_linter.
   verified <- review_ready_timing_evidence(
-    directory, terminal, "Starting 8 test processes."
+    directory, terminal, "Starting 10 test processes."
   )
   if (!identical(verified, evidence)) {
     stop("available timing evidence changed or is incomplete")
@@ -413,12 +413,12 @@ review_ready_priority_propose <- function(root, run) {
           ),
           paste0(
             "Eligibility: one successful complete local full result; ",
-            "eight native workers."
+            "ten native workers."
           ),
           "Registration: complete; this proposal changes order only.",
           paste("Optional reordering adopted:", proposal$adopt_reordering),
           paste0(
-            "Greedy eight-worker schedule models ",
+            "Greedy ten-worker schedule models ",
             "(seconds; not observed speedups or statistical guarantees):"
           ),
           paste(

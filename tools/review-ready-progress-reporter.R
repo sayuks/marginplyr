@@ -4,6 +4,7 @@ review_ready_progress_reporter <- function(path) {
   total <- length(list.files("testthat", "^test.*[.][rR]$"))
   completed_file <- NULL
   tally <- c(skip = 0L, other = 0L)
+  failed <- FALSE
   timing <- Sys.getenv("MARGINPLYR_REVIEW_TIMING")
   observer <- R6::R6Class(
     "ReviewReadyProgressReporter", inherit = testthat::Reporter,
@@ -16,6 +17,9 @@ review_ready_progress_reporter <- function(path) {
         tally[] <<- 0L
       },
       add_result = function(context, test, result) {
+        if (inherits(result, c("expectation_failure", "expectation_error"))) {
+          failed <<- TRUE
+        }
         if (!nzchar(timing)) return(invisible(NULL))
         kind <- if (inherits(result, "expectation_skip")) "skip" else "other"
         tally[[kind]] <<- tally[[kind]] + 1L
@@ -49,5 +53,10 @@ review_ready_progress_reporter <- function(path) {
     )
   )$new()
   observer$capabilities$parallel_support <- TRUE
-  testthat::MultiReporter$new(list(testthat::CheckReporter$new(), observer))
+  reporter <- testthat::MultiReporter$new(
+    list(testthat::CheckReporter$new(), observer)
+  )
+  # Whether a result was a failure or an error, which `tests/testthat.R` asks.
+  attr(reporter, "failed") <- function() failed
+  reporter
 }
