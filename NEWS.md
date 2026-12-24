@@ -269,6 +269,11 @@
   columns in the nested data, and `nest_by_with_margins()` accepts raw and
   list-based keys such as `numeric_version` (#1879, #1883).
 
+* On a dtplyr input with a column named `.BY`, `.SD` or `.GRP`, a share now works
+  beside a summary that looks a name up in an environment of yours inside
+  another call, such as `with(list(a = 1), exists("z", envir = w) && TRUE)`
+  (@M-Colley, #2165).
+
 * On an Arrow input, a dimension named `.data` can now precede another (#1916,
   #1917), and a summary of a query that `arrange()` sorts by a column Arrow
   cannot sort, such as a factor, returns (#2109). An aggregate can read a
