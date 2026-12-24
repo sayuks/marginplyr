@@ -930,6 +930,8 @@ warned_probe <- function(word, verb) {
   force(verb)
   function() {
     count_warnings(verbs[[verb]](
+      # `v` is an NSE column name evaluated by `mutate()`.
+      # nolint next: object_usage_linter.
       mutate(tbl(con, paste0("facts_", word)), r = cumsum(v))
     ))
   }
