@@ -108,6 +108,12 @@ test_that("dtplyr shares allow environment lookups beside special columns", {
       expected = rep(TRUE, 3)
     ),
     list(
+      expr = quote(with(list(a = 1), is.null(get0(
+        "z", envir = .env$marginplyr_lookup_env
+      )))),
+      expected = rep(TRUE, 3)
+    ),
+    list(
       expr = quote(with(list(a = 1), exists(
         "z", envir = marginplyr_lookup_env
       ) && TRUE)),

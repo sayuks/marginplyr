@@ -400,10 +400,3 @@ test_that("literal accessors preserve ordinary caller function lookup", {
     }
   }
 })
-
-test_that("nested reflective lookups without a caller env stay conservative", {
-  direct <- quote(with(list(a = 1), is.null(get0("z", envir = w))))
-  pronoun <- quote(with(list(a = 1), is.null(get0("z", envir = .env$w))))
-  expect_identical(expression_data_symbols(direct), c("w", "z"))
-  expect_identical(expression_data_symbols(pronoun), "z")
-})
