@@ -87,13 +87,8 @@ sql_render_state <- function(con, sql_options) {
   # A connection that names its dialect spares dbplyr building one per call.
   state$con <- if (named) state$translator else con
   state$options <- sql_options
-  wraps <- paste0("sql_query_wrap.", setdiff(
-    class(dialect), c("DBIConnection", "sql_dialect")
-  ))
-  state$reuses <- !any(vapply(wraps, function(method) {
-    !is.null(asNamespace("dbplyr")[[".__S3MethodsTable__."]][[method]]) ||
-      exists(method, envir = globalenv(), mode = "function")
-  }, NA))
+  own <- setdiff(class(dialect), c("DBIConnection", "sql_dialect"))
+  state$reuses <- !sql_any_method("sql_query_wrap", own, "dbplyr")
   state$names <- state$quoted <- character()
   state$translated <- list()
   state$aliases <- list()
@@ -237,29 +232,46 @@ sql_write_layers <- function(built, state, subquery = FALSE, lvl = 0) {
   ))
 }
 
+# `dbplyr::sql_query_wrap()` of `from`, and whether it signalled nothing.
+sql_wrapped <- function(from, alias, state, lvl) {
+  quiet <- TRUE
+  # jarl-ignore implicit_assignment: The handler records in its frame.
+  sql <- withCallingHandlers(
+    dbplyr::sql_query_wrap(state$con, from, name = alias, lvl = lvl),
+    condition = function(cnd) quiet <<- FALSE
+  )
+  list(sql = sql, quiet = quiet)
+}
+
 # `dbplyr::sql_query_wrap()` of the rendered source `from`. What dbplyr's own
 # method writes after a subquery depends on its alias alone, and a table's
-# reference on nothing but its path and alias, so `state` holds both.
+# reference on nothing but its path and alias, so `state` holds both where
+# dbplyr signalled nothing.
 sql_write_source <- function(from, alias, state, lvl) {
   if (!state$reuses) {
     return(dbplyr::sql_query_wrap(state$con, from, name = alias, lvl = lvl))
   }
   if (!inherits(from, "sql")) {
     key <- paste(c(alias, class(from), as.character(from)), collapse = "\n")
-    if (is.null(state$tables[[key]])) {
-      state$tables[[key]] <- dbplyr::sql_query_wrap(
-        state$con, from, name = alias, lvl = lvl
-      )
+    held <- state$tables[[key]]
+    if (!is.null(held)) {
+      return(held)
     }
-    return(state$tables[[key]])
+    wrap <- sql_wrapped(from, alias, state, lvl)
+    if (wrap$quiet) {
+      state$tables[[key]] <- wrap$sql
+    }
+    return(wrap$sql)
   }
   body <- as.character(dbplyr::sql_indent_subquery(from, state$con, lvl))
   after <- state$aliases[[alias]]
   if (!is.null(after)) {
     return(dbplyr::sql(paste0(body, after)))
   }
-  wrapped <- dbplyr::sql_query_wrap(state$con, from, name = alias, lvl = lvl)
-  if (inherits(wrapped, "sql") && startsWith(as.character(wrapped), body)) {
+  wrap <- sql_wrapped(from, alias, state, lvl)
+  wrapped <- wrap$sql
+  if (wrap$quiet && inherits(wrapped, "sql") &&
+        startsWith(as.character(wrapped), body)) {
     state$aliases[[alias]] <- substring(as.character(wrapped),
                                         nchar(body) + 1L)
   }

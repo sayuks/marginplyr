@@ -295,7 +295,7 @@ sql_margin_source_anchor <- function(.data) {
 sql_margin_type_anchor <- function(.data, branch, source_columns,
                                    declared_types = character(),
                                    source_displays = character()) {
-  branch_columns <- margin_col_names(branch)
+  branch_columns <- all_col_names(branch)
   source_columns <- intersect(
     setdiff(source_columns, names(declared_types)), branch_columns
   )
@@ -2935,7 +2935,7 @@ expand_margin_union <- function(.data,
   # A columnless data.table has zero rows and no dimensions to label, so
   # each expansion branch is also empty and columnless.
   empty_columnless_branch <- backend$invents_row_on_column_add &&
-    length(margin_col_names(.data)) == 0L
+    length(all_col_names(.data)) == 0L
 
   branches <- Map(
     function(grouping_set, set_id) {
@@ -2996,7 +2996,7 @@ expand_margin_union <- function(.data,
     anchor <- sql_margin_type_anchor(
       .data,
       branches[[1L]],
-      source_columns = margin_col_names(.data),
+      source_columns = all_col_names(.data),
       source_displays = labelled_margin_dimensions(margin_labels)
     )
     branches <- c(list(anchor), branches)

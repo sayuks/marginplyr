@@ -609,7 +609,7 @@ summarize_with_margins <- function(.data,
   )
   # A source key and a summary output both reach generated `.env` references.
   sql_env_column <- operation$backend$is_sql &&
-    ".env" %in% margin_col_names(execution$result)
+    ".env" %in% all_col_names(execution$result)
   sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
   sqlite_boolean_column <- live_sqlite_margin_result(operation) &&
     length(sqlite_boolean_columns(dplyr::tbl_vars(execution$result))) > 0L

@@ -204,10 +204,15 @@ sql_plain_tbl <- function(data, generics, package) {
   if (!all(classes %in% known)) {
     return(FALSE)
   }
+  !sql_any_method(generics, classes, package)
+}
+
+# Whether any of `classes` has a method for any of `generics` from `package`.
+sql_any_method <- function(generics, classes, package) {
   methods <- as.vector(outer(generics, classes, paste, sep = "."))
-  !any(methods %in% names(asNamespace(package)[[".__S3MethodsTable__."]])) &&
-    all(vapply(mget(methods, envir = globalenv(), mode = "function",
-                    ifnotfound = list(NULL), inherits = TRUE), is.null, NA))
+  any(methods %in% names(asNamespace(package)[[".__S3MethodsTable__."]])) ||
+    !all(vapply(mget(methods, envir = globalenv(), mode = "function",
+                     ifnotfound = list(NULL), inherits = TRUE), is.null, NA))
 }
 
 # Whether vctrs accepts `names` as unique, which dbplyr asks of the columns of

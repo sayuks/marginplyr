@@ -89,6 +89,14 @@ sql_layer_queries <- function(data) {
       r = sum(v, na.rm = TRUE)
     ),
     arranged = dplyr::arrange(data, a, dplyr::desc(b)),
+    dropped = dplyr::select(dplyr::mutate(data, z = v + 1), a, b, v),
+    loud_arranged_subquery = dplyr::mutate(
+      dplyr::mutate(dplyr::arrange(data, mean(w)), z = v + 1), k = z * 2
+    ),
+    loud_where_before_window = dplyr::mutate(
+      dplyr::filter(data, abs(x = v) > 1), r = sum(v, na.rm = TRUE)
+    ),
+    refused_above_loud = dplyr::mutate(loud, z = paste(a, collapse = "")),
     arranged_subquery = dplyr::mutate(
       dplyr::mutate(dplyr::arrange(data, a), z = v + 1), k = z * 2
     ),
@@ -461,7 +469,8 @@ test_that("a generated layer is the one dbplyr's own verb builds", {
   queries <- sql_layer_queries(data)[c(
     "source", "conversions", "projection", "filtered", "summary",
     "bare_summary", "windows", "ordered_window", "limited", "distinct", "join",
-    "left_join", "right_join", "filtered_join", "nested_union", "literal_sql"
+    "left_join", "right_join", "filtered_join", "nested_union", "literal_sql",
+    "dropped"
   )]
   queries$computed_order <- dplyr::arrange(
     dplyr::mutate(data, z = v + 1), z, a
@@ -837,8 +846,6 @@ test_that("a connection's own `sql_query_wrap()` is asked at each depth", {
   expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
 })
 
-dbplyr_edition <- dbplyr::dbplyr_edition
-
 test_that("an S4 connection's own quoting is asked", {
   where <- new.env(parent = asNamespace("DBI"))
   class <- "MarginplyrTestQuotes"
@@ -854,4 +861,45 @@ test_that("an S4 connection's own quoting is asked", {
   query <- dplyr::mutate(data, b = "Total")
   expect_match(dbplyr::sql_render(query), "~Total~")
   expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
+})
+
+test_that("a DuckDB probe shares a render only of layers that name columns", {
+  data <- sql_layer_table("simulate_dbi")
+  plain <- function(data) duckdb_selection_is_plain(data$lazy_query)
+
+  expect_true(plain(dplyr::select(data, b, a)))
+  expect_false(plain(dplyr::filter(data, abs(x = v) > 1)))
+  expect_false(plain(dplyr::arrange(data, abs(x = v))))
+  expect_false(plain(dplyr::mutate(data, r = sum(v))))
+})
+
+test_that("a source dbplyr warns about is asked each time", {
+  local_dbplyr_conditions()
+  data <- sql_layer_source(dbplyr::simulate_sqlite(), I("\"a`b\""))
+  query <- dplyr::union_all(dplyr::filter(data, v > 1L),
+                            dplyr::filter(data, v > 2L))
+  own <- sql_layer_outcome(dbplyr::sql_render(query))
+  expect_gt(length(own$signals), 2L)
+  expect_identical(sql_layer_outcome(sql_render_layers(query)), own)
+})
+
+test_that("a union takes its columns' order from a table's own `select()`", {
+  select <- dplyr::select
+  reverses <- "marginplyr_test_reverses"
+  local_mocked_s3_method("select", reverses, function(.data, ...) {
+    classes <- class(.data)
+    class(.data) <- setdiff(classes, reverses)
+    selected <- dplyr::select(.data, ...)
+    selected <- dplyr::select(
+      selected, dplyr::all_of(rev(colnames(selected)))
+    )
+    class(selected) <- classes
+    selected
+  })
+  table <- sql_layer_table("simulate_sqlite")
+  class(table) <- c(reverses, class(table))
+  result <- summarize_with_margins(
+    table, s = sum(v, na.rm = TRUE), n = dplyr::n(), .grouping = rollup(a)
+  )
+  expect_identical(dbplyr::op_vars(result), c("n", "s", "a"))
 })

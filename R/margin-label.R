@@ -689,9 +689,6 @@ check_observed_label_collision <- function(data,
   )
 }
 
-# How many values of each column of the data frame `data` its label in
-# `margin_labels` equals, or NULL where converting a column can signal, so that
-# a summary reports which column did.
 count_bare_labels <- function(data, margin_labels) {
   bare <- vapply(data, function(column) {
     is.atomic(column) && is.null(attributes(column))

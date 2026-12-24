@@ -668,7 +668,11 @@ own_select <- list(
   keep = function(table, ...) {
     relocate(select(table, ..., any_of("g")), any_of("g"), .after = last_col())
   },
-  hide = function(table, ...) select(select(table, -any_of("v")), ...)
+  hide = function(table, ...) select(select(table, -any_of("v")), ...),
+  reverse = function(table, ...) {
+    selected <- select(table, ...)
+    select(selected, all_of(rev(colnames(selected))))
+  }
 )
 own_select_calls <- list(
   inspect = function(table) {
@@ -742,8 +746,6 @@ own_method_calls <- list(
     )
   }
 )
-# An `own_method` probe is what the Margin verb returns, as text where it is a
-# query, and the messages it gives.
 own_method_probe <- function(table, name, call) {
   force(call)
   class(table) <- c(paste0("marginplyr_probe_own_", name), class(table))
@@ -778,6 +780,21 @@ own_wrap_probe <- function(class, verb) {
   function() {
     input <- dbplyr::tbl_lazy(facts, dbplyr::simulate_dbi(class))
     as.character(dbplyr::sql_render(key_verbs[[verb]](input)))
+  }
+}
+
+# A `table_name` probe is the number of warnings from rendering the Margin
+# verb over the SQLite table `name`, quoted by the caller. dbplyr warns each
+# time it reads an alias from a name of the caller's that holds one backtick.
+table_name_probe <- function(con, name, verb) {
+  force(con)
+  force(verb)
+  DBI::dbWriteTable(con, name, facts, temporary = TRUE, overwrite = TRUE)
+  function() {
+    query <- suppressWarnings(
+      key_verbs[[verb]](tbl(con, I(paste0("\"", name, "\""))))
+    )
+    warnings_raised(dbplyr::sql_render(query))
   }
 }
 
@@ -941,6 +958,14 @@ for (class in c("marginplyr_probe_wraps", "marginplyr_probe_plain")) {
   for (verb in names(key_verbs)) {
     probes[[paste("dbi", "own_wrap", class, verb, sep = "|")]] <-
       own_wrap_probe(class, verb)
+  }
+}
+if ("sqlite" %in% names(cons)) {
+  for (name in c(backtick = "facts`2161", plain = "facts_2161")) {
+    for (verb in names(key_verbs)) {
+      probes[[paste("sqlite", "table_name", name, verb, sep = "|")]] <-
+        table_name_probe(cons$sqlite, name, verb)
+    }
   }
 }
 own_method_tables <- c(

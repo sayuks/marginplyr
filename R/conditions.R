@@ -90,9 +90,6 @@ known_diagnostic_line <- function(template, .envir) {
 
 diagnostic_lines <- new.env(parent = emptyenv())
 
-# The values `template` interpolates, or NULL where one is neither plain text,
-# an integer nor a `cli::qty()`, or where the template holds a brace that opens
-# none of an expression, a plural and a style.
 diagnostic_values <- function(template, env) {
   expression <- "\\{[^{}.?][^{}]*\\}"
   markup <- "\\{([?]|[.][a-z]+ )[^{}]*\\}"
