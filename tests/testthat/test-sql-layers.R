@@ -84,6 +84,11 @@ sql_layer_queries <- function(data) {
       r = sum(v, na.rm = TRUE)
     ),
     arranged = dplyr::arrange(data, a, dplyr::desc(b)),
+    arranged_subquery = dplyr::mutate(
+      dplyr::mutate(dplyr::arrange(data, a), z = v + 1), k = z * 2
+    ),
+    refused_before_window = dplyr::mutate(data, z = !!refused, r = sum(v)),
+    constant_before_window = dplyr::mutate(data, z = !!as.raw(1), r = sum(v)),
     limited = dplyr::mutate(head(dplyr::arrange(data, a), 2), z = 1),
     distinct = dplyr::distinct(data, a, b),
     join = dplyr::mutate(dplyr::left_join(data, data, by = "a"), z = 1),
@@ -231,6 +236,11 @@ test_that("a render follows the SQL options a caller sets", {
       dbplyr::sql_render(query, sql_options = options)
     )
   }
+
+  withr::local_options(dbplyr_use_colour = TRUE, cli.num_colors = 256L)
+  own <- dbplyr::sql_render(query)
+  expect_match(as.character(own), "\033", fixed = TRUE)
+  expect_identical(dbplyr::sql_render(sql_mark_layers(query)), own)
 })
 
 # `local_mocked_s3_method()` looks for a generic by name from the test itself.
@@ -619,6 +629,29 @@ test_that("a class with its own verbs keeps them", {
   expect_identical(mutate_known_values(frame, list(a = "Total")), "own")
   expect_identical(copy_known_columns(frame, "a", "k"), "own")
   expect_identical(rename_known_columns(frame, "a", "k"), "own")
+})
+
+sql_render <- dbplyr::sql_render
+sql_build <- dbplyr::sql_build
+
+test_that("a table or a layer with its own SQL method keeps it", {
+  own <- dbplyr::sql("own")
+  local_mocked_s3_method(
+    "sql_render", "marginplyr_test_own_sql", function(query, ...) own
+  )
+  local_mocked_s3_method(
+    "sql_build", "marginplyr_test_own_sql", function(op, con, ...) own
+  )
+  classed <- function(x) {
+    class(x) <- c("marginplyr_test_own_sql", class(x))
+    x
+  }
+  data <- sql_layer_table("simulate_dbi")
+
+  expect_identical(sql_render_layers(classed(data)), own)
+  query <- dplyr::mutate(data, z = !!column("a"))
+  query$lazy_query <- classed(query$lazy_query)
+  expect_identical(sql_render_layers(query), dbplyr::sql_render(query))
 })
 
 tidyselect_data_proxy <- tidyselect::tidyselect_data_proxy

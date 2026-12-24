@@ -249,9 +249,7 @@ sql_render.marginplyr_sqlite_typed_result <- function(query, ...,
                                                       lvl = 0) {
   if (lvl > 0 || !sqlite_typed_result_direct(query)) {
     query <- sqlite_boolean_derived_query(query)
-    # The classes `NextMethod()` would dispatch on.
-    own <- match("marginplyr_sqlite_typed_result", class(query))
-    class(query) <- class(query)[-seq_len(own)]
+    query <- sql_next_classes(query, "marginplyr_sqlite_typed_result")
     return(sql_render_layers(query, ..., sql_options = sql_options, lvl = lvl))
   }
   union <- attr(query, "marginplyr_typed_union")

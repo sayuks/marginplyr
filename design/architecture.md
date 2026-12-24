@@ -344,8 +344,8 @@ fields fails there.
 
 ### Rendering (`R/sql-render.R`)
 
-Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives,
-asking the backend for its translation table once for each render (ADR 0048).
+Renders a dbplyr query to the SQL and conditions `dbplyr::sql_render()` gives
+(ADR 0048).
 `sql_mark_layers()` puts a class on a finished result's query, so that
 `show_query()`, `collect()` and a caller's later verbs reach this module through
 dbplyr's own generics.
@@ -353,9 +353,9 @@ dbplyr's own generics.
 It holds nothing between renders, and it sends no query. A query with a
 layer `sql_known_layer()` does not know goes to dbplyr whole, a layer of a kind
 this module does not write goes to `dbplyr::sql_build()`, and a query it fails
-on is rendered again by dbplyr, so that a refusal is dbplyr's own. Its state travels as an attribute of
-the connection, so a connection that is a reference, whose attributes are the
-caller's own, is left to dbplyr whole.
+on is rendered again by dbplyr, so that a refusal is dbplyr's own. Its state
+travels as an attribute of the connection, so a connection that is a reference,
+whose attributes are the caller's own, is left to dbplyr whole.
 
 ### Contextual shares (`R/share.R`)
 

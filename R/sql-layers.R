@@ -359,20 +359,12 @@ sql_outer_layer <- function(query) {
   sql_layer(query, vars, lapply(vars, as.name), "select")
 }
 
-# A select layer over `query`, as `dbplyr::lazy_select_query()` builds one.
+# A select layer over `query` whose columns `names` hold `exprs`, built by
+# dbplyr's own constructor, so that it holds each field that gives one.
 sql_layer <- function(query, names, exprs, operation, where = NULL) {
-  order <- dbplyr::op_sort(query)
-  frame <- dbplyr::op_frame(query)
-  select <- if (identical(operation, "mutate")) {
-    sql_layer_select(names, exprs, order, frame)
-  } else {
-    sql_layer_select(names, exprs)
-  }
-  dbplyr::lazy_query(
-    "select", x = query, select = select, where = where, group_by = NULL,
-    order_by = NULL, distinct = FALSE, limit = NULL,
-    select_operation = operation, group_vars = dbplyr::op_grps(query),
-    order_vars = order, frame = frame
+  dbplyr::lazy_select_query(
+    query, select = stats::setNames(exprs, names), where = where,
+    select_operation = operation
   )
 }
 

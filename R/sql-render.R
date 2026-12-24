@@ -1,8 +1,7 @@
-# Rendering of dbplyr queries with one copy of the backend's translation table
-# for each render (ADR 0048). The functions here build and write the same SQL
-# through the generics dbplyr exports, and leave to dbplyr any query they do not
-# know. Like dbplyr, they translate every layer, innermost first, before writing
-# any.
+# Rendering of dbplyr queries (ADR 0048). The functions here build and write the
+# SQL dbplyr would through the generics it exports, and leave to dbplyr any
+# query they do not know. Like dbplyr, they translate every layer, innermost
+# first, before writing any.
 
 # `dbplyr::sql_render()` of the tbl or lazy query `query`.
 sql_render_layers <- function(query, con = NULL, ..., sql_options = NULL,
@@ -106,7 +105,7 @@ sql_translation.marginplyr_render_dialect <- function(con) {
 }
 
 # The identifiers one render writes for a connection that names no dialect,
-# each quoted once: such a connection quotes through DBI's S4 generic.
+# which quotes through DBI's S4 generic.
 #' @exportS3Method dbplyr::sql_escape_ident
 #' @noRd
 sql_escape_ident.marginplyr_render_connection <- function(con, x) {
@@ -127,8 +126,7 @@ sql_quoted_names <- function(names, state) {
   state$quoted[match(names, state$names)]
 }
 
-# Marks a finished query, so that dbplyr's own verbs, which render it or a
-# query over it, have it built and written here.
+# Marks a finished query, so that dbplyr's generics reach the methods below.
 sql_mark_layers <- function(data) {
   if (class(data$lazy_query)[[1L]] %in%
         c("lazy_select_query", "lazy_union_query")) {
@@ -142,6 +140,13 @@ sql_unmark_layer <- function(query) {
   if (inherits(query, "lazy_margin_layers_query")) {
     class(query) <- setdiff(class(query), "lazy_margin_layers_query")
   }
+  query
+}
+
+# `query` with the classes `NextMethod()` would dispatch on from the method of
+# its class `own`.
+sql_next_classes <- function(query, own) {
+  class(query) <- class(query)[-seq_len(match(own, class(query)))]
   query
 }
 
@@ -271,10 +276,16 @@ sql_layer_windows <- function(query, state) {
     return(NULL)
   }
   window <- vapply(exprs, sql_window_expr, NA, state = state)
-  plain <- vapply(exprs[!window], function(expr) {
-    is.atomic(expr) || sql_plain_column(expr)
+  quiet <- vapply(exprs[!window], function(expr) {
+    sql_plain_column(expr) || sql_quiet_literal(expr)
   }, NA)
-  if (!any(window) || all(plain)) which(window)
+  if (!any(window) || all(quiet)) which(window)
+}
+
+# Whether `expr` is a literal that dbplyr's own dialects write quietly.
+sql_quiet_literal <- function(expr) {
+  is.logical(expr) || is.character(expr) ||
+    (is.numeric(expr) && !any(is.infinite(expr) | is.nan(expr)))
 }
 
 # Whether `expr` is one expression rather than none or a vector of SQL text.

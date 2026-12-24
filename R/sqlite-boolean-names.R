@@ -72,9 +72,8 @@ sqlite_boolean_projection <- function(result, aliases) {
 sql_build.lazy_margin_public_query <- function(op, con, ...,
                                                sql_options = NULL) {
   op <- sql_quote_generated_query(op)
-  # The classes `NextMethod()` would dispatch on, rendered without the CTEs
-  # that a query already built holds none of.
-  class(op) <- setdiff(class(op), "lazy_margin_public_query")
+  op <- sql_next_classes(op, "lazy_margin_public_query")
+  # A query already built holds no CTEs.
   sql_options$cte <- FALSE
   sql <- sql_render_layers(op, con = con, sql_options = sql_options)
   relation <- dplyr::tbl(con, sql, vars = dbplyr::op_vars(op))

@@ -622,9 +622,7 @@ sql_render.marginplyr_duckdb_selection <- function(query, con = NULL, ...) {
   if (!is.null(held$sql)) {
     return(held$sql)
   }
-  plain <- query
-  # The classes `NextMethod()` would dispatch on.
-  class(plain) <- setdiff(class(plain), "marginplyr_duckdb_selection")
+  plain <- sql_next_classes(query, "marginplyr_duckdb_selection")
   sql <- sql_render_layers(plain, con = con, ...)
   tryCatch(
     validate_duckdb_csv_metadata(

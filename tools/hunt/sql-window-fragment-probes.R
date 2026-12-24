@@ -605,6 +605,35 @@ key_probe <- function(con, key, verb) {
   }
 }
 
+constants <- list(raw = as.raw(1), complex = 1i,
+                  difftime = as.difftime(1, units = "mins"), number = 1)
+# A `constant` probe is whether the Margin verb fails over an input whose layer
+# holds a constant ahead of a window, and the warnings raised until then.
+constant_probe <- function(table, constant, verb) {
+  force(table)
+  force(constant)
+  force(verb)
+  function() {
+    withr::local_options(rlib_warning_verbosity = "verbose")
+    withr::local_envvar(TESTTHAT = "")
+    # `v` is an NSE column name evaluated by `mutate()`.
+    # nolint next: object_usage_linter.
+    input <- mutate(table, p = !!constant, s = sum(v))
+    raised <- character()
+    failed <- tryCatch(
+      withCallingHandlers({
+        dbplyr::sql_render(key_verbs[[verb]](input))
+        FALSE
+      }, warning = function(cnd) {
+        raised <<- c(raised, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }),
+      error = function(cnd) TRUE
+    )
+    list(failed = failed, raised = raised)
+  }
+}
+
 probes <- list()
 for (backend in names(cons)) {
   con <- cons[[backend]]
@@ -612,6 +641,12 @@ for (backend in names(cons)) {
     for (verb in names(key_verbs)) {
       probes[[paste(backend, "key", key, verb, sep = "|")]] <-
         key_probe(con, key, verb)
+    }
+  }
+  for (name in names(constants)) {
+    for (verb in names(key_verbs)) {
+      probes[[paste(backend, "constant", name, verb, sep = "|")]] <-
+        constant_probe(tbl(con, "facts_1976"), constants[[name]], verb)
     }
   }
   for (name in names(windows)) {
@@ -682,5 +717,14 @@ for (backend in names(cons)) {
       probes[[paste(backend, helper, name, output, sep = "|")]] <-
         warning_probe(con, spec, output)
     }
+  }
+}
+for (verb in names(key_verbs)) {
+  for (name in c("infinite", "finite")) {
+    probes[[paste("mssql", "constant", name, verb, sep = "|")]] <-
+      constant_probe(
+        dbplyr::tbl_lazy(facts, con = dbplyr::simulate_mssql()),
+        c(infinite = Inf, finite = 1)[[name]], verb
+      )
   }
 }
