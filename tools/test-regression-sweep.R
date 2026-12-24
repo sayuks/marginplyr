@@ -109,6 +109,7 @@ dir.create(repo)
 invisible(git("init", "-q"))
 first <- commit_package(2L)
 probes <- path("probes.R")
+probes_file <- probes
 writeLines(
   c("probes <- list(",
     "  a = function() twice(1), b = function() stop(\"boom\"),",
@@ -1272,6 +1273,57 @@ counted <- readRDS(path("counted.rds"))
 expect(
   identical(unname(unclass(counted)[1:3]), rep(list(c(1, 1, 8)), 3L)),
   "A unit started from the options another one left"
+)
+
+# A result is kept under the environment its run started with, whatever its
+# probes set.
+setting_probes <- path("setting.R")
+writeLines(c(
+  "probes <- list(",
+  "  a = function() Sys.getenv(\"MARGINPLYR_SWEEP_FIXTURE\"),",
+  "  b = function() Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = \"1\"))"
+), setting_probes)
+fresh(in_repo("run", first, setting_probes, path("setting.rds")))
+cached(in_repo("run", first, setting_probes, path("setting.rds")))
+Sys.setenv(MARGINPLYR_SWEEP_FIXTURE = "1")
+fresh(in_repo("run", first, setting_probes, path("setting.rds")))
+Sys.unsetenv("MARGINPLYR_SWEEP_FIXTURE")
+
+# A script edited while the revision installs, or between two workers' reads,
+# stops the run.
+edited_script <- path("edited-script.R")
+expect(file.copy(sweep, edited_script), "Copying the script failed")
+edit_script <- sprintf("cat(\"# edited\\n\", file = %s, append = TRUE)",
+                       deparse(edited_script))
+installing_edit <- commit_file("R/edit.R", edit_script)
+refused(
+  in_repo("run", installing_edit, probes_file, path("edited-script.rds"),
+          script = edited_script),
+  "changed during the run"
+)
+unlink(joined_mark)
+writeLines(gsub(deparse(joined_probes), deparse(edited_script),
+                readLines(file.path(joined_directory, "b-probes.R")),
+                fixed = TRUE),
+           file.path(joined_directory, "b-probes.R"))
+Sys.setenv(MARGINPLYR_SWEEP_WORKERS = "2")
+refused(
+  in_repo("run", parallel_library, joined_directory, path("script-joined"),
+          script = edited_script),
+  "changed during the run"
+)
+Sys.unsetenv("MARGINPLYR_SWEEP_WORKERS")
+
+# With the setting unset, a directory's files share one worker per core.
+unset_directory <- with_workers(
+  NA_character_, "run", parallel_library, one_worker, path("unset")
+)
+succeeds(unset_directory)
+cores <- parallel::detectCores()
+expect(
+  isTRUE(cores < 2L) ||
+    length(unique(readRDS(path("unset/shared-probes.rds")))) > 1L,
+  "A directory ran in one worker with the setting unset"
 )
 
 cat("Regression sweep command fixtures passed.\n")
