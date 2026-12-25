@@ -3820,7 +3820,13 @@ rewrite_across_selection <- function(expr,
           call_args[[parsed$names_index]] <- "{.col}"
         } else {
           if (one_entry) {
-            call_args[[parsed$fns_index]] <- parsed$fns[[2L]]
+            entry <- parsed$fns[[2L]]
+            # A literal the caller wrote outside a `list()` reads no column on
+            # dtplyr (#2141).
+            if (rlang::is_call(entry, "function")) {
+              attr(entry, "marginplyr_unlisted") <- TRUE
+            }
+            call_args[[parsed$fns_index]] <- entry
           }
           call_args <- call_args[-parsed$names_index]
         }

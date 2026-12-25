@@ -351,8 +351,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   that `wrap_dtplyr_across_key_reads()` inlines into a lambda. In a lambda
   marginplyr writes, but not in a data-mask verb call nested in one (ADR 0019,
   #2157), the caller's `.x` and `.` mean what native dtplyr makes of them in the
-  caller's own call, or, in a `function` literal or a parenthesized name in a
-  `list()` that computes the source of a share, what the local data frame does,
+  caller's own call, or, in a `function` literal or a parenthesized name that
+  computes the source of a share in a `list()`, what the local data frame does,
   except that a `.` which a function, a one-sided `~` or a pipe binds inside a
   forwarded argument keeps that binding, where native dtplyr writes `.SD` over it (#2129). The literal's
   call is checked and not its body, so a body that ends in `return()` is
@@ -364,6 +364,12 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   So is, outside such a lambda, `.x` in the `~` of any other call, such as
   `purrr::map_dbl(v, ~ .x * 2)`: dtplyr leaves it as written, and R cannot tell
   a purrr lambda from a model formula, where `.x` is the key (#2134).
+- On dtplyr, a `function` literal the caller wrote as the `.fns` of `across()`
+  outside `list()`, in parentheses or not, is evaluated in the caller's frame,
+  as native dtplyr evaluates it, also where it computes the source of a share
+  or is given a key through `...` (#2141). Its body reads the caller's
+  variables and no column, and a name the caller does not bind is R's own
+  error.
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or
@@ -379,6 +385,10 @@ or on dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
 value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
+
+For a literal outside `list()`, reading a column where the caller binds no such
+name was rejected (#2141): a share would still decide whether the summary
+returns, and defining an unrelated variable of that name would change its value.
 
 Accepted cost: both backends refuse calls their own `summarise()` computes. On
 dtplyr the check takes a key-reading summary out of GForce, so

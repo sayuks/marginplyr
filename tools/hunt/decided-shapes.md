@@ -483,6 +483,11 @@ issue it names; the shape is not a finding while that issue is open either.
   stays a list where its entry is a string, or a function literal in which the
   static walk finds a read of a data column, grouping keys and formals'
   defaults aside; its other names then come from the step's frame.
+- #2141 on dtplyr a `function` literal given to `across()` outside `list()` and
+  computing the source of a share, or given a grouping column through `...`,
+  fails with "object 'w' not found" where only a column is named `w`, as it does
+  in native dtplyr without the share. `list(\(x) weighted.mean(x, w))` and
+  `~ weighted.mean(.x, w)` read the column.
 - #2119 on dtplyr an `across()` whose `.names` expands to an empty name is
   left to dtplyr's own refusal.
 - #2117 tests that put a local name inside a dtplyr summary depend on the

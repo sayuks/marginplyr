@@ -1491,7 +1491,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # name in parentheses, in the caller's frame, and does not translate a call to
   # a function given `...` by its name. So does `wrap_fn()` where each key read
   # forwarded is a one-argument `first()` or `last()`.
-  # `is_dtplyr_caller_literal()` decides for the other literals.
+  # `resolve_dtplyr_lambda_head()` decides for the other literals.
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
@@ -1714,10 +1714,10 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
   expr
 }
 
-# Whether the `function` literal `fn`, written outside `list()`, is evaluated in
-# `env`, the caller's, as native dtplyr does. One that reads or calls a free
-# name the caller does not bind, or holds one of `lookups`, stays in the lambda
-# and is evaluated beside the columns.
+# Whether `fn` is evaluated in `env`, the caller's. `fn` is a `function` literal
+# taken out of a `list()` and computes no source of a share. One that reads or
+# calls a free name the caller does not bind, or holds one of `lookups`, stays
+# in the lambda and is evaluated beside the columns.
 is_dtplyr_caller_literal <- function(fn, env) {
   fn <- expose_formal_defaults(fn)
   names <- setdiff(all.names(fn), ".")
@@ -1771,13 +1771,20 @@ expose_formal_defaults <- function(expr) {
 resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   head <- expr[[1L]]
   if (rlang::is_call(head, "function")) {
-    if (!in_list && !share && is_dtplyr_caller_literal(head, env)) {
+    # `rewrite_across_selection()` marks a literal it takes out of a `list()`.
+    unlisted <- !is.null(attr(head, "marginplyr_unlisted", exact = TRUE))
+    in_caller <- if (unlisted) {
+      !share && is_dtplyr_caller_literal(head, env)
+    } else {
+      !in_list
+    }
+    if (in_caller) {
       head <- eval(head, env)
-    } else if (!in_list || share) {
+    } else if (unlisted || share) {
       # The lambda runs where the step was made, so the literal takes the
-      # caller's `.x` and `.` with it; #2141 is about the other names a share's
-      # source reads. Native dtplyr does not for one in a `list()`, whose oracle
-      # in a share is the local data frame, where a column comes first.
+      # caller's `.x` and `.` with it. Native dtplyr does not for one in a
+      # `list()`, whose oracle in a share is the local data frame, where a
+      # column comes first.
       held <- intersect(c(".x", "."), all.names(expose_formal_defaults(head)))
       for (name in setdiff(held, if (share) vars)) {
         if (rlang::env_has(env, name, inherit = TRUE)) {

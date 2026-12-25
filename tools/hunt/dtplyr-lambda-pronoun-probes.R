@@ -2,11 +2,7 @@
 # `across()` function or an argument it forwards, where marginplyr writes the
 # function into a `~` lambda for dtplyr (#2129).
 #
-# An `m:` probe is a Margin call. Its oracle is the `n:` probe of the same
-# name, native dtplyr at each grouping set's keys, bound; or, for a call with a
-# share, the `l:` probe, the same call on the local data frame. `compare` reads
-# two builds, so agreement with the oracle is read off one `run` output, by
-# pairing its `m:` names with its `n:` and `l:` names.
+# An `m:` probe is a Margin call.
 suppressMessages(library(dplyr))
 
 frame <- function(key) {

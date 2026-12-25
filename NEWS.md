@@ -175,12 +175,16 @@
 * On a dtplyr input, a function in `across()` that takes a grouping column
   through `...`, or that computes the source of a share, now keeps the `.x` and
   `.` it writes itself, as in `\(x, k) sapply(x, \(.x) .x)`. They were read as
-  the summarized column, which could return a wrong value. Except in the source
-  of a share, a `function` literal outside `list()` that takes a grouping column
-  through `...` now reads your variable before a column of the same name, as
-  `dplyr::summarise()` does, when every variable and function it uses is defined
-  where you make the call and it calls none of `get()`, `get0()`, `mget()`,
-  `exists()`, `eval()`, `evalq()` and `with()` (#2129).
+  the summarized column, which could return a wrong value (#2129).
+
+* On a dtplyr input, a function literal given to `across()` outside `list()`,
+  as in `across(v, \(x) weighted.mean(x, w))`, now reads only what is defined
+  where you make the call when it takes a grouping column through `...` or
+  computes the source of a share, as it does in `dplyr::summarise()`. Where no
+  `w` is defined there, the call now fails with "object 'w' not found", even if
+  a column or the place you called `lazy_dt()` has one. For the body to read the
+  column `w`, write the literal in a `list()`, or a lambda such as
+  `~ weighted.mean(.x, w)` (#2141).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
   `...` beside a grouping column no longer stands for the summarized column. As
