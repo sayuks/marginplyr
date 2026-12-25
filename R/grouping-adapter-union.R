@@ -1491,7 +1491,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   # name in parentheses, in the caller's frame, and does not translate a call to
   # a function given `...` by its name. So does `wrap_fn()` where each key read
   # forwarded is a one-argument `first()` or `last()`.
-  # `is_dtplyr_caller_literal()` decides for the other literals.
+  # `resolve_dtplyr_lambda_head()` decides for the other literals.
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
