@@ -1333,6 +1333,7 @@ reads_dtplyr_key <- function(expr, keys, env) {
         is_dtplyr_column_read(expr[[2L]])) {
     return(FALSE)
   }
+  expr <- hide_dtplyr_lambda_columns(expr, keys)
   marker <- new_margin_internal_names(
     1L, all.names(expr), prefix = "..marginplyr_key_read_"
   )
@@ -1356,6 +1357,58 @@ reads_dtplyr_key <- function(expr, keys, env) {
     any(vapply(as.list(part), reads, logical(1)))
   }
   reads(rewritten)
+}
+
+# `expr` with the column spelled by a private name in each `~` lambda that an
+# `across()`, `if_any()` or `if_all()` in it maps over columns. dtplyr knows
+# these calls by name whatever their namespace, and takes a quosure for a
+# lambda.
+hide_dtplyr_lambda_columns <- function(expr, keys) {
+  if (rlang::is_quosure(expr)) {
+    return(rlang::quo_set_expr(
+      expr, hide_dtplyr_lambda_columns(rlang::quo_get_expr(expr), keys)
+    ))
+  }
+  if (!is.call(expr)) {
+    return(expr)
+  }
+  if (rlang::is_call(expr, c("across", "if_any", "if_all"))) {
+    fns_at <- parse_across_arguments(expr)$fns_index + 1L
+    if (fns_at > 1L && rlang::is_call(expr[[fns_at]], "list")) {
+      for (i in seq_along(expr[[fns_at]])[-1L]) {
+        if (is.call(expr[[fns_at]][[i]])) {
+          expr[[fns_at]][[i]] <- hide_dtplyr_fn_column(
+            expr[[fns_at]][[i]], keys
+          )
+        }
+      }
+    } else if (fns_at > 1L && is.call(expr[[fns_at]])) {
+      expr[[fns_at]] <- hide_dtplyr_fn_column(expr[[fns_at]], keys)
+    }
+  }
+  for (i in seq_along(expr)) {
+    if (is.call(expr[[i]])) {
+      expr[[i]] <- hide_dtplyr_lambda_columns(expr[[i]], keys)
+    }
+  }
+  expr
+}
+
+# `fn`, an entry of the `.fns` of such a call, with `.x` and `.` renamed if it
+# is a `~` lambda (#2134). The key is not dropped instead, because dtplyr looks
+# `.data[[".x"]]` up by the string.
+hide_dtplyr_fn_column <- function(fn, keys) {
+  if (is_parenthesized(fn)) {
+    fn[[2L]] <- hide_dtplyr_fn_column(fn[[2L]], keys)
+    return(fn)
+  }
+  if (!rlang::is_call(fn, "~", n = 1L)) {
+    return(fn)
+  }
+  column <- new_margin_internal_names(
+    1L, c(keys, all.names(fn)), prefix = "..marginplyr_lambda_column_"
+  )
+  rename_dtplyr_pronouns(fn, c(.x = column, . = column))
 }
 
 # `held` spells each key as the branch's summaries read it, so a special key is
@@ -1489,8 +1542,10 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       }
       lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
     }
-    if (!rlang::is_call(lambda, "~", n = 1L) ||
-          !reads_dtplyr_key(lambda[[2L]], held, env)) {
+    # A `.x` in a lambda written above is the caller's, not the column.
+    judged <- if (inline) lambda else hide_dtplyr_fn_column(lambda, held)
+    if (!rlang::is_call(judged, "~", n = 1L) ||
+          !reads_dtplyr_key(judged[[2L]], held, env)) {
       return(if (inline) lambda)
     }
     lambda[[2L]] <- check_call(lambda[[2L]])
