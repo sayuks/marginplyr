@@ -3820,9 +3820,13 @@ rewrite_across_selection <- function(expr,
           call_args[[parsed$names_index]] <- "{.col}"
         } else {
           if (one_entry) {
-            call_args[[parsed$fns_index]] <- mark_unlisted_literal(
-              parsed$fns[[2L]]
-            )
+            entry <- parsed$fns[[2L]]
+            # A literal the caller wrote outside a `list()` reads no column on
+            # dtplyr, and this one can (#2141).
+            if (rlang::is_call(entry, "function")) {
+              attr(entry, "marginplyr_unlisted") <- TRUE
+            }
+            call_args[[parsed$fns_index]] <- entry
           }
           call_args <- call_args[-parsed$names_index]
         }
@@ -3846,18 +3850,6 @@ is_dtplyr_list_function <- function(entry, columns, env) {
   # The walk skips a formal's default, as data.table does when it looks for the
   # columns a summary reads.
   reads_dtplyr_key(entry, columns, env)
-}
-
-# `entry` with the `function` literal it holds, in parentheses or not, marked as
-# written in a `list()`. A literal the caller wrote outside one reads no column
-# on dtplyr, and this one can (#2141).
-mark_unlisted_literal <- function(entry) {
-  if (is_parenthesized(entry)) {
-    entry[[2L]] <- mark_unlisted_literal(entry[[2L]])
-  } else if (rlang::is_call(entry, "function")) {
-    attr(entry, "marginplyr_unlisted") <- TRUE
-  }
-  entry
 }
 
 rewrite_pick_selection <- function(expr, env, data_proxy) {
