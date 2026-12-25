@@ -185,6 +185,13 @@
   its columns, and `.x` is your variable, or an error where you define none. A
   `.` or `.x` that something in the argument binds keeps that meaning (#2129).
 
+* On a dtplyr input with a grouping column named `.x` or `.`, a `~` lambda given
+  to `across()`, `if_any()` or `if_all()`, as in `across(v, ~ paste0(.x, "!"))`,
+  is no longer taken to read that column where it writes `.x` or `.` for the
+  summarized one. Such a summary was refused when it did not return one value
+  per group, and `across(i, ~ median(.x))` could fail for an integer `i`
+  (#2134).
+
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
   as in `across(v, (f), region)`, up first where you make the call. Some

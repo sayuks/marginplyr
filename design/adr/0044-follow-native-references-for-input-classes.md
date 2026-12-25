@@ -356,7 +356,14 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   except that a `.` which a function, a one-sided `~` or a pipe binds inside a
   forwarded argument keeps that binding, where native dtplyr writes `.SD` over it (#2129). The literal's
   call is checked and not its body, so a body that ends in `return()` is
-  covered (#2118). A reducing read such as `max(g)` returns.
+  covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
+  lambda written as the `.fns` of `across()`, `if_any()` or `if_all()`, or as an
+  entry of its `list()`, the walk reads no `.x` or `.` symbol as a key of that
+  name, `.data$.x` and those of a nested function included, because dtplyr
+  writes the column over each; `.data[[".x"]]`, which dtplyr looks up by the
+  string, is still read. So is `.x` in the `~` of any other call, such as
+  `purrr::map_dbl(v, ~ .x * 2)`: dtplyr leaves it as written, and R cannot tell
+  a purrr lambda from a model formula, where `.x` is the key (#2134).
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or

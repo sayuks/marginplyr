@@ -107,6 +107,104 @@ expect_key_read_refusals <- function(cases) {
   }
 }
 
+test_that("a `~` lambda's column is no read of a dtplyr key of its name", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr errors for a nested `function` in a lambda unless dplyr is attached.
+  if (!"package:dplyr" %in% search()) {
+    suppressPackageStartupMessages(library("dplyr", character.only = TRUE))
+    withr::defer(detach("package:dplyr", unload = FALSE))
+  }
+  data <- data.frame(
+    k = c("a", "a", "b"), v = c(1, 2, 4), i = c(1L, 2L, 4L)
+  )
+  # `%p` is the key's name, which the lambda gives the column too. `total` is
+  # what `rollup()` adds to the rows of `.by`.
+  cases <- list(
+    list(
+      dot = "across(v, ~ paste0(%p, '!'))",
+      by = c("1!", "2!", "4!"), total = c("1!", "2!", "4!")
+    ),
+    list(
+      dot = "across(v, list(a = max, b = ~ paste0(.data$%p, '!')))",
+      by = c("1!", "2!", "4!"), total = c("1!", "2!", "4!")
+    ),
+    list(
+      dot = "across(v, ~ sapply(1:2, function(y) sum(%p)))",
+      by = c(3, 3, 4, 4), total = c(7, 7)
+    ),
+    list(
+      dot = "x = if_any(c(v, i), ~ %p > 1)",
+      by = c(FALSE, TRUE, TRUE), total = c(FALSE, TRUE, TRUE)
+    ),
+    list(
+      dot = "x = if_all(c(v, i), list(~ %p > 1))",
+      by = c(FALSE, TRUE, TRUE), total = c(FALSE, TRUE, TRUE)
+    ),
+    list(
+      dot = "x = unlist(dplyr::across(v, ~ %p * 2))",
+      by = c(2, 4, 8), total = c(2, 4, 8)
+    ),
+    list(
+      dot = "x = unlist(across(v, list(~ %p * 2)))",
+      by = c(2, 4, 8), total = c(2, 4, 8)
+    ),
+    list(
+      dot = "x = !!rlang::quo(unlist(across(v, ~ %p * 2)))",
+      by = c(2, 4, 8), total = c(2, 4, 8)
+    ),
+    # A check would take `median()` out of GForce, and data.table would then
+    # refuse the integer beside the double.
+    list(dot = "across(i, ~ median(%p))", by = c(1.5, 4), total = 2),
+    # data.table names the columns of the Grand total's one row otherwise.
+    list(dot = "across(v, ~ matrix(%p, nrow = 1))", by = c(1, 2, 4))
+  )
+  for (key in c(".x", ".")) {
+    lazy <- dtplyr::lazy_dt(stats::setNames(data, c(key, "v", "i")))
+    for (case in cases) {
+      dot <- gsub("%p", key, case$dot, fixed = TRUE)
+      values <- function(grouping) {
+        result <- dplyr::collect(eval(parse(text = sprintf(
+          "summarize_with_margins(lazy, %s, %s)", dot, grouping
+        ))))
+        sort(as.vector(result[[ncol(result)]]))
+      }
+      expect_equal(values(sprintf(".by = %s", key)), sort(case$by), info = dot)
+      if (!is.null(case$total)) {
+        expect_equal(
+          values(sprintf(".grouping = rollup(%s)", key)),
+          sort(c(case$by, case$total)), info = dot
+        )
+      }
+    }
+  }
+})
+
+test_that("dtplyr checks every other read of a key named `.x`", {
+  skip_if_suggest_absent("dtplyr")
+  lazy <- dtplyr::lazy_dt(data.frame(.x = c("a", "a", "b"), v = c(1, 2, 4)))
+  # In order: a string, a literal's free name, a name `across()` forwards, a
+  # name in no lambda and one in a lambda of another call.
+  dots <- rlang::exprs(
+    across(v, ~ paste0(.data[[".x"]], .x)),
+    unlist(across(v, ~ paste0(.data[[".x"]], .x))),
+    across(v, list(function(z) paste0(.x, "!"))),
+    across(v, paste0, .x),
+    paste0(.x, "!"),
+    vapply(v, rlang::as_function(~ .x * 2), 0)
+  )
+  for (dot in dots) {
+    expect_error(
+      dplyr::collect(summarize_with_margins(lazy, !!dot, .by = .x)),
+      class = "marginplyr_key_read_cardinality_error",
+      info = rlang::as_label(dot)
+    )
+  }
+  observed <- dplyr::collect(summarize_with_margins(
+    lazy, x = sum(vapply(v, rlang::as_function(~ .x * 2), 0)), .by = .x
+  ))
+  expect_equal(observed$x, c(6, 8))
+})
+
 test_that("dtplyr refuses a held key read whose first extent alone is one", {
   skip_if_suggest_absent("dtplyr")
   expect_key_read_refusals(list(
