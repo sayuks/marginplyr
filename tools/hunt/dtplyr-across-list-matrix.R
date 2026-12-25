@@ -287,6 +287,10 @@ run_build <- function(library) {
   if (status != 0L) stop("A worker failed for ", library, ".")
   readRDS(out)
 }
+if (!all(file.exists(file.path(args[1:2], "marginplyr", "DESCRIPTION")))) {
+  stop("BASE_LIBRARY and HEAD_LIBRARY must each hold marginplyr.",
+       call. = FALSE)
+}
 base <- run_build(args[[1L]])
 head <- run_build(args[[2L]])
 

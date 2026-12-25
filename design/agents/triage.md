@@ -62,9 +62,9 @@ takes a directory holding those files in one command; where the change reaches
 them all, that directory is `tools/hunt`.
 Where no probe file covers a verb the change reaches, the lane writes one in
 its scratch directory first and sweeps it too. It then runs each
-`tools/hunt/*-matrix.R` whose calls the change reaches, with the base installed
-into a private library too: a matrix takes no git revision, and given one it
-compares against the user library's marginplyr. Once the sweeps and the matrices
+`tools/hunt/*-matrix.R` whose calls the change reaches. A matrix takes two
+libraries and no git revision; `tools/hunt/regression-sweep.R library "$sha"`
+prints the base's. Once the sweeps and the matrices
 have changed nothing in the decision, it also runs the whole `tests/testthat/`
 suite against the copy. A brief cites test results from that run.
 

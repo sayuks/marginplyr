@@ -312,6 +312,21 @@ expect(
   compared$output
 )
 
+# library prints the path alone on standard output, installing or not.
+library_of <- function(build) {
+  previous <- setwd(repo)
+  on.exit(setwd(previous), add = TRUE)
+  system2(rscript, c(shQuote(sweep), "library", build), stdout = TRUE,
+          stderr = FALSE, env = paste0("R_USER_CACHE_DIR=", path("libraries")))
+}
+installed <- library_of(second)
+expect(
+  length(installed) == 1L && dir.exists(file.path(installed, "marginplyr")),
+  installed
+)
+expect(identical(library_of(second), installed), "library installed again")
+expect(identical(library_of(library), library), "library moved a library")
+
 # compare lists the probes both builds fail with other error classes, grouped by
 # the change, counts them as neither misses nor repairs, and leaves out an error
 # whose message alone changed. `a` and `b` differ by a temporary name, `c` keeps

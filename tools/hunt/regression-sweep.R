@@ -6,6 +6,7 @@
 #
 #   Rscript tools/hunt/regression-sweep.R run BUILD PROBES OUT
 #   Rscript tools/hunt/regression-sweep.R compare BASE HEAD
+#   Rscript tools/hunt/regression-sweep.R library BUILD
 #
 # `run` loads marginplyr from BUILD, sources the R file PROBES, which leaves
 # `probes`, a named list of functions of no arguments, and/or `probe_groups`, a
@@ -69,6 +70,9 @@
 # read from the `enabled` table of `backend_capabilities()` in the build. For
 # an output from a build that lacks `grouping_backend()`, or one written before
 # the recording existed, `compare` says the kinds were not recorded.
+#
+# `library` prints the library `run` loads BUILD from, installing a git
+# revision first where the cache lacks it, for a script that takes a library.
 args <- commandArgs(trailingOnly = TRUE)
 
 cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
@@ -111,11 +115,15 @@ install_revision <- function(sha, paths, library) {
   git("archive", "--output", file.path(staging, "source.tar"), sha, "--",
       paths)
   utils::untar(file.path(staging, "source.tar"), exdir = source)
-  status <- system2(file.path(R.home("bin"), "R"),
-                    c("CMD", "INSTALL", "--no-docs", "--no-multiarch",
-                      "--no-test-load", "-l", file.path(staging, "lib"),
-                      source))
-  if (status != 0L) {
+  # Standard output is left to the path `library` prints.
+  log <- suppressWarnings(system2(
+    file.path(R.home("bin"), "R"),
+    c("CMD", "INSTALL", "--no-docs", "--no-multiarch", "--no-test-load", "-l",
+      file.path(staging, "lib"), source),
+    stdout = TRUE
+  ))
+  writeLines(log, stderr())
+  if (!is.null(attr(log, "status"))) {
     stop("Installing ", sha, " failed.", call. = FALSE)
   }
   if (!file.rename(file.path(staging, "lib"), library) &&
@@ -909,6 +917,8 @@ if (identical(args[[1L]], "run")) {
   sweep_worker(args[[2L]], as.integer(args[[3L]]), args[[4L]])
 } else if (identical(args[[1L]], "compare")) {
   compare(args[[2L]], args[[3L]])
+} else if (identical(args[[1L]], "library")) {
+  cat(resolve_build(args[[2L]])$library, "\n", sep = "")
 } else {
-  stop("The first argument is `run` or `compare`.", call. = FALSE)
+  stop("The first argument is `run`, `compare` or `library`.", call. = FALSE)
 }
