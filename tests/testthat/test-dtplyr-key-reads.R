@@ -676,14 +676,14 @@ test_that("dtplyr checks a forwarded first() or rebound list() as any read", {
   expect_identical(observed$v, c("a-", "b-"))
   # An error raised in a literal given the caller's `.x` keeps its message.
   observed <- dplyr::collect(summarize_with_margins(
-    data, !!rlang::new_quosure(quote(across(v, function(x) {
+    data, !!rlang::new_quosure(quote(across(v, list(a = function(x) {
       tryCatch(rlang::abort("mine"), error = function(e) {
         if (conditionMessage(e) == "mine") .x else 0
       })
-    })), rlang::env(.x = 5)),
-    p = share_of_total(v), .by = g
+    }))), rlang::env(.x = 5)),
+    p = share_of_total(v_a), .by = g
   ))
-  expect_identical(observed$v, c(5, 5))
+  expect_identical(observed$v_a, c(5, 5))
   # A formal of the literal is bound in a function nested in it.
   dot <- rlang::new_quosure(
     quote(across(v, function(x, k, f) {
@@ -1167,13 +1167,23 @@ test_that("a dtplyr literal taken out of a list() can read the columns", {
     p = share_of_total(v_a), .by = g
   ))
   expect_identical(observed$v_a, c(8, 9))
-  # Any other reads the caller's.
-  observed <- dplyr::collect(summarize_with_margins(
-    step, across(
-      v, list(a = function(x, k) sum(x) + both), k = g, .names = "{.col}_a"
-    ), .by = g
-  ))
-  expect_identical(observed$v_a, c(1003, 1004))
+  # Any other reads the caller's. The caller has no name the literal binds.
+  `%>%` <- dplyr::`%>%`
+  for (literal in rlang::exprs(
+    function(x, k) sum(x) + both,
+    function(x, k, f = sum) (function(z) f(z))(x) + both,
+    function(x, k) {
+      own <- function(y) sum(y)
+      own(x) + both
+    },
+    # The magrittr pipe reads the `.` this tests.
+    function(x, k) x %>% sum(., both) # nolint: pipe_consistency_linter.
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, across(v, list(a = !!literal), k = g, .names = "{.col}_a"), .by = g
+    ))
+    expect_identical(observed$v_a, c(1003, 1004), info = deparse1(literal))
+  }
   # One that stays beside the columns keeps the caller's `.x`, which a default
   # reads before the column.
   .x <- 100

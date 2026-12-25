@@ -4,9 +4,10 @@
 #
 # An `m:` probe is a Margin call. Its oracle is the `n:` probe of the same
 # name, native dtplyr at each grouping set's keys, bound; or, for a call with a
-# share, the `l:` probe, the same call on the local data frame. `compare` reads
-# two builds, so agreement with the oracle is read off one `run` output, by
-# pairing its `m:` names with its `n:` and `l:` names.
+# share, the `l:` probe, the same call on the local data frame, unless a
+# `function` literal outside `list()` reads a column there (#2141). `compare`
+# reads two builds, so agreement with the oracle is read off one `run` output,
+# by pairing its `m:` names with its `n:` and `l:` names.
 suppressMessages(library(dplyr))
 
 frame <- function(key) {
