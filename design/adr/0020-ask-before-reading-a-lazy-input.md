@@ -257,8 +257,9 @@ for that force alone, so an execution entry point nested in the argument remains
 visible. Positive controls cover both shapes (#303).
 
 Snapshots run only where `NOT_CRAN` is true: the `structure` and `backend` jobs,
-the local Review-ready check, and the CI coverage run (ADR 0030). A plain CRAN
-check does not execute this gate.
+the R-devel `tarball` job of a pull request (#2175), the local Review-ready
+check, and the CI coverage run (ADR 0030). A plain CRAN check does not execute
+this gate.
 
 ## Related decisions
 

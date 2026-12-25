@@ -46,6 +46,12 @@ Decided:
 `tools/ci-queue.md`'s *Tiers and path filter* is the maintained statement of
 the result.
 
+## Revision of 2026-12-25
+
+A pull request also runs the complete suite in `release-matrix.yaml`'s R-devel
+tarball job, which holds none of `optional_backends()` (#2175). It adds
+no job.
+
 ## Agreed lifetime of routine automatic runs
 
 Keep the newest revision for each open PR and the newest revision of main.

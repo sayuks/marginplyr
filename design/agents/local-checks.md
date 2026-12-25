@@ -27,6 +27,10 @@ When the branch adds lines to `R/`, run
 review round or a `full`, and add a test for each line it lists that no other
 test file reaches ([*Roles outside the boundary*](#roles-outside-the-boundary)).
 On #2139 a review fix added one such line, and its test took a second `full`.
+That list holds added lines alone, and a change can also leave a line it does
+not touch unreachable. Before each later round, and before a `full`, read the
+newest finished `test-coverage` run of the pull request: on #2164 four of them
+failed on one such line before anyone read them.
 
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any

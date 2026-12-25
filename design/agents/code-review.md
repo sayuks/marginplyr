@@ -50,6 +50,8 @@ The diff also carries generated files â€” `man/`, `NAMESPACE`, and `README.md` â
 
 ## Rounds
 
+Before the first round, read the comment lines the branch adds to R code and workflows, which `git diff <base-sha>...HEAD -- '*.R' '*.yaml' | grep -E '^\+[[:space:]]*#'` lists, and delete each sentence that *Code comments* in `AGENTS.md` does not call for. Outside roxygen, what a function returns, when it gives `NULL`, and who calls it or how often is read from the code. On #2164, #2166, #2167 and #2169, 54 of the 66 Important findings on the Standards axis were answered in prose alone.
+
 Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it. Each reviewer's prompt is [`reviewer-brief.md`](reviewer-brief.md) with its fields filled.
 
 A reviewer whose turn has ended while a command it started is still running is waiting on that command, not stalled. Until its report arrives, the coordinator sends it no message, stops nothing of its and does not collect its result; where it has to ask, it asks for status and not for a stop. On #2022, round 13's Spec reviewer abandoned a run on a message sent while it waited, which #2027 measured.
