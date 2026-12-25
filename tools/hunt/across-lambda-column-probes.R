@@ -6,8 +6,7 @@
 # name: the native `summarise()` of the same input kind at each grouping set's
 # keys, bound. `compare` reads two builds, so agreement with the oracle is read
 # off one `run` output, by pairing its `m:` names with its `n:` names. A call
-# with a share has no native form. The second oracle of every `m:` probe, and
-# the only one of a share, is the `m:` probe of the same name on key `g`.
+# with a share has no native form.
 suppressMessages(library(dplyr))
 
 frame <- function(key) {
@@ -45,6 +44,8 @@ positions <- c(
   if_any_in = "x = any(if_any(c(v, w), ~ (%b) > 2))",
   unlist = "x = unlist(across(v, ~ %b))", nested = "x = sum(across(v, ~ %b))",
   nested_list = "x = unlist(across(v, list(a = ~ %b)))",
+  unlist_paren = "x = unlist(across(v, (~ %b)))",
+  if_any_paren = "x = if_any(c(v, w), (~ %b > 2))",
   median = "across(i, ~ median(%b))",
   literal = "across(v, list(function(z) %b))",
   forwarded = "across(v, \\(x, k) paste0(max(k), sum(x)), k = %b)",

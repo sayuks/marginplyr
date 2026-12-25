@@ -1361,8 +1361,8 @@ reads_dtplyr_key <- function(expr, keys, env) {
 
 # `expr` with the column spelled by a private name in each `~` lambda that an
 # `across()`, `if_any()` or `if_all()` in it maps over columns. dtplyr knows
-# these calls by name whatever their namespace, reads through no parentheses
-# around a lambda, and takes a quosure for one.
+# these calls by name whatever their namespace, and takes a quosure for a
+# lambda.
 hide_dtplyr_lambda_columns <- function(expr, keys) {
   if (rlang::is_quosure(expr)) {
     return(rlang::quo_set_expr(
@@ -1394,11 +1394,14 @@ hide_dtplyr_lambda_columns <- function(expr, keys) {
   expr
 }
 
-# `fn`, an entry of the `.fns` of such a call. In a `~` lambda dtplyr writes the
-# column over every `.x` and `.`, so neither reads a key of that name (#2134).
-# They are renamed and the key is not dropped, because dtplyr looks
+# `fn`, an entry of the `.fns` of such a call, with `.x` and `.` renamed if it
+# is a `~` lambda (#2134). The key is not dropped instead, because dtplyr looks
 # `.data[[".x"]]` up by the string.
 hide_dtplyr_fn_column <- function(fn, keys) {
+  if (is_parenthesized(fn)) {
+    fn[[2L]] <- hide_dtplyr_fn_column(fn[[2L]], keys)
+    return(fn)
+  }
   if (!rlang::is_call(fn, "~", n = 1L)) {
     return(fn)
   }

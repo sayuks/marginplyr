@@ -145,11 +145,17 @@ test_that("a `~` lambda's column is no read of a dtplyr key of its name", {
       by = c(2, 4, 8), total = c(2, 4, 8)
     ),
     list(
-      dot = "x = unlist(across(v, list(~ %p * 2)))",
-      by = c(2, 4, 8), total = c(2, 4, 8)
+      dot = "x = unlist(across(v, list(sum, ~ %p * 2)))",
+      # The sum is recycled to the rows of the group.
+      by = c(3, 3, 2, 4, 4, 8), total = c(7, 7, 7, 2, 4, 8)
     ),
     list(
       dot = "x = unlist(!!rlang::quo(across(.fns = ~ %p * 2, v)))",
+      by = c(2, 4, 8), total = c(2, 4, 8)
+    ),
+    # dtplyr errors for a bare `.x` of a lambda in parentheses.
+    list(
+      dot = "x = unlist(across(v, (~ .data$%p * 2)))",
       by = c(2, 4, 8), total = c(2, 4, 8)
     ),
     # A check would take `median()` out of GForce, and data.table would then
@@ -186,6 +192,7 @@ test_that("dtplyr checks every other read of a key named `.x`", {
     across(v, ~ paste0(.data[[".x"]], .x)),
     unlist(across(v, ~ paste0(.data[[".x"]], .x))),
     across(v, list(function(z) paste0(.x, "!"))),
+    unlist(across(v, list(function(z) paste0(.x, "!")))),
     across(v, paste0, .x),
     paste0(.x, "!"),
     vapply(v, rlang::as_function(~ .x * 2), 0)
