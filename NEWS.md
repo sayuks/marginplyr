@@ -317,11 +317,16 @@
   earlier-share error (#1832); and an error names the Margin verb or
   `dplyr::compute()` call that raised it (#1783, #1784, #1806).
 
-* On an Arrow input, a `struct` dimension with a string label, a grouping column
-  that `select()` dropped, and a summary named like `.data` that Arrow cannot
-  evaluate now give a marginplyr error instead of an internal or Arrow one
-  (#1904, #1935, #1944, #2108). The warning that counts further grouping sets
-  no longer counts one set twice (#1919).
+* A grouped lazy input whose group is no longer the name of one of its columns
+  now gives a marginplyr error that names the group instead of an internal one.
+  A join on a database, dtplyr or Arrow input can leave such a group, as can
+  `rename_with()` on a dtplyr input and `select()` on an Arrow input (#2108,
+  #2131).
+
+* On an Arrow input, a `struct` dimension with a string label, and a summary
+  named like `.data` that Arrow cannot evaluate now give a marginplyr error
+  instead of an internal or Arrow one (#1904, #1935, #1944). The warning that
+  counts further grouping sets no longer counts one set twice (#1919).
 
 * More calls are refused before any query is sent or any row is read: a
   malformed `grouping_bit()` or `grouping_id()` call and an absent column in a

@@ -2047,6 +2047,14 @@ test_that("grouped Arrow inputs use their groups as fixed keys", {
   expect_setequal(dplyr::collect(arrow_summary)$value, grouped_lazy_values())
 })
 
+non_nesting_calls <- function() {
+  list(
+    summarize = function(x) summarize_with_margins(x, n = dplyr::n()),
+    expand = function(x) expand_with_margins(x),
+    inspect = function(x) inspect_grouping(x)
+  )
+}
+
 test_that("an Arrow input that dropped a grouping column is refused", {
   skip_if_suggest_absent("arrow")
   data <- grouped_lazy_data()
@@ -2069,25 +2077,21 @@ test_that("an Arrow input that dropped a grouping column is refused", {
       dplyr::group_by(x, region) |> dplyr::select(year, value)
     }
   )
-  calls <- list(
-    function(x) summarize_with_margins(x, n = dplyr::n()),
-    function(x) expand_with_margins(x),
-    function(x) inspect_grouping(x)
-  )
   nest_calls <- list(nest_with_margins, nest_by_with_margins)
 
   for (input in inputs) {
     for (narrow in narrowings) {
       narrowed <- narrow(input)
       groups <- dplyr::group_vars(narrowed)
-      for (call in calls) {
+      for (call in non_nesting_calls()) {
         refusal <- expect_error(call(narrowed), class = "marginplyr_error")
         expect_identical(
           conditionMessage(refusal),
           paste0(
             "Grouping column of `.data` is not among its columns:\n",
             "i `region`.\n",
-            "i Keep it in `dplyr::select()`, or call `dplyr::ungroup()` first."
+            "i Keep it under that name after `dplyr::group_by()`, or call ",
+            "`dplyr::ungroup()` first."
           )
         )
       }
@@ -2113,8 +2117,172 @@ test_that("an Arrow input that dropped a grouping column is refused", {
     paste0(
       "Grouping columns of `.data` are not among its columns:\n",
       "i `year` and `region`.\n",
-      "i Keep them in `dplyr::select()`, or call `dplyr::ungroup()` first."
+      "i Keep them under those names after `dplyr::group_by()`, or call ",
+      "`dplyr::ungroup()` first."
     )
+  )
+})
+
+# `k` names no column of what each join returns: both tables have one.
+group_dropping_joins <- function() {
+  by_y <- function(join) function(x, y) join(x, y, by = "y")
+  list(
+    left = by_y(dplyr::left_join),
+    right = by_y(dplyr::right_join),
+    inner = by_y(dplyr::inner_join),
+    full = by_y(dplyr::full_join),
+    cross = function(x, y) dplyr::cross_join(x, y),
+    keep = function(x, y) dplyr::left_join(x, y, by = "k", keep = TRUE)
+  )
+}
+
+group_dropping_left <- function() {
+  data.frame(k = c("a", "b"), y = 1:2, v = 3:4)
+}
+
+group_dropping_right <- function() {
+  data.frame(k = c("p", "q"), y = 1:2)
+}
+
+expect_dropped_group_refusals <- function(input, calls, message) {
+  for (name in names(calls)) {
+    refusal <- expect_error(
+      calls[[!!name]](input), class = "marginplyr_error"
+    )
+    expect_identical(conditionMessage(refusal), message, info = name)
+  }
+}
+
+dropped_group_k_message <- paste0(
+  "Grouping column of `.data` is not among its columns:\n",
+  "i `k`.\n",
+  "i Keep it under that name after `dplyr::group_by()`, or call ",
+  "`dplyr::ungroup()` first."
+)
+
+dropped_groups_k_y_message <- paste0(
+  "Grouping columns of `.data` are not among its columns:\n",
+  "i `k` and `y`.\n",
+  "i Keep them under those names after `dplyr::group_by()`, or call ",
+  "`dplyr::ungroup()` first."
+)
+
+# What every database input is held to: `x` and `y` are its tables of
+# `group_dropping_left()` and `group_dropping_right()`.
+expect_sql_group_refusals <- function(x, y) {
+  grouped <- dplyr::group_by(x, !!rlang::sym("k"))
+  joins <- group_dropping_joins()
+  for (name in names(joins)) {
+    joined <- joins[[name]](grouped, y)
+    expect_identical(dplyr::group_vars(joined), "k", info = name)
+    expect_dropped_group_refusals(
+      joined, non_nesting_calls(), dropped_group_k_message
+    )
+  }
+
+  expect_dropped_group_refusals(
+    dplyr::cross_join(dplyr::group_by(x, !!!rlang::syms(c("k", "y"))), y),
+    non_nesting_calls(),
+    dropped_groups_k_y_message
+  )
+
+  # The refusals a database input meets first.
+  joined <- dplyr::inner_join(grouped, y, by = "y")
+  for (nest in list(nest_with_margins, nest_by_with_margins)) {
+    expect_error(
+      nest(joined), "must be one of the following classes",
+      class = "marginplyr_error"
+    )
+  }
+  expect_error(
+    inspect_grouping(joined, .by = y),
+    "Can't supply `.by` when `.data` is grouped.",
+    fixed = TRUE, class = "marginplyr_error"
+  )
+}
+
+test_that("a SQL input whose group a join renamed is refused", {
+  con <- dbplyr::simulate_postgres()
+  expect_sql_group_refusals(
+    dbplyr::tbl_lazy(group_dropping_left(), con = con),
+    dbplyr::tbl_lazy(group_dropping_right(), con = con)
+  )
+})
+
+test_that("a DuckDB input whose group a join renamed is refused", {
+  skip_if_suggest_absent("DBI")
+  skip_if_suggest_absent("duckdb")
+  con <- duckdb_test_connection()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  x <- dplyr::copy_to(con, group_dropping_left(), "x")
+  y <- dplyr::copy_to(con, group_dropping_right(), "y")
+  expect_sql_group_refusals(x, y)
+
+  # Both remedies the refusal names.
+  grouped <- dplyr::group_by(x, k)
+  kept <- dplyr::inner_join(grouped, y, by = "y", suffix = c("", "_o"))
+  kept <- dplyr::collect(summarize_with_margins(kept, total = sum(v)))
+  expect_identical(kept$total[order(kept$k)], c(3, 4))
+  ungrouped <- dplyr::ungroup(dplyr::inner_join(grouped, y, by = "y"))
+  ungrouped <- dplyr::collect(summarize_with_margins(ungrouped, total = sum(v)))
+  expect_identical(ungrouped$total, 7)
+})
+
+test_that("a SQLite input whose group a join renamed is refused", {
+  skip_if_suggest_absent("DBI")
+  skip_if_suggest_absent("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  expect_sql_group_refusals(
+    dplyr::copy_to(con, group_dropping_left(), "x"),
+    dplyr::copy_to(con, group_dropping_right(), "y")
+  )
+})
+
+test_that("a dtplyr input whose group a join or rename dropped is refused", {
+  skip_if_suggest_absent("dtplyr")
+  x <- dtplyr::lazy_dt(group_dropping_left())
+  y <- dtplyr::lazy_dt(group_dropping_right())
+  grouped <- dplyr::group_by(x, k)
+  joins <- group_dropping_joins()
+  dropped <- c(
+    lapply(joins[c("right", "inner", "full")], function(join) join(grouped, y)),
+    list(
+      grouped_right = dplyr::left_join(y, grouped, by = "y"),
+      rename_with = dplyr::rename_with(grouped, toupper)
+    )
+  )
+  calls <- c(non_nesting_calls(), list(
+    nest = function(x) nest_with_margins(x),
+    nest_by = function(x) nest_by_with_margins(x)
+  ))
+  for (name in names(dropped)) {
+    expect_identical(dplyr::group_vars(dropped[[name]]), "k", info = name)
+    expect_dropped_group_refusals(
+      dropped[[name]], calls, dropped_group_k_message
+    )
+  }
+
+  expect_dropped_group_refusals(
+    dplyr::rename_with(dplyr::group_by(x, k, y), toupper),
+    calls,
+    dropped_groups_k_y_message
+  )
+
+  # A Mutable step is refused first by the verbs that build branches from it.
+  mutable <- dtplyr::lazy_dt(
+    data.table::as.data.table(group_dropping_left()), immutable = FALSE
+  ) |>
+    dplyr::group_by(k) |>
+    dplyr::rename_with(toupper)
+  for (name in setdiff(names(calls), "inspect")) {
+    expect_error(
+      calls[[!!name]](mutable), "immutable = FALSE",
+      fixed = TRUE, class = "marginplyr_error"
+    )
+  }
+  expect_dropped_group_refusals(
+    mutable, calls["inspect"], dropped_group_k_message
   )
 })
 

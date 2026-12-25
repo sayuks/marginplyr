@@ -278,19 +278,17 @@ normalize_grouping_input <- function(.data, by_quo) {
     ))
   }
 
-  check_dropped_arrow_groups(.data, input_groups)
   .data <- sql_ungroup(.data)
 
   list(data = .data, groups = input_groups)
 }
 
-# An Arrow query keeps a grouping column its `select()` left out in
-# `group_vars()` and not in `names()` (#2108).
-check_dropped_arrow_groups <- function(.data, groups) {
-  if (!inherits(.data, arrow_input_classes())) {
-    return(invisible(NULL))
-  }
-  dropped <- setdiff(groups, names(.data))
+# A lazy input can keep in `group_vars()` a name its columns no longer hold, as
+# after an Arrow `select()` that leaves it out (#2108) or a join that renames it
+# (#2131). `data_vars` is the ungrouped input's column names,
+# because `names()` of a `tbl_lazy` or a dtplyr step returns its fields.
+check_dropped_groups <- function(groups, data_vars) {
+  dropped <- setdiff(groups, data_vars)
   if (length(dropped) > 0L) {
     abort_marginplyr(c(
       paste0(
@@ -300,8 +298,9 @@ check_dropped_arrow_groups <- function(.data, groups) {
       # Alone in an `i` bullet, per ADR 0023's condition 2.
       i = "{.var {dropped}}.",
       i = paste0(
-        "Keep {cli::qty(length(dropped))}{?it/them} in {.fun dplyr::select}, ",
-        "or call {.fun dplyr::ungroup} first."
+        "Keep {cli::qty(length(dropped))}{?it under that name/them under ",
+        "those names} after {.fun dplyr::group_by}, or call ",
+        "{.fun dplyr::ungroup} first."
       )
     ))
   }
@@ -317,8 +316,7 @@ resolve_fixed_keys <- function(by_quo, group_vars, data_vars,
                                allow_data_peek = NULL) {
   if (length(group_vars) > 0L) {
     # Grouping columns are names dplyr resolved, so they cannot rename a
-    # column, and `check_dropped_arrow_groups()` has refused an Arrow input
-    # that lacks one.
+    # column, and `check_dropped_groups()` has refused an input that lacks one.
     return(group_vars)
   }
   # An empty `.by` selects no columns, which is dplyr's answer to it. Asked
@@ -452,6 +450,7 @@ prepare_grouping_plan <- function(.data,
       }
       remember_sent_query_backend(backend)
       data_vars <- all_col_names(data)
+      check_dropped_groups(input$groups, data_vars)
       # Recognized captures and fixed keys can use the local receiver once.
       # Discarded validation uses only names and leaves dispatched context
       # data reads to the canonical pass.
@@ -2170,8 +2169,8 @@ compile_grouping_spec_impl <- function(preflight,
   # A backstop behind the resolutions that produce `.by`, not a Package
   # condition: each of them binds every value to `data_vars` already, so no
   # documented call reaches this (ADR 0015, #159). They are
-  # `dplyr::group_vars()` of a grouped input, whose values are columns of that
-  # input; a name-based selection resolved against
+  # `dplyr::group_vars()` of a grouped input, which `check_dropped_groups()`
+  # has held to that set; a name-based selection resolved against
   # `grouping_name_proxy(data_vars)`, this same set; and a selection column
   # names alone cannot settle, resolved against the typed snapshot, whose
   # columns are that set on every backend. A `.by` source that could invent a
