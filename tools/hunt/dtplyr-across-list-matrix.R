@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # Does a dtplyr `across()` with `.names` and one function return what native
 # dtplyr returns, and keep what the merge-base returns (#2116, #2119)?
-# *Around the implementers* in `design/agents/implement-spec.md` says when to
+# `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
 # run it.
 #
 #   Rscript tools/hunt/dtplyr-across-list-matrix.R BASE_LIBRARY HEAD_LIBRARY

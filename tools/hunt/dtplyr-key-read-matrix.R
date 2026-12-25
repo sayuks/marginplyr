@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # Does the dtplyr check on a held grouping key read keep every value native
 # dtplyr makes, and refuse every other number of rows (#2118)?
-# *Around the implementers* in `design/agents/implement-spec.md` says when to
+# `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
 # run it.
 #
 #   Rscript tools/hunt/dtplyr-key-read-matrix.R BASE_LIBRARY HEAD_LIBRARY

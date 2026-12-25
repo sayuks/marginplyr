@@ -61,9 +61,16 @@ revision, against the copy, installed into a private library, over every
 takes a directory holding those files in one command; where the change reaches
 them all, that directory is `tools/hunt`.
 Where no probe file covers a verb the change reaches, the lane writes one in
-its scratch directory first and sweeps it too. Once the sweeps have changed
-nothing in the decision, it also runs the whole `tests/testthat/` suite
-against the copy. A brief cites test results from that run.
+its scratch directory first and sweeps it too. It then runs each
+`tools/hunt/*-matrix.R` whose calls the change reaches, with the base installed
+into a private library too: a matrix takes no git revision, and given one it
+compares against the user library's marginplyr. Once the sweeps and the matrices
+have changed nothing in the decision, it also runs the whole `tests/testthat/`
+suite against the copy. A brief cites test results from that run.
+
+On #2141 no sweep showed that the change broke a call written in a `list()`.
+`dtplyr-across-list-matrix.R` reported 34 violations, and the change was
+corrected.
 
 In a probe file the lane writes, a call whose value depends on row order fixes
 that order, or is left out on a backend that fixes none. The lane then runs the
@@ -113,10 +120,12 @@ would also compare error messages: on #2098, 420 of the 35,844 outcomes in
 `sqlite-boolean-join-probes.R` were errors carrying a `tempfile()` name, which
 differs between any two processes.
 
-The replay is done when every sweep and the suite, or the fixtures in its
-place, have run to completion, and every miss, every error class `compare`
-lists as different and every test failure is either listed in the brief as an
-intended change or has changed the decision.
+The replay is done when every sweep, every matrix and the suite, or the
+fixtures in its place, have run to completion, and every miss, every error class
+`compare` lists as different, every matrix violation and every test failure is
+either listed in the brief as an intended change or has changed the decision.
+An error stops a test before its later assertions, so the lane runs those too:
+on #2141 the suite reported three failures where 20 assertions had changed.
 For a probe file the lane wrote, the probes `compare` counts as having reached
 no backend kind are accounted for too.
 A lane hands back only then, because its background processes end with it. On
