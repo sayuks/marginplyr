@@ -1714,10 +1714,10 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
   expr
 }
 
-# Whether `fn`, a `function` literal taken out of a `list()`, is evaluated in
-# `env`, the caller's. One that reads or calls a free name the caller does not
-# bind, or holds one of `lookups`, stays in the lambda and is evaluated beside
-# the columns.
+# Whether `fn` is evaluated in `env`, the caller's. `fn` is a `function` literal
+# taken out of a `list()` and computes no source of a share. One that reads or
+# calls a free name the caller does not bind, or holds one of `lookups`, stays
+# in the lambda and is evaluated beside the columns.
 is_dtplyr_caller_literal <- function(fn, env) {
   fn <- expose_formal_defaults(fn)
   names <- setdiff(all.names(fn), ".")

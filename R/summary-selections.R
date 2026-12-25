@@ -3822,7 +3822,7 @@ rewrite_across_selection <- function(expr,
           if (one_entry) {
             entry <- parsed$fns[[2L]]
             # A literal the caller wrote outside a `list()` reads no column on
-            # dtplyr, and this one can (#2141).
+            # dtplyr (#2141).
             if (rlang::is_call(entry, "function")) {
               attr(entry, "marginplyr_unlisted") <- TRUE
             }

@@ -369,8 +369,7 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   as native dtplyr evaluates it, also where it computes the source of a share
   or is given a key through `...` (#2141). Its body reads the caller's
   variables and no column, and a name the caller does not bind is R's own
-  error. A literal written in a `list()` can read the columns, also where
-  `rewrite_across_selection()` takes it out of the list (#2116).
+  error.
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or

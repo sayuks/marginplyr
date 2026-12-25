@@ -7,9 +7,9 @@
 # name: native dtplyr without the share, at each grouping set's keys, bound,
 # with the share computed from its values. `compare` reads two builds, so
 # agreement with the oracle is read off one `run` output, by pairing its `m:`
-# names with its `n:` names. `list` and `unlisted` are the controls: there
-# native dtplyr reads the input's columns first, and marginplyr takes the entry
-# of an `unlisted` one out of its `list()` (#2116).
+# names with its `n:` names. The bodies that call `grouping_bit()`, which native
+# dtplyr does not have, have no oracle. `list` and `unlisted` are the controls:
+# marginplyr takes the entry of an `unlisted` one out of its `list()` (#2116).
 suppressMessages(library(dplyr))
 
 frame <- data.frame(
