@@ -296,10 +296,10 @@ duckdb_reach_rendered <- function(sql) {
 # binds. Converting the empty result to R can warn about a column type, which
 # is not what is asked.
 duckdb_reach_bind <- function(con, sql) {
-  tryCatch({
+  without_backtraces(tryCatch({
     suppressWarnings(DBI::dbGetQuery(con, duckdb_reach_rendered(sql)))
     NULL
-  }, error = function(cnd) conditionMessage(cnd))
+  }, error = function(cnd) conditionMessage(cnd)))
 }
 
 # Define a caller macro `name`, scalar or table, whose body names something

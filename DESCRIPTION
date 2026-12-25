@@ -483,7 +483,8 @@ Config/testthat/start-first:
     static-name-lists,
     diagnostic-lines,
     sql-layers,
-    sql-null-operands
+    sql-null-operands,
+    expectations-mask
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool
