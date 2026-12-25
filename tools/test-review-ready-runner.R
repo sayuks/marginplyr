@@ -1123,7 +1123,7 @@ local({
     ) &&
       !grepl("capacity acquired|Source-tarball R CMD check", null_lock) &&
       identical(result_record(null_lock)$status, "failed"),
-    "an unexpected infinite-wait timeout fails without starting package work"
+    "an unexpected infinite-wait timeout fails without starting the check"
   )
 
   unusable_home <- file.path(workspace, "unusable-account")
@@ -1139,7 +1139,7 @@ local({
     grepl("Cannot open lock file", unusable, fixed = TRUE) &&
       !grepl("capacity acquired|Source-tarball R CMD check", unusable) &&
       identical(result_record(unusable)$status, "failed"),
-    "an unusable heavy-lock target fails without starting package work"
+    "an unusable heavy-lock target fails without starting the check"
   )
   flooded <- finish(start(repo, extra = c(FIXTURE_LARGE_OUTPUT = "true")))
   expect(
@@ -1861,6 +1861,10 @@ local({
   lock <- filelock::lock(shared, timeout = 0)
   baseline_ready <- file.path(workspace, "baseline-ready")
   baseline_release <- file.path(workspace, "baseline-release")
+  tarballs <- function() {
+    Sys.glob(file.path(clone, ".review-ready", "runs", "*", "*.tar.gz"))
+  }
+  built_before <- tarballs()
   launched_first <- start(
     clone,
     "full",
@@ -1873,6 +1877,11 @@ local({
     launched_first,
     function() file.exists(baseline_ready),
     "first launch is still in baseline"
+  )
+  wait_for(
+    launched_first,
+    function() length(setdiff(tarballs(), built_before)) == 1L,
+    "the tarball is built while the baseline checks run"
   )
   accepted_first <- start(linked, "full")
   earlier_sequence <- registered(accepted_first, 0)
@@ -1958,7 +1967,7 @@ local({
       grepl(pattern, output, fixed = TRUE) &&
         !grepl("capacity acquired|Source-tarball R CMD check", output) &&
         identical(result_record(output)$status, "failed"),
-      "unsafe FIFO state fails visibly before package work"
+      "unsafe FIFO state fails visibly before the check"
     )
   }
   expect(

@@ -32,6 +32,14 @@ review_ready_children <- function(process) {
   )
 }
 
+# Adds the process's live descendants to the `children` recorded so far.
+review_ready_record_children <- function(process, children) {
+  for (child in review_ready_children(process)) {
+    children[[as.character(ps::ps_pid(child))]] <- child
+  }
+  children
+}
+
 # Stops owned descendants and confirms exit before capacity may be released.
 review_ready_stop_process <- function(process, children = list()) {
   suspendInterrupts({
@@ -39,10 +47,7 @@ review_ready_stop_process <- function(process, children = list()) {
     repeat {
       stopped <- tryCatch(
         {
-          current <- review_ready_children(process)
-          for (child in current) {
-            children[[as.character(ps::ps_pid(child))]] <- child
-          }
+          children <- review_ready_record_children(process, children)
           if (process$is_alive()) process$kill_tree()
           process$wait()
           if (!length(children)) {
@@ -83,10 +88,7 @@ review_ready_run_system <- function(command, args = character(), directory,
   output <- character()
   errors <- character()
   repeat {
-    current <- review_ready_children(process)
-    for (child in current) {
-      children[[as.character(ps::ps_pid(child))]] <- child
-    }
+    children <- review_ready_record_children(process, children)
     process$poll_io(200L)
     lines <- process$read_output_lines()
     diagnostic <- process$read_error_lines()
@@ -550,9 +552,7 @@ start_review_ready_rest <- function(tarball, workspace, env, repos) {
   state$finished <- FALSE
   poll <- function() {
     if (state$finished) return(invisible())
-    for (child in review_ready_children(process)) {
-      state$children[[as.character(ps::ps_pid(child))]] <- child
-    }
+    state$children <- review_ready_record_children(process, state$children)
     # Read after the state, so an ended process has no output left behind.
     alive <- process$is_alive()
     repeat {
@@ -582,10 +582,11 @@ start_review_ready_rest <- function(tarball, workspace, env, repos) {
   )
 }
 
-# Joins both parts' findings; a finding both report is counted once. Its two
-# copies can differ in the part's check directory, in elapsed times, and in
-# blank lines, one of which rcmdcheck adds for each empty read of a running
-# check's output.
+# Joins both parts' findings; a finding both report is counted once. The copy
+# from the tests may lack lines, because that part runs fewer of R's checks. The
+# two can also differ in the check directory, in elapsed times, and in blank
+# lines, one of which rcmdcheck adds for each empty read of a running check's
+# output.
 merge_review_ready_results <- function(tests, rest) {
   result <- tests
   # A killed part has a negative status and may have reported no finding.
@@ -596,13 +597,19 @@ merge_review_ready_results <- function(tests, rest) {
   result$status <- if (length(unfinished)) as.integer(unfinished[[1L]]) else 0L
   result$timeout <- isTRUE(tests$timeout) || isTRUE(rest$timeout)
   for (kind in c("errors", "warnings", "notes")) {
-    found <- c(rest[[kind]], tests[[kind]])
-    key <- unlist(lapply(list(rest, tests), function(part) {
-      gsub(part$checkdir, "", part[[kind]], fixed = TRUE)
-    }))
-    key <- gsub("\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", key)
-    key <- trimws(gsub("[[:space:]]+", " ", key))
-    result[[kind]] <- found[!duplicated(key)]
+    lines <- function(part) {
+      text <- gsub(part$checkdir, "", part[[kind]], fixed = TRUE)
+      text <- gsub("\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", text)
+      lapply(strsplit(text, "\n", fixed = TRUE), function(finding) {
+        finding <- trimws(finding)
+        finding[nzchar(finding)]
+      })
+    }
+    whole <- lines(rest)
+    repeated <- vapply(lines(tests), function(finding) {
+      any(vapply(whole, function(of) all(finding %in% of), logical(1)))
+    }, logical(1))
+    result[[kind]] <- c(rest[[kind]], tests[[kind]][!repeated])
   }
   result$stdout <- paste0(rest$stdout, tests$stdout)
   result
@@ -999,7 +1006,7 @@ run_review_ready_full <- function(source_root, run, required, prerequisites,
   )
   if (result$status != 0L) {
     stop(
-      "Package build/check failed with status ", result$status, ".",
+      "Package check failed with status ", result$status, ".",
       call. = FALSE
     )
   }

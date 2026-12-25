@@ -76,23 +76,29 @@ local({
   stopifnot(!left %in% ps::ps_pids())
 
   # Both parts' findings are kept, and one that both report counts once.
-  part <- function(status, notes = character(), warnings = character()) {
+  part <- function(status, notes = character(), warnings = character(),
+                   errors = character()) {
     list(
-      status = status, timeout = FALSE, errors = character(),
+      status = status, timeout = FALSE, errors = errors,
       warnings = warnings, notes = notes,
       stdout = paste0("part ", status, "\n"), checkdir = paste0("/dir", status)
     )
   }
   merged <- merge_review_ready_results(
-    part(0L, notes = c("checking a ... [2s/3s] NOTE\n  /dir0/x", "tests NOTE")),
-    part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  /dir1/x", "rest NOTE"),
-         warnings = "rest WARNING")
+    part(0L, notes = c("checking a ... [2s/3s] NOTE\n  /dir0/x",
+                       "checking b ... NOTE\n  one", "tests NOTE"),
+         warnings = "tests WARNING", errors = "tests ERROR"),
+    part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  /dir1/x",
+                       "checking b ... NOTE\n  one\n  two", "rest NOTE"),
+         warnings = "rest WARNING", errors = "rest ERROR")
   )
   stopifnot(
     identical(merged$status, 1L),
-    identical(merged$warnings, "rest WARNING"),
+    identical(merged$warnings, c("rest WARNING", "tests WARNING")),
+    identical(merged$errors, c("rest ERROR", "tests ERROR")),
     identical(merged$notes, c(
-      "checking a ... [4s/9s] NOTE\n\n  /dir1/x", "rest NOTE", "tests NOTE"
+      "checking a ... [4s/9s] NOTE\n\n  /dir1/x",
+      "checking b ... NOTE\n  one\n  two", "rest NOTE", "tests NOTE"
     )),
     identical(merged$stdout, "part 1\npart 0\n"),
     # The tests are all that the part running the rest omits.
@@ -162,6 +168,14 @@ local({
     expect_step(step("a <- 1", "b <- 1"), TRUE, "Every nolint marker")
     expect_step(step("a = 1", "b <- 1"), FALSE, "R/one.R:1:")
     expect_step(step("a <- 1", "b = 1"), FALSE, "two.R:1:")
+    # The larger file is in the first group; the lints are in file order, and
+    # each file is linted once.
+    larger <- file.path(repo, "R", "two.R")
+    writeLines(c("b = 1", rep("# filler", 50L)), larger)
+    report <- step("a = 1", "b <- 1")$stdout
+    ordered <- regmatches(report, gregexpr("R/[a-z]+[.]R:1:", report))[[1L]]
+    unlink(larger)
+    stopifnot(identical(ordered, c("R/one.R:1:", "R/two.R:1:")))
     expect_step(
       step("a <- 1", paste0("b <- 1 # no", "lint: line_length_linter.")),
       FALSE, "names line_length_linter, which suppresses no lint"
@@ -301,6 +315,11 @@ local({
       )
       writeLines(blocker, helper)
     }
+    polls <- new.env()
+    polls$count <- 0L
+    count_poll <- function() {
+      polls$count <- polls$count + 1L
+    }
     output <- capture.output({
       result <- review_ready_progress_check(
         package,
@@ -309,6 +328,7 @@ local({
         check_dir = check_dir,
         error_on = "never",
         repos = repos,
+        beside = count_poll,
         env = c(
           TESTTHAT_PARALLEL = "true", TESTTHAT_CPUS = "10", NOT_CRAN = "true",
           MARGINPLYR_REVIEW_TIMING = timing,
@@ -323,6 +343,7 @@ local({
     # Ten files let native testthat start all ten configured workers.
     stopifnot(
       "Starting 10 test processes." %in% trimws(output),
+      polls$count > 1L,
       identical(result$status == 0L, !fail),
       identical(length(result$errors) == 0L, !fail)
     )

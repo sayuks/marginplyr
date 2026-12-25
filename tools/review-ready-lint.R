@@ -48,7 +48,7 @@ review_ready_lint_join <- function(parts) {
   structure(lints[order(names)], class = "lints")
 }
 
-review_ready_lint_main <- function(workers = review_ready_lint_workers) {
+review_ready_lint_main <- function() {
   pkgload::load_all(".", quiet = TRUE)
   # Its print method is what ends this process when there are lints; the
   # processes that call it load it only for themselves.
@@ -66,9 +66,10 @@ review_ready_lint_main <- function(workers = review_ready_lint_workers) {
     nolint$nolint_candidate_files(".")
   )
   parts <- parallel::mclapply(
-    review_ready_lint_shards(files, 3L * workers), review_ready_lint_shard,
+    review_ready_lint_shards(files, 3L * review_ready_lint_workers),
+    review_ready_lint_shard,
     files = files, nolint = nolint,
-    mc.cores = workers, mc.preschedule = FALSE
+    mc.cores = review_ready_lint_workers, mc.preschedule = FALSE
   )
   # A process that stopped or was killed leaves a condition or NULL.
   for (part in parts) {

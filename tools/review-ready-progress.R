@@ -81,9 +81,7 @@ review_ready_progress_check <- function(
   repeat {
     # Sourced by review-ready.R from tools/review-ready-check-lib.R.
     # nolint next: object_usage_linter.
-    for (child in review_ready_children(process)) {
-      children[[as.character(ps::ps_pid(child))]] <- child
-    }
+    children <- review_ready_record_children(process, children)
     process$poll_io(250L)
     beside()
     lines <- process$read_output_lines()
