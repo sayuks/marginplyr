@@ -588,6 +588,7 @@ test_that("an empty argument in an rlang binding call is not read", {
     rlang::env_bind(env, y = list(m[, 1], rlang::zap())),
     rlang::env_poke(env, "y", m[, 1]),
     rlang::env_bind(env, y = switch("a", a = , b = 1)),
+    # jarl-ignore missing_argument: The trailing comma is the input under test.
     rlang::env_bind(env, y = 1, ),
     rlang::local_bindings(y = m[, 1], .env = env),
     rlang::with_bindings(sum(v), y = m[, 1], .env = env),

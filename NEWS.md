@@ -220,7 +220,7 @@
 
 * A summary that binds a value written with an empty argument through rlang,
   such as `rlang::env_bind(env, y = m[, 1])`, no longer fails with `argument
-  "part" is missing` (#2158).
+  "part" is missing` (@M-Colley, #2158).
 
 * A share can now select the output of an `across()` written after another
   summary when the `across()` reads an argument already evaluated or a function
