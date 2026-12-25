@@ -55,7 +55,7 @@ expect_same_value <- function(original, object, expected, info, label,
   actual <- expectation_value(object)
   wanted <- expectation_value(expected)
   if (...length() == 0L && identical(actual, wanted)) {
-    testthat::pass()
+    testthat::succeed()
     return(invisible(actual))
   }
   original(
@@ -68,7 +68,7 @@ expect_same_value <- function(original, object, expected, info, label,
 expect_constant <- function(original, constant, object, info, label) {
   actual <- expectation_value(object)
   if (identical(actual, constant)) {
-    testthat::pass()
+    testthat::succeed()
     return(invisible(actual))
   }
   original(actual, info = info, label = expectation_label(object, label))
