@@ -185,7 +185,7 @@ test_that("a `~` lambda's column is no read of a dtplyr key of its name", {
   }
 })
 
-test_that("dtplyr checks every other read of a key named `.x`", {
+test_that("dtplyr checks other reads of a key named `.x`", {
   skip_if_suggest_absent("dtplyr")
   lazy <- dtplyr::lazy_dt(data.frame(.x = c("a", "a", "b"), v = c(1, 2, 4)))
   dots <- rlang::exprs(
@@ -194,6 +194,7 @@ test_that("dtplyr checks every other read of a key named `.x`", {
     across(v, list(function(z) paste0(.x, "!"))),
     unlist(across(v, list(function(z) paste0(.x, "!")))),
     across(v, paste0, .x),
+    unlist(across(v, paste0, .x)),
     paste0(.x, "!"),
     vapply(v, rlang::as_function(~ .x * 2), 0)
   )

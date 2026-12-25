@@ -457,8 +457,9 @@ issue it names; the shape is not a finding while that issue is open either.
   spelling of a visible read is a miss of the sweep and not a lane.
 - #2134 on dtplyr with a key named `.x`, the `.x` in the `~` lambda of a call
   other than `across()`, `if_any()` and `if_all()`, such as
-  `x = purrr::map_dbl(v, ~ .x * 2)`, is read as the key, so the call is refused
-  where it returns more than one value per group.
+  `x = purrr::map_dbl(v, ~ .x * 2)`, is read as the key outside a lambda of
+  those three, so the call is refused where it returns more than one value per
+  group.
 - #2120 a Grouping helper that does not reach the rendered SQL as SQL (under
   `c()`, as PostgreSQL `round()` digits, DuckDB `str_pad()` width or DuckDB
   `grepl()` pattern) takes the portable adapter. A translation that raises
