@@ -768,11 +768,6 @@ Backend tests may instrument a backend seam or inspect semantic query shape,
 but should not couple to the Margin operation representation or require
 byte-for-byte SQL formatting.
 
-One rule keeps a test's cost down:
-
-> Compute a reference, an input or a result once, outside every loop whose
-> variable it does not depend on.
-
 ### Structural gates
 
 Some properties this package holds itself to are properties of every call site

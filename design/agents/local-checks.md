@@ -9,13 +9,6 @@ accepted design. CI remains the cross-platform and release-matrix authority;
 [Tiers and path filter](../../tools/ci-queue.md#tiers-and-path-filter) says
 which of it a pull request runs.
 
-## Writing and changing tests
-
-Before writing a test, read the rule on what it computes in
-[*Test seams*](../architecture.md#test-seams). Before committing a test file
-you changed, run it with `Rscript tools/check-test-cost.R test-<name>.R` and
-follow what it prints.
-
 ## Boundary and scope
 
 Run one invocation against a clean committed `HEAD` before opening a non-draft

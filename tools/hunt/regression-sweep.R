@@ -71,21 +71,9 @@
 # an output from a build that lacks `grouping_backend()`, or one written before
 # the recording existed, `compare` says the kinds were not recorded.
 #
-# `run` also prints, per probe file, the CPU seconds spent sourcing it and
-# running its probes, summed over the processes that did both, and the share
-# spent in probes that reached no kind. A group's `setup()` counts into that
-# share when none of its outputs reached one.
-#
 # `library` prints the library `run` loads BUILD from, installing a git
 # revision first where the cache lacks it, for a script that takes a library.
 args <- commandArgs(trailingOnly = TRUE)
-
-# Above this many probes in one file, `run` asks for another look at the axes
-# the file crosses.
-probe_limit <- 5000L
-
-# This process's and its finished children's; Windows reports no children's.
-cpu_seconds <- function() sum(proc.time()[-3L], na.rm = TRUE)
 
 cache_root <- file.path(tools::R_user_dir("marginplyr", "cache"),
                         "regression-sweep")
@@ -429,26 +417,22 @@ probe_units <- function(probe_env) {
 }
 
 # Runs one unit. `recorder` is what `record_backend_kinds()` returned, NULL
-# when the build has none. Returns `outcomes`, `reached` and `unreached_cpu`,
-# the CPU seconds spent on probes that reached no kind (both NULL without a
-# recorder), and `lazy`, the names whose outcome is a lazy value; a unit that
+# when the build has none. Returns `outcomes`, `reached` (NULL without a
+# recorder) and `lazy`, the names whose outcome is a lazy value; a unit that
 # gave one returns no outcomes.
 run_unit <- function(unit, recorder) {
   attempt <- function(code) {
     if (!is.null(recorder)) {
       recorder$reached <- character()
     }
-    started <- cpu_seconds()
     value <- tryCatch(suppressWarnings(code), error = sweep_error)
-    list(value = value, reached = recorder$reached,
-         cpu = cpu_seconds() - started)
+    list(value = value, reached = recorder$reached)
   }
   grouped <- !is.null(unit$setup)
   setup <- if (grouped) attempt(unit$setup())
   results <- lapply(unit$outputs, function(output) {
     if (inherits(setup$value, "sweep_error")) {
-      # The setup's time is counted once, apart from the outputs'.
-      return(replace(setup, "cpu", 0))
+      return(setup)
     }
     result <- attempt(if (grouped) output(setup$value) else output())
     result$reached <- c(setup$reached, result$reached)
@@ -456,17 +440,10 @@ run_unit <- function(unit, recorder) {
   })
   outcomes <- lapply(results, `[[`, "value")
   lazy <- vapply(outcomes, inherits, NA, c("tbl_lazy", "dtplyr_step"))
-  unreached <- vapply(results, function(result) {
-    length(result$reached) == 0L
-  }, NA)
-  cpu <- vapply(results, `[[`, 0, "cpu")
   list(
     outcomes = if (!any(lazy)) outcomes,
     reached = if (!is.null(recorder)) {
       lapply(results, function(result) sort(unique(result$reached)))
-    },
-    unreached_cpu = if (!is.null(recorder)) {
-      sum(cpu[unreached], if (all(unreached)) setup$cpu)
     },
     lazy = names(outcomes)[lazy]
   )
@@ -562,7 +539,6 @@ sweep_worker <- function(exchange, index, ended) {
   pool <- readRDS(file.path(exchange, "pool.rds"))
   directory <- file_directory(pool, index)
   .libPaths(pool$libraries)
-  started <- cpu_seconds()
   probe_env <- load_probes(pool$files$probes[[index]])
   if (!file.exists(file.path(directory, "plan.rds"))) {
     file <- cache_file(pool, probe_env)
@@ -579,7 +555,6 @@ sweep_worker <- function(exchange, index, ended) {
       claim(directory, "claims", unit)
   })
   results$stamp <- attr(probe_env, "stamp")
-  results$cpu <- cpu_seconds() - started
   save_whole(results, tempfile("result-", directory, ".rds"))
   file.create(ended)
 }
@@ -733,19 +708,8 @@ join_results <- function(results, context) {
   outcomes
 }
 
-# `results` are the `run_units()` values of the processes that ran one file,
-# each with its `cpu`.
-sweep_cost <- function(results) {
-  units <- unlist(lapply(results, `[[`, "units"), recursive = FALSE)
-  list(
-    total = sum(vapply(results, `[[`, 0, "cpu")),
-    unreached = unlist(lapply(units, `[[`, "unreached_cpu"))
-  )
-}
-
-# What the workers left for the file `index`: its `outcomes`; and unless
-# `cached` says they are the ones the cache holds, its `cost` and `file`, its
-# `cache_file()`.
+# What the workers left for the file `index`: its `outcomes`, and `file`, its
+# `cache_file()`, unless `cached` says they are the ones the cache holds.
 collect_file <- function(pool, index) {
   directory <- file_directory(pool, index)
   failure <- file.path(directory, "failed")
@@ -769,8 +733,7 @@ collect_file <- function(pool, index) {
       refuse_edit()
     }
   }
-  list(outcomes = outcomes, cached = FALSE, file = plan$file,
-       cost = sweep_cost(results))
+  list(outcomes = outcomes, cached = FALSE, file = plan$file)
 }
 
 finish_file <- function(pool, index, collected, note = NULL) {
@@ -785,34 +748,10 @@ finish_file <- function(pool, index, collected, note = NULL) {
   cat(length(outcomes), " probes, ",
       sum(vapply(outcomes, inherits, NA, "sweep_error")), " errors", note,
       "\n", sep = "")
-  report_cost(collected$cost, length(outcomes))
-}
-
-# The lines `run` adds under a file's counts. `cost` is a `sweep_cost()`, NULL
-# for a result read from the cache, which holds no time.
-report_cost <- function(cost, probes) {
-  cat("CPU seconds: ")
-  if (is.null(cost)) {
-    cat("not measured, the result came from the cache\n")
-  } else if (is.null(cost$unreached)) {
-    cat(sprintf("%.1f; ", cost$total),
-        "the build has no `grouping_backend()` to record kinds\n", sep = "")
-  } else {
-    cat(sprintf(
-      "%.1f, %.0f%% in probes that reached no `grouping_backend()` kind\n",
-      cost$total, 100 * sum(cost$unreached) / cost$total
-    ))
-  }
-  if (probes > probe_limit) {
-    cat("More than ", probe_limit, " probes: look again at which axes are ",
-        "crossed. A native control may go only when no count of agreement ",
-        "with the native result rests on it.\n", sep = "")
-  }
 }
 
 # `run` for one probe file, which the parent itself opens.
 run_file <- function(pool, requested) {
-  started <- cpu_seconds()
   probe_env <- load_probes(pool$files$probes)
   file <- cache_file(pool, probe_env)
   cached <- cached_outcomes(pool, file)
@@ -821,12 +760,9 @@ run_file <- function(pool, requested) {
   }
   workers <- plan_workers(probe_env, requested)
   if (workers == 1L) {
-    results <- run_units(probe_env)
-    results$cpu <- cpu_seconds() - started
-    outcomes <- join_results(list(results), probe_env$context)
+    outcomes <- join_results(list(run_units(probe_env)), probe_env$context)
     return(finish_file(pool, 1L, list(outcomes = outcomes, cached = FALSE,
-                                      file = file,
-                                      cost = sweep_cost(list(results)))))
+                                      file = file)))
   }
   claim(file_directory(pool, 1L), "opened")
   share_plan(pool, 1L, probe_env, length(probe_units(probe_env)), file)
