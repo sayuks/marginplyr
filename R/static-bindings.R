@@ -516,6 +516,8 @@ rlang_scope_mutations <- function() {
       labels <- argument_names(dots)
       removed <- unreadable <- list()
       for (index in seq_along(dots)) {
+        # A trailing comma leaves an empty argument, which binds nothing.
+        if (rlang::is_missing(dots[[index]])) next
         part <- dots[[index]]
         if (identical(part, quote(...))) {
           removed <- c(removed, list(part))
@@ -623,11 +625,15 @@ is_rlang_zap <- function(part, bound, lookup) {
   )
 }
 
-# Whether a part is or contains a zap per is_rlang_zap().
+# Whether a part is or contains a zap per is_rlang_zap(). An empty argument,
+# as in `m[, 1]`, holds none and cannot be read by name.
 holds_rlang_zap <- function(part, bound, lookup) {
-  is_rlang_zap(part, bound, lookup) || (rlang::is_call(part) && any(vapply(
-    as.list(part), holds_rlang_zap, logical(1), bound = bound, lookup = lookup
-  )))
+  !rlang::is_missing(part) && (
+    is_rlang_zap(part, bound, lookup) || (rlang::is_call(part) && any(vapply(
+      as.list(part), holds_rlang_zap, logical(1),
+      bound = bound, lookup = lookup
+    )))
+  )
 }
 
 # Whether ordinary lookup proves a named scope callee is caller-defined.

@@ -578,3 +578,28 @@ test_that("a closure removing only from its own frame keeps the caller's", {
     })(1)
   ), c(1, 1, 1), prior = sum(x))
 })
+
+test_that("an empty argument in an rlang binding call is not read", {
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  m <- matrix(1:4, 2)
+  env <- rlang::env()
+  summaries <- rlang::exprs(
+    rlang::env_bind(env, y = m[, 1]),
+    rlang::env_bind(env, y = list(m[, 1], rlang::zap())),
+    rlang::env_poke(env, "y", m[, 1]),
+    rlang::env_bind(env, y = switch("a", a = , b = 1)),
+    rlang::env_bind(env, y = 1, ),
+    rlang::local_bindings(y = m[, 1], .env = env),
+    rlang::with_bindings(sum(v), y = m[, 1], .env = env),
+    rlang::env_bind_active(env, y = function() m[, 1])
+  )
+  for (binding in summaries) {
+    result <- summarize_with_margins(
+      data, n = {
+        !!binding
+        sum(v)
+      }, .by = g
+    )
+    expect_identical(result$n, c(3, 4))
+  }
+})
