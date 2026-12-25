@@ -1353,6 +1353,7 @@ writeLines(c(
   "probes <- list(control = function() {",
   "  Sys.sleep(3)",
   "  spin(1)",
+  "  stop(\"refused\")",
   "})",
   "probe_groups <- list(",
   "  list(setup = function() {",
@@ -1447,8 +1448,11 @@ printed <- function(pattern) {
                 c(FALSE, FALSE, TRUE, FALSE, FALSE)),
     costs$output
   )
+  lines[c(2L, 5L)]
 }
-printed("CPU seconds: [0-9.]+, [0-9]+% in probes")
-printed("CPU seconds: not measured")
+spent <- number_after(printed("CPU seconds: [0-9.]+, [0-9]+% in probes"),
+                      "CPU seconds: ([0-9.]+)")
+expect(spent[[1L]] < 5 && spent[[2L]] >= 5, paste(spent, collapse = " "))
+invisible(printed("CPU seconds: not measured"))
 
 cat("Regression sweep command fixtures passed.\n")

@@ -80,7 +80,9 @@ lacks(quick, "loop's variable")
 # whether the CPU is the test process's or a child's, and the run succeeds.
 writeLines(c(
   "test_that(\"quick\", expect_true(TRUE))",
+  "test_that(\"skipped\", skip(\"not here\"))",
   "test_that(\"spins here\", {",
+  "  warning(\"noted\")",
   "  spin(2.5)",
   "  expect_true(TRUE)",
   "  expect_equal(1, 1)",
@@ -92,8 +94,8 @@ writeLines(c(
   "  expect_identical(status, 0L)",
   "})",
   "test_that(\"outer\", {",
-  "  test_that(\"inner\", expect_true(TRUE))",
   "  spin(2.5)",
+  "  test_that(\"inner\", expect_true(TRUE))",
   "  expect_true(TRUE)",
   "})"
 ), file.path(tests, "test-slow.R"))
@@ -119,7 +121,8 @@ writeLines(c(
   "  for (index in 1:12) {",
   "    expect_identical(\"got\", \"wanted\", label = paste(\"value\", index))",
   "  }",
-  "})"
+  "})",
+  "test_that(\"passes\", expect_true(TRUE))"
 ), file.path(tests, "test-failing.R"))
 failing <- run("test-failing.R")
 expect(failing$status != 0L, failing$text)
