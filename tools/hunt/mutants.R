@@ -5,10 +5,10 @@
 #
 #   Rscript tools/hunt/mutants.R MUTANTS FILTER [SOURCE]
 #
-# SOURCE is a package directory, by default the working directory, and is
-# copied as it is on disk. MUTANTS is an R file that leaves `mutants`, a named
-# list of edits, each `c(file = "R/x.R", from = "<text>", to = "<text>")`,
-# whose `from` occurs exactly once in that file.
+# SOURCE is a package directory, by default the working directory. MUTANTS is
+# an R file that leaves `mutants`, a named list of edits, each
+# `c(file = "R/x.R", from = "<text>", to = "<text>")`, whose `from` occurs
+# exactly once in that file.
 #
 # The unedited copy runs first, and unless an expectation succeeds there and
 # none fails, no mutant's result would mean anything and the script stops. A
@@ -19,21 +19,22 @@
 args <- commandArgs(trailingOnly = TRUE)
 
 test_worker <- function(copy, filter, out) {
-  results <- tryCatch(
+  # The value of `test_local()` leaves out an expectation that fails outside
+  # `test_that()`; the reporter receives it.
+  reporter <- testthat::SilentReporter$new()
+  tryCatch(
     testthat::test_local(
-      copy, filter = filter, reporter = "silent", stop_on_failure = FALSE,
+      copy, filter = filter, reporter = reporter, stop_on_failure = FALSE,
       load_package = "source"
     ),
     error = function(cnd) stop(conditionMessage(cnd), call. = FALSE)
   )
-  count <- function(test, class) {
-    sum(vapply(test$results, inherits, NA, class))
-  }
-  broken <- c("expectation_failure", "expectation_error")
+  seen <- reporter$expectations()
+  is_a <- function(class) vapply(seen, inherits, NA, class)
   saveRDS(data.frame(
-    test = vapply(results, `[[`, "", "test"),
-    passed = vapply(results, count, 0L, "expectation_success"),
-    broken = vapply(results, count, 0L, broken)
+    test = vapply(seen, `[[`, "", "test"),
+    passed = is_a("expectation_success"),
+    broken = is_a(c("expectation_failure", "expectation_error"))
   ), out)
 }
 
@@ -72,7 +73,7 @@ run_tests <- function(pristine, filter, edit = function(copy) NULL) {
   NULL
 }
 
-broken <- function(results) results$test[results$broken > 0L]
+broken <- function(results) unique(results$test[results$broken])
 
 read_text <- function(file) {
   readChar(file, file.size(file), useBytes = TRUE)

@@ -40,6 +40,8 @@ write_test(
   "skipped",
   "test_that(\"it is skipped\", { skip_if(f() == 1); expect_equal(f(), 1) })"
 )
+write_test("outside", "expect_equal(f(), 1)")
+write_test("failing-outside", "expect_true(TRUE)", "expect_equal(f(), 2)")
 write_test("failing", "test_that(\"it fails\", expect_equal(f(), 2))")
 
 run <- function(filter, ...) {
@@ -92,6 +94,11 @@ reports(run("^value$", value = value), 0L, "1 mutants, 1 killed")
 # An error counts though the test's last condition is a warning.
 reports(run("^warned$", value = value), 0L, "value: killed by \"it ends\"")
 
+# So does a failure outside `test_that()`.
+reports(run("^outside$", value = value), 0L, "1 mutants, 1 killed")
+refuses(run("^failing-outside$", value = value), "The unedited copy fails")
+
+refuses(run("^no-such-file$", value = value), "gave no test results")
 refuses(run("^skipped$", value = value), "ran no expectation")
 refuses(run("^failing$", value = value), "The unedited copy fails: it fails.")
 refuses(run("^value$", absent = c("h", "i")), "occurs 0 times")
