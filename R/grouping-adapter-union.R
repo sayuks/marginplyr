@@ -1225,7 +1225,10 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
       return(expr)
     }
     if (rlang::is_call(expr, c("$", "@"))) {
-      expr[[2L]] <- rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
+      # `[[<-` would drop the object of `NULL$key`.
+      expr[2L] <- list(
+        rewrite_key_read(expr[[2L]], keys, env, bound, index_only)
+      )
       return(expr)
     }
   }
@@ -1237,14 +1240,17 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
   }
   if (rlang::is_call(expr, c("<-", "=", "<<-"), n = 2L) &&
         is_name_part(expr[[2L]])) {
-    expr[[3L]] <- rewrite(expr[[3L]])
+    # `[[<-` would drop the value of `key <- NULL`.
+    expr[3L] <- list(rewrite(expr[[3L]]))
     return(expr)
   }
   if (rlang::is_call(expr, "for", n = 3L) && is_name_part(expr[[2L]])) {
     inner <- static_loop_bound_names(expr, bound, list(env = env))
-    # `[[<-` would drop the sequence of `for (i in NULL)`.
+    # `[[<-` would drop the sequence or the body of `for (i in NULL) NULL`.
     expr[3L] <- list(rewrite(expr[[3L]]))
-    expr[[4L]] <- rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
+    expr[4L] <- list(
+      rewrite_key_read(expr[[4L]], keys, env, inner, index_only)
+    )
     return(expr)
   }
   if (rlang::is_call(expr, "{")) {

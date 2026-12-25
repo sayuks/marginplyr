@@ -274,6 +274,14 @@
   `with(list(a = 1), exists("z", envir = w) && TRUE)`, where `w` is an
   environment of yours (@M-Colley, #2165).
 
+* A summary that holds `NULL` as a part of a call no longer fails for the name
+  of a column. On a dtplyr input with a grouping column named `.N`, `.SD`, `.I`,
+  `.GRP` or `.NGRP`, `for (z in max(.N)) NULL` failed; on an Arrow input with a
+  grouping column `g`, `g <- NULL` was refused; and on a SQLite input with a
+  column named `TRUE` or `FALSE`, in any case, `coalesce(NULL, max(v))` failed,
+  as it did in a `mutate()` before or after the verb. So did one before the verb
+  on a database input with a column named `.env` (#2133).
+
 * On an Arrow input, a dimension named `.data` can now precede another (#1916,
   #1917), and a summary of a query that `arrange()` sorts by a column Arrow
   cannot sort, such as a factor, returns (#2109). An aggregate can read a

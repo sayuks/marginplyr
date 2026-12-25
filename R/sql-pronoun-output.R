@@ -55,7 +55,8 @@ sql_quote_generated_reference <- function(expr) {
     return(expr)
   }
   for (i in seq.int(2L, length(expr))) {
-    expr[[i]] <- sql_quote_generated_reference(expr[[i]])
+    # `[[<-` would drop an argument that is `NULL`.
+    expr[i] <- list(sql_quote_generated_reference(expr[[i]]))
   }
   expr
 }

@@ -103,3 +103,40 @@ test_that("an Arrow pronoun index of a key inside an aggregate reads as bare", {
     }
   }
 })
+
+test_that("Arrow keeps a NULL part of a call that spells its key", {
+  skip_if_suggest_absent("arrow")
+  calls <- list(
+    assigned = quote({
+      key <- NULL
+      max(v)
+    }),
+    loop = quote({
+      for (key in NULL) NULL
+      max(v)
+    }),
+    subset_object = quote({
+      is.null(NULL$key)
+      max(v)
+    })
+  )
+  for (name in c("g", ".N")) {
+    data <- stats::setNames(
+      data.frame(key = c("a", "a", "b"), v = c(1, 2, 4)), c(name, "v")
+    )
+    expected <- stats::setNames(
+      data.frame(key = c("a", "b"), x = c(2, 4)), c(name, "x")
+    )
+    for (call in names(calls)) {
+      expr <- do.call(
+        substitute, list(calls[[call]], list(key = as.name(name)))
+      )
+      result <- as.data.frame(dplyr::collect(summarize_with_margins(
+        arrow::arrow_table(data), x = !!expr, .by = tidyselect::all_of(name)
+      )))
+      result <- result[order(result[[name]]), ]
+      rownames(result) <- NULL
+      expect_identical(result, expected, info = paste(name, call))
+    }
+  }
+})

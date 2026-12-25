@@ -868,3 +868,56 @@ test_that("dtplyr summaries named .N reach the Grand total set", {
     }
   }
 })
+
+test_that("dtplyr keeps a NULL part of a call that spells its key", {
+  skip_if_suggest_absent("dtplyr")
+  calls <- list(
+    loop_body = quote({
+      for (z in max(key)) NULL
+      max(v)
+    }),
+    subset_object = quote({
+      is.null(NULL$key)
+      max(v)
+    }),
+    assigned = quote(local({
+      key <- NULL
+      max(v)
+    }))
+  )
+  # data.table locks its own names in the frame it evaluates `j` in.
+  locked <- list(
+    assigned = quote({
+      key <- NULL
+      max(v)
+    }),
+    loop_variable = quote({
+      for (key in 1) NULL
+      max(v)
+    })
+  )
+  for (name in c(".N", ".SD", ".I", ".GRP", ".NGRP")) {
+    data <- stats::setNames(
+      tibble::tibble(key = c("a", "a", "b"), v = c(1, 2, 4)), c(name, "v")
+    )
+    run <- function(expr) {
+      expr <- do.call(substitute, list(expr, list(key = as.name(name))))
+      summarize_with_margins(
+        dtplyr::lazy_dt(data), x = !!expr,
+        .grouping = rollup(tidyselect::all_of(name))
+      )
+    }
+    expected <- stats::setNames(
+      tibble::tibble(key = c("a", "b", "Total"), x = c(2, 4, 4)), c(name, "x")
+    )
+    for (call in names(calls)) {
+      expect_identical(dplyr::collect(run(calls[[call]])), expected,
+                       info = paste(name, call))
+    }
+    for (call in names(locked)) {
+      expect_error(dplyr::collect(run(locked[[call]])),
+                   paste0("locked binding for '", name, "'"), fixed = TRUE,
+                   info = paste(name, call))
+    }
+  }
+})
