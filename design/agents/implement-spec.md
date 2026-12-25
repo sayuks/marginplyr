@@ -47,6 +47,11 @@ mechanism several backends share. Every other ticket is local.
   probes one set of workers then shares. On #2138 the base was given as a
   library directory and swept again over 16 probe files whose results the cache
   already held.
+- A change that skips a call of a generic to save time takes the short way for
+  the classes it names and calls the generic for every other class. Testing
+  that a class has no method of its own for a list of generics leaves out the
+  generics nobody listed: on #2166, rounds 5, 6 and 7 each found one, and
+  round 7's fix named the classes.
 - A probe a review round measures a behaviour finding with joins that file in
   the fix. It reaches the fixer as a diff against the probe file at the
   reviewed SHA, its entries written as that file's own blocks write theirs,
