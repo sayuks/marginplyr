@@ -198,7 +198,8 @@ expect(
         "tests/testthat.R",
         "tests/testthat/helper-review-timing.R",
         "design/agents/pr.md",
-        "DESCRIPTION"
+        "DESCRIPTION",
+        "!tools/hunt/**"
       )
     ),
   "review-ready-runner.yaml uses the exact push, manual, and PR path triggers"

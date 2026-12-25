@@ -73,7 +73,8 @@ instead, running its macOS Review-ready process suites only when a pull
 request touches a path those suites read (`tools/**`, `.github/workflows/**`,
 `.github/scripts/cran-note-policy.R`, `inst/suggests/guard.R`,
 `tests/testthat.R`, `tests/testthat/helper-review-timing.R`,
-`design/agents/pr.md`, `DESCRIPTION`); it is dispatch-enabled and uses the
+`design/agents/pr.md`, `DESCRIPTION`), and not for one whose only such paths
+are under `tools/hunt/`; it is dispatch-enabled and uses the
 `auto-<ref>` / `manual-<run_id>` concurrency namespace.
 GitHub evaluates both path filters over the pull request's whole diff from its
 merge-base, so one matching change anywhere in the branch runs the workflow.
