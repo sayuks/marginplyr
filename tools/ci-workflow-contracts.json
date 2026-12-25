@@ -663,8 +663,8 @@
             "run": "Rscript tools/test-check-outbound-text.R"
           },
           {
-            "name": "Verify the regression sweep's commands",
-            "run": "Rscript tools/test-regression-sweep.R"
+            "name": "Verify the commands that report cost",
+            "run": "Rscript tools/test-regression-sweep.R\nRscript tools/test-check-test-cost.R\n"
           },
           {
             "name": "Verify the hunt script porter's commands",
