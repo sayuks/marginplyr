@@ -1,22 +1,21 @@
 #!/usr/bin/env Rscript
 # Do the tests fail when a behaviour is broken? Runs the test files matching
 # FILTER, as `testthat::test_local()` reads it, on a copy of SOURCE, then once
-# per mutant with that mutant's edit applied to the copy.
+# per mutant on a new copy with that mutant's edit applied.
 #
 #   Rscript tools/hunt/mutants.R MUTANTS FILTER [SOURCE]
 #
 # SOURCE is a package directory, by default the working directory, and is
-# copied as it is on disk without its dotfiles. MUTANTS is an R file that
-# leaves `mutants`, a named list of edits, each
-# `c(file = "R/x.R", from = "<text>", to = "<text>")`, whose `from` occurs
-# exactly once in that file.
+# copied as it is on disk. MUTANTS is an R file that leaves `mutants`, a named
+# list of edits, each `c(file = "R/x.R", from = "<text>", to = "<text>")`,
+# whose `from` occurs exactly once in that file.
 #
-# The unedited copy runs first, and unless it runs a test and passes, no
-# mutant's result would mean anything and the script stops. A mutant is
-# `killed` when an expectation fails or a test errors, `SURVIVES` when neither
-# happens, and `NO RESULT` when its run ends without test results, as when the
-# edit leaves a file that does not parse. The exit status is 0 only when every
-# mutant is killed.
+# The unedited copy runs first, and unless an expectation succeeds there and
+# none fails, no mutant's result would mean anything and the script stops. A
+# mutant is `killed` when an expectation fails or a test errors, `SURVIVES`
+# when neither happens, and `NO RESULT` when its run ends without test results,
+# as when the edit leaves a file that does not parse. The exit status is 0 only
+# when every mutant is killed.
 args <- commandArgs(trailingOnly = TRUE)
 
 test_worker <- function(copy, filter, out) {
@@ -27,17 +26,37 @@ test_worker <- function(copy, filter, out) {
     ),
     error = function(cnd) stop(conditionMessage(cnd), call. = FALSE)
   )
-  results <- as.data.frame(results)
-  saveRDS(results[c("test", "nb", "failed", "error")], out)
+  count <- function(test, class) {
+    sum(vapply(test$results, inherits, NA, class))
+  }
+  broken <- c("expectation_failure", "expectation_error")
+  saveRDS(data.frame(
+    test = vapply(results, `[[`, "", "test"),
+    passed = vapply(results, count, 0L, "expectation_success"),
+    broken = vapply(results, count, 0L, broken)
+  ), out)
 }
 
 script <- sub("^--file=", "", grep(
   "^--file=", commandArgs(trailingOnly = FALSE), value = TRUE
 ))
 
-# The test results of `copy` as it stands, or `NULL` where its run left none,
-# after printing the end of what that run printed.
-run_tests <- function(copy, filter) {
+copy_package <- function(source) {
+  copy <- tempfile("mutants-")
+  dir.create(copy)
+  copied <- file.copy(list.files(source, full.names = TRUE), copy,
+                      recursive = TRUE)
+  if (!all(copied) || !file.exists(file.path(copy, "DESCRIPTION"))) {
+    stop("Could not copy a package from ", source, ".", call. = FALSE)
+  }
+  copy
+}
+
+run_tests <- function(pristine, filter, edit = function(copy) NULL) {
+  # A run can leave files behind, such as rewritten snapshots.
+  copy <- copy_package(pristine)
+  on.exit(unlink(copy, recursive = TRUE), add = TRUE)
+  edit(copy)
   out <- tempfile(fileext = ".rds")
   log <- tempfile(fileext = ".log")
   status <- system2(
@@ -53,7 +72,7 @@ run_tests <- function(copy, filter) {
   NULL
 }
 
-broken <- function(results) results$test[results$failed > 0L | results$error]
+broken <- function(results) results$test[results$broken > 0L]
 
 read_text <- function(file) {
   readChar(file, file.size(file), useBytes = TRUE)
@@ -62,12 +81,11 @@ write_text <- function(text, file) {
   writeChar(text, file, eos = NULL, useBytes = TRUE)
 }
 
-# The text of `mutant`'s file with its edit applied.
-edited_text <- function(name, mutant, copy) {
+edited_text <- function(name, mutant, pristine) {
   if (!setequal(names(mutant), c("file", "from", "to"))) {
     stop("Mutant `", name, "` needs `file`, `from` and `to`.", call. = FALSE)
   }
-  text <- read_text(file.path(copy, mutant[["file"]]))
+  text <- read_text(file.path(pristine, mutant[["file"]]))
   at <- gregexpr(mutant[["from"]], text, fixed = TRUE, useBytes = TRUE)[[1L]]
   count <- sum(at > 0L)
   if (count != 1L) {
@@ -89,17 +107,11 @@ run <- function(mutants_file, filter, source = ".") {
     stop("MUTANTS leaves no `mutants` list with a name of its own per entry.",
          call. = FALSE)
   }
-  copy <- tempfile("mutants-")
-  dir.create(copy)
-  on.exit(unlink(copy, recursive = TRUE), add = TRUE)
-  copied <- file.copy(list.files(source, full.names = TRUE), copy,
-                      recursive = TRUE)
-  if (!all(copied) || !file.exists(file.path(copy, "DESCRIPTION"))) {
-    stop("Could not copy a package from ", source, ".", call. = FALSE)
-  }
-  texts <- Map(edited_text, names(mutants), mutants, copy)
+  pristine <- copy_package(source)
+  on.exit(unlink(pristine, recursive = TRUE), add = TRUE)
+  texts <- Map(edited_text, names(mutants), mutants, pristine)
 
-  control <- run_tests(copy, filter)
+  control <- run_tests(pristine, filter)
   if (is.null(control)) {
     stop("The unedited copy gave no test results.", call. = FALSE)
   }
@@ -107,17 +119,15 @@ run <- function(mutants_file, filter, source = ".") {
     stop("The unedited copy fails: ", toString(broken(control)), ".",
          call. = FALSE)
   }
-  if (sum(control$nb) == 0L) {
+  if (sum(control$passed) == 0L) {
     stop("The unedited copy ran no expectation.", call. = FALSE)
   }
-  cat("unedited: ", sum(control$nb), " expectations pass\n", sep = "")
+  cat("unedited: ", sum(control$passed), " expectations pass\n", sep = "")
 
   killed <- vapply(names(mutants), function(name) {
-    file <- file.path(copy, mutants[[name]][["file"]])
-    original <- read_text(file)
-    on.exit(write_text(original, file))
-    write_text(texts[[name]], file)
-    results <- run_tests(copy, filter)
+    results <- run_tests(pristine, filter, function(copy) {
+      write_text(texts[[name]], file.path(copy, mutants[[name]][["file"]]))
+    })
     failing <- broken(results)
     cat(name, ": ", if (is.null(results)) {
       "NO RESULT"

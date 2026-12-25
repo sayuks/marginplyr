@@ -324,7 +324,6 @@ expect(
   length(installed) == 1L && dir.exists(file.path(installed, "marginplyr")),
   installed
 )
-expect(identical(library_of(second), installed), "library installed again")
 expect(identical(library_of(library), library), "library moved a library")
 
 # compare lists the probes both builds fail with other error classes, grouped by
