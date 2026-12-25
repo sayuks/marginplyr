@@ -1350,13 +1350,15 @@ writeLines(c(
   "  while (sum(proc.time()[1:2]) < until) NULL",
   "  1",
   "}",
-  "probes <- list(control = function() spin(1))",
+  "probes <- list(control = function() {",
+  "  Sys.sleep(3)",
+  "  spin(1)",
+  "})",
   "probe_groups <- list(",
   "  list(setup = function() {",
   "    marginplyr:::grouping_backend(data.frame())",
-  "    Sys.sleep(3)",
-  "    spin(0.5)",
-  "  }, outputs = list(reached = function(state) state)),",
+  "    spin(1)",
+  "  }, outputs = list(reached = function(state) spin(1))),",
   "  list(setup = function() spin(1),",
   "       outputs = list(grouped = function(state) state))",
   ")"
@@ -1379,8 +1381,8 @@ for (workers in c("1", "2")) {
   seconds <- number_after(cpu_line(timed), "CPU seconds: ([0-9.]+)")
   share <- number_after(cpu_line(timed), ", ([0-9]+)% in probes that reached")
   # The control and the setup of the group that reached no kind spend 2 of the
-  # 2.5 seconds spun, and loading the probe file adds to the total alone.
-  expect(seconds >= 2.5 && share > 45 && share <= 80, timed$output)
+  # 4 seconds spun, and loading the probe file adds to the total alone.
+  expect(seconds >= 4 && share > 35 && share <= 60, timed$output)
 }
 spun <- readRDS(path("spinning-1.rds"))
 expect(

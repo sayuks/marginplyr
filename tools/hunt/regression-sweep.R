@@ -71,11 +71,6 @@
 # an output from a build that lacks `grouping_backend()`, or one written before
 # the recording existed, `compare` says the kinds were not recorded.
 #
-# `run` also prints, per probe file, the CPU seconds spent sourcing it and
-# running its probes, summed over the processes that did both, and the share
-# spent in probes that reached no kind. A group's `setup()` counts into that
-# share when none of its outputs reached one.
-#
 # `library` prints the library `run` loads BUILD from, installing a git
 # revision first where the cache lacks it, for a script that takes a library.
 args <- commandArgs(trailingOnly = TRUE)
