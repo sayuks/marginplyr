@@ -1161,6 +1161,12 @@ test_that("a dtplyr literal taken out of a list() can read the columns", {
     ))
     expect_identical(observed$v_a, c(8, 9), info = deparse1(literal))
   }
+  # So is any name in the source of a share.
+  observed <- dplyr::collect(summarize_with_margins(
+    step, across(v, list(a = \(x) sum(x) + both), .names = "{.col}_a"),
+    p = share_of_total(v_a), .by = g
+  ))
+  expect_identical(observed$v_a, c(8, 9))
   # Any other reads the caller's.
   observed <- dplyr::collect(summarize_with_margins(
     step, across(
@@ -1168,16 +1174,20 @@ test_that("a dtplyr literal taken out of a list() can read the columns", {
     ), .by = g
   ))
   expect_identical(observed$v_a, c(1003, 1004))
-  # One that stays beside the columns keeps the caller's `.x`.
+  # One that stays beside the columns keeps the caller's `.x`, which a default
+  # reads before the column.
   .x <- 100
-  step <- rlang::inject(dtplyr::lazy_dt(!!data), rlang::base_env())
-  observed <- dplyr::collect(summarize_with_margins(
-    step, across(
-      v, list(a = function(x, k) sum(x, .x, eval(quote(1)))), k = g,
-      .names = "{.col}_a"
-    ), .by = g
-  ))
-  expect_identical(observed$v_a, c(104, 105))
+  for (literal in rlang::exprs(
+    function(x, k) sum(x, .x, eval(quote(1))),
+    function(x, k, q = .x) sum(x, q, eval(quote(1)))
+  )) {
+    step <- rlang::inject(dtplyr::lazy_dt(!!data), rlang::base_env())
+    observed <- dplyr::collect(summarize_with_margins(
+      step, across(v, list(a = !!literal), k = g, .names = "{.col}_a"), .by = g
+    ))
+    expect_identical(observed$v_a, c(104, 105), info = deparse1(literal))
+    data$.x <- 1
+  }
 })
 
 test_that("a share's across() source keeps the caller's `.x` and `.`", {
