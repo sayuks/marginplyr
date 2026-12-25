@@ -280,7 +280,7 @@
   grouping column `g`, `g <- NULL` was refused; and on a SQLite input with a
   column named `TRUE` or `FALSE`, in any case, `coalesce(NULL, max(v))` failed,
   as it did in a `mutate()` before or after the verb. So did one before the verb
-  on a database input with a column named `.env` (#2133).
+  on a database input with a grouping column named `.env` (#2133).
 
 * On an Arrow input, a dimension named `.data` can now precede another (#1916,
   #1917), and a summary of a query that `arrange()` sorts by a column Arrow

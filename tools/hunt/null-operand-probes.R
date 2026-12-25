@@ -1,7 +1,6 @@
 # Probes for `regression-sweep.R`: a call with a `NULL` operand, in a summary
 # or in a step before or after the margin verb, on each input whose rewriting
-# walks the call's parts (#2133). A SQL probe is run on an ordinary name and on
-# the names the SQL rewriters act on.
+# walks the call's parts (#2133).
 suppressMessages(library(dplyr))
 
 sorted <- function(x) {
