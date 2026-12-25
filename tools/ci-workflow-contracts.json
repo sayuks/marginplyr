@@ -1391,6 +1391,9 @@
         "env": {
           "_R_CHECK_FORCE_SUGGESTS_": "false",
           "NOT_CRAN": "false",
+          "MARGINPLYR_COMPLETE_SUITE": "${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}",
+          "TESTTHAT_PARALLEL": "${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}",
+          "TESTTHAT_CPUS": "4",
           "MARGINPLYR_CHECK_LABEL": "Tarball ${{ matrix.config.os }} (${{ matrix.config.r }})"
         },
         "steps": [

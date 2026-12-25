@@ -33,7 +33,8 @@ alone.
 
 `test-coverage.yaml` and every other routine workflow have one tier. What a
 pull request therefore leaves to main is a failure specific to a platform, an
-R version, or a library holding one optional backend, and the structural
+R version other than release and devel, a library holding one optional backend,
+or R-devel with Suggested packages installed, and the structural
 verdict that every test executes with at most one backend; `Rscript
 .github/scripts/verify-suite-coverage.R` gives that verdict locally. Apply
 `full-ci` to a pull request that changes what only the full tier reads: a

@@ -41,7 +41,8 @@
 #
 # `depends-only` and `tarball` set `NOT_CRAN: false`, so what their tests run is
 # the CRAN tier `tests/testthat.R` registers (ADR 0045), and `check-tarball.R`
-# holds that run to the tier's time budget. The `backend` jobs set `NOT_CRAN:
+# holds that run to the tier's time budget. On a pull request, `tarball`'s
+# R-devel row asks for the complete suite. The `backend` jobs set `NOT_CRAN:
 # true`, which is what asks for the complete suite as well. None of the three
 # leaves it to default: `setup-r` exports `NOT_CRAN=true` into a job that does
 # not set it.
@@ -563,6 +564,12 @@ jobs:
       # The artifact as CRAN checks it runs the CRAN tier; the header says why
       # this is written out.
       NOT_CRAN: false
+      # On a pull request the R-devel row runs the complete suite instead, the
+      # one run there of the other test files on R-devel or without Suggested
+      # packages (ADR 0045), on the runner's four cores.
+      MARGINPLYR_COMPLETE_SUITE: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
+      TESTTHAT_PARALLEL: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
+      TESTTHAT_CPUS: 4
       MARGINPLYR_CHECK_LABEL: >-
         Tarball ${{ matrix.config.os }} (${{ matrix.config.r }})
 
@@ -675,8 +682,8 @@ jobs:
       MARGINPLYR_CHECK_ARGS: --as-cran --ignore-vignettes
       MARGINPLYR_CHECK_LABEL: Live ${{ matrix.backend.name }}
       # For the reason given for `NOT_CRAN`, these jobs use the runner's four
-      # cores as `R-CMD-check.yaml` does; `depends-only` and `tarball` keep
-      # CRAN's serial run.
+      # cores as `R-CMD-check.yaml` does; `depends-only` and `tarball` run
+      # the CRAN tier serially, as CRAN does.
       TESTTHAT_PARALLEL: "true"
       TESTTHAT_CPUS: 4
 
