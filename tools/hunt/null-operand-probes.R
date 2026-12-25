@@ -101,8 +101,7 @@ sql_exprs <- list(
   if_else_false = quote(if_else(V > 1, V, NULL)),
   ifelse_true = quote(ifelse(V > 1, NULL, V)),
   case_when = quote(case_when(V > 1 ~ V, .default = NULL)),
-  # jarl-ignore equals_null: The `NULL` operand is the case.
-  equals = quote(V == NULL),
+  equals = call("==", quote(V), NULL),
   nested = quote(abs(coalesce(NULL, V)))
 )
 fill <- function(e, v) do.call(substitute, list(e, list(V = v)))
