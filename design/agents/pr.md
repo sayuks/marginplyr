@@ -35,9 +35,9 @@ publication.
 Before the first review round, run each Margin verb call a bullet says changed
 at the merge-base and at the head: for every name and backend the bullet lists,
 under `.by` and under `rollup()`, and, for a column it names, once as a grouping
-column and once as another column. Then have the bullet name the calls that were
-run and each condition that decided their result; a sentence about a wider class
-of calls needs calls of that class beyond its examples run too.
+column and once as another column. Then have the bullet name the calls whose
+result changed and each condition that decided it; a sentence about a wider
+class of calls needs calls of that class beyond its examples run too.
 `tools/hunt/regression-sweep.R` compares returned values and failures. It does
 not list an error whose message alone changed, so compare those messages
 directly. On #2173, two review rounds each raised a sentence covering columns
