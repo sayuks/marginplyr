@@ -47,6 +47,14 @@ mechanism several backends share. Every other ticket is local.
   probes one set of workers then shares. On #2138 the base was given as a
   library directory and swept again over 16 probe files whose results the cache
   already held.
+- Sweep the whole of `tools/hunt/` with `regression-sweep.R` at a reference pull
+  request's first head sent to review, and again at the head to be marked ready,
+  before its `full`. Apart from these, a review round sweeps the ticket's own
+  probe files and every file that has differed from the merge-base in an earlier
+  round of the pull request. The record names each whole sweep's SHA and the
+  file and probe totals `compare` prints. When the second lists a difference no
+  Acceptance item asks for, its fix gets a review round and the file joins those
+  each round sweeps. Without the second, the pull request is not marked ready.
 - A change that skips a call of a generic to save time takes the short way for
   the classes it names and calls the generic for every other class. Testing
   that a class has no method of its own for a list of generics leaves out the
