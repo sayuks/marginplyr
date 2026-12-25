@@ -36,8 +36,10 @@ install.packages("marginplyr")
 install.packages(c("DBI", "duckdb", "duckplyr", "RSQLite", "dtplyr", "arrow"))
 ```
 
-The [duckplyr section](#duckplyr-frames) needs a marginplyr version later than
-0.1.0. If CRAN does not have one yet, install the [development
+Some of what this guide describes, [duckplyr frames](#duckplyr-frames) included,
+needs a marginplyr version later than 0.1.0. On 0.1.0, some of these calls fail
+and others return different values without an error. If CRAN does not have a
+later version yet, install the [development
 version](https://sayuks.github.io/marginplyr/#installation).
 
 ```{r setup}
