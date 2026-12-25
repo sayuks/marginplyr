@@ -134,7 +134,7 @@ review_ready_timing_prepare <- function(source_root, directory, metadata) {
           md5 = stats::setNames(tools::md5sum(paths), inputs),
           dependencies = dependencies, session = utils::sessionInfo(),
           supported_testthat = "3.3.2", boundary = "queue_task",
-          intended_workers = 8L
+          intended_workers = 10L
         )
         saveRDS(manifest, file.path(directory, "manifest.rds"))
         TRUE
@@ -212,8 +212,8 @@ review_ready_timing_evidence <- function(directory, terminal, transcript) {
   ) {
     reasons <- c(reasons, "full invocation did not pass")
   }
-  if (!identical(workers, 8L)) {
-    reasons <- c(reasons, "actual worker count is not eight")
+  if (!identical(workers, 10L)) {
+    reasons <- c(reasons, "actual worker count is not ten")
   }
   counts <- as.matrix(results[c("skip", "other")])
   if (

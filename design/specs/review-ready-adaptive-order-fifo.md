@@ -26,7 +26,7 @@ The task has two independent goals:
 
 The existing tracked `Config/testthat/start-first` setting remains the priority
 source. Preserve the repository command, source/full judgment, six baseline
-checks, pinned committed source, one shared heavy slot, eight workers, complete
+checks, pinned committed source, one shared heavy slot, ten workers, complete
 suite/snapshots, terminal-result authority and retained execution ownership.
 
 A shared local timing database, per-worktree rolling history and mandatory

@@ -45,15 +45,15 @@ repair adds an explicit resource bound to that wait.
    strict crash recovery remains outside this repair.
 6. **Fail on acquisition errors.** A filesystem or locking error fails this
    invocation through the existing error path. Treat an unexpected `NULL` from
-   an infinite wait as failure too. Neither case starts package work or reports
-   a pass. Do not retry errors indefinitely or use an alternative lock path.
+   an infinite wait as failure too. Neither case starts the package check or
+   reports a pass. Do not retry errors indefinitely or use an alternative lock path.
 7. **Use the provisioned dependency.** Support the measured filelock 1.0.3
    without an upgrade prerequisite or a package Imports change. Keep filelock
    among development review tools. A dependency update is a separate choice,
    not the mechanism of this repair.
 
 These decisions preserve the mandatory baseline ordering, pinned SHA, source-only
-behavior, eight test workers, progress, artifacts and retention. Runtime changes
+behavior, test worker count, progress, artifacts and retention. Runtime changes
 are confined to heavy-lock acquisition and its failure handling.
 
 ## Why this mechanism
@@ -87,7 +87,7 @@ substitute a successful lock function or assert how often a helper was called.
 | Occupied target | After reaching admission, sample the waiting runner's descriptor count using `ps::ps_num_fds()` on macOS. Compare samples one, two and four seconds into a held wait; allow at most two descriptors of variation. Keep the holder occupied throughout. The former five-per-second leak must fail this test. |
 | Release after the measured wait | The same waiting process automatically acquires capacity and completes its pinned check once. There is no new command, user acknowledgment or changed submission SHA. |
 | Ordinary waiting cancellation | While the holder remains locked, send SIGINT through the retained child handle and collect terminal exit 130 plus the cancelled result. Then release the holder and confirm no acquisition or check-start evidence for that waiter. Use a bounded fixture deadline, not a production admission timeout. |
-| Lock-acquisition failure | Make the isolated target structurally unusable, without relying on user permissions. A full invocation exits nonzero, records failure and never starts package work. An unexpected `NULL` also fails closed; a small boundary assertion may cover this otherwise unreachable case. |
+| Lock-acquisition failure | Make the isolated target structurally unusable, without relying on user permissions. A full invocation exits nonzero, records failure and never starts the package check. An unexpected `NULL` also fails closed; a small boundary assertion may cover this otherwise unreachable case. |
 | Existing surrounding contracts | Retain source-only and failed-baseline admission avoidance, clone/worktree exclusion, pinned revision, running cancellation and owned-child collection. Existing fixtures remain authoritative for these behaviors. |
 
 Descriptor assertions apply to the waiting runner process, not to the test
@@ -106,7 +106,7 @@ CI job, without becoming a routine Review-ready prerequisite.
 
 For the implementation commit, follow
 [local checks](../agents/local-checks.md). Select `full`: the lock controls when
-package build/check starts, so its effects are part of package-check tooling.
+the package check starts, so its effects are part of package-check tooling.
 Run change-specific locking fixtures separately from that gate, retaining
 each execution handle through its terminal outcome. Record source SHA,
 filelock/R/macOS versions, descriptor samples, cancellation outcome and

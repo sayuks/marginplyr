@@ -169,6 +169,7 @@ local({
       "tools/duckdb-json.R",
       "tools/review-ready-check-lib.R",
       "tools/review-ready-fifo.R",
+      "tools/review-ready-lint.R",
       "tools/review-ready-progress.R",
       "tools/review-ready-progress-reporter.R",
       "tools/review-ready-timing.R",
@@ -252,7 +253,9 @@ local({
     writeLines(character(), file.path(repo, "NAMESPACE"))
     writeLines(
       c(
-        "check_nolint_main <- function(load = TRUE) {",
+        "check_nolint <- function(root, files) NULL",
+        "nolint_candidate_files <- function(root) character()",
+        "check_nolint_main <- function(load = TRUE, inert = NULL) {",
         '  stopifnot(!load, isTRUE(getOption("fixture.loaded")))',
         '  cat("fixture nolint check executed\\n")',
         "0L",
@@ -294,7 +297,7 @@ local({
       ),
       file.path(repo, "tests", "testthat", "test-revision.R")
     )
-    for (i in 1:6) {
+    for (i in 1:8) {
       writeLines(
         paste0('test_that("additional ', i, '", expect_true(TRUE))'),
         file.path(
@@ -333,7 +336,7 @@ local({
       ),
       file.path(repo, "tests", "testthat", "test-owned-child.R")
     )
-    priority <- c(paste0("additional-", 1:6), "owned-child", "revision")
+    priority <- c(paste0("additional-", 1:8), "owned-child", "revision")
     writeLines(
       review_ready_priority_desc(
         readLines(file.path(repo, "DESCRIPTION")),
@@ -342,6 +345,22 @@ local({
       file.path(repo, "DESCRIPTION")
     )
     writeLines("submitted", file.path(repo, "inst", "revision.txt"))
+    # Only the part of the check without the tests runs an example.
+    dir.create(file.path(repo, "man"))
+    writeLines(
+      c(
+        "\\name{held}", "\\alias{held}", "\\title{Held example}",
+        "\\description{Holds the check open where a fixture asks for it.}",
+        "\\examples{",
+        'ready <- Sys.getenv("FIXTURE_EXAMPLE_READY")',
+        "if (nzchar(ready)) {",
+        "  writeLines(as.character(Sys.getpid()), ready)",
+        "  Sys.sleep(600)",
+        "}",
+        "}"
+      ),
+      file.path(repo, "man", "held.Rd")
+    )
     dir.create(file.path(repo, "investigation"))
     writeLines("note <- TRUE", file.path(repo, "investigation", "note.R"))
     git(repo, "init", "--quiet")
@@ -634,7 +653,7 @@ local({
     writeLines(
       review_ready_priority_desc(
         readLines(file.path(repo, "DESCRIPTION")),
-        c(paste0("additional-", 1:6), "owned-child", "revision", "timeout")
+        c(paste0("additional-", 1:8), "owned-child", "revision", "timeout")
       ),
       file.path(repo, "DESCRIPTION")
     )
@@ -867,7 +886,7 @@ local({
       writeLines(
         review_ready_priority_desc(
           readLines(file.path(stopped_repo, "DESCRIPTION")),
-          c(paste0("additional-", 1:6), "owned-child", "revision", "undeclared")
+          c(paste0("additional-", 1:8), "owned-child", "revision", "undeclared")
         ),
         file.path(stopped_repo, "DESCRIPTION")
       )
@@ -973,10 +992,9 @@ local({
   expect(
     grepl("fixture JSON preparation unavailable", json_full, fixed = TRUE) &&
       !grepl("FIFO accepted|Waiting for heavy|Build source tarball", json_full),
-    "full JSON preparation failure precedes admission and build"
+    "full JSON preparation failure precedes admission and the check"
   )
   documentation <- make_repo("documentation")
-  dir.create(file.path(documentation, "man"))
   dir.create(file.path(documentation, "R"))
   writeLines("committed help", file.path(documentation, "man", "fixture.Rd"))
   writeLines("fixture <- TRUE", file.path(documentation, "R", "fixture.R"))
@@ -1105,7 +1123,7 @@ local({
     ) &&
       !grepl("capacity acquired|Source-tarball R CMD check", null_lock) &&
       identical(result_record(null_lock)$status, "failed"),
-    "an unexpected infinite-wait timeout fails without starting package work"
+    "an unexpected infinite-wait timeout fails without starting the check"
   )
 
   unusable_home <- file.path(workspace, "unusable-account")
@@ -1121,7 +1139,7 @@ local({
     grepl("Cannot open lock file", unusable, fixed = TRUE) &&
       !grepl("capacity acquired|Source-tarball R CMD check", unusable) &&
       identical(result_record(unusable)$status, "failed"),
-    "an unusable heavy-lock target fails without starting package work"
+    "an unusable heavy-lock target fails without starting the check"
   )
   flooded <- finish(start(repo, extra = c(FIXTURE_LARGE_OUTPUT = "true")))
   expect(
@@ -1477,7 +1495,7 @@ local({
   expect(
     grepl(submitted, checked, fixed = TRUE) &&
       grepl("fixture roxygen executed", checked, fixed = TRUE) &&
-      grepl("Starting 8 test processes.", checked, fixed = TRUE) &&
+      grepl("Starting 10 test processes.", checked, fixed = TRUE) &&
       length(
         gregexpr(
           "Source-tarball R CMD check --as-cran",
@@ -1486,7 +1504,13 @@ local({
         )[[1L]]
       ) == 1L &&
       grepl("Full package check passed", checked, fixed = TRUE),
-    "automatic admission checks submitted source once with eight workers"
+    "automatic admission checks submitted source once with ten workers"
+  )
+  stage <- function(text) regexpr(text, checked, fixed = TRUE)[[1L]]
+  expect(
+    stage("==> Build source tarball") > 0L &&
+      stage("==> Build source tarball") < stage("FIFO accepted sequence "),
+    "the tarball is collected before capacity is requested"
   )
   checked_lines <- record_lines(checked)
   count_pattern <- paste0(
@@ -1526,8 +1550,8 @@ local({
   expect(
     isTRUE(timing$eligible) &&
       identical(timing$sha, submitted) &&
-      timing$actual_workers == 8L &&
-      nrow(timing$files) == 8L &&
+      timing$actual_workers == 10L &&
+      nrow(timing$files) == 10L &&
       all(timing$files$eligible),
     "terminal full evidence identifies the pinned source and every worker file"
   )
@@ -1837,6 +1861,10 @@ local({
   lock <- filelock::lock(shared, timeout = 0)
   baseline_ready <- file.path(workspace, "baseline-ready")
   baseline_release <- file.path(workspace, "baseline-release")
+  tarballs <- function() {
+    Sys.glob(file.path(clone, ".review-ready", "runs", "*", "*.tar.gz"))
+  }
+  built_before <- tarballs()
   launched_first <- start(
     clone,
     "full",
@@ -1849,6 +1877,11 @@ local({
     launched_first,
     function() file.exists(baseline_ready),
     "first launch is still in baseline"
+  )
+  wait_for(
+    launched_first,
+    function() length(setdiff(tarballs(), built_before)) == 1L,
+    "the tarball is built while the baseline checks run"
   )
   accepted_first <- start(linked, "full")
   earlier_sequence <- registered(accepted_first, 0)
@@ -1934,7 +1967,7 @@ local({
       grepl(pattern, output, fixed = TRUE) &&
         !grepl("capacity acquired|Source-tarball R CMD check", output) &&
         identical(result_record(output)$status, "failed"),
-      "unsafe FIFO state fails visibly before package work"
+      "unsafe FIFO state fails visibly before the check"
     )
   }
   expect(
@@ -2027,18 +2060,26 @@ local({
   dir.create(file.path(bad_queue, "metadata.lock"))
   reject_state("Unsafe or missing Review-ready FIFO file")
 
-  # Ordinary cancellation must collect owned test work before releasing the
-  # slot.
+  # Ordinary cancellation must collect the owned work of both parts of the
+  # check before releasing the slot.
   active_env <- owned("ordinary-cancel")
-  running <- start(repo, "full", active_env)
+  example_ready <- file.path(workspace, "ordinary-cancel-example")
+  running <- start(
+    repo, "full", c(active_env, FIXTURE_EXAMPLE_READY = example_ready)
+  )
   wait_for(
     running,
-    function() file.exists(active_env[["FIXTURE_READY"]]),
-    "owned child started",
+    function() {
+      file.exists(active_env[["FIXTURE_READY"]]) &&
+        file.exists(example_ready) &&
+        length(readLines(example_ready, warn = FALSE)) == 1L
+    },
+    "owned child and example started",
     60
   )
   observed <- readLines(active_env[["FIXTURE_READY"]])
   child <- ps::ps_handle(as.integer(observed[[1L]]))
+  example <- ps::ps_handle(as.integer(readLines(example_ready)))
   expect(
     all(startsWith(observed[2:3], file.path(repo, ".review-ready", "runs"))),
     "child temporary/cache outputs stay in invocation artifacts"
@@ -2050,8 +2091,8 @@ local({
     probe <- filelock::lock(shared, timeout = 0)
     if (!is.null(probe)) {
       expect(
-        !ps::ps_is_running(child),
-        "owned child exits before shared slot is released"
+        !ps::ps_is_running(child) && !ps::ps_is_running(example),
+        "both parts' owned work exits before shared slot is released"
       )
       filelock::unlock(probe)
       break
@@ -2185,6 +2226,28 @@ local({
   )
   git(repo, "reset", "--hard", submitted)
 
+  # An error in the part without the tests fails a check whose tests pass.
+  example <- file.path(repo, "man", "held.Rd")
+  writeLines(
+    sub(
+      "ready <- ", 'stop("planted example fault"); ready <- ',
+      readLines(example), fixed = TRUE
+    ),
+    example
+  )
+  git(repo, "commit", "--quiet", "-am", "example fault fixture")
+  broken <- finish(start(repo, "full"), 1L)
+  expect(
+    grepl("planted example fault", broken, fixed = TRUE) &&
+      grepl("1 ERROR(s)", broken, fixed = TRUE) &&
+      startsWith(
+        record_value(record_lines(broken), "Heavy verification"),
+        "source-tarball check: 1 ERROR, "
+      ),
+    "an example's error fails the invocation with its message"
+  )
+  git(repo, "reset", "--hard", submitted)
+
   # A native worker exit fails once; no retry can turn it into passing
   # evidence.
   writeLines(
@@ -2194,7 +2257,7 @@ local({
   writeLines(
     review_ready_priority_desc(
       readLines(file.path(repo, "DESCRIPTION")),
-      c(paste0("additional-", 1:6), "owned-child", "revision", "native-exit")
+      c(paste0("additional-", 1:8), "owned-child", "revision", "native-exit")
     ),
     file.path(repo, "DESCRIPTION")
   )
@@ -2225,7 +2288,7 @@ local({
   writeLines(
     review_ready_priority_desc(
       readLines(file.path(repo, "DESCRIPTION")),
-      c(paste0("additional-", 1:6), "owned-child", "revision", "undeclared")
+      c(paste0("additional-", 1:8), "owned-child", "revision", "undeclared")
     ),
     file.path(repo, "DESCRIPTION")
   )

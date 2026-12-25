@@ -32,6 +32,14 @@ review_ready_children <- function(process) {
   )
 }
 
+# Adds the process's live descendants to the `children` recorded so far.
+review_ready_record_children <- function(process, children) {
+  for (child in review_ready_children(process)) {
+    children[[as.character(ps::ps_pid(child))]] <- child
+  }
+  children
+}
+
 # Stops owned descendants and confirms exit before capacity may be released.
 review_ready_stop_process <- function(process, children = list()) {
   suspendInterrupts({
@@ -39,10 +47,7 @@ review_ready_stop_process <- function(process, children = list()) {
     repeat {
       stopped <- tryCatch(
         {
-          current <- review_ready_children(process)
-          for (child in current) {
-            children[[as.character(ps::ps_pid(child))]] <- child
-          }
+          children <- review_ready_record_children(process, children)
           if (process$is_alive()) process$kill_tree()
           process$wait()
           if (!length(children)) {
@@ -83,10 +88,7 @@ review_ready_run_system <- function(command, args = character(), directory,
   output <- character()
   errors <- character()
   repeat {
-    current <- review_ready_children(process)
-    for (child in current) {
-      children[[as.character(ps::ps_pid(child))]] <- child
-    }
+    children <- review_ready_record_children(process, children)
     process$poll_io(200L)
     lines <- process$read_output_lines()
     diagnostic <- process$read_error_lines()
@@ -353,16 +355,7 @@ review_ready_source_steps <- function(prerequisites) {
     ),
     `package-aware lintr` = list(
       command = prerequisites$rscript,
-      args = c(
-        "-e",
-        paste0(
-          "pkgload::load_all('.', quiet = TRUE); ",
-          "lintr::lint_package(); ",
-          "lintr::lint_dir('tools'); ",
-          "source('tools/check-nolint.R'); ",
-          "quit(status = check_nolint_main(load = FALSE))"
-        )
-      ),
+      args = file.path("tools", "review-ready-lint.R"),
       env = c(LINTR_ERROR_ON_LINT = "true")
     )
   )
@@ -427,25 +420,41 @@ archive_review_ready_source <- function(
   source_root
 }
 
-# Builds exactly one source tarball from the pinned source copy.
-build_review_ready_tarball <- function(
-  source_root,
-  workspace,
-  r_command,
-  runner = review_ready_run_system
-) {
-  cat("\n==> Build source tarball\n")
-  result <- runner(
-    r_command,
-    c("CMD", "build", source_root),
-    directory = workspace,
-    capture = FALSE
+# Starts `R CMD build`, which needs no capacity, beside the baseline checks.
+# Those checks leave the source as committed or fail, so a tarball that is
+# collected holds the committed source.
+start_review_ready_build <- function(source_root, workspace, r_command,
+                                     environment = character()) {
+  child_env <- Sys.getenv()
+  child_env[names(environment)] <- environment
+  log <- file.path(workspace, "build.log")
+  process <- processx::process$new(
+    r_command, c("CMD", "build", source_root), wd = workspace,
+    env = child_env, stdout = log, stderr = "2>&1",
+    cleanup_tree = TRUE, supervise = TRUE
   )
-  if (result$status != 0L) {
-    stop("R CMD build failed with status ", result$status, ".", call. = FALSE)
+  list(process = process, log = log, workspace = workspace)
+}
+
+# Ends a build, and what it started and left running.
+stop_review_ready_build <- function(build) {
+  review_ready_stop_process(build$process)
+  build$process$kill_tree()
+  invisible()
+}
+
+# Waits for a started build, prints its output and returns the one tarball.
+collect_review_ready_tarball <- function(build) {
+  cat("\n==> Build source tarball\n")
+  build$process$wait()
+  stop_review_ready_build(build)
+  writeLines(readLines(build$log, warn = FALSE))
+  status <- build$process$get_exit_status()
+  if (!identical(status, 0L)) {
+    stop("R CMD build failed with status ", status, ".", call. = FALSE)
   }
   tarballs <- list.files(
-    workspace,
+    build$workspace,
     pattern = "[.]tar[.]gz$",
     full.names = TRUE
   )
@@ -493,16 +502,121 @@ review_ready_check_outcome <- function(result, cran_status) {
   )
 }
 
-# Enforces required Suggests, offline checks, snapshots and eight test workers.
+# Enforces required Suggests, offline checks, snapshots and ten test workers.
+# `R_NSIZE` and `R_VSIZE` start R with a larger heap than its default, so that
+# the workers collect garbage less often.
 review_ready_rcmdcheck_env <- function(required_suggests) {
   c(
     `_R_CHECK_CRAN_INCOMING_REMOTE_` = "false",
     `_R_CHECK_SYSTEM_CLOCK_` = "false",
     NOT_CRAN = "true",
     TESTTHAT_PARALLEL = "true",
-    TESTTHAT_CPUS = "8",
+    TESTTHAT_CPUS = "10",
+    R_NSIZE = "5000000",
+    R_VSIZE = "512M",
     MARGINPLYR_REQUIRED_SUGGESTS = paste(required_suggests, collapse = ",")
   )
+}
+
+# The two parts of one `R CMD check --as-cran`, run side by side on one tarball.
+# Each part omits only what the other runs. `--as-cran` stays in both, because
+# it also sets variables the tests and examples read.
+review_ready_check_parts <- list(
+  tests = list(
+    args = c(
+      "--as-cran", "--no-examples", "--no-codoc", "--no-manual",
+      "--ignore-vignettes"
+    ),
+    env = c(
+      `_R_CHECK_CRAN_INCOMING_` = "false", `_R_CHECK_USE_CODETOOLS_` = "false"
+    )
+  ),
+  rest = list(args = c("--as-cran", "--no-tests"), env = character())
+)
+
+# Starts the part without the tests. `poll` keeps its output pipe drained and
+# prints the output in one piece once the part has ended; `finish` waits for it.
+start_review_ready_rest <- function(tarball, workspace, env, repos) {
+  private <- review_ready_child_env(file.path(workspace, "rest"))
+  env[names(private)] <- private
+  env[names(review_ready_check_parts$rest$env)] <-
+    review_ready_check_parts$rest$env
+  process <- rcmdcheck::rcmdcheck_process$new(
+    path = tarball, args = review_ready_check_parts$rest$args,
+    build_args = NULL, check_dir = file.path(workspace, "check-rest"),
+    env = env, repos = repos
+  )
+  state <- new.env(parent = emptyenv())
+  state$children <- list()
+  state$output <- character()
+  state$finished <- FALSE
+  poll <- function() {
+    if (state$finished) return(invisible())
+    state$children <- review_ready_record_children(process, state$children)
+    # Read after the state, so an ended process has no output left behind.
+    alive <- process$is_alive()
+    repeat {
+      lines <- process$read_output_lines()
+      if (!length(lines)) break
+      state$output <- c(state$output, lines)
+    }
+    if (!alive) {
+      state$finished <- TRUE
+      cat("\n==> The same check without its tests has ended\n")
+      writeLines(state$output)
+      flush.console()
+    }
+    invisible()
+  }
+  list(
+    poll = poll,
+    finish = function() {
+      while (!state$finished) {
+        process$poll_io(250L)
+        poll()
+      }
+      process$wait()
+      process$parse_results()
+    },
+    stop = function() review_ready_stop_process(process, state$children)
+  )
+}
+
+# Joins both parts' findings; a finding both report is counted once. The copy
+# from the tests may lack lines, because that part runs fewer of R's checks. The
+# two can also differ in the check directory, in elapsed times, and in blank
+# lines, one of which rcmdcheck adds for each empty read of a running check's
+# output.
+merge_review_ready_results <- function(tests, rest) {
+  result <- tests
+  # A killed part has a negative status and may have reported no finding.
+  unfinished <- Filter(
+    function(status) !identical(as.integer(status), 0L),
+    list(rest$status, tests$status)
+  )
+  result$status <- if (length(unfinished)) as.integer(unfinished[[1L]]) else 0L
+  result$timeout <- isTRUE(tests$timeout) || isTRUE(rest$timeout)
+  for (kind in c("errors", "warnings", "notes")) {
+    lines <- function(part) {
+      text <- part[[kind]]
+      # Absent where the part was killed before it named its directory.
+      if (length(part$checkdir)) {
+        text <- gsub(part$checkdir, "", text, fixed = TRUE)
+      }
+      text <- gsub(" *\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", text)
+      lapply(strsplit(text, "\n", fixed = TRUE), function(finding) {
+        finding <- trimws(finding)
+        finding[nzchar(finding)]
+      })
+    }
+    whole <- lines(rest)
+    repeated <- vapply(lines(tests), function(finding) {
+      any(vapply(whole, function(of) all(finding %in% of), logical(1)))
+    }, logical(1))
+    result[[kind]] <- c(rest[[kind]], tests[[kind]][!repeated])
+  }
+  result$stdout <- paste0(rest$stdout, tests$stdout)
+  result
 }
 
 # Provides the empty local repository indexes used by the offline check.
@@ -791,9 +905,8 @@ run_review_ready_source <- function(source_root, identity, prerequisites,
   required
 }
 
-# Builds and checks once in a child whose temporary storage belongs to this run.
-run_review_ready_heavy <- function(source_root, workspace, required,
-                                   r_command) {
+# Checks once in a child whose temporary storage belongs to this run.
+run_review_ready_heavy <- function(source_root, workspace, required, tarball) {
   timing <- file.path(workspace, "timing")
   recording <- tryCatch(
     withCallingHandlers(
@@ -815,8 +928,12 @@ run_review_ready_heavy <- function(source_root, workspace, required,
       FALSE
     }
   )
-  tarball <- build_review_ready_tarball(source_root, workspace, r_command)
   env <- review_ready_rcmdcheck_env(required)
+  repos <- review_ready_offline_repos(workspace)
+  rest <- start_review_ready_rest(tarball, workspace, env, repos)
+  on.exit(rest$stop(), add = TRUE)
+  env[names(review_ready_check_parts$tests$env)] <-
+    review_ready_check_parts$tests$env
   env[["MARGINPLYR_REVIEW_PROGRESS_REPORTER"]] <- file.path(
     source_root, "tools", "review-ready-progress-reporter.R"
   )
@@ -830,10 +947,11 @@ run_review_ready_heavy <- function(source_root, workspace, required,
   # Defined in tools/review-ready-progress.R; sourced by tools/review-ready.R.
   # nolint next: object_usage_linter.
   result <- review_ready_progress_check(
-    tarball, args = "--as-cran", build_args = NULL,
+    tarball, args = review_ready_check_parts$tests$args, build_args = NULL,
     check_dir = file.path(workspace, "check"), error_on = "never", env = env,
-    repos = review_ready_offline_repos(workspace)
+    repos = repos, beside = rest$poll
   )
+  result <- merge_review_ready_results(result, rest$finish())
   saveRDS(result, file.path(workspace, "check-result.rds"))
   # Defined in .github/scripts/cran-note-policy.R; sourced by review-ready.R.
   # nolint next: object_usage_linter.
@@ -863,7 +981,7 @@ run_review_ready_heavy <- function(source_root, workspace, required,
 # The same parent holds capacity until its isolated check child has been
 # collected.
 run_review_ready_full <- function(source_root, run, required, prerequisites,
-                                  runner = review_ready_run_system) {
+                                  tarball, runner = review_ready_run_system) {
   # Defined in tools/review-ready-fifo.R; sourced by tools/review-ready.R.
   # nolint start: object_usage_linter.
   lock <- review_ready_heavy_lock()
@@ -871,7 +989,7 @@ run_review_ready_full <- function(source_root, run, required, prerequisites,
   # nolint end
   arguments <- list(
     source_root = source_root, workspace = run$directory,
-    required = required, r_command = prerequisites$r
+    required = required, tarball = tarball
   )
   saveRDS(arguments, file.path(run$directory, "worker-arguments.rds"))
   worker <- file.path(run$directory, "worker.R")
@@ -892,7 +1010,7 @@ run_review_ready_full <- function(source_root, run, required, prerequisites,
   )
   if (result$status != 0L) {
     stop(
-      "Package build/check failed with status ", result$status, ".",
+      "Package check failed with status ", result$status, ".",
       call. = FALSE
     )
   }
@@ -1126,6 +1244,10 @@ review_ready_check_cli <- function(args, expected_root) {
           directory = source_root,
           runner = runner
         )
+        build <- start_review_ready_build(
+          source_root, run$directory, prerequisites$r, child_env
+        )
+        on.exit(stop_review_ready_build(build), add = TRUE, after = FALSE)
       }
       required <- run_review_ready_source(
         source_root, identity, prerequisites,
@@ -1153,8 +1275,11 @@ review_ready_check_cli <- function(args, expected_root) {
           )
           runner <- review_ready_child_runner(child_env)
         }
+        # Collected here, so that a failed build asks for no capacity.
+        tarball <- collect_review_ready_tarball(build)
         run_review_ready_full(
-          source_root, run, required, prerequisites, runner = runner
+          source_root, run, required, prerequisites,
+          tarball = tarball, runner = runner
         )
         cat("\nFull package check passed for ", identity$sha, ".\n", sep = "")
       }
