@@ -15,7 +15,7 @@ writeLines(
   file.path(package, "DESCRIPTION")
 )
 writeLines("export(f)", file.path(package, "NAMESPACE"))
-writeLines(c("f <- function() 1", "g <- function() 1"),
+writeLines(c("f <- function() 1", "g <- function() 1", "# NNN"),
            file.path(package, "R", "f.R"))
 write_test <- function(name, ...) {
   writeLines(c(...), file.path(tests, paste0("test-", name, ".R")))
@@ -40,8 +40,10 @@ write_test(
   "skipped",
   "test_that(\"it is skipped\", { skip_if(f() == 1); expect_equal(f(), 1) })"
 )
-write_test("outside", "expect_equal(f(), 1)")
-write_test("failing-outside", "expect_true(TRUE)", "expect_equal(f(), 2)")
+write_test("outside", "expect_equal(f(), 1)",
+           "test_that(\"one follows\", expect_true(TRUE))")
+write_test("failing-outside", "expect_equal(f(), 2)",
+           "test_that(\"one follows\", expect_true(TRUE))")
 write_test("failing", "test_that(\"it fails\", expect_equal(f(), 2))")
 
 run <- function(filter, ...) {
@@ -94,7 +96,7 @@ reports(run("^value$", value = value), 0L, "1 mutants, 1 killed")
 # An error counts though the test's last condition is a warning.
 reports(run("^warned$", value = value), 0L, "value: killed by \"it ends\"")
 
-# So does a failure outside `test_that()`.
+# So does a failure outside `test_that()` that a `test_that()` follows.
 reports(run("^outside$", value = value), 0L, "1 mutants, 1 killed")
 refuses(run("^failing-outside$", value = value), "The unedited copy fails")
 
@@ -103,6 +105,7 @@ refuses(run("^skipped$", value = value), "ran no expectation")
 refuses(run("^failing$", value = value), "The unedited copy fails: it fails.")
 refuses(run("^value$", absent = c("h", "i")), "occurs 0 times")
 refuses(run("^value$", twice = c("function() 1", "2")), "occurs 2 times")
+refuses(run("^value$", overlapping = c("NN", "N")), "occurs 2 times")
 refuses(run("^value$", same = c(value[[1L]], value[[1L]])), "changes nothing")
 
 unlink(workspace, recursive = TRUE)

@@ -7,7 +7,7 @@
 #
 # SOURCE is a package directory, by default the working directory. MUTANTS is
 # an R file that leaves `mutants`, a named list of edits, each
-# `c(file = "R/x.R", from = "<text>", to = "<text>")`, whose `from` occurs
+# `c(file = "<path>", from = "<text>", to = "<text>")`, whose `from` occurs
 # exactly once in that file.
 #
 # The unedited copy runs first, and unless an expectation succeeds there and
@@ -19,8 +19,6 @@
 args <- commandArgs(trailingOnly = TRUE)
 
 test_worker <- function(copy, filter, out) {
-  # The value of `test_local()` leaves out an expectation that fails outside
-  # `test_that()`; the reporter receives it.
   reporter <- testthat::SilentReporter$new()
   tryCatch(
     testthat::test_local(
@@ -87,8 +85,13 @@ edited_text <- function(name, mutant, pristine) {
     stop("Mutant `", name, "` needs `file`, `from` and `to`.", call. = FALSE)
   }
   text <- read_text(file.path(pristine, mutant[["file"]]))
-  at <- gregexpr(mutant[["from"]], text, fixed = TRUE, useBytes = TRUE)[[1L]]
-  count <- sum(at > 0L)
+  # `gregexpr()` would count two overlapping occurrences as one.
+  count <- 0L
+  at <- grepRaw(mutant[["from"]], text, fixed = TRUE)
+  while (length(at) > 0L) {
+    count <- count + 1L
+    at <- grepRaw(mutant[["from"]], text, offset = at + 1L, fixed = TRUE)
+  }
   if (count != 1L) {
     stop("The `from` of mutant `", name, "` occurs ", count, " times in ",
          mutant[["file"]], ".", call. = FALSE)
