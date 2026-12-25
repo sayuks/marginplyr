@@ -679,6 +679,10 @@
             "run": "Rscript tools/test-hunt-records.R"
           },
           {
+            "name": "Verify the mutant runner",
+            "run": "Rscript tools/hunt/test-mutants.R"
+          },
+          {
             "name": "Verify the upstream-verb issue report",
             "run": "Rscript tools/test-upstream-verbs-report.R"
           },

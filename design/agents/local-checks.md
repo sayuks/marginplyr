@@ -32,6 +32,12 @@ not touch unreachable. Before each later round, and before a `full`, read the
 newest finished `test-coverage` run of the pull request: on #2164 four of them
 failed on one such line before anyone read them.
 
+A change can also leave a line covered and its rule untested. When it narrows
+which inputs reach a rule in `R/`, run `Rscript tools/hunt/mutants.R` with one
+mutant per part of that rule before the next review round, and add a test for
+each mutant that survives. On #2182 every added line ran, and the second review
+round found five parts of such a rule no test failed without.
+
 Before either scope, complete the agent-owned
 [current-main assessment](integration.md#check-the-current-base), including any
 required integration. Inspect the submitted diff and its effects, choose a
