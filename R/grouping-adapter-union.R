@@ -1714,7 +1714,7 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
   expr
 }
 
-# Whether the `function` literal `fn`, which `mark_unlisted_literal()` marked, is
+# Whether `fn`, a `function` literal `mark_unlisted_literal()` marked, is
 # evaluated in `env`, the caller's. One that reads or calls a free name the
 # caller does not bind, or holds one of `lookups`, stays in the lambda and is
 # evaluated beside the columns.

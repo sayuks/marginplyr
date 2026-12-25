@@ -7,9 +7,9 @@
 # name: native dtplyr without the share, at each grouping set's keys, bound,
 # with the share computed from its values. `compare` reads two builds, so
 # agreement with the oracle is read off one `run` output, by pairing its `m:`
-# names with its `n:` names. `list` and `unlisted` are the controls: there native
-# dtplyr reads the input's columns first, and marginplyr takes the entry of an
-# `unlisted` one out of its `list()` (#2116).
+# names with its `n:` names. `list` and `unlisted` are the controls: there
+# native dtplyr reads the input's columns first, and marginplyr takes the entry
+# of an `unlisted` one out of its `list()` (#2116).
 suppressMessages(library(dplyr))
 
 frame <- data.frame(
@@ -20,7 +20,8 @@ frame <- data.frame(
 # What the literal adds to `sum(x)`. `w` is the name under test.
 bodies <- c(
   none = "0", read = "w[1]", sum = "sum(w)", paren = "(w)[1]",
-  nested = "sum(sapply(1:2, \\(y) w[1]))", nested_default = "(\\(q = w[1]) q)()",
+  nested = "sum(sapply(1:2, \\(y) w[1]))",
+  nested_default = "(\\(q = w[1]) q)()",
   local = "{ w <- 7; w }", late = "{ z <- w[1]; w <- 7; z }",
   loop = "{ for (j in 1:2) z <- w[1]; z }", field = "list(w = 7)$w",
   get = "get('w')[1]", get0 = "get0('w', ifnotfound = 3)[1]",
@@ -48,7 +49,8 @@ places <- c(
 )
 forwards <- c(
   no = "", key = ", k = g", max = ", k = max(g)", first = ", k = first(g)",
-  first_list = ", k = first(list(g))[[1]]", column = ", k = h", const = ", k = 1"
+  first_list = ", k = first(list(g))[[1]]", column = ", k = h",
+  const = ", k = 1"
 )
 # Where `w` is bound besides the column: `caller` where the call is made,
 # `step` where the input is made, `both` in each, `unbound` nowhere, `missing`

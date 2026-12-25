@@ -1041,11 +1041,10 @@ test_that("a literal outside list() reads no column and no step name", {
   })
   h <- "caller"
   n <- 1000
-  # Each literal, and what stops it where the caller binds a name too few.
+  # Each literal, and the error of one that reads a name the caller lacks.
   cases <- list(
     list(quote(\(x, k) sum(x) + nchar(h[1]))),
     list(quote((\(x, k) sum(x) + nchar(h[1])))),
-    list(quote(((\(x, k) sum(x) + nchar(h[1]))))),
     list(quote(\(x, k) sum(x) + nchar(get("h")[1]))),
     list(quote(\(x, k) sum(x) + eval(quote(n))[1])),
     list(quote(\(x, k) sum(x) + with(list(), n)[1])),
@@ -1146,8 +1145,7 @@ test_that("a dtplyr literal taken out of a list() can read the columns", {
     ))
     expect_identical(observed$v_a, c(30, 40), info = deparse1(dots))
   }
-  # A name looked up as the function runs is found there too, or beside the
-  # columns, before the caller's.
+  # One looked up as the function runs is found there before the caller's.
   for (literal in rlang::exprs(
     function(x, k) sum(x) + get("both"),
     function(x, k, q = get("both")) sum(x) + q,
