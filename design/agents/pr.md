@@ -32,6 +32,14 @@ Development history stays in git and the issue tracker. Per-change bullets
 begin with the development section `tools/cran-release.md` adds after
 publication.
 
+Before the first review round, run each call a bullet says changed at the
+merge-base and at the head, with `tools/hunt/regression-sweep.R`: for every
+name and backend the bullet lists, under `.by` and under `rollup()`, and with a
+column it names both as a grouping column and as another column. Then write
+into the bullet each condition that decides the result. On #2173, two review
+rounds each raised a sentence covering columns or names the merge-base already
+handled.
+
 Credit PR authors absent from `DESCRIPTION`'s `Authors@R` with `(@handle, #PR)`
 before the final period. Listed authors may omit their handle; keep the
 related issue or PR number. Additional reporter or reviewer credit is optional.
