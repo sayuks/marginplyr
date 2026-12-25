@@ -14,12 +14,14 @@ expect_null_operands_before <- function(con, name) {
   )
   source <- dplyr::copy_to(con, data, "null_operands", overwrite = TRUE)
   for (call in sql_null_operand_calls()) {
-    query <- expand_with_margins(
+    query <- summarize_with_margins(
       dplyr::mutate(source, w = !!call[[1L]]),
-      .grouping = grouping_set(tidyselect::all_of(name))
+      x = !!quote(max(w, na.rm = TRUE)),
+      .grouping = rollup(tidyselect::all_of(name))
     )
     result <- dplyr::collect(query)
-    expect_equal(as.double(result$w)[order(result$v)], call[[2L]],
+    position <- match(c("a", "b", "c"), result[[name]])
+    expect_equal(as.double(result$x)[position], call[[2L]],
                  info = paste(name, deparse(call[[1L]])))
   }
 }
