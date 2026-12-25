@@ -1390,7 +1390,7 @@
         },
         "env": {
           "_R_CHECK_FORCE_SUGGESTS_": "false",
-          "NOT_CRAN": "false",
+          "NOT_CRAN": "${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}",
           "MARGINPLYR_COMPLETE_SUITE": "${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}",
           "TESTTHAT_PARALLEL": "${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}",
           "TESTTHAT_CPUS": "4",

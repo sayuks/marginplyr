@@ -562,11 +562,10 @@ jobs:
       # job for the missing Suggests rather than let the tests skip.
       _R_CHECK_FORCE_SUGGESTS_: false
       # The artifact as CRAN checks it runs the CRAN tier; the header says why
-      # this is written out.
-      NOT_CRAN: false
-      # On a pull request the R-devel row runs the complete suite instead, the
-      # one run there of the other test files on R-devel or without Suggested
-      # packages (ADR 0045), on the runner's four cores.
+      # this is written out. On a pull request the R-devel row runs the complete
+      # suite instead (ADR 0045), and not under CRAN semantics, where testthat
+      # skips a test that fails for want of a package.
+      NOT_CRAN: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
       MARGINPLYR_COMPLETE_SUITE: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
       TESTTHAT_PARALLEL: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
       TESTTHAT_CPUS: 4

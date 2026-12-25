@@ -46,6 +46,13 @@ Decided:
 `tools/ci-queue.md`'s *Tiers and path filter* is the maintained statement of
 the result.
 
+## Revision of 2026-12-25
+
+A pull request also runs the complete suite in `release-matrix.yaml`'s R-devel
+tarball job, which holds no Suggested package (#2175). A test that lacks a
+package guard, or that fails on R-devel without Suggested packages, is
+therefore seen on the pull request. It adds no job.
+
 ## Agreed lifetime of routine automatic runs
 
 Keep the newest revision for each open PR and the newest revision of main.

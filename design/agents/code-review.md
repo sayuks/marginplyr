@@ -50,7 +50,7 @@ The diff also carries generated files â€” `man/`, `NAMESPACE`, and `README.md` â
 
 ## Rounds
 
-Before the first round, read every comment line the branch adds, which `git diff <base-sha>...HEAD -- '*.R' | grep -E '^\+[[:space:]]*#'` lists, and delete each sentence that *Code comments* in `AGENTS.md` does not call for. What a function returns, when it gives `NULL`, and who calls it or how often is read from the code. On #2164, #2166, #2167 and #2169, 54 of the 66 Important findings on the Standards axis were answered in prose alone, most of them by deleting a sentence of that kind that was false.
+Before the first round, read the comment lines the branch adds to R code and workflows, which `git diff <base-sha>...HEAD -- '*.R' '*.yaml' | grep -E '^\+[[:space:]]*#'` lists, and delete each sentence that *Code comments* in `AGENTS.md` does not call for. Outside roxygen, what a function returns, when it gives `NULL`, and who calls it or how often is read from the code. On #2164, #2166, #2167 and #2169, 54 of the 66 Important findings on the Standards axis were answered in prose alone.
 
 Every round reviews the whole diff since the fixed point, not the commits since the last round. The skill starts its sub-agents with fresh context, so a round is one call of it. Each reviewer's prompt is [`reviewer-brief.md`](reviewer-brief.md) with its fields filled.
 

@@ -74,7 +74,7 @@ the threshold.
 | CRAN, win-builder, local CRAN preflight | CRAN tier |
 | `R-CMD-check.yaml`, *CRAN tier* row | CRAN tier |
 | `release-matrix.yaml` `depends-only` and `tarball`, `rhub.yaml` | CRAN tier |
-| `release-matrix.yaml` `tarball`, its R-devel row on a pull request | complete suite under CRAN semantics, by `MARGINPLYR_COMPLETE_SUITE` |
+| `release-matrix.yaml` `tarball`, its R-devel row on a pull request | complete suite, by `NOT_CRAN` (#2175) |
 | `R-CMD-check.yaml`, every other row of `R-CMD-check` and `R-CMD-check-full` | complete suite under CRAN semantics, by `MARGINPLYR_COMPLETE_SUITE` |
 | `release-matrix.yaml` `backend`, coverage, Review-ready `full` | complete suite, by `NOT_CRAN` |
 | `release-matrix.yaml` `structure` | complete suite, through `test_local()` |
@@ -82,10 +82,7 @@ the threshold.
 The other `R-CMD-check.yaml` rows keep the complete suite because they are the
 only place every backend's tests run together on each platform and R version.
 Which of them a pull request runs is `tools/ci-queue.md`'s *Tiers and path
-filter*. The R-devel row of `tarball` runs it on a pull request because the
-jobs that run it on R-devel, or with Suggested packages absent, otherwise start
-only on main: three tests of #2166 passed there and failed on main, two for want
-of RSQLite and one on R-devel. This amends [ADR 0030](0030-require-complete-test-line-coverage.md),
+filter*. This amends [ADR 0030](0030-require-complete-test-line-coverage.md),
 which left every CRAN-emulating job its environment. No workflow job set
 `NOT_CRAN` except `backend`, so `setup-r` set it to true in the jobs documented
 as emulating CRAN; `R-CMD-check.yaml`, `depends-only` and `tarball` now set it
