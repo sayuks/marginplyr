@@ -1714,10 +1714,10 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
   expr
 }
 
-# Whether the `function` literal `fn`, written outside `list()`, is evaluated in
-# `env`, the caller's, as native dtplyr does. One that reads or calls a free
-# name the caller does not bind, or holds one of `lookups`, stays in the lambda
-# and is evaluated beside the columns.
+# Whether the `function` literal `fn`, which `mark_unlisted_literal()` marked, is
+# evaluated in `env`, the caller's. One that reads or calls a free name the
+# caller does not bind, or holds one of `lookups`, stays in the lambda and is
+# evaluated beside the columns.
 is_dtplyr_caller_literal <- function(fn, env) {
   fn <- expose_formal_defaults(fn)
   names <- setdiff(all.names(fn), ".")
@@ -1770,14 +1770,18 @@ expose_formal_defaults <- function(expr) {
 # columns and `share` whether the call is the source of a share.
 resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   head <- expr[[1L]]
-  if (rlang::is_call(head, "function")) {
-    if (!in_list && !share && is_dtplyr_caller_literal(head, env)) {
+  literal <- unparenthesized_value(head)
+  unlisted <- !is.null(attr(literal, "marginplyr_unlisted", exact = TRUE))
+  if (rlang::is_call(literal, "function") && !in_list && !unlisted) {
+    head <- eval(head, env)
+  } else if (rlang::is_call(head, "function")) {
+    if (unlisted && !share && is_dtplyr_caller_literal(head, env)) {
       head <- eval(head, env)
-    } else if (!in_list || share) {
+    } else if (unlisted || share) {
       # The lambda runs where the step was made, so the literal takes the
-      # caller's `.x` and `.` with it; #2141 is about the other names a share's
-      # source reads. Native dtplyr does not for one in a `list()`, whose oracle
-      # in a share is the local data frame, where a column comes first.
+      # caller's `.x` and `.` with it. Native dtplyr does not for one in a
+      # `list()`, whose oracle in a share is the local data frame, where a
+      # column comes first.
       held <- intersect(c(".x", "."), all.names(expose_formal_defaults(head)))
       for (name in setdiff(held, if (share) vars)) {
         if (rlang::env_has(env, name, inherit = TRUE)) {
