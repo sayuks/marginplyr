@@ -1,6 +1,6 @@
 # Exercise tools/check-test-cost.R on a stand-in package in a scratch directory:
 # it lists the `test_that()` calls whose own and child processes' CPU seconds
-# pass its limit, and fails for a failing test alone.
+# pass its limit.
 script <- normalizePath("tools/check-test-cost.R")
 rscript <- file.path(R.home("bin"), "Rscript")
 expect <- function(ok, detail) if (!isTRUE(ok)) stop(detail, call. = FALSE)
@@ -104,18 +104,20 @@ has(slow, "Is a cell an exact duplicate of another?")
 has(slow, "Is anything computed that no expectation reads?")
 has(slow, "*Test seams* in design/architecture.md")
 
-# A failing test fails the script, whose output keeps the failure and the
+# A failing test fails the script, whose output keeps every failure and the
 # listing.
 writeLines(c(
   "test_that(\"spins and fails\", {",
   "  spin(2.5)",
-  "  expect_identical(\"got\", \"wanted\", label = \"fixture value\")",
+  "  for (index in 1:12) {",
+  "    expect_identical(\"got\", \"wanted\", label = paste(\"value\", index))",
+  "  }",
   "})"
 ), file.path(tests, "test-failing.R"))
 failing <- run("test-failing.R")
 expect(failing$status != 0L, failing$text)
-has(failing, "fixture value")
-has(failing, "1 expectation: spins and fails")
+for (index in 1:12) has(failing, paste("Expected value", index, "to be"))
+has(failing, "12 expectations: spins and fails")
 
 # An error outside `test_that()` fails the script too.
 writeLines("stop(\"file boom\")", file.path(tests, "test-broken.R"))

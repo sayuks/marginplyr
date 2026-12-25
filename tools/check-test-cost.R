@@ -5,7 +5,7 @@
 #   Rscript tools/check-test-cost.R test-<name>.R
 #
 # It lists each call above `limit` with its expectations. The listing fails
-# nothing: only a failing test does.
+# nothing.
 
 # CPU seconds, set for a file run alone on an idle Mac. A loaded machine spends
 # more on the same test, so it lists more.
@@ -62,7 +62,7 @@ Sys.setenv(TESTTHAT_PARALLEL = "false")
 invisible(testthat::test_local(
   ".", filter = paste0("^", sub("^test-(.*)[.]R$", "\\1", file), "$"),
   reporter = testthat::MultiReporter$new(
-    list(testthat::SummaryReporter$new(), cost_reporter)
+    list(testthat::SummaryReporter$new(max_reports = Inf), cost_reporter)
   ),
   stop_on_failure = FALSE, stop_on_warning = FALSE
 ))

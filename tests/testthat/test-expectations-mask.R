@@ -21,16 +21,18 @@ test_that("a masked expectation fails a differing pair as testthat does", {
     failure_of(testthat::expect_equal(sum(x), 2L, info = "note"))
   )
   expect_identical(
-    failure_of(expect_identical("a", x, expected.label = "that")),
-    failure_of(testthat::expect_identical("a", x, expected.label = "that"))
+    failure_of(expect_identical("a", x, label = "this",
+                                expected.label = "that")),
+    failure_of(testthat::expect_identical("a", x, label = "this",
+                                          expected.label = "that"))
   )
   expect_identical(
-    failure_of(expect_true(x > 1)),
-    failure_of(testthat::expect_true(x > 1))
+    failure_of(expect_true(x[[1]] > 1)),
+    failure_of(testthat::expect_true(x[[1]] > 1))
   )
   expect_identical(
-    failure_of(expect_false(TRUE, label = "this")),
-    failure_of(testthat::expect_false(TRUE, label = "this"))
+    failure_of(expect_false(TRUE, info = "note", label = "this")),
+    failure_of(testthat::expect_false(TRUE, info = "note", label = "this"))
   )
   expect_identical(
     failure_of(expect_null(x)),
@@ -68,6 +70,9 @@ test_that("a masked expectation evaluates its argument once and returns it", {
 
   expect_identical(withVisible(expect_identical(next_run(), 1L)),
                    list(value = 1L, visible = FALSE))
+  testthat::expect_success(expect_true(TRUE))
+  expect_identical(withVisible(expect_true(TRUE)),
+                   list(value = TRUE, visible = FALSE))
   testthat::expect_failure(expect_equal(next_run(), 0))
   testthat::expect_failure(expect_true(next_run()))
   expect_identical(runs, 3L)
