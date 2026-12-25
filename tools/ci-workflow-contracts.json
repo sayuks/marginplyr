@@ -663,7 +663,7 @@
             "run": "Rscript tools/test-check-outbound-text.R"
           },
           {
-            "name": "Verify the commands that report cost",
+            "name": "Verify the sweep and test-cost commands",
             "run": "Rscript tools/test-regression-sweep.R\nRscript tools/test-check-test-cost.R\n"
           },
           {

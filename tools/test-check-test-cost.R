@@ -54,6 +54,7 @@ writeLines(spin, file.path(tests, "helper-spin.R"))
 
 # Nothing above the limit, seconds asleep included: one line says so.
 writeLines(c(
+  "expect_true(TRUE)",
   "test_that(\"quick\", expect_true(TRUE))",
   "test_that(\"asleep\", {",
   "  Sys.sleep(2.5)",
@@ -133,6 +134,7 @@ has(broken, "file boom")
 
 # The argument names one existing test file.
 for (argument in list(character(), "test-absent.R", "helper-spin.R",
+                      "nowhere/test-quick.R", file.path(tests, "test-quick.R"),
                       c("test-quick.R", "test-slow.R"))) {
   refused <- run(argument)
   expect(refused$status != 0L, refused$text)

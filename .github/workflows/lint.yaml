@@ -101,7 +101,7 @@ jobs:
       - name: Verify the outbound-text hook
         run: Rscript tools/test-check-outbound-text.R
 
-      - name: Verify the commands that report cost
+      - name: Verify the sweep and test-cost commands
         run: |
           Rscript tools/test-regression-sweep.R
           Rscript tools/test-check-test-cost.R

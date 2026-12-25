@@ -11,7 +11,7 @@
 # more on the same test, so it lists more.
 limit <- 2
 
-file <- basename(commandArgs(trailingOnly = TRUE))
+file <- sub("^tests/testthat/", "", commandArgs(trailingOnly = TRUE))
 if (length(file) != 1L || !grepl("^test-[A-Za-z0-9_-]+[.]R$", file) ||
       !file.exists(file.path("tests", "testthat", file))) {
   stop("Name one test file of tests/testthat, as in `test-<name>.R`.",

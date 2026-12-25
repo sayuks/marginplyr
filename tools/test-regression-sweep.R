@@ -1358,7 +1358,7 @@ writeLines(c(
   "  list(setup = function() {",
   "    marginplyr:::grouping_backend(data.frame())",
   "    spin(1)",
-  "  }, outputs = list(reached = function(state) spin(1))),",
+  "  }, outputs = list(reached = function(state) spin(2))),",
   "  list(setup = function() spin(1),",
   "       outputs = list(grouped = function(state) state))",
   ")"
@@ -1381,8 +1381,8 @@ for (workers in c("1", "2")) {
   seconds <- number_after(cpu_line(timed), "CPU seconds: ([0-9.]+)")
   share <- number_after(cpu_line(timed), ", ([0-9]+)% in probes that reached")
   # The control and the setup of the group that reached no kind spend 2 of the
-  # 4 seconds spun, and loading the probe file adds to the total alone.
-  expect(seconds >= 4 && share > 35 && share <= 60, timed$output)
+  # 5 seconds spun, and loading the probe file adds to the total alone.
+  expect(seconds >= 5 && share > 25 && share <= 45, timed$output)
 }
 spun <- readRDS(path("spinning-1.rds"))
 expect(
@@ -1422,5 +1422,33 @@ for (count in c(5000L, 5001L)) {
     many_probes$output
   )
 }
+
+# A directory run prints both lines under the file each is about, the second
+# for a kept result too.
+cost_directory <- path("cost")
+dir.create(cost_directory)
+expect(
+  all(file.copy(
+    c(sized(5001L), spinning_probes),
+    file.path(cost_directory, c("many-probes.R", "spinning-probes.R"))
+  )),
+  "Copying the probe files failed"
+)
+printed <- function(pattern) {
+  costs <- with_workers(
+    "2", "run", with_backend, cost_directory, path("cost-out")
+  )
+  succeeds(costs)
+  lines <- strsplit(costs$output, "\n")[[1L]]
+  lines <- lines[seq(grep("^many-probes", lines), length(lines))]
+  expect(
+    identical(grepl(pattern, lines), c(FALSE, TRUE, FALSE, FALSE, TRUE)) &&
+      identical(grepl(asked, lines, fixed = TRUE),
+                c(FALSE, FALSE, TRUE, FALSE, FALSE)),
+    costs$output
+  )
+}
+printed("CPU seconds: [0-9.]+, [0-9]+% in probes")
+printed("CPU seconds: not measured")
 
 cat("Regression sweep command fixtures passed.\n")
