@@ -1377,13 +1377,13 @@ hide_dtplyr_lambda_columns <- function(expr, keys) {
     if (fns_at > 1L && rlang::is_call(expr[[fns_at]], "list")) {
       for (i in seq_along(expr[[fns_at]])[-1L]) {
         if (is.call(expr[[fns_at]][[i]])) {
-          expr[[fns_at]][[i]] <- hide_dtplyr_lambda_column(
+          expr[[fns_at]][[i]] <- hide_dtplyr_fn_column(
             expr[[fns_at]][[i]], keys
           )
         }
       }
     } else if (fns_at > 1L && is.call(expr[[fns_at]])) {
-      expr[[fns_at]] <- hide_dtplyr_lambda_column(expr[[fns_at]], keys)
+      expr[[fns_at]] <- hide_dtplyr_fn_column(expr[[fns_at]], keys)
     }
   }
   for (i in seq_along(expr)) {
@@ -1398,7 +1398,7 @@ hide_dtplyr_lambda_columns <- function(expr, keys) {
 # column over every `.x` and `.`, so neither reads a key of that name (#2134).
 # They are renamed and the key is not dropped, because dtplyr looks
 # `.data[[".x"]]` up by the string.
-hide_dtplyr_lambda_column <- function(fn, keys) {
+hide_dtplyr_fn_column <- function(fn, keys) {
   if (!rlang::is_call(fn, "~", n = 1L)) {
     return(fn)
   }
@@ -1540,7 +1540,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       lambda <- inline_dtplyr_forwarded_fn(lambda, forwarded)
     }
     # A `.x` in a lambda written above is the caller's, not the column.
-    judged <- if (inline) lambda else hide_dtplyr_lambda_column(lambda, held)
+    judged <- if (inline) lambda else hide_dtplyr_fn_column(lambda, held)
     if (!rlang::is_call(judged, "~", n = 1L) ||
           !reads_dtplyr_key(judged[[2L]], held, env)) {
       return(if (inline) lambda)

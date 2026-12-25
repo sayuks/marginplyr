@@ -149,7 +149,7 @@ test_that("a `~` lambda's column is no read of a dtplyr key of its name", {
       by = c(2, 4, 8), total = c(2, 4, 8)
     ),
     list(
-      dot = "x = !!rlang::quo(unlist(across(v, ~ %p * 2)))",
+      dot = "x = unlist(!!rlang::quo(across(.fns = ~ %p * 2, v)))",
       by = c(2, 4, 8), total = c(2, 4, 8)
     ),
     # A check would take `median()` out of GForce, and data.table would then
@@ -182,8 +182,6 @@ test_that("a `~` lambda's column is no read of a dtplyr key of its name", {
 test_that("dtplyr checks every other read of a key named `.x`", {
   skip_if_suggest_absent("dtplyr")
   lazy <- dtplyr::lazy_dt(data.frame(.x = c("a", "a", "b"), v = c(1, 2, 4)))
-  # In order: a string, a literal's free name, a name `across()` forwards, a
-  # name in no lambda and one in a lambda of another call.
   dots <- rlang::exprs(
     across(v, ~ paste0(.data[[".x"]], .x)),
     unlist(across(v, ~ paste0(.data[[".x"]], .x))),

@@ -24,7 +24,10 @@
   aggregate, such as `paste0(region, "!")`, is now refused where the grouping
   set holds the column, unless it returns one value per group. It returned one
   row per input row. On an Arrow input, such a read written `.data[["region"]]`
-  is refused; it returned `NA` (#1969, #2118).
+  is refused; it returned `NA`. The `.x` and `.` of a `~` lambda given to
+  `across()`, `if_any()` or `if_all()` on a dtplyr input stand for the
+  summarized column and are no such read, also where a grouping column has that
+  name (#1969, #2118, #2134).
 
 * On a dtplyr input, a `first()` or `last()` of more than a grouping column that
   `across()` passes through `...`, such as `across(v, paste0, first(list(g)))`,
@@ -184,13 +187,6 @@
   in `dplyr::summarise()`, `.` is the group's data, so `n = length(.)` counts
   its columns, and `.x` is your variable, or an error where you define none. A
   `.` or `.x` that something in the argument binds keeps that meaning (#2129).
-
-* On a dtplyr input with a grouping column named `.x` or `.`, a `~` lambda given
-  to `across()`, `if_any()` or `if_all()`, as in `across(v, ~ paste0(.x, "!"))`,
-  is no longer taken to read that column where it writes `.x` or `.` for the
-  summarized one. Such a summary was refused when it did not return one value
-  per group, and `across(i, ~ median(.x))` could fail for an integer `i`
-  (#2134).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,

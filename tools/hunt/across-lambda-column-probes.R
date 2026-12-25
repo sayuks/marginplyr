@@ -90,7 +90,6 @@ cells <- expand.grid(
 )
 share <- startsWith(cells$p, "share")
 cells <- cells[!(
-  # Another kind has no key-read walk, so a reduced set covers it.
   (!cells$i %in% c("dtplyr") & (cells$t != "rollup" | cells$s == ".")) |
     (cells$i == "dtplyr_step" & cells$p %in% c("qualified", "names")) |
     # DuckDB's `first()` has no fixed row to take.
