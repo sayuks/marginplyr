@@ -13,6 +13,8 @@ on:
       - 'tests/testthat/helper-review-timing.R'
       - 'design/agents/pr.md'
       - 'DESCRIPTION'
+      # The suites read nothing under it.
+      - '!tools/hunt/**'
   workflow_dispatch:
 
 name: review-ready-runner.yaml

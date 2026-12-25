@@ -355,8 +355,8 @@ on a branch with no earlier result. CI runs the retained runner, progress and pr
 in `.github/workflows/review-ready-runner.yaml` (separate from
 `.github/workflows/lint.yaml`, which runs on `ubuntu-latest`). The workflow
 runs on every push to `main`/`master`, on manual `workflow_dispatch`, and on
-pull requests touching any path the three suites read (`tools/**`,
-`.github/workflows/**`, `.github/scripts/cran-note-policy.R`,
+pull requests touching any path the three suites read (`tools/**` outside
+`tools/hunt/`, `.github/workflows/**`, `.github/scripts/cran-note-policy.R`,
 `inst/suggests/guard.R`, `tests/testthat.R`,
 `tests/testthat/helper-review-timing.R`, `design/agents/pr.md`,
 `DESCRIPTION`):

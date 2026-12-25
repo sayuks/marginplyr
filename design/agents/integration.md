@@ -33,8 +33,11 @@ gh run list --branch main --event push --limit 4 \
 ```
 
 A failed run at or before `base_sha` with no later success is a defect on
-main. Find the issue that tracks it or file one before integrating, and say in
-the record whether the branch touches what failed.
+main, unless its only unsuccessful jobs ran no step. Find the issue that
+tracks a defect or file one before integrating, and say in the record whether
+the branch touches what failed. Rerun only the newest main run of a workflow:
+a rerun of an older one joins the same concurrency group and cancels the
+newest, as a rerun at `dc751f5e` cancelled the `R-CMD-check` of `5951975e`.
 
 Stop if fetching or resolving either revision fails; a stale local `main`
 does not establish compatibility. `merge-tree` examines the prospective merge
