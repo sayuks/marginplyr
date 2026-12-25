@@ -85,8 +85,8 @@ Which of them a pull request runs is `tools/ci-queue.md`'s *Tiers and path
 filter*. This amends [ADR 0030](0030-require-complete-test-line-coverage.md),
 which left every CRAN-emulating job its environment. No workflow job set
 `NOT_CRAN` except `backend`, so `setup-r` set it to true in the jobs documented
-as emulating CRAN; `R-CMD-check.yaml`, `depends-only` and `tarball` now set it
-to false. `rhub.yaml` needs no edit: `r-hub/actions/setup-r` passes
+as emulating CRAN; those jobs now set it to false, `tarball` with the exception
+the table lists. `rhub.yaml` needs no edit: `r-hub/actions/setup-r` passes
 `NOT_CRAN: false` to that action itself.
 
 ## Rejected

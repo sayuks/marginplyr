@@ -41,11 +41,10 @@
 #
 # `depends-only` and `tarball` set `NOT_CRAN: false`, so what their tests run is
 # the CRAN tier `tests/testthat.R` registers (ADR 0045), and `check-tarball.R`
-# holds that run to the tier's time budget. On a pull request, `tarball`'s
-# R-devel row asks for the complete suite. The `backend` jobs set `NOT_CRAN:
-# true`, which is what asks for the complete suite as well. None of the three
-# leaves it to default: `setup-r` exports `NOT_CRAN=true` into a job that does
-# not set it.
+# holds that run to the tier's time budget. The `backend` jobs set `NOT_CRAN:
+# true`, which is what asks for the complete suite as well, and so does the
+# R-devel row of `tarball` on a pull request. None of the three leaves it to
+# default: `setup-r` exports `NOT_CRAN=true` into a job that does not set it.
 #
 # Which contracts those jobs prove is settled by construction rather than by a
 # list (#93). Every `backend` job installs one optional backend -- plus the
@@ -77,9 +76,8 @@
 #
 # Snapshot expectations run only where `NOT_CRAN` is true: testthat skips them
 # under CRAN semantics, so a snapshot never fails in a job that emulates CRAN.
-# That is the `backend` jobs, which set it in the workflow, and the `structure`
-# job, whose script sets it so a local run matches CI. The coverage workflow
-# also enables snapshots (ADR 0030). `structure` does not need `build` and runs
+# The script of the `structure` job sets it, so a local run matches CI. The
+# coverage workflow also enables snapshots (ADR 0030). `structure` does not need `build` and runs
 # against the working tree; a `backend` job still proves the snapshot inside
 # `R CMD check`.
 #
@@ -565,9 +563,9 @@ jobs:
       # this is written out. On a pull request the R-devel row runs the complete
       # suite instead (ADR 0045), and not under CRAN semantics, where testthat
       # skips a test that fails for want of a package.
-      NOT_CRAN: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
-      MARGINPLYR_COMPLETE_SUITE: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
-      TESTTHAT_PARALLEL: ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
+      NOT_CRAN: &pr-devel ${{ github.event_name == 'pull_request' && matrix.config.r == 'devel' }}
+      MARGINPLYR_COMPLETE_SUITE: *pr-devel
+      TESTTHAT_PARALLEL: *pr-devel
       TESTTHAT_CPUS: 4
       MARGINPLYR_CHECK_LABEL: >-
         Tarball ${{ matrix.config.os }} (${{ matrix.config.r }})
@@ -661,8 +659,7 @@ jobs:
       MARGINPLYR_REQUIRED_SUGGESTS: ${{ matrix.backend.required }}
       # testthat skips snapshot expectations under CRAN semantics, which marks
       # the whole test skipped. These jobs prove behavior rather than emulate
-      # CRAN, so they opt out; the `depends-only` and `tarball` jobs
-      # deliberately do not. Setting this to false no longer merely weakens
+      # CRAN, so they opt out. Setting this to false no longer merely weakens
       # the job: `verify-backend.R` refuses an "On CRAN" skip, because it is
       # not a backend this job withheld.
       NOT_CRAN: true
@@ -681,8 +678,7 @@ jobs:
       MARGINPLYR_CHECK_ARGS: --as-cran --ignore-vignettes
       MARGINPLYR_CHECK_LABEL: Live ${{ matrix.backend.name }}
       # For the reason given for `NOT_CRAN`, these jobs use the runner's four
-      # cores as `R-CMD-check.yaml` does; `depends-only` and `tarball` run
-      # the CRAN tier serially, as CRAN does.
+      # cores as `R-CMD-check.yaml` does.
       TESTTHAT_PARALLEL: "true"
       TESTTHAT_CPUS: 4
 

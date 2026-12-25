@@ -1,8 +1,8 @@
 # `optional_suggest_spec()` marks a package no job withholds `asserted = FALSE`.
 # One outside the hard dependency closure is still absent from the jobs that
 # run only the CRAN tier (`.github/workflows/release-matrix.yaml`'s header), so
-# an unguarded reference to it fails nowhere and this gate reads the test
-# sources for one instead (*Structural gates* in `design/architecture.md`).
+# this gate reads the test sources for an unguarded reference to it
+# (*Structural gates* in `design/architecture.md`).
 #
 # The rule it holds is deliberately blunt: inside a `test_that()` call, a
 # `skip_if_suggest_absent()` or `suggest_available()` naming the package as a
