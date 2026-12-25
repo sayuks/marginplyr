@@ -182,8 +182,8 @@
   where you make the call when it takes a grouping column through `...` or
   computes the source of a share, as it does in `dplyr::summarise()`. Where no
   `w` is defined there, the call now fails with "object 'w' not found", even if
-  a column or the place you called `lazy_dt()` has one. For the body to read a
-  column, write the literal in a `list()`, or a lambda such as
+  a column or the place you called `lazy_dt()` has one. For the body to read the
+  column `w`, write the literal in a `list()`, or a lambda such as
   `~ weighted.mean(.x, w)` (#2141).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
