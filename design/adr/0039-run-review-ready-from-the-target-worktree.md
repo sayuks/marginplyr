@@ -33,12 +33,11 @@ Preserve ordinary process/progress reporting, the same execution handle, and
 bounded same-agent investigation. Focused tests retain their separate
 per-worktree allowance with parallelism disabled.
 
-Under #2163, `full` overlaps independent work. It builds the
-source tarball beside the baseline checks, because a build needs no heavy
-capacity, and discards it where a baseline check fails. Under the slot one
-`R CMD check --as-cran` runs as two parts at the same time, the tests and
-everything else, and their findings are joined into one result. Each part omits
-only what the other runs.
+Under #2163, `full` overlaps independent work. It builds the source tarball
+beside the baseline checks, because a build needs no heavy capacity. Under the
+slot one `R CMD check --as-cran` runs as two parts at the same time, the tests
+and everything else, and their findings are joined into one result. Each part
+omits only what the other runs.
 
 On 2026-11-04, the maintainer selected one slot with eight workers for earlier
 results and lower mean turnaround than two concurrent four-worker checks; the

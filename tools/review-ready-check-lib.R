@@ -598,8 +598,12 @@ merge_review_ready_results <- function(tests, rest) {
   result$timeout <- isTRUE(tests$timeout) || isTRUE(rest$timeout)
   for (kind in c("errors", "warnings", "notes")) {
     lines <- function(part) {
-      text <- gsub(part$checkdir, "", part[[kind]], fixed = TRUE)
-      text <- gsub("\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", text)
+      text <- part[[kind]]
+      # Absent where the part was killed before it named its directory.
+      if (length(part$checkdir)) {
+        text <- gsub(part$checkdir, "", text, fixed = TRUE)
+      }
+      text <- gsub(" *\\[[0-9]+[sm]/[0-9]+[sm]\\]", "", text)
       lapply(strsplit(text, "\n", fixed = TRUE), function(finding) {
         finding <- trimws(finding)
         finding[nzchar(finding)]

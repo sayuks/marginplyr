@@ -89,7 +89,8 @@ local({
                        "checking b ... NOTE\n  one", "tests NOTE"),
          warnings = "tests WARNING", errors = "tests ERROR"),
     part(1L, notes = c("checking a ... [4s/9s] NOTE\n\n  /dir1/x",
-                       "checking b ... NOTE\n  one\n  two", "rest NOTE"),
+                       "checking b ... [4s/9s] NOTE\n  one\n  two",
+                       "rest NOTE"),
          warnings = "rest WARNING", errors = "rest ERROR")
   )
   stopifnot(
@@ -98,9 +99,10 @@ local({
     identical(merged$errors, c("rest ERROR", "tests ERROR")),
     identical(merged$notes, c(
       "checking a ... [4s/9s] NOTE\n\n  /dir1/x",
-      "checking b ... NOTE\n  one\n  two", "rest NOTE", "tests NOTE"
+      "checking b ... [4s/9s] NOTE\n  one\n  two", "rest NOTE", "tests NOTE"
     )),
     identical(merged$stdout, "part 1\npart 0\n"),
+    "--as-cran" %in% review_ready_check_parts$tests$args,
     # The tests are all that the part running the rest omits.
     identical(
       review_ready_check_parts$rest,
@@ -109,8 +111,13 @@ local({
   )
   # A part that was killed fails the check, whichever it is.
   for (statuses in list(c(-9L, 0L), c(0L, -9L), c(-9L, 1L), c(NA, 0L))) {
-    killed <- merge_review_ready_results(part(statuses[[1L]]),
-                                         part(statuses[[2L]]))
+    killed <- lapply(statuses, function(status) {
+      result <- part(status)
+      # A part killed at its start names no check directory.
+      if (!identical(status, 0L)) result$checkdir <- character()
+      result
+    })
+    killed <- merge_review_ready_results(killed[[1L]], killed[[2L]])
     stopifnot(!review_ready_check_outcome(killed, "unpublished")$passed)
   }
   stopifnot(review_ready_check_outcome(

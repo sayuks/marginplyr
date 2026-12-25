@@ -65,6 +65,7 @@ review_ready_lint_main <- function() {
     ),
     nolint$nolint_candidate_files(".")
   )
+  files <- files[!duplicated(normalizePath(files))]
   parts <- parallel::mclapply(
     review_ready_lint_shards(files, 3L * review_ready_lint_workers),
     review_ready_lint_shard,
