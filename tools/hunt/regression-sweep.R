@@ -733,10 +733,8 @@ join_results <- function(results, context) {
   outcomes
 }
 
-# What the processes that ran a file spent: `total` CPU seconds, and
-# `unreached`, those of the probes that reached no kind, NULL when the build
-# records none. `results` are their `run_units()` values, each with its `cpu`.
-# Kept apart from the outcomes, which are what a result file holds.
+# `results` are the `run_units()` values of the processes that ran one file,
+# each with its `cpu`.
 sweep_cost <- function(results) {
   units <- unlist(lapply(results, `[[`, "units"), recursive = FALSE)
   list(

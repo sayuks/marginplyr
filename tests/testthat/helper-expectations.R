@@ -5,9 +5,7 @@
 # Only a pass is answered here: `waldo::compare()` finds no difference between
 # values `identical()` accepts, unless an argument in `...`, or a `waldo_opts`
 # attribute on a value, asks for more. Any other pair, and any call giving such
-# an argument, goes to testthat's own function, whose verdict and message stand.
-# The pass is testthat's own signal, so the number of expectations does not
-# change.
+# an argument, goes to testthat's own function.
 #
 # An argument is captured and evaluated as testthat does it, so `!!` written in
 # one is read in the same place, and it is evaluated once.
