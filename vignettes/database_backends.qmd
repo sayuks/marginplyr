@@ -25,17 +25,20 @@ first. This guide focuses on query shape, execution, and backend support.
 
 ## Installation
 
-Install marginplyr from GitHub:
+Install marginplyr from CRAN:
 
 ```{r}
 #| eval: false
 
-install.packages("pak")
-pak::pkg_install("sayuks/marginplyr")
+install.packages("marginplyr")
 
 # Used for the optional backend sections of this guide.
 install.packages(c("DBI", "duckdb", "duckplyr", "RSQLite", "dtplyr", "arrow"))
 ```
+
+The [duckplyr section](#duckplyr-frames) needs a marginplyr version later than
+0.1.0. If CRAN does not have one yet, install the [development
+version](https://sayuks.github.io/marginplyr/#installation).
 
 ```{r setup}
 #| message: false

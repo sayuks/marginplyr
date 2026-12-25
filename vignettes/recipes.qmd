@@ -81,13 +81,12 @@ On other pages:
 
 ## Installation
 
-Install marginplyr from GitHub:
+Install marginplyr from CRAN:
 
 ```{r}
 #| eval: false
 
-install.packages("pak")
-pak::pkg_install("sayuks/marginplyr")
+install.packages("marginplyr")
 
 # Used for the parts of this guide that execute against a database, for the
 # crosstabs, and for the printed table.

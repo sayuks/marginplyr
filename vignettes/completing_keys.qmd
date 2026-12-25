@@ -32,13 +32,12 @@ started](https://sayuks.github.io/marginplyr/vignettes/get_started.html)
 first. It introduces the Grouping specifications, Margin labels, and Margin
 operations this guide assumes.
 
-Install marginplyr from GitHub:
+Install marginplyr from CRAN:
 
 ```{r}
 #| eval: false
 
-install.packages("pak")
-pak::pkg_install("sayuks/marginplyr")
+install.packages("marginplyr")
 
 # Used for completion and for the database sections of this guide.
 install.packages(c("tidyr", "DBI", "RSQLite"))

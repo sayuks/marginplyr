@@ -30,13 +30,12 @@ guide](https://sayuks.github.io/marginplyr/vignettes/database_backends.html).
 
 ## Installation
 
-Install marginplyr from GitHub:
+Install marginplyr from CRAN:
 
 ```{r}
 #| eval: false
 
-install.packages("pak")
-pak::pkg_install("sayuks/marginplyr")
+install.packages("marginplyr")
 ```
 
 ```{r setup}
