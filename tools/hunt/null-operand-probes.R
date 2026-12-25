@@ -1,6 +1,5 @@
 # Probes for `regression-sweep.R`: a call with a `NULL` operand, in a summary
-# or in a step before or after the margin verb, on each input whose rewriting
-# walks the call's parts (#2133).
+# or in a step before or after the margin verb (#2133).
 suppressMessages(library(dplyr))
 
 sorted <- function(x) {

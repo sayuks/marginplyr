@@ -274,13 +274,14 @@
   `with(list(a = 1), exists("z", envir = w) && TRUE)`, where `w` is an
   environment of yours (@M-Colley, #2165).
 
-* A summary that holds `NULL` as a part of a call no longer fails for the name
-  of a column. On a dtplyr input with a grouping column named `.N`, `.SD`, `.I`,
-  `.GRP` or `.NGRP`, `for (z in max(.N)) NULL` failed; on an Arrow input with a
-  grouping column `g`, `g <- NULL` was refused; and on a SQLite input with a
-  column named `TRUE` or `FALSE`, in any case, `coalesce(NULL, max(v))` failed,
-  as it did in a `mutate()` before or after the verb. So did one before the verb
-  on a database input with a grouping column named `.env` (#2133).
+* A `NULL` written in a call no longer makes these fail: on a dtplyr input with
+  a grouping column named `.N`, a summary `{ for (z in max(.N)) NULL; max(v) }`;
+  on an Arrow input with a grouping column `g`, a summary
+  `{ g <- NULL; max(v) }`; on a SQLite input with a grouping column named `TRUE`
+  or `FALSE`, in any case, `coalesce(NULL, max(v))` in the summary, or
+  `coalesce(NULL, v)` in a `mutate()` before or after the verb; and on a database
+  input with a grouping column named `.env`, that `mutate()` before the verb
+  (#2133).
 
 * On an Arrow input, a dimension named `.data` can now precede another (#1916,
   #1917), and a summary of a query that `arrange()` sorts by a column Arrow
