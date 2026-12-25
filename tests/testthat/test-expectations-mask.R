@@ -21,14 +21,23 @@ test_that("a masked expectation fails a differing pair as testthat does", {
     failure_of(testthat::expect_equal(sum(x), 2L, info = "note"))
   )
   expect_identical(
-    failure_of(expect_identical("a", x, label = "this",
+    failure_of(expect_equal("a", x, label = "this", expected.label = "that")),
+    failure_of(testthat::expect_equal("a", x, label = "this",
+                                      expected.label = "that"))
+  )
+  expect_identical(
+    failure_of(expect_identical("a", x, info = "note", label = "this",
                                 expected.label = "that")),
-    failure_of(testthat::expect_identical("a", x, label = "this",
+    failure_of(testthat::expect_identical("a", x, info = "note", label = "this",
                                           expected.label = "that"))
   )
   expect_identical(
     failure_of(expect_true(x[[1]] > 1)),
     failure_of(testthat::expect_true(x[[1]] > 1))
+  )
+  expect_identical(
+    failure_of(expect_true(FALSE, info = "note", label = "this")),
+    failure_of(testthat::expect_true(FALSE, info = "note", label = "this"))
   )
   expect_identical(
     failure_of(expect_false(TRUE, info = "note", label = "this")),
@@ -37,6 +46,10 @@ test_that("a masked expectation fails a differing pair as testthat does", {
   expect_identical(
     failure_of(expect_null(x)),
     failure_of(testthat::expect_null(x))
+  )
+  expect_identical(
+    failure_of(expect_null(x, info = "note", label = "this")),
+    failure_of(testthat::expect_null(x, info = "note", label = "this"))
   )
 })
 

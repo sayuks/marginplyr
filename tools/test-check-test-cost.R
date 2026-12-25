@@ -60,11 +60,11 @@ writeLines(c(
   "  expect_true(TRUE)",
   "})"
 ), file.path(tests, "test-quick.R"))
-# The pattern is anchored, so a file whose name holds `quick` is not run.
-writeLines(
-  "test_that(\"other\", fail(\"another file ran\"))",
-  file.path(tests, "test-quick-other.R")
-)
+# No other file whose name holds `quick` is run.
+for (name in c("test-quick-other.R", "test-other-quick.R")) {
+  writeLines("test_that(\"other\", fail(\"another file ran\"))",
+             file.path(tests, name))
+}
 quick <- run("test-quick.R")
 expect(quick$status == 0L, quick$text)
 expect(
@@ -89,6 +89,11 @@ writeLines(c(
   "  writeLines(c(\"spin <-\", deparse(spin), \"spin(2.5)\"), code)",
   "  status <- system2(file.path(R.home(\"bin\"), \"Rscript\"), shQuote(code))",
   "  expect_identical(status, 0L)",
+  "})",
+  "test_that(\"outer\", {",
+  "  test_that(\"inner\", expect_true(TRUE))",
+  "  spin(2.5)",
+  "  expect_true(TRUE)",
   "})"
 ), file.path(tests, "test-slow.R"))
 slow <- run("tests/testthat/test-slow.R")
@@ -96,7 +101,8 @@ expect(slow$status == 0L, slow$text)
 expect(
   any(grepl("CPU seconds, 2 expectations: spins here$", slow$output)) &&
     any(grepl("CPU seconds, 1 expectation: spins in a child$", slow$output)) &&
-    !any(grepl("expectations?: quick$", slow$output)),
+    any(grepl("CPU seconds, 1 expectation: outer$", slow$output)) &&
+    !any(grepl("expectations?: (quick|inner)$", slow$output)),
   slow$text
 )
 has(slow, "Does a reference or a result computed inside a loop depend on")

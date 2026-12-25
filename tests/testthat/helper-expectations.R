@@ -6,9 +6,6 @@
 # values `identical()` accepts, unless an argument in `...`, or a `waldo_opts`
 # attribute on a value, asks for more. Any other pair, and any call giving such
 # an argument, goes to testthat's own function.
-#
-# An argument is captured and evaluated as testthat does it, so `!!` written in
-# one is read in the same place, and it is evaluated once.
 expect_identical <- function(
   object, expected, info = NULL, label = NULL,
   # testthat's argument name.
@@ -50,37 +47,23 @@ expect_null <- function(object, info = NULL, label = NULL) {
 
 expect_same_value <- function(original, object, expected, info, label,
                               expected_label, ...) {
-  actual <- expectation_value(object)
-  wanted <- expectation_value(expected)
-  if (...length() == 0L && identical(actual, wanted)) {
+  actual <- testthat::quasi_label(object, label, arg = "object")
+  wanted <- testthat::quasi_label(expected, expected_label, arg = "expected")
+  if (...length() == 0L && identical(actual$val, wanted$val)) {
     testthat::succeed()
-    return(invisible(actual))
+    return(invisible(actual$val))
   }
   original(
-    actual, wanted, ..., info = info,
-    label = expectation_label(object, label),
-    expected.label = expectation_label(expected, expected_label)
+    actual$val, wanted$val, ..., info = info, label = actual$lab,
+    expected.label = wanted$lab
   )
 }
 
 expect_constant <- function(original, constant, object, info, label) {
-  actual <- expectation_value(object)
-  if (identical(actual, constant)) {
+  actual <- testthat::quasi_label(object, label, arg = "object")
+  if (identical(actual$val, constant)) {
     testthat::succeed()
-    return(invisible(actual))
+    return(invisible(actual$val))
   }
-  original(actual, info = info, label = expectation_label(object, label))
-}
-
-expectation_value <- function(quo) {
-  rlang::eval_bare(rlang::quo_get_expr(quo), rlang::quo_get_env(quo))
-}
-
-# The words testthat's own function puts in its message for the argument `quo`
-# captures. testthat exports no way to get them without evaluating it again.
-expectation_label <- function(quo, label) {
-  if (!is.null(label)) {
-    return(label)
-  }
-  get("expr_label", envir = asNamespace("testthat"))(rlang::quo_get_expr(quo))
+  original(actual$val, info = info, label = actual$lab)
 }
