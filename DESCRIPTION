@@ -482,7 +482,8 @@ Config/testthat/start-first:
     sql-window-fragment-adapter,
     static-name-lists,
     diagnostic-lines,
-    sql-layers
+    sql-layers,
+    sql-null-operands
 VignetteBuilder:
     quarto
 SystemRequirements: Quarto command line tool

@@ -183,7 +183,8 @@ sqlite_boolean_reference <- function(expr, aliases) {
     return(expr)
   }
   for (i in seq.int(2L, length(expr))) {
-    expr[[i]] <- sqlite_boolean_reference(expr[[i]], aliases)
+    # `[[<-` would drop an argument that is `NULL`.
+    expr[i] <- list(sqlite_boolean_reference(expr[[i]], aliases))
   }
   expr
 }
