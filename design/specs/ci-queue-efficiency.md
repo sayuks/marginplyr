@@ -49,9 +49,8 @@ the result.
 ## Revision of 2026-12-25
 
 A pull request also runs the complete suite in `release-matrix.yaml`'s R-devel
-tarball job, which holds none of `optional_backends()` (#2175). A test that
-needs one of them and has no guard for it, or that fails on R-devel without
-them, is therefore seen on the pull request. It adds no job.
+tarball job, which holds none of `optional_backends()` (#2175). It adds
+no job.
 
 ## Agreed lifetime of routine automatic runs
 
