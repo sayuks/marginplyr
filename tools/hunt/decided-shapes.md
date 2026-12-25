@@ -463,8 +463,9 @@ issue it names; the shape is not a finding while that issue is open either.
   dbplyr's own.
 - #2115 a grouped Arrow Table or RecordBatch keeps its groups: the Margin
   verbs and `inspect_grouping()` ungroup a fresh handle.
-- #2108 a grouped Arrow input whose `select()` dropped a grouping column is
-  refused with a Package condition and not rescued.
+- #2108, #2131 an input on any backend whose existing group names none of its
+  columns, as after a join that renames it, `rename_with()` or an Arrow
+  `select()`, is refused with a Package condition and not rescued.
 - #2109 an Arrow query ordered on a key Arrow cannot sort, with no `head()` or
   `tail()` beside the order, loses the order under a summary. The same
   order under an expansion, or beside `head()`, fails natively too.
