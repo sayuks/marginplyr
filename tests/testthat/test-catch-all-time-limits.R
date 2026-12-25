@@ -314,7 +314,10 @@ test_that("a limit reading a template evaluator reaches the caller", {
     "getExportedValue", where = baseenv(), print = FALSE,
     tracer = bquote(if (identical(ns, .(package))) .(expire_time_limit)())
   ))
-  on.exit(suppressMessages(untrace("getExportedValue", where = baseenv())))
+  on.exit(
+    suppressMessages(untrace("getExportedValue", where = baseenv())),
+    add = TRUE
+  )
 
   expect_true(is_time_limit_error(catch_time_limited(
     template_component_symbols(quote(slow("x")), "slow", list(), NULL)

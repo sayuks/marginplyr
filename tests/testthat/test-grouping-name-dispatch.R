@@ -1,3 +1,15 @@
+# Whether a tidyselect call is on the stack. `peek_data()` raises an error
+# outside one, and asking first spares wording an error that nothing reads.
+is_selecting <- function() {
+  for (index in seq_len(sys.nframe())) {
+    if (identical(environment(sys.function(index)),
+                  asNamespace("tidyselect"))) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 # The receiver keeps ordinary names outside selection and distinguishes typed
 # metadata from the unclassed integer-list proxy inside selection.
 context_name_dispatch_data <- function(reverse_once = FALSE) {
@@ -11,7 +23,9 @@ context_name_dispatch_data <- function(reverse_once = FALSE) {
     on.exit({
       state$busy <- FALSE
     })
-    data <- tryCatch(tidyselect::peek_data(), error = function(cnd) NULL)
+    data <- if (is_selecting()) {
+      tryCatch(tidyselect::peek_data(), error = function(cnd) NULL)
+    }
     if (!is.null(data) && is.character(data[[1L]])) {
       state$typed <- state$typed + 1L
       if (!reverse_once || state$typed == 1L) return(rev(ordinary))

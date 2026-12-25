@@ -295,11 +295,18 @@ duckdb_reach_rendered <- function(sql) {
 # The condition message of binding `sql` as that statement, or `NULL` where it
 # binds. Converting the empty result to R can warn about a column type, which
 # is not what is asked.
+#
+# Every error raised here is caught and only its message read, so none keeps a
+# backtrace. The option is rlang's own and undocumented; an rlang that stops
+# reading it makes this slower and changes nothing else.
 duckdb_reach_bind <- function(con, sql) {
-  tryCatch({
-    suppressWarnings(DBI::dbGetQuery(con, duckdb_reach_rendered(sql)))
-    NULL
-  }, error = function(cnd) conditionMessage(cnd))
+  rlang::with_options(
+    tryCatch({
+      suppressWarnings(DBI::dbGetQuery(con, duckdb_reach_rendered(sql)))
+      NULL
+    }, error = function(cnd) conditionMessage(cnd)),
+    `rlang:::disable_trace_capture` = TRUE
+  )
 }
 
 # Define a caller macro `name`, scalar or table, whose body names something
