@@ -114,8 +114,8 @@
   takes on a local input are now dplyr's own, so on a plain data frame its
   values can differ from those of `dplyr::summarise()`. They were duckplyr's,
   and the result changed where DuckDB computed one of them otherwise than dplyr
-  does. A dplyr verb you write in an argument still runs duckplyr's. On a data
-  frame (#2152):
+  does. A dplyr verb you write in an argument still runs duckplyr's. For
+  example, on a data frame (#2152):
 
     * a summary whose arguments are all named and none a share was `NA` for
       `any()` over `TRUE` and `NA`, had a `difftime` key in seconds and, without

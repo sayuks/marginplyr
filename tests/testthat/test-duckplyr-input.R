@@ -771,13 +771,19 @@ passes_dplyr_generic <- function(ns = asNamespace("marginplyr")) {
   }
   sites <- character()
   for (name in namespace_functions(ns)) {
-    visit_calls(body(get(name, envir = ns)), function(node) {
+    visit <- function(node) {
       for (index in seq_along(node)[-1L]) {
         if (is_generic(node[[index]])) {
           sites <<- c(sites, paste(name, node[[index]][[3L]]))
         }
       }
-    })
+      # `visit_calls()` enters no formals, whose defaults pass a value too.
+      if (identical(node[[1L]], quote(`function`))) {
+        visit_calls(as.call(c(quote(formals), as.list(node[[2L]]))), visit)
+      }
+    }
+    fn <- get(name, envir = ns)
+    visit_calls(as.call(list(quote(`function`), formals(fn), body(fn))), visit)
   }
   sites
 }
@@ -795,12 +801,15 @@ test_that("only Arrow's steps pass a dplyr generic as a value", {
   )
   witness <- list2env(list(
     alias = function(x) lapply(x, dplyr::summarize),
+    default = function(x, step = dplyr::mutate) lapply(x, step),
+    nested = function(x) (function(step = dplyr::arrange) lapply(x, step))(),
     passes = function(x) lapply(x, dplyr::ungroup),
     calls = function(x) dplyr::ungroup(x[1L, ]),
     other = function(x) lapply(x, dplyr::n_distinct)
   ))
   expect_identical(
-    passes_dplyr_generic(witness), c("alias summarize", "passes ungroup")
+    passes_dplyr_generic(witness),
+    c("alias summarize", "default mutate", "nested arrange", "passes ungroup")
   )
 })
 
