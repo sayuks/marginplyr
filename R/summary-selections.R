@@ -2749,6 +2749,7 @@ rewrite_summary_selections <- function(expr,
       top_level_unnamed = top_level_unnamed,
       expand_local_pick = expand_local_pick,
       dot_bound = FALSE,
+      as_written = FALSE,
       translated = FALSE,
       in_fns = FALSE
     )
@@ -2819,6 +2820,7 @@ summary_selection_rewrite_step <- function(expr,
       top_level_unnamed = FALSE,
       expand_local_pick = expand_pick,
       dot_bound = state$dot_bound || index == 0L || isTRUE(binds_dot[index]),
+      as_written = state$as_written || index == 0L || isTRUE(written[index]),
       translated = state$translated || isTRUE(owned[index]),
       in_fns = index %in% fns
     )
@@ -2842,7 +2844,8 @@ summary_selection_rewrite_step <- function(expr,
           if (state$translated && written[[index]]) return(identity)
           function(part) rewrite_part(part, index)
         },
-        owned = !translated
+        # dtplyr resolves no selection in what it leaves as written.
+        owned = !translated || state$as_written
       )
     },
     finish = function(expr) {
@@ -3062,6 +3065,13 @@ assigns_dot <- function(expr) {
 
 visit_dot_assignment <- function(expr, state) {
   if (!rlang::is_call(expr)) return(NULL)
+  if (rlang::is_call(expr, c("assign", "delayedAssign"))) {
+    args <- static_call_args(expr)
+    index <- input_argument_index(args, "x")
+    if (index > 0L && identical(args[[index]], ".")) {
+      return(list(value = TRUE))
+    }
+  }
   if (rlang::is_call(expr, c("<-", "<<-", "=", "for", "%<>%"))) {
     target <- expr[[2L]]
     while (rlang::is_call(target) && length(target) > 1L &&

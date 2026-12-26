@@ -674,8 +674,9 @@ function is chosen dynamically still names no Contextual helper by itself.
 #781 bounds Contextual helper recognition to the operation that owns the
 expression. A nested Margin operation or dplyr or tidyr data-mask verb owns its
 arguments; the enclosing Margin summary neither searches them for its helpers
-nor rewrites them with its Grouping plan or selection proxy. The nested call's
-input expression still belongs to the enclosing scope and is traversed.
+nor rewrites them with its Grouping plan or selection proxy, except the selections
+of an operation left to dtplyr, below. The nested call's input expression still
+belongs to the enclosing scope and is traversed.
 
 The registry records these ordinary operation spellings, their namespaces,
 and their input formal. It covers every exported dplyr verb that evaluates
@@ -752,11 +753,15 @@ operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
 `str_glue()`, `pick()` and an injected function object it has no name for, the
 `.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns`, or an
 entry of a `list()` given as one, that is no `~` lambda, and the defaults of a
-function literal. A `.` there is not the group's data, except in an entry of
-such a `list()` in the input of a nested operation: an `across()` fails under
-the shield, so that operation is left to dtplyr. What stands there in an
-argument owned by a translated operation is left as written too, since dplyr
-resolves a selection in it against the operation it stands in.
+function literal. A `.` there is not the group's data. One in an entry of such a
+`list()` in the input of a nested operation still leaves that operation to
+dtplyr, since an `across()` fails under the shield. In an argument owned by a
+translated operation, what stands in one of these positions is left as written
+too, since dplyr resolves a selection in it against the operation it stands in,
+except the selection that a translated `across()`, `if_any()`, `if_all()` or
+`pick()` itself makes, which is rewritten. A nested operation that the summary
+puts in one of these positions keeps the selections in its own arguments as
+written, whatever its input.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
@@ -766,7 +771,9 @@ pipe that starts at a bare `.` is a function, so it binds every `.` in it
 (#1989). An input that assigns `.`, or a part of it other than by `$` or `[[`,
 is not read as the group's data either: dtplyr writes `.SD` for that `.` but not
 for one in a position it leaves as written. That holds in a function or
-`local()` too. Where a pipe's left side reads the group's data and its right
+`local()` too. The spellings read as assignments are `<-`, `<<-`, `=`, `for`,
+`%<>%`, `assign()` and `delayedAssign()`; a `.` given a value any other way, such
+as by `list2env()`, is read as the group's data. Where a pipe's left side reads the group's data and its right
 side writes `.` itself, as in `pick(v) %>% filter(., v > 1)`, the operation on
 the right keeps its own shield. So does every other nested operation on dtplyr
 that is not in an argument owned by a translated one, including one whose own

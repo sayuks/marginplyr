@@ -576,18 +576,15 @@ group_dot_env <- function(...) {
   env
 }
 
-group_dot_value <- function(expr, env) {
-  out <- dplyr::collect(summarize_with_margins(
+group_dot_value <- function(expr, env, summarise = summarize_with_margins) {
+  out <- dplyr::collect(summarise(
     env$input, w = !!rlang::new_quosure(expr, env), .by = "g"
   ))
   out$w[order(out$g)]
 }
 
 group_dot_native <- function(expr, env) {
-  out <- dplyr::collect(dplyr::summarise(
-    env$input, w = !!rlang::new_quosure(expr, env), .by = "g"
-  ))
-  out$w[order(out$g)]
+  group_dot_value(expr, env, dplyr::summarise)
 }
 
 # magrittr fixes the pipes' names, and their infix spellings are what is under
@@ -762,9 +759,6 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     ))),
     list = pull(summarise(
       pick(v), z = unlist(list(ncol(pick(everything()))))
-    ), z),
-    named_object = pull(summarise(
-      pick(v), z = (!!max)(ncol(pick(everything())))
     ), z)
   )
   for (name in names(translated)) {
@@ -772,6 +766,50 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expect_identical(expected, c(1L, 1L), label = name)
     expect_identical(group_dot_value(translated[[name]], env), expected,
                      label = name)
+  }
+  for (known in list(min, max, mean, sum, prod)) {
+    expr <- rlang::expr(pull(summarise(
+      pick(v), z = (!!known)(ncol(pick(everything())))
+    ), z))
+    expected <- group_dot_native(expr, env)
+    expect_equal(expected, c(1, 1))
+    expect_identical(group_dot_value(expr, env), expected)
+  }
+})
+
+test_that("a verb over `pick()` left as written keeps its selections (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  env <- group_dot_env()
+  # `pick()` fails in these positions, so the verb reads `other`, which has a
+  # column the step does not.
+  verb <- quote(filter(
+    tryCatch(pick(v), error = function(e) other),
+    if_any(everything(), ~ .x > 3)
+  ))
+  above <- nrow(dplyr::filter(
+    env$other, dplyr::if_any(dplyr::everything(), ~ .x > 3)
+  ))
+  literal <- rlang::expr(function(z) nrow(!!verb))
+  exprs <- rlang::exprs(
+    head = (!!literal)(1),
+    dollar = length((!!verb)$aa),
+    distinct = n_distinct(pull(!!verb, aa))
+  )
+  for (name in names(exprs)) {
+    expected <- group_dot_native(exprs[[name]], env)
+    expect_identical(expected, c(above, above), label = name)
+    expect_identical(group_dot_value(exprs[[name]], env), expected,
+                     label = name)
+  }
+  for (fns in list(literal, rlang::expr(list(v = !!literal)))) {
+    dots <- rlang::new_quosure(rlang::expr(across(v, !!fns)), env)
+    native <- dplyr::collect(dplyr::summarise(env$input, !!dots, .by = g))
+    expect_identical(native[[2L]], c(above, above))
+    out <- dplyr::collect(
+      summarize_with_margins(env$input, !!dots, .by = g)
+    )
+    expect_identical(out[[2L]], native[[2L]])
   }
 })
 
@@ -816,6 +854,18 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       . <- other
       .[.$v > 1, ]
     }, list()), v > 1)),
+    assigned_by_name = nrow(filter(local({
+      assign(".", other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_by_formal = nrow(filter(local({
+      assign(value = other, x = ".")
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_late = nrow(filter(local({
+      delayedAssign(".", other)
+      .[.$v > 1, ]
+    }), v > 1)),
     looped = nrow(filter({
       for (. in list(other)) z <- .
       z

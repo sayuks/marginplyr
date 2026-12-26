@@ -633,8 +633,55 @@ scoped_assignments <- list(
   compound_names = quote({
     names(.) %<>% rev()
     .
-  })
+  }),
+  assign_dollar = quote(local({
+    assign(".", other)
+    .[.$v > 1, ]
+  })),
+  assign_braces = quote({
+    assign(".", other)
+    .[.$v > 1, ]
+  }),
+  assign_named = quote(local({
+    assign(value = other, x = ".")
+    .[.$v > 1, ]
+  })),
+  assign_plain = quote(local({
+    assign(".", other)
+    .
+  })),
+  assign_other = quote(local({
+    assign("z", .)
+    z
+  })),
+  delayed_dollar = quote(local({
+    delayedAssign(".", other)
+    .[.$v > 1, ]
+  }))
 )
+caught_picks <- list(
+  fns = quote(across(v, function(z) {
+    nrow(filter(X, if_any(everything(), ~ .x > 2)))
+  })),
+  fns_list = quote(across(v, list(a = function(z) {
+    nrow(filter(X, if_any(everything(), ~ .x > 2)))
+  }))),
+  head = quote((function(z) {
+    nrow(filter(X, if_any(everything(), ~ .x > 2)))
+  })(1)),
+  dollar = quote(length(filter(X, if_any(everything(), ~ .x > 2))$aa)),
+  distinct = quote(n_distinct(pull(
+    filter(X, if_any(everything(), ~ .x > 2)), aa
+  )))
+)
+for (shape in names(caught_picks)) {
+  dots <- list(fill(
+    caught_picks[[shape]],
+    X = quote(tryCatch(pick(v), error = function(e) other))
+  ))
+  if (!grepl("fns", shape)) names(dots) <- "w"
+  pair(paste("caught_pick", shape, sep = ":"), dots)
+}
 for (shape in names(scoped_assignments)) {
   for (operation in c("filter", "mutate")) for (caller in c("none", "dot")) {
     if (caller == "none" && grepl("super|compound", shape)) next
