@@ -17,10 +17,10 @@
 # `identical()` to the oracle's, or that fails where the oracle returns.
 #
 # With `attached`, the question is whether `duckplyr::methods_overwrite()`,
-# which `library(duckplyr)` calls, changes what a Margin verb returns for any
-# local input (#2152). The oracle is the same call on the same frame before
-# `methods_overwrite()`, and a miss is a probe whose class or columns, or
-# whose error, differ from it.
+# which `library(duckplyr)` calls, changes what a Margin verb or
+# `inspect_grouping()` returns for any local input (#2152). The oracle is the
+# same call on the same frame before `methods_overwrite()`, and a miss is a
+# probe whose class or columns, or whose error, differ from it.
 args <- commandArgs(trailingOnly = TRUE)
 .libPaths(c(args[[1L]], .libPaths()))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0", DUCKPLYR_FALLBACK_AUTOUPLOAD = "0")

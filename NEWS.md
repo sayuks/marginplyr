@@ -112,22 +112,22 @@
 
 * After `library(duckplyr)`, a Margin verb or `inspect_grouping()` now returns
   for a local input what it returns without duckplyr attached, so on a plain
-  data frame its values can differ from those of `dplyr::summarise()` (#2152).
-  This changes:
+  data frame its values can differ from those of `dplyr::summarise()`. The
+  dplyr verbs such a call ran on a data frame, its own and those you write in
+  an argument, were duckplyr's, and the result changed where DuckDB computed one
+  of them otherwise than dplyr does. On a data frame:
 
-    * a summary of a data frame, tibble or duckplyr frame whose arguments are
-      all named and none a share. DuckDB evaluated it, so `any()` over `TRUE`
-      and `NA` was `NA`, a `difftime` key or dimension was in seconds, the
-      order of the groups varied between runs without `.sort`, and a factor
-      dimension with an `NA` level could stop with an internal error.
+    * a summary whose arguments are all named and none a share was `NA` for
+      `any()` over `TRUE` and `NA`, had a `difftime` key in seconds and, without
+      `.sort`, no fixed order of groups. By a factor with an `NA` level it
+      stopped with an internal error.
 
-    * a call with `.margin_label = NULL`. A `difftime` dimension was in seconds
-      and a factor one was character, from the nesting verbs on every local
-      input, from `summarize_with_margins()` on every one but an sf frame, and
-      from `expand_with_margins()` on every one but an sf frame or a data.table;
-      a summary with a share kept the factor. For a factor, Date, date-time or
-      `difftime` dimension, the nesting verbs gave the grand total's rows as a
-      data frame that was no tibble.
+    * with `.margin_label = NULL` or `NA_character_`, each Margin verb returned a
+      `difftime` dimension in seconds and, but for a summary with a share, a
+      factor one as character.
+
+    * a dplyr verb in a summary or in a `where()` predicate of `.grouping` gave
+      duckplyr's result, also in a summary with a share (#2152).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on

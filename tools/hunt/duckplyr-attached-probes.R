@@ -1,5 +1,6 @@
-# Does `duckplyr::methods_overwrite()` change what a Margin verb returns when a
-# dplyr verb the caller writes sits in an argument other than `.data` (#2152)?
+# Does `duckplyr::methods_overwrite()` change what a Margin verb or
+# `inspect_grouping()` returns when a dplyr verb the caller writes sits in an
+# argument other than `.data` (#2152)?
 # A probe stops where the call's result differs from the one before it.
 suppressMessages(library(dplyr))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0", DUCKPLYR_FALLBACK_AUTOUPLOAD = "0")
