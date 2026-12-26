@@ -1676,9 +1676,10 @@ limit_dtplyr_sd_columns <- function(step, columns) {
 }
 
 # Beside `.SDcols`, `j` sees the other columns data.table finds named in it, and
-# all of them where it finds `get`. The `get` goes into the first summary that
-# may read `.SD`, and into the argument of a `mean()`, which data.table computes
-# itself by the call's form.
+# all of them where it finds `get`. data.table computes many calls of the
+# functions in `computed` itself, by their form, so there the `get` goes into
+# the argument. It is a call, because a variable in a setting such as `na.rm`
+# rules that out.
 show_j_columns <- function(expr, vars) {
   may_read_sd <- function(call) {
     any(vapply(c(".SD", "eval"), function(name) {
@@ -1686,32 +1687,20 @@ show_j_columns <- function(expr, vars) {
       sum(all.names(call) == name) > sum(columns == name)
     }, logical(1)))
   }
-  # data.table computes such a call itself where no setting names a variable.
-  is_native_call <- function(part) {
-    rlang::is_call(part, c(
-      "first", "last", "max", "mean", "median", "min", "prod", "sd", "shift",
-      "sum", "var", "weighted.mean"
-    )) && length(part) > 2L && is.name(part[[2L]]) &&
-      as.character(part[[2L]]) %in% vars &&
-      !any(vapply(seq_along(part)[-(1:2)], function(k) {
-        setting <- part[c(1L, k)]
-        may_read_sd(setting) && length(all.vars(setting)) > 0L
-      }, logical(1)))
-  }
+  computed <- c(
+    "first", "last", "max", "mean", "median", "min", "prod", "sd", "shift",
+    "sum", "var", "weighted.mean"
+  )
   for (i in seq_along(expr)[-1L]) {
-    if (!may_read_sd(expr[c(1L, i)]) || is_native_call(expr[[i]])) {
-      next
-    }
-    part <- expr[[i]]
-    shown <- if (is.call(part) && (
-      is_generated_private_call(part) || rlang::is_call(part, "mean")
-    )) {
-      show_j_columns(part, vars)
-    } else {
-      rlang::call2(quote(base::`{`), quote(base::quote(get)), part)
-    }
-    if (!identical(shown, part)) {
-      expr[[i]] <- shown
+    if (may_read_sd(expr[c(1L, i)])) {
+      part <- expr[[i]]
+      goes_inside <- is.call(part) &&
+        (is_generated_private_call(part) || rlang::is_call(part, computed))
+      expr[[i]] <- if (goes_inside) {
+        show_j_columns(part, vars)
+      } else {
+        rlang::call2(quote(base::`{`), quote(base::quote(get())), part)
+      }
       break
     }
   }
@@ -1723,7 +1712,7 @@ show_j_columns <- function(expr, vars) {
 dt_call.marginplyr_sd_columns <- function(x, needs_copy = x$needs_copy) {
   call <- NextMethod()
   # data.table warns where `.SDcols` is given and it finds no name in `j` that
-  # can read `.SD`. `show_j_columns()` puts a `get` beside a `.SD` or an `eval`.
+  # can read `.SD`.
   if (any(c("get", "mget") %in% all.vars(x$j, TRUE))) {
     call[[".SDcols"]] <- x[["marginplyr_sd_columns"]]
   }

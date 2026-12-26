@@ -1925,6 +1925,20 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
   expect_equal(
     summaries(data, x = sum(.SD, na.rm = eval(TRUE))), list(x = c(9, 12, 38))
   )
+  # The key would be a fourth column where it is held.
+  data$v[[2L]] <- NA
+  expect_equal(
+    summaries(
+      data, x = sum(v, na.rm = ncol(eval(str2lang(".SD"))) > 3L),
+      y = toString(i)
+    ),
+    list(x = c(NA, 4, 5), y = c("1, 2", "4", "1, 2, 4"))
+  )
+  data$v[[2L]] <- 2
+  expect_equal(
+    summaries(data, x = prod(v, ncol(eval(str2lang(".SD"))))),
+    list(x = c(6, 12, 32))
+  )
   expect_equal(
     summaries(data, x = sum(ncol(eval(str2lang(".SD"))), 0L)),
     list(x = c(3L, 3L, 4L))

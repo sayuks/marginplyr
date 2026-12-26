@@ -54,6 +54,9 @@ inputs <- list(
     d$eval <- 1:4
     filter(dtplyr::lazy_dt(d), .data$v < 8)
   },
+  missing_value = function(d, held) {
+    dtplyr::lazy_dt(transform(d, v = replace(v, 2L, NA)))
+  },
   sd_column = function(d, held) {
     dtplyr::lazy_dt(setNames(d, sub("^w$", ".SD", names(d))))
   },
@@ -95,8 +98,18 @@ reads <- c(
   get_other = "x = ncol(.SD) + sum(get('v'))",
   eval = "x = ncol(eval(quote(.SD)))",
   eval_text = "x = ncol(eval(str2lang('.SD')))",
+  eval_shift = "x = shift(i, ncol(eval(str2lang('.SD')))), y = toString(i)",
+  eval_argument = "x = max(v, ncol(eval(str2lang('.SD'))))",
+  eval_argument_beside = "x = max(v, ncol(eval(str2lang('.SD')))), y = mean(i)",
+  eval_weight = "x = weighted.mean(v, eval(str2lang('.SD'))[[2L]])",
   eval_other = "x = ncol(.SD) + sum(eval(str2lang('v')))",
   eval_only = "x = sum(eval(str2lang('v')))",
+  eval_in_sum = "x = sum(v, ncol(eval(str2lang('.SD'))))",
+  eval_in_max = "x = max(i, ncol(eval(str2lang('.SD'))) + 40)",
+  eval_in_min = "x = min(v, eval(str2lang('-ncol(.SD)')))",
+  eval_in_prod = "x = prod(v, ncol(eval(str2lang('.SD'))))",
+  eval_constant = "x = max(i, eval(30))",
+  eval_na_rm = "x = sum(v, na.rm = eval(TRUE))",
   eval_beside = "x = ncol(.SD), y = sum(eval(str2lang('v')))",
   eval_first = "y = sum(eval(str2lang('v'))), x = ncol(.SD)",
   eval_other_key = "x = ncol(.SD) + length(unique(eval(str2lang('K'))))",
@@ -266,6 +279,11 @@ for (read in names(reads)) {
   }
 }
 for (grouping in names(groupings)) {
+  probes <- c(probes, pair(
+    paste("missing_value", grouping, sep = ":"), input_of("missing_value"),
+    "x = sum(v, na.rm = ncol(eval(str2lang('.SD'))) > 4L), y = toString(i)",
+    grouping
+  ))
   for (summaries in c(
     "x = median(i), y = sum(eval)",
     "x = median(i, na.rm = eval(TRUE))",
@@ -290,6 +308,7 @@ beside_eval <- c(
   mean_of_eval = "x = mean(eval(str2lang('l'))), y = ncol(.SD)",
   mean_setting = "x = mean(l, na.rm = eval(TRUE))",
   max_setting = "x = max(l, na.rm = eval(TRUE))",
+  sum_partial_setting = "x = sum(l, na = eval(TRUE))",
   weighted_setting = "x = weighted.mean(l, w, na.rm = eval(TRUE))",
   mean_column = "x = mean(l), y = sum(eval)",
   max_column = "x = max(l), y = sum(eval)"
@@ -353,6 +372,16 @@ beside <- list(
     "s = sum(eval(str2lang('v'))), p = share_of_total(s), ", "s = sum(v), "
   )
 )
+for (grouping in c("rollup", "rollup_two")) {
+  probes <- c(probes, pair(
+    paste("beside", "of_eval_argument", "unread", "g", grouping, sep = ":"),
+    input_of("lazy"), reads[["unread"]], grouping,
+    before = c(
+      "s = max(v, ncol(eval(str2lang('.SD')))), p = share_of_total(s), ",
+      "s = max(v, ncol(eval(str2lang('.SD')))), "
+    )
+  ))
+}
 for (what in names(beside)) for (read in few) {
   for (grouping in c("rollup", "rollup_two")) {
     for (key in c("g", ".BY", "special_column", "sd_column")) {
