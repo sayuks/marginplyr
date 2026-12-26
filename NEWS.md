@@ -126,8 +126,9 @@
       `difftime` dimension in seconds and, but for a summary with a share, a
       factor one as character.
 
-    * a dplyr verb in a summary or in a `where()` predicate of `.grouping` gave
-      duckplyr's result, also in a summary with a share (#2152).
+    * a dplyr verb you write in an argument other than `.data`, such as a
+      summary or a `where()` predicate of `.grouping`, gave duckplyr's result,
+      also in a call with a share (#2152).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on
