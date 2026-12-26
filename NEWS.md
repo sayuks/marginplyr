@@ -23,15 +23,12 @@
 * On a dtplyr input, a summary that reads a grouping column outside an
   aggregate, such as `paste0(region, "!")`, is now refused where the grouping
   set holds the column, unless it returns one value per group. It returned one
-  row per input row. The same holds where the `~` lambda or the function given to
-  `across()` is the value of a call, as in
-  `across(x, (~ paste0(.data$region, "!")))` or
-  `across(x, identity(paste0), region)`, except for a read `.data[[name]]` in a
-  lambda not written in the summary. On an Arrow input, such a read
-  written `.data[["region"]]` is refused; it returned `NA`. The `.x` and `.` of
-  a `~` lambda given to `across()`, `if_any()` or `if_all()` on a dtplyr input
-  stand for the summarized column and are no such read, also where a grouping
-  column has that name (#1969, #2118, #2134, #2178).
+  row per input row. `across(x, (~ paste0(.data$region, "!")))` and
+  `across(x, identity(paste0), region)` are refused in the same way. On an Arrow
+  input, such a read written `.data[["region"]]` is refused; it returned `NA`.
+  The `.x` and `.` of a `~` lambda given to `across()`, `if_any()` or `if_all()`
+  on a dtplyr input stand for the summarized column and are no such read, also
+  where a grouping column has that name (#1969, #2118, #2134, #2178).
 
 * On a dtplyr input, a `first()` or `last()` of more than a grouping column that
   `across()` passes through `...`, such as `across(v, paste0, first(list(g)))`,
