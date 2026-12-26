@@ -606,15 +606,30 @@ test_that("an empty argument in an rlang binding call is not read", {
 })
 
 test_that("a zap beside an empty argument removes the captured alias", {
-  m <- matrix(1:4, 2)
   expect_share_dependencies(captured_removal_data(), alist(
     (function(prior) {
       rlang::env_bind(environment(), prior = rlang::zap(), )
       sum(prior)
     })(1),
     (function(prior) {
-      rlang::env_poke(environment(), "prior", m[, rlang::zap()])
+      rlang::env_poke(
+        environment(), "prior", switch("a", a = , b = rlang::zap())
+      )
       sum(prior)
     })(1)
   ))
+})
+
+test_that("an empty argument alone does not remove the bound name", {
+  m <- matrix(1:4, 2)
+  expect_share_dependency_values(captured_removal_data(), rlang::quos(
+    (function(prior) {
+      rlang::env_bind(environment(), prior = m[, 1])
+      sum(prior)
+    })(1),
+    (function(prior) {
+      rlang::env_bind(environment(), prior = 3, )
+      sum(prior)
+    })(1)
+  ), 3)
 })
