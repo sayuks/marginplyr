@@ -651,8 +651,8 @@ test_that("a stingy frame inside a summary still filters in DuckDB", {
   expect_identical(result$n, c(2L, 2L, 2L))
 })
 
-# The registered methods are state outside the verbs' results, so these two
-# tests read the tables that hold them.
+# The registered methods are state outside the verbs' results, so a test of them
+# reads the tables that hold them.
 registered_method_owners <- function() {
   unique(unlist(lapply(
     list(c("dplyr", "summarise"), c("dplyr", "union_all"),

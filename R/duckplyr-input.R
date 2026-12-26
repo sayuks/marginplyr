@@ -199,12 +199,9 @@ with_duckplyr_prudence <- function(.data, call, expr) {
 # `library(duckplyr)` does (ADR 0044's #2152 amendment). The caller has forced
 # `.data`, so the pipeline that made it ran under the session's methods.
 #
-# The methods are replaced in the tables that hold them, since
-# `registerS3method()` and duckplyr's own `methods_restore()` each leave a
-# record in the session on every call. The replacement runs under suspended
-# interrupts so that duckplyr's methods always return, and `expr` alone is
-# interruptible (`design/architecture.md`, *Exit actions and interrupt
-# suspension*).
+# The replacement runs under suspended interrupts so that duckplyr's methods
+# always return, and `expr` alone is interruptible (`design/architecture.md`,
+# *Exit actions and interrupt suspension*).
 with_dplyr_methods <- function(expr) {
   overwritten <- duckplyr_overwritten_methods()
   if (length(overwritten) == 0L) {
@@ -231,7 +228,8 @@ duckplyr_overwritten_methods <- function() {
   duckplyr <- asNamespace("duckplyr")
   dplyr <- asNamespace("dplyr")
   overwritten <- list()
-  # The set operations are generics of the generics package.
+  # `union()` and some other set operations are generics of the generics
+  # package.
   for (package in c("dplyr", "generics")) {
     table <- asNamespace(package)[[".__S3MethodsTable__."]]
     for (name in ls(table, pattern = "[.]data[.]frame$")) {

@@ -444,8 +444,9 @@ stopped a sorted call on an internal error.
 
 Three other mechanisms were rejected. `duckplyr::methods_restore()` and
 `methods_overwrite()` around each call register a load hook per method, which
-the session keeps, and `registerS3method()` leaves a namespace entry per
-method; so the functions are assigned in dplyr's and generics' S3 tables.
+the session keeps. `registerS3method()` writes the same S3 tables and, given a
+package's namespace, also leaves an entry there per method; so the functions
+are assigned in dplyr's and generics' tables directly.
 `DUCKPLYR_FALLBACK_FORCE` is undocumented and refuses a stingy frame a summary
 filters.
 

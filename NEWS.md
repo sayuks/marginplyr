@@ -107,9 +107,19 @@
   classes the same call on a plain data frame gives. Without a share or an
   unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
   `NA`, and a factor dimension could come back as character (#1880, #1888).
-  This also holds after `library(duckplyr)`, for a plain data frame too
-  (#2152). A named summary of a `"thrifty"` frame without a share now returns a
-  frame of `"lavish"` prudence (#1886).
+  A named summary of a `"thrifty"` frame without a share now returns a frame of
+  `"lavish"` prudence (#1886).
+
+* After `library(duckplyr)`, a Margin verb now returns for a local input what it
+  returns without duckplyr attached, so on a plain data frame its values can
+  differ from those of `dplyr::summarise()`. A named summary of a data frame,
+  tibble or duckplyr frame without a share was evaluated by DuckDB, so `any()`
+  over `TRUE` and `NA` was `NA`; a summary of one by a factor with an `NA` level
+  could stop with an internal error. Under `.margin_label = NULL`, a factor
+  dimension came back as character and a difftime one in seconds, from the
+  nesting verbs on every local input, from `summarize_with_margins()` on every
+  one but an sf frame, and from `expand_with_margins()` on every one but an sf
+  frame or a data.table (#2152).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on
