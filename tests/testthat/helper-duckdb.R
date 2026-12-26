@@ -43,9 +43,7 @@ local_duckplyr <- function(env = parent.frame()) {
 }
 
 # duckplyr's methods registered for every data frame until `env` exits, as
-# `library(duckplyr)` registers them. The caller is under `local_duckplyr()`,
-# and its own dplyr calls on a data frame run duckplyr's methods too, so it
-# computes what it compares with first.
+# `library(duckplyr)` registers them. The caller is under `local_duckplyr()`.
 local_duckplyr_methods <- function(env = parent.frame()) {
   withr::defer(suppressMessages(duckplyr::methods_restore()), envir = env)
   suppressMessages(duckplyr::methods_overwrite())

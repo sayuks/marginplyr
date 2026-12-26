@@ -675,10 +675,9 @@ it:
   inner function as `suspendInterrupts(inner())`, and `inner()` registers the
   action. `render_sent_query_sql()`, `probe_share_dialect()`,
   `duckdb_dynamic_pivot_probe()`, `grouping_helpers_reach_sql()`,
-  `dplyr_auto_name()`, `watch_for_absorption()` and `with_dplyr_methods()` are
-  written this way: a skipped action would leave an option changed, a
-  savepoint open in the caller's transaction, a private database open, or
-  duckplyr's data-frame methods replaced, after the call.
+  `dplyr_auto_name()` and `watch_for_absorption()` are written this way: a
+  skipped action would leave an option changed, a savepoint open in the
+  caller's transaction, or a private database open, after the call.
   `sqlite_publish_destination()` holds its `tryCatch(finally = )` the same
   way, calling `tryCatch()` inside `suspendInterrupts()`.
 - **The state belongs to a live frame.** A reader derives it from the frames

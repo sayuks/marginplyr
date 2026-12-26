@@ -110,12 +110,12 @@
   A named summary of a `"thrifty"` frame without a share now returns a frame of
   `"lavish"` prudence (#1886).
 
-* After `library(duckplyr)`, a Margin verb or `inspect_grouping()` now returns
-  for a local input what it returns without duckplyr attached, so on a plain
-  data frame its values can differ from those of `dplyr::summarise()`. The
-  dplyr verbs such a call ran on a data frame, its own and those you write in
-  an argument, were duckplyr's, and the result changed where DuckDB computed one
-  of them otherwise than dplyr does. On a data frame:
+* After `library(duckplyr)`, the steps a Margin verb or `inspect_grouping()`
+  takes on a local input are now dplyr's own, so on a plain data frame its
+  values can differ from those of `dplyr::summarise()`. They were duckplyr's,
+  and the result changed where DuckDB computed one of them otherwise than dplyr
+  does. A dplyr verb you write in an argument still runs duckplyr's. On a data
+  frame (#2152):
 
     * a summary whose arguments are all named and none a share was `NA` for
       `any()` over `TRUE` and `NA`, had a `difftime` key in seconds and, without
@@ -125,10 +125,6 @@
     * with `.margin_label = NULL` or `NA_character_`, each Margin verb returned a
       `difftime` dimension in seconds and, but for a summary with a share, a
       factor one as character.
-
-    * a dplyr verb you write in an argument other than `.data`, such as a
-      summary or a `where()` predicate of `.grouping`, gave duckplyr's result,
-      also in a call with a share (#2152).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on

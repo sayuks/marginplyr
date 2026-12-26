@@ -208,45 +208,43 @@ inspect_grouping <- function(.data,
     sent_query_scope <- reset_sent_queries() # nolint: object_usage_linter.
   })
   call <- rlang::current_call()
-  with_dplyr_methods({
-    grouping_quo <- capture_public_grouping(
-      rlang::enquo0(.grouping), substitute(.grouping)
-    )
-    by_quo <- rlang::enquo(.by)
+  grouping_quo <- capture_public_grouping(
+    rlang::enquo0(.grouping), substitute(.grouping)
+  )
+  by_quo <- rlang::enquo(.by)
 
-    with_margin_error_call(
-      {
-        assert_margin_input(.data)
-        .format <- match_margin_choice(
-          .format,
-          choices = grouping_format_choices,
-          arg_name = ".format"
-        )
-        .duplicates <- match_margin_choice(
-          .duplicates,
-          choices = margin_duplicates_choices,
-          arg_name = ".duplicates"
-        )
-        # Arrow can reject the schema during selection, so validate the Option
-        # arguments before wrapping the reader. This consumes no batch
-        # (ADR 0020).
-        if (inherits(.data, "RecordBatchReader")) {
-          .data <- dplyr::select(.data, dplyr::everything())
-        }
-        grouping <- with_duckplyr_prudence(.data, call, prepare_grouping_plan(
-          .data,
-          by_quo = by_quo,
-          grouping_quo = grouping_quo,
-          .duplicates = .duplicates,
-          duplicates_choices = margin_duplicates_choices,
-          builds_margin_branches = FALSE,
-          call = call
-        ))
-        format_grouping_plan(grouping$plan, format = .format)
-      },
-      call = call
-    )
-  })
+  with_margin_error_call(
+    {
+      assert_margin_input(.data)
+      .format <- match_margin_choice(
+        .format,
+        choices = grouping_format_choices,
+        arg_name = ".format"
+      )
+      .duplicates <- match_margin_choice(
+        .duplicates,
+        choices = margin_duplicates_choices,
+        arg_name = ".duplicates"
+      )
+      # Arrow can reject the schema during selection, so validate the Option
+      # arguments before wrapping the reader. This consumes no batch
+      # (ADR 0020).
+      if (inherits(.data, "RecordBatchReader")) {
+        .data <- dplyr::select(.data, dplyr::everything())
+      }
+      grouping <- with_duckplyr_prudence(.data, call, prepare_grouping_plan(
+        .data,
+        by_quo = by_quo,
+        grouping_quo = grouping_quo,
+        .duplicates = .duplicates,
+        duplicates_choices = margin_duplicates_choices,
+        builds_margin_branches = FALSE,
+        call = call
+      ))
+      format_grouping_plan(grouping$plan, format = .format)
+    },
+    call = call
+  )
 }
 
 # `inspect_grouping()`'s own option vocabulary; see the note in

@@ -397,8 +397,9 @@ duckplyr frame whose columns are those of the same call on that data frame,
 while `nest_with_margins()` returns a tibble and `nest_by_with_margins()` a
 `rowwise_df`. The result is the same with duckplyr attached.
 `library(duckplyr)` replaces dplyr's methods for every data frame, and a Margin
-verb uses dplyr's own, so on a plain data frame its values can then differ from
-those of `dplyr::summarise()`.
+verb computes with dplyr's own, so on a plain data frame its values can then
+differ from those of `dplyr::summarise()`. A dplyr verb you write yourself, also
+inside a summary, runs duckplyr's.
 
 The frame's summaries are R expressions. To use DuckDB's own functions, such as
 `arg_max()` or `string_agg()`, convert the frame with `duckplyr::as_tbl()`

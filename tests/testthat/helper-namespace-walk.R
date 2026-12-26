@@ -13,6 +13,8 @@
 # `design/architecture.md`'s *Structural gates* section deliberately does not:
 #
 # - `test-data-pronoun.R`, that no function unquotes inside `.data`;
+# - `test-duckplyr-input.R`, that no function a data frame reaches passes a
+#   dplyr generic as a value;
 # - `test-exit-actions.R`, which functions register an exit action or change
 #   interrupt suspension;
 # - `test-nested-data-masks.R`, which tidyr functions call a dplyr data-mask
@@ -47,9 +49,16 @@
 # `test-data-pronoun.R`'s self-witness runs its matcher over a synthetic one.
 # Every other caller passes the package's own explicitly, needing it again for
 # the `get()` that follows, so the default names what none of them leaves out.
+#
+# A function of dplyr's own is left out: `.onLoad()` binds dplyr's data-frame
+# methods, and a gate reads what this package wrote.
 namespace_functions <- function(ns = asNamespace("marginplyr")) {
   Filter(
-    function(binding) is.function(get(binding, envir = ns)),
+    function(binding) {
+      bound <- get(binding, envir = ns)
+      is.function(bound) &&
+        !identical(environment(bound), asNamespace("dplyr"))
+    },
     ls(ns, all.names = TRUE)
   )
 }

@@ -217,31 +217,29 @@ nest_with_margins <- function(.data,
     sent_query_scope <- reset_sent_queries() # nolint: object_usage_linter.
   })
   call <- rlang::current_call()
-  with_dplyr_methods({
-    if (is.null(.key)) {
-      .key <- "data"
-    }
-    grouping_quo <- capture_public_grouping(
-      rlang::enquo0(.grouping), substitute(.grouping)
-    )
-    by_quo <- rlang::enquo(.by)
+  if (is.null(.key)) {
+    .key <- "data"
+  }
+  grouping_quo <- capture_public_grouping(
+    rlang::enquo0(.grouping), substitute(.grouping)
+  )
+  by_quo <- rlang::enquo(.by)
 
-    nest_margin_pipeline(
-      .data = .data,
-      by_quo = by_quo,
-      grouping_quo = grouping_quo,
-      .margin_label = .margin_label,
-      .margin_label_position = .margin_label_position,
-      .check_margin_label = .check_margin_label,
-      .duplicates = .duplicates,
-      .sort = .sort,
-      .id = .id,
-      .key = .key,
-      .keep = .keep,
-      call = call,
-      rowwise = FALSE
-    )
-  })
+  nest_margin_pipeline(
+    .data = .data,
+    by_quo = by_quo,
+    grouping_quo = grouping_quo,
+    .margin_label = .margin_label,
+    .margin_label_position = .margin_label_position,
+    .check_margin_label = .check_margin_label,
+    .duplicates = .duplicates,
+    .sort = .sort,
+    .id = .id,
+    .key = .key,
+    .keep = .keep,
+    call = call,
+    rowwise = FALSE
+  )
 }
 
 # The nesting verbs narrow the Margin `.duplicates` vocabulary and do not offer

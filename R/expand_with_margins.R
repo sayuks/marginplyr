@@ -145,51 +145,49 @@ expand_with_margins <- function(.data,
     sent_query_scope <- reset_sent_queries() # nolint: object_usage_linter.
   })
   call <- rlang::current_call()
-  with_dplyr_methods({
-    with_margin_error_call(
-      {
-        assert_margin_input(.data)
-        assert_reusable_margin_input(.data)
-      },
-      call = call
-    )
-    grouping_quo <- capture_public_grouping(
-      rlang::enquo0(.grouping), substitute(.grouping)
-    )
-    by_quo <- rlang::enquo(.by)
+  with_margin_error_call(
+    {
+      assert_margin_input(.data)
+      assert_reusable_margin_input(.data)
+    },
+    call = call
+  )
+  grouping_quo <- capture_public_grouping(
+    rlang::enquo0(.grouping), substitute(.grouping)
+  )
+  by_quo <- rlang::enquo(.by)
 
-    operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
-      .data,
-      by_quo = by_quo,
-      grouping_quo = grouping_quo,
-      .margin_label = .margin_label,
-      .margin_label_position = .margin_label_position,
-      .check_margin_label = .check_margin_label,
-      .duplicates = .duplicates,
-      .sort = .sort,
-      duplicates_choices = margin_duplicates_choices,
-      # An expansion branch is the input's own rows, so every column of the
-      # input reaches the result and none of them is summarised away.
-      carried_columns = function(data_vars, plan) data_vars,
-      .id = .id,
-      strip_duckplyr = TRUE,
-      call = call
-    ))
-    execution <- with_duckplyr_prudence(
-      .data, call, execute_margin_expand(operation)
-    )
-    type_anchor_columns <- if (live_sqlite_margin_result(operation)) {
-      operation$data_vars
-    } else {
-      character()
-    }
-    result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
-      operation, execution, type_anchor_columns = type_anchor_columns,
-      sql_env_column = operation$backend$is_sql &&
-        ".env" %in% c(operation$data_vars, operation$set_id_name)
-    ))
-    as_duckplyr_result(result, .data, expansion = TRUE, call = call)
-  })
+  operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
+    .data,
+    by_quo = by_quo,
+    grouping_quo = grouping_quo,
+    .margin_label = .margin_label,
+    .margin_label_position = .margin_label_position,
+    .check_margin_label = .check_margin_label,
+    .duplicates = .duplicates,
+    .sort = .sort,
+    duplicates_choices = margin_duplicates_choices,
+    # An expansion branch is the input's own rows, so every column of the input
+    # reaches the result and none of them is summarised away.
+    carried_columns = function(data_vars, plan) data_vars,
+    .id = .id,
+    strip_duckplyr = TRUE,
+    call = call
+  ))
+  execution <- with_duckplyr_prudence(
+    .data, call, execute_margin_expand(operation)
+  )
+  type_anchor_columns <- if (live_sqlite_margin_result(operation)) {
+    operation$data_vars
+  } else {
+    character()
+  }
+  result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
+    operation, execution, type_anchor_columns = type_anchor_columns,
+    sql_env_column = operation$backend$is_sql &&
+      ".env" %in% c(operation$data_vars, operation$set_id_name)
+  ))
+  as_duckplyr_result(result, .data, expansion = TRUE, call = call)
 }
 
 execute_margin_expand <- function(operation) {
