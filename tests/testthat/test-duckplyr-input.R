@@ -706,6 +706,8 @@ test_that("a Margin verb changes no registered dplyr method", {
   expect_identical(registered(), before)
 })
 
+# A method left unbound changes a result only where duckplyr's own differs, so
+# this test and the next read the bindings.
 test_that("each method duckplyr replaces is bound as dplyr's own", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
@@ -752,15 +754,21 @@ test_that("a load after duckplyr is attached binds dplyr's own methods", {
 
 # The names of the functions of `ns` that pass a dplyr generic holding a
 # data-frame method as a value, as in `lapply(x, dplyr::ungroup)`. Called from
-# there, it finds the registered method and not the one marginplyr binds.
+# another package's function, it finds the registered method and not the one
+# marginplyr binds.
 passes_dplyr_generic <- function(ns = asNamespace("marginplyr")) {
-  generics <- sub("[.]data[.]frame$", "", ls(
-    asNamespace("dplyr"), pattern = "[.]data[.]frame$"
-  ))
+  dplyr <- asNamespace("dplyr")
+  # By identity, since dplyr exports `summarise()` as `summarize()` too.
+  generics <- mget(
+    sub("[.]data[.]frame$", "", ls(dplyr, pattern = "[.]data[.]frame$")),
+    envir = dplyr, inherits = TRUE
+  )
   is_generic <- function(expr) {
     is.call(expr) && identical(expr[[1L]], quote(`::`)) &&
       identical(expr[[2L]], quote(dplyr)) &&
-      as.character(expr[[3L]]) %in% generics
+      any(vapply(
+        generics, identical, NA, getExportedValue("dplyr", expr[[3L]])
+      ))
   }
   Filter(function(name) {
     found <- FALSE
@@ -774,16 +782,21 @@ passes_dplyr_generic <- function(ns = asNamespace("marginplyr")) {
 }
 
 test_that("only Arrow's steps pass a dplyr generic as a value", {
-  # Both reach the generic with an Arrow input alone, which is no data frame.
+  # Each reaches the generic with an Arrow input alone, which is no data frame.
   expect_identical(
-    passes_dplyr_generic(), c("mutate_margin_labels", "reorder_margin_columns")
+    passes_dplyr_generic(),
+    c(
+      "check_observed_label_collision", "mutate_margin_labels",
+      "reorder_margin_columns", "summarize_margin_branch"
+    )
   )
   witness <- list2env(list(
+    alias = function(x) lapply(x, dplyr::summarize),
     passes = function(x) lapply(x, dplyr::ungroup),
     calls = function(x) dplyr::ungroup(x[1L, ]),
     other = function(x) lapply(x, dplyr::n_distinct)
   ))
-  expect_identical(passes_dplyr_generic(witness), "passes")
+  expect_identical(passes_dplyr_generic(witness), c("alias", "passes"))
 })
 
 test_that("the view-release check fails while a view is held", {

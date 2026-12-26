@@ -1,12 +1,10 @@
-# `library(duckplyr)` registers duckplyr's methods for every data frame.
-# `UseMethod()` and `NextMethod()` look for a method in the namespace a generic
-# is called from before they look among the registered ones, so a dplyr verb
-# this package calls on a data frame finds dplyr's own method here (ADR 0044's
-# amendment for #2152). `getS3method()` finds it in dplyr's namespace the same
-# way, also once duckplyr's is the registered one.
+# With dplyr's data-frame methods bound here, a dplyr verb this package calls on
+# a data frame runs dplyr's own also while duckplyr's are the registered ones
+# (ADR 0044's amendment for #2152). `getS3method()` finds dplyr's then too,
+# since it looks in `envir` before it looks among the registered ones.
 #
-# A generic passed as a value, as in `lapply(x, dplyr::ungroup)`, is called
-# from the function it is passed to and finds the registered method.
+# A generic called from another package's function, as in
+# `lapply(x, dplyr::ungroup)`, does not find these.
 .onLoad <- function(libname, pkgname) {
   ns <- parent.env(environment())
   dplyr <- asNamespace("dplyr")

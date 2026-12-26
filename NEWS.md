@@ -119,8 +119,9 @@
 
     * a summary whose arguments are all named and none a share was `NA` for
       `any()` over `TRUE` and `NA`, had a `difftime` key in seconds and, without
-      `.sort`, no fixed order of groups. By a factor with an `NA` level it
-      stopped with an internal error.
+      `.sort`, no fixed order of groups. Where a dimension was a factor with an
+      `NA` level and `.margin_label` a string, as it is by default, it stopped
+      with an internal error.
 
     * with `.margin_label = NULL` or `NA_character_`, each Margin verb returned a
       `difftime` dimension in seconds and, but for a summary with a share, a

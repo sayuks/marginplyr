@@ -13,8 +13,7 @@
 # `design/architecture.md`'s *Structural gates* section deliberately does not:
 #
 # - `test-data-pronoun.R`, that no function unquotes inside `.data`;
-# - `test-duckplyr-input.R`, that no function a data frame reaches passes a
-#   dplyr generic as a value;
+# - `test-duckplyr-input.R`, which functions pass a dplyr generic as a value;
 # - `test-exit-actions.R`, which functions register an exit action or change
 #   interrupt suspension;
 # - `test-nested-data-masks.R`, which tidyr functions call a dplyr data-mask
