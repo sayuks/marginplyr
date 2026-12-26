@@ -962,7 +962,7 @@ summarize_margin_branch <- function(.data,
                                     placeholder_name = NULL,
                                     native_share_outputs = character(),
                                     assign_after = logical(),
-                                    held_columns = character()) {
+                                    sd_columns = NULL) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -988,9 +988,7 @@ summarize_margin_branch <- function(.data,
 
   lambda_inputs <- NULL
   if (inherits(.data, "dtplyr_step")) {
-    lambda_inputs <- resolve_dtplyr_lambda_inputs(
-      summarize_dots, .data, held_columns
-    )
+    lambda_inputs <- resolve_dtplyr_lambda_inputs(summarize_dots, .data)
     summarize_dots <- lambda_inputs$dots
   }
 
@@ -1098,6 +1096,7 @@ summarize_margin_branch <- function(.data,
       written_names <- names(result$parent$j)[-1L]
       result <- remove_j_outputs(result, after_names)
     }
+    result <- limit_dtplyr_sd_columns(result, sd_columns)
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
     if (length(after_names) > 0L) {
@@ -1584,9 +1583,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
 # and `.` of a `~` lambda by the column (#2129). Private names stand for the
 # caller's own two, which `names` maps back in the translated step, and for the
 # arguments the caller forwards, which `arguments` holds translated for the
-# input `data`. `names` is empty where no lambda was generated. `held` names the
-# columns of `data` that native dtplyr would group by or not have.
-resolve_dtplyr_lambda_inputs <- function(dots, data, held) {
+# input `data`. `names` is empty where no lambda was generated.
+resolve_dtplyr_lambda_inputs <- function(dots, data) {
   generated <- vapply(dots, function(dot) {
     expr <- rlang::quo_get_expr(dot)
     is_across_call(expr) && "dtplyr_lambda_input" %in% all.names(expr)
@@ -1644,7 +1642,7 @@ resolve_dtplyr_lambda_inputs <- function(dots, data, held) {
   })
   list(
     dots = dots, names = stats::setNames(names(private), private),
-    arguments = arguments, held = held
+    arguments = arguments
   )
 }
 
@@ -1660,28 +1658,40 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
-# Evaluate `call` where `.SD` lacks the columns `held`. The step is grouped by a
-# private copy of each key, so data.table leaves the key in `.SD`, where native
-# dtplyr has no key (#2148). `call` is an argument, because `all.vars()` skips
-# the head of a call, and data.table and `restore_dtplyr_pronouns()` find the
-# names `call` reads with it.
-drop_held_from_sd <- function(call, held) {
-  rlang::call2(
-    marginplyr_private_call("with_unheld_sd"), call, quote(.SD), held
-  )
+# Make `.SD` hold the columns of `step`'s input that `columns` names (#2148). A
+# branch is grouped by private copies of the keys, so data.table alone would
+# leave the caller's keys and the private columns in it.
+limit_dtplyr_sd_columns <- function(step, columns) {
+  if (is.null(columns)) {
+    return(step)
+  }
+  if (inherits(step, "dtplyr_step_group")) {
+    step$parent <- limit_dtplyr_sd_columns(step$parent, columns)
+    return(step)
+  }
+  if (!inherits(step, "dtplyr_step_subset")) {
+    return(step)
+  }
+  if ("eval" %in% all.vars(step$j, TRUE)) {
+    # Beside `.SDcols`, `j` sees the other columns data.table finds named in it,
+    # and all of them where it finds `get`. `eval()` can hide a name.
+    step$j[[2L]] <- call("{", quote(quote(get)), step$j[[2L]])
+  }
+  step[["marginplyr_sd_columns"]] <- columns
+  class(step) <- c("marginplyr_sd_columns", class(step))
+  step
 }
 
-# The copy of the caller's frame keeps its columns where `get()` and `exists()`
-# find them without `inherits`.
-with_unheld_sd <- function(call, data, held) {
-  env <- parent.frame()
-  mask <- list2env(as.list(env, all.names = TRUE), parent = env)
-  mask$.SD <- select_unheld_columns(data, held)
-  eval(substitute(call), mask)
-}
-
-select_unheld_columns <- function(data, held) {
-  dplyr::select(data, -dplyr::any_of(held))
+#' @exportS3Method dtplyr::dt_call
+#' @noRd
+dt_call.marginplyr_sd_columns <- function(x, needs_copy = x$needs_copy) {
+  call <- NextMethod()
+  # data.table warns where `.SDcols` is given and it finds no name in `j` that
+  # can read `.SD`. An `eval` there has a `get` before it.
+  if (any(c(".SD", "get", "mget") %in% all.vars(x$j, TRUE))) {
+    call[[".SDcols"]] <- x[["marginplyr_sd_columns"]]
+  }
+  call
 }
 
 # Write `dot` for each `.` in `expr` that a formal, a `~` lambda or a pipe
@@ -1851,8 +1861,7 @@ restore_dtplyr_pronouns <- function(step, inputs) {
     step$parent <- restore_dtplyr_pronouns(step$parent, inputs)
   } else if (length(inputs$names) > 0L) {
     step$j <- unwrap_dtplyr_lambda_call(
-      rename_dtplyr_pronouns(step$j, inputs$names), inputs$arguments,
-      inputs$held
+      rename_dtplyr_pronouns(step$j, inputs$names), inputs$arguments
     )
     outputs <- as.list(step$j)[-1L]
     # dtplyr refuses this itself, but could not see into `arguments`.
@@ -1880,26 +1889,21 @@ mark_dtplyr_part <- function(part) {
 # Give back each part `mark_dtplyr_part()` marked in `output`, and put in
 # `arguments`. dtplyr leaves some arguments as written, such as those of a
 # function object it has no name for, of `n_distinct()` and of `[[`, so the
-# column can still be a `.data$` read, and data.table has no `.data`. A call
-# given an argument that reads `.SD` is wrapped whole, because its function may
-# read the argument unevaluated.
-unwrap_dtplyr_lambda_call <- function(output, arguments, held) {
+# column can still be a `.data$` read, and data.table has no `.data`.
+unwrap_dtplyr_lambda_call <- function(output, arguments) {
   if (identical(output[[1L]], dtplyr_lambda_input()[[1L]])) {
     part <- output[[2L]]
     return(if (rlang::is_call(part, "$")) part[[3L]] else part)
   }
-  reads_sd <- FALSE
   for (i in seq_along(output)) {
     if (is.call(output[[i]]) && !rlang::is_quosure(output[[i]])) {
-      output[[i]] <- unwrap_dtplyr_lambda_call(output[[i]], arguments, held)
+      output[[i]] <- unwrap_dtplyr_lambda_call(output[[i]], arguments)
     } else if (is_name_part(output[[i]]) &&
                  as.character(output[[i]]) %in% names(arguments)) {
-      argument <- arguments[as.character(output[[i]])]
-      reads_sd <- reads_sd || ".SD" %in% all.names(argument[[1L]])
-      output[i] <- argument
+      output[i] <- arguments[as.character(output[[i]])]
     }
   }
-  if (reads_sd) drop_held_from_sd(output, held) else output
+  output
 }
 
 # `call` is a call whose head `literal` replaces, and `env` the frame it was
@@ -2331,6 +2335,16 @@ summarize_margin_union <- function(.data,
     }
   }
 
+  # The input's columns, by name, as `.SD` reads them on dtplyr. A key with a
+  # name data.table locks has left the input, so its copy stands for it.
+  sd_columns <- if (identical(backend$kind, "dtplyr") &&
+                      length(group_vars) > 0L) {
+    columns <- margin_col_names(source_data)
+    names(columns) <- columns
+    columns[special_keys] <- key_names[special_keys]
+    columns
+  }
+
   # An unpartitioned empty grouping set needs an aggregate in SQL even when
   # the caller supplies scalar summaries: otherwise each constant is selected
   # once per source row, and empty input returns no Grand total row. The same
@@ -2475,8 +2489,8 @@ summarize_margin_union <- function(.data,
             placeholder_name = placeholder,
             native_share_outputs = summaries$native_share_outputs,
             assign_after = assign_after,
-            held_columns = c(
-              grouping_set, unname(key_names), unname(read_keys)
+            sd_columns = unname(
+              sd_columns[!names(sd_columns) %in% grouping_set]
             )
           ),
           conditions = conditions,

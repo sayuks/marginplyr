@@ -1371,6 +1371,10 @@ protect_dtplyr_share_measure <- function(step) {
     step$parent, measures,
     function(source, safe_name) {
       step$parent <- source
+      step[["marginplyr_sd_columns"]] <- vapply(
+        step[["marginplyr_sd_columns"]], safe_name, character(1),
+        USE.NAMES = FALSE
+      )
       lookup <- list(
         env = step$env,
         rebound = if (dtplyr_expression_rebinds(step$j, "c")) "c"
