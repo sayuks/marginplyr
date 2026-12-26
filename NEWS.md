@@ -116,7 +116,7 @@
   tibble or duckplyr frame without a share was evaluated by DuckDB, so `any()`
   over `TRUE` and `NA` was `NA`; a summary of one by a factor with an `NA` level
   could stop with an internal error. Under `.margin_label = NULL`, a factor
-  dimension came back as character and a difftime one in seconds, from the
+  dimension came back as character and a `difftime` one in seconds, from the
   nesting verbs on every local input, from `summarize_with_margins()` on every
   one but an sf frame, and from `expand_with_margins()` on every one but an sf
   frame or a data.table (#2152).
