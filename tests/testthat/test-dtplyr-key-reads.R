@@ -1793,7 +1793,6 @@ test_that("`.SD` holds in each grouping set what native dtplyr's holds", {
     unique(as.data.frame(observed)[c("set", "names")])$names,
     c("i", "v, i", "key, i", "key, v, i")
   )
-  # A key `.SD` once held made this a sum over characters.
   data$key <- c("a", "a", "b")
   observed <- dplyr::collect(summarize_with_margins(
     dtplyr::lazy_dt(data), total = sum(.SD), .by = key
