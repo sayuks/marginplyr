@@ -1,7 +1,7 @@
 # Probes for `regression-sweep.R`: a summary on a dtplyr step whose grouping
-# key has a name data.table locks while it evaluates `j` (#2147), read or not
-# read by the summary. Each probe runs on the ordinary name `g` too, whose
-# result a special name's has to equal once the key is renamed.
+# key has a name data.table locks while it evaluates `j`, read or not read by
+# the summary, and the same summary with the key named `g` (#2147). `K` in
+# `reads` stands for the key's name.
 suppressMessages(library(dplyr))
 
 sorted <- function(x) {
@@ -25,7 +25,6 @@ values <- list(
   factor = factor(c("a", "a", "b", "b"), levels = c("b", "a"))
 )
 
-# `K` is the key.
 reads <- c(
   max = "x = max(as.character(`K`))",
   length = "x = length(`K`)",
@@ -118,7 +117,6 @@ probes <- list()
 for (key in keys) for (read in names(reads)) for (grouping in roles) {
   # `share_of_parent()` takes one pure `rollup()`.
   if (read == "share_parent" && grouping %in% c("by", "cube", "grouped")) next
-  # The type of the key is crossed with one grouping only.
   for (value in if (grouping == "rollup") names(values) else "character") {
     local({
       k <- key
@@ -130,7 +128,6 @@ for (key in keys) for (read in names(reads)) for (grouping in roles) {
   }
 }
 
-# Two such keys in one specification.
 for (first in keys) for (second in setdiff(keys, first)) {
   local({
     k <- c(first, second)
