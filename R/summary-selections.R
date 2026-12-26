@@ -2756,8 +2756,8 @@ rewrite_summary_selections <- function(expr,
 }
 
 # One node of `rewrite_summary_selections()`, as `rewrite_language()` enters
-# it. `state` holds the arguments of that function that differ between the
-# top level and the parts beneath it; the rest are the same at every node.
+# it. `state` holds what differs between the top level and the parts beneath it;
+# the rest is the same at every node.
 summary_selection_rewrite_step <- function(expr,
                                            state,
                                            data_proxy,
@@ -2768,9 +2768,6 @@ summary_selection_rewrite_step <- function(expr,
                                            forbidden_names,
                                            found) {
   if (!rlang::is_call(expr)) {
-    return(list(value = expr))
-  }
-  if (state$translated && dtplyr_leaves_written(expr, state$in_fns)) {
     return(list(value = expr))
   }
   # Eager selection resolution inside a quosure uses its captured environment.
@@ -2809,10 +2806,9 @@ summary_selection_rewrite_step <- function(expr,
     (exempt_group_input && reads_translated_input(expr, state$dot_bound))
   if (translated) shield_independent_masks <- FALSE
   owned <- if (translated) independent_mask_call_parts(expr)
-  binds_dot <- if (exempt_group_input) {
-    dot_binding_parts(expr) | dtplyr_leaves_operands(expr)
-  }
-  fns <- if (state$translated) fns_parts(expr, state$in_fns)
+  written <- if (exempt_group_input) written_call_parts(expr, state$in_fns)
+  binds_dot <- if (exempt_group_input) dot_binding_parts(expr) | written
+  fns <- if (exempt_group_input) across_fns_index(expr)
   # The head has index 0.
   part_state <- function(expand_pick, index) {
     list(
@@ -2824,7 +2820,7 @@ summary_selection_rewrite_step <- function(expr,
       expand_local_pick = expand_pick,
       dot_bound = state$dot_bound || index == 0L || isTRUE(binds_dot[index]),
       translated = state$translated || isTRUE(owned[index]),
-      in_fns = isTRUE(fns[index])
+      in_fns = index %in% fns
     )
   }
   skip_parts <- defer_nested_local && state$skip_nested_deferred
@@ -2842,7 +2838,10 @@ summary_selection_rewrite_step <- function(expr,
           if (state$translated) return(part)
           rewrite_part(part, 0L, expand_pick = FALSE)
         },
-        rewrite_at = function(index) function(part) rewrite_part(part, index),
+        rewrite_at = function(index) {
+          if (state$translated && written[[index]]) return(identity)
+          function(part) rewrite_part(part, index)
+        },
         owned = !translated
       )
     },
@@ -3003,9 +3002,6 @@ spelled_head <- function(head) {
   attr(head, "marginplyr_spelled_head", exact = TRUE)
 }
 
-# Whether `expr` is an independent operation, or a data pipe into one, whose
-# input reads what dtplyr translates to the group's data: a `pick()`, or, unless
-# `dot_bound`, a `.`.
 reads_translated_input <- function(expr, dot_bound) {
   args <- static_call_args(expr)
   inputs <- if (is.null(piped_mask_input(expr))) {
@@ -3021,22 +3017,40 @@ reads_translated_input <- function(expr, dot_bound) {
   }, logical(1)))
 }
 
-# `in_fns` says that `expr` is a `.fns`, or an entry of a `list()` given as one.
-dtplyr_leaves_written <- function(expr, in_fns) {
-  if (in_fns) return(!rlang::is_call(expr, c("~", "list")))
-  dtplyr_leaves_operands(expr)
+# The arguments of `expr` that dtplyr's translation leaves as the caller wrote
+# them (ADR 0019). `in_fns` says that `expr` is a `.fns`.
+written_call_parts <- function(expr, in_fns = FALSE) {
+  args <- static_call_args(expr)
+  written <- rep(
+    is_unnamed_function(static_call_head(expr)) || rlang::is_call(
+      expr, c("$", "[[", "n_distinct", "glue", "str_glue", "pick")
+    ),
+    length(args)
+  )
+  if (rlang::is_call(expr, "function")) written[[1L]] <- TRUE
+  fns <- across_fns_index(expr)
+  if (!is.null(fns)) {
+    parsed <- parse_across_arguments(expr)
+    written[c(parsed$cols_index, parsed$names_index)] <- TRUE
+  } else if (in_fns && rlang::is_call(expr, "list")) {
+    fns <- seq_along(args)
+  }
+  for (index in fns[fns > 0L]) {
+    written[[index]] <- !rlang::is_call(args[[index]], c("~", "list"))
+  }
+  written
 }
 
-# dtplyr's translation does not enter these calls (ADR 0019).
-dtplyr_leaves_operands <- function(expr) {
-  rlang::is_call(expr, c("$", "[[", "n_distinct", "glue", "str_glue"))
-}
-
-fns_parts <- function(expr, in_fns) {
-  parts <- rep(in_fns && rlang::is_call(expr, "list"),
-               length(static_call_args(expr)))
-  parts[across_fns_index(expr)] <- TRUE
-  parts
+# Whether `head` is a function object dtplyr writes no name for.
+is_unnamed_function <- function(head) {
+  is.function(head) && !any(vapply(
+    list(
+      min, max, mean, stats::median, stats::var, stats::sd, sum, prod,
+      dplyr::first, dplyr::last, utils::head, utils::tail, dplyr::n,
+      dplyr::row_number
+    ),
+    identical, logical(1), head
+  ))
 }
 
 across_fns_index <- function(expr) {
@@ -3051,10 +3065,17 @@ assigns_dot <- function(expr) {
 }
 
 visit_dot_assignment <- function(expr, state) {
-  if (!rlang::is_call(expr)) return(NULL)
-  if (rlang::is_call(expr, c("<-", "=", "for")) &&
-        rlang::is_symbol(expr[[2L]], ".")) {
-    return(list(value = TRUE))
+  # An assignment in a scope of its own leaves data.table's `.SD` alone.
+  if (!rlang::is_call(expr) || rlang::is_call(expr, c("function", "local"))) {
+    return(NULL)
+  }
+  if (rlang::is_call(expr, c("<-", "=", "for"))) {
+    target <- expr[[2L]]
+    while (rlang::is_call(target) && length(target) > 1L &&
+             !rlang::is_call(target, c("$", "[["))) {
+      target <- target[[2L]]
+    }
+    if (rlang::is_symbol(target, ".")) return(list(value = TRUE))
   }
   list(parts = evaluated_call_args(expr))
 }
@@ -3065,10 +3086,10 @@ reads_group_dot <- function(expr) {
 
 visit_group_dot <- function(expr, state) {
   if (rlang::is_symbol(expr, ".")) return(list(value = TRUE))
-  if (!rlang::is_call(expr) || dtplyr_leaves_operands(expr)) return(NULL)
+  if (!rlang::is_call(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
-  binds_dot <- dot_binding_parts(expr)
+  binds_dot <- dot_binding_parts(expr) | written_call_parts(expr)
   list(
     parts = if (any(binds_dot)) {
       static_call_args(expr)[!binds_dot]
@@ -3096,14 +3117,11 @@ dot_binding_parts <- function(expr) {
     left <- if (input_argument_index(args, "lhs") == 2L) 2L else 1L
     # One that starts at a bare `.` is a function.
     binds[] <- seq_along(args) != left | rlang::is_symbol(args[[left]], ".")
-  } else {
-    binds[across_fns_index(expr)] <- TRUE
   }
   binds
 }
 
-# `%$%` is no registered data pipe, since it exposes its left side rather than
-# supplying an input.
+# `%$%` is no registered data pipe (ADR 0019).
 is_magrittr_pipe <- function(expr) {
   if (!is.null(static_spelling_name(expr, "data_pipe"))) return(TRUE)
   namespace <- static_call_ns(expr)

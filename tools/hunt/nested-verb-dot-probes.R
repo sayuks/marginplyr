@@ -286,7 +286,6 @@ probes[["margins:helper:owned"]] <- function() {
     list(w = quote(nrow(filter(., v > marginplyr::grouping_bit(g))))), "rollup"
   )
 }
-# The caller's frame is not the one the step was made in.
 elsewhere <- function() rlang::env(home, k = 2, frame = other)
 owned_verbs <- list(
   count = quote(nrow(filter(X, v > nrow(filter(frame, aa > k))))),
@@ -396,7 +395,28 @@ written_verbs <- list(
   )), v))),
   fns_lambda = quote(sum(pull(mutate(X, across(
     v, ~ .x + nrow(filter(frame, aa > k))
-  )), v)))
+  )), v))),
+  cols = quote(sum(unlist(summarise(X, across(
+    all_of(names(filter(frame, if_any(everything(), ~ .x > 2)))[2]), max
+  ))))),
+  cols_any = quote(nrow(filter(X, if_any(
+    any_of(names(summarise(frame, across(everything(), max)))), ~ .x > 2
+  )))),
+  cols_pick = quote(ncol(mutate(X, z = ncol(pick(
+    any_of(names(summarise(frame, across(everything(), max))))
+  ))))),
+  names = quote(ncol(mutate(X, across(v, max, .names = paste0(
+    "{.col}", nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))))),
+  default = quote(nrow(filter(X, v > vapply(
+    1, function(z, m = nrow(filter(other, if_any(aa, ~ .x > 2)))) m, 1L
+  ) - 2L))),
+  object = rlang::inject(quote(nrow(filter(X, v > (!!function(x) x)(
+    nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ) - 2L)))),
+  object_named = rlang::inject(quote(nrow(filter(X, v > (!!sum)(
+    ncol(pick(everything()))
+  ) - 1L))))
 )
 for (shape in names(written_verbs)) for (input in c("pick", "frame", "sd")) {
   pair(
@@ -412,6 +432,18 @@ summary_operands <- list(
   distinct = quote(n_distinct(pull(filter(
     ., if_any(everything(), ~ .x > 1)
   ), aa))),
+  function_object = rlang::expr((!!nrow)(filter(
+    ., if_any(everything(), ~ .x > 1)
+  ))),
+  cols = quote(sum(unlist(across(
+    all_of(names(filter(., if_any(everything(), ~ .x > 1)))[2]), sum
+  )))),
+  names = quote(sum(unlist(across(
+    v, sum, .names = names(filter(., if_any(everything(), ~ .x > 1)))[1]
+  )))),
+  default = quote(sapply(
+    1, function(z, m = nrow(filter(., if_any(everything(), ~ .x > 1)))) m
+  )),
   distinct_column = quote(n_distinct(pull(filter(., aa > 1), aa))),
   distinct_input = quote(nrow(filter(data.frame(aa = n_distinct(.)), aa > 1))),
   glued = quote(nchar(glue::glue("{n}", n = nrow(filter(
@@ -454,5 +486,76 @@ for (shape in names(assigned_inputs)) {
       list(w = fill(operations[[operation]], X = assigned_inputs[[shape]]))
     )
   }
+}
+assigned_parts <- list(
+  names = quote({
+    names(.) <- c("a", "v")
+    .
+  }),
+  index = quote({
+    .[1, "v"] <- 0
+    .
+  }),
+  dollar = quote({
+    .$z <- 1
+    .
+  }),
+  local = quote(local({
+    names(.) <- c("a", "v")
+    .
+  })),
+  literal = quote(do.call(function() {
+    . <- head(., 1)
+    .
+  }, list()))
+)
+for (shape in names(assigned_parts)) for (operation in c("filter", "mutate")) {
+  pair(
+    paste("assigned_part", shape, operation, sep = ":"),
+    list(w = fill(operations[[operation]], X = assigned_parts[[shape]])),
+    env = function() rlang::env(home, . = other)
+  )
+}
+chosen <- data.frame(name = c("v", "q"), size = c(3, 0))
+evaluated_verbs <- list(
+  cols = quote(sum(pull(mutate(X, across(
+    all_of(pull(filter(chosen, if_any(size, ~ .x > 2)), name)), ~ .x * 2
+  )), v))),
+  cols_everything = quote(sum(pull(mutate(X, across(
+    all_of(pull(filter(chosen, if_any(everything(), ~ .x == 3)), name)),
+    ~ .x * 2
+  )), v))),
+  cols_plain = quote(sum(pull(mutate(X, across(
+    all_of(pull(filter(chosen, size > 2), name)), ~ .x * 2
+  )), v))),
+  cols_if_any = quote(nrow(filter(X, if_any(
+    all_of(pull(filter(chosen, if_any(size, ~ .x > 2)), name)), ~ .x > 1
+  )))),
+  cols_piped = quote(
+    X %>%
+      filter(if_any(
+        all_of(pull(filter(chosen, if_any(size, ~ .x > 2)), name)), ~ .x > 1
+      )) %>%
+      nrow()
+  ),
+  cols_pick = quote(ncol(mutate(X, z = pick(
+    all_of(pull(filter(chosen, if_any(size, ~ .x > 2)), name))
+  )))),
+  names = quote(ncol(mutate(X, across(
+    v, ~ .x, .names = pull(filter(chosen, if_any(size, ~ .x > 2)), name)
+  )))),
+  default = quote(nrow(filter(X, v > sapply(
+    1, function(z, m = nrow(filter(frame, if_any(aa, ~ .x > 2)))) m
+  )))),
+  default_everything = quote(nrow(filter(X, v > sapply(
+    1, function(z, m = nrow(filter(frame, if_any(everything(), ~ .x > 3)))) m
+  ))))
+)
+for (shape in names(evaluated_verbs)) for (input in c("pick", "frame", "sd")) {
+  pair(
+    paste("evaluated", shape, input, sep = ":"),
+    list(w = fill(evaluated_verbs[[shape]], X = inputs[[input]])),
+    env = elsewhere
+  )
 }
 # nolint end

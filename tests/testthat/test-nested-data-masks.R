@@ -575,7 +575,6 @@ group_dot_env <- function(...) {
   env
 }
 
-# The values of the summary `expr`, written in `env`, for each `g`.
 group_dot_value <- function(expr, env) {
   out <- dplyr::collect(summarize_with_margins(
     env$input, w = !!rlang::new_quosure(expr, env), .by = "g"
@@ -613,6 +612,14 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       z <- .
       z
     }, v > 1)),
+    local = nrow(filter(local({
+      . <- as.data.frame(.)
+      .
+    }), v > 1)),
+    literal = nrow(filter(do.call(function() {
+      . <- as.data.frame(.)
+      .
+    }, list()), v > 1)),
     injected = nrow(filter(!!rlang::quo(.), v > 1)),
     injected_verb = nrow(!!rlang::quo(filter(., v > 1))),
     piped = as.data.frame(.) %>% filter(v > 1) %>% nrow(),
@@ -720,7 +727,20 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     ),
     head = (function(x) {
       nrow(filter(frame, if_any(everything(), ~ .x > 2)))
-    })(1)
+    })(1),
+    head_object = (!!nrow)(filter(frame, if_any(everything(), ~ .x > 2))),
+    default = sapply(
+      1, function(x, m = nrow(filter(frame, if_any(everything(), ~ .x > 2)))) m
+    ),
+    cols = 1L + ncol(across(
+      any_of(c("v", names(filter(frame, if_any(everything(), ~ .x > 2))))), abs
+    )),
+    names = 1L + ncol(across(
+      v, abs, .names = names(filter(frame, if_any(everything(), ~ .x > 2)))[1]
+    )),
+    pick = 1L + ncol(pick(
+      any_of(c("v", names(filter(frame, if_any(everything(), ~ .x > 2)))))
+    ))
   )
   for (name in names(exprs)) {
     expr <- rlang::expr(
@@ -739,7 +759,7 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expect_identical(expected, c(2L, 2L))
     expect_identical(group_dot_value(expr, env), expected)
   }
-  # dtplyr translates a lambda and any other `list()`.
+  # dtplyr translates a lambda, any other `list()` and a function it knows.
   translated <- rlang::exprs(
     lambda = sum(unlist(summarise(
       pick(v), across(v, ~ ncol(pick(everything())))
@@ -749,6 +769,9 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     ))),
     list = pull(summarise(
       pick(v), z = unlist(list(ncol(pick(everything()))))
+    ), z),
+    named_object = pull(summarise(
+      pick(v), z = (!!max)(ncol(pick(everything())))
     ), z)
   )
   for (name in names(translated)) {
@@ -832,7 +855,25 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     distinct = n_distinct(pull(filter(., if_any(everything(), ~ .x > 1)), z)),
     head = (function(x) {
       nrow(filter(., if_any(everything(), ~ .x > 1)))
-    })(1)
+    })(1),
+    head_object = (!!nrow)(filter(., if_any(everything(), ~ .x > 1))),
+    default = sapply(
+      1, function(x, m = nrow(filter(., if_any(everything(), ~ .x > 1)))) m
+    ),
+    names = 1L + length(across(
+      v, sum, .names = names(filter(., if_any(everything(), ~ .x > 1)))[2]
+    )),
+    cols = 1L + length(across(
+      all_of(names(filter(., if_any(everything(), ~ .x > 1)))[1]), sum
+    )),
+    renamed = nrow(filter({
+      names(.) <- c("a", "b")
+      .
+    }, a > 1 | b > 1)),
+    indexed = 1L + nrow(filter({
+      .[1, "v"] <- 0
+      .
+    }, v > 1 | z > 1))
   )
   for (name in names(literals)) {
     expect_identical(
@@ -856,6 +897,14 @@ test_that("a `.` that dtplyr leaves as written keeps the shield (#2157)", {
     group_dot_value(
       quote(nrow(filter(data.frame(z = n_distinct(.$d)), z == 3))), env
     ),
+    c(1L, 1L)
+  )
+  # Assigning a part by `$` changes the caller's, and the input is the group's.
+  expect_identical(
+    group_dot_value(quote(nrow(filter({
+      .$d <- 1
+      .
+    }, v > 1))), env),
     c(1L, 1L)
   )
   # An argument the verb owns is not its input.
