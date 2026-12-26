@@ -616,7 +616,7 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       . <- as.data.frame(.)
       .
     }), v > 1)),
-    literal = nrow(filter(do.call(function() {
+    own_scope = nrow(filter(do.call(function() {
       . <- as.data.frame(.)
       .
     }, list()), v > 1)),
