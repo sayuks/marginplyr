@@ -12,6 +12,8 @@ inputs <- list(
 )
 # `TRUE` under dplyr's method and `NA` under duckplyr's.
 any_true <- function() {
+  # `l` is a column of the frame.
+  # nolint next: object_usage_linter.
   summarise(data.frame(l = c(TRUE, NA)), a = any(l))$a
 }
 key <- function() if (isTRUE(any_true())) "h" else "v"
@@ -21,6 +23,21 @@ calls <- list(
   },
   summary_injected = function(x) {
     summarize_with_margins(x, a = !!any_true(), .grouping = rollup(g))
+  },
+  summarize_by_injected = function(x) {
+    summarize_with_margins(x, n = n(), .by = !!key(), .grouping = rollup(g))
+  },
+  expand_by_injected = function(x) {
+    expand_with_margins(x, .by = !!key(), .grouping = rollup(g))
+  },
+  nest_by_injected = function(x) {
+    nest_with_margins(x, .by = !!key(), .grouping = rollup(g))
+  },
+  nest_by_by_injected = function(x) {
+    nest_by_with_margins(x, .by = !!key(), .grouping = rollup(g))
+  },
+  inspect_by_injected = function(x) {
+    inspect_grouping(x, .by = !!key(), .grouping = rollup(g))
   }
 )
 verbs <- list(
@@ -35,21 +52,6 @@ for (verb in names(verbs)) {
       run(x, .grouping = rollup(g), .margin_label = as.character(any_true()))
     }
   })
-}
-calls$summarize_by_injected <- function(x) {
-  summarize_with_margins(x, n = n(), .by = !!key(), .grouping = rollup(g))
-}
-calls$expand_by_injected <- function(x) {
-  expand_with_margins(x, .by = !!key(), .grouping = rollup(g))
-}
-calls$nest_by_injected <- function(x) {
-  nest_with_margins(x, .by = !!key(), .grouping = rollup(g))
-}
-calls$nest_by_by_injected <- function(x) {
-  nest_by_with_margins(x, .by = !!key(), .grouping = rollup(g))
-}
-calls$inspect_by_injected <- function(x) {
-  inspect_grouping(x, .by = !!key(), .grouping = rollup(g))
 }
 
 probes <- list()
