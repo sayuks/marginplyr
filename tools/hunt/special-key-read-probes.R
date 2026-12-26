@@ -95,8 +95,8 @@ roles <- names(groupings)
 keys <- c("g", ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD",
           ".iSD")
 
-run <- function(key_name, value, read, grouping, input = dtplyr::lazy_dt) {
-  data <- input(frame(key_name, values[[value]]))
+run <- function(key_name, value, read, grouping) {
+  data <- dtplyr::lazy_dt(frame(key_name, values[[value]]))
   if (identical(grouping, "grouped")) {
     data <- group_by(data, across(all_of(key_name)))
   }

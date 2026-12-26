@@ -1,3 +1,7 @@
+locked_names <- c(
+  ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
+)
+
 test_that("dtplyr expansion reads a .N dimension without losing its name", {
   skip_if_suggest_absent("dtplyr")
   input <- tibble::tibble(.N = c("b", "a"), value = 1:2)
@@ -560,10 +564,7 @@ test_that("dtplyr ordinary reads keep every special key role", {
   safe <- lapply(stats::setNames(roles, roles), function(role) {
     dplyr::collect(run(dtplyr::lazy_dt(fixture), "key", role))
   })
-  specials <- c(
-    ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
-  )
-  for (name in specials) {
+  for (name in locked_names) {
     input <- data.table::as.data.table(fixture)
     data.table::setnames(input, "key", name)
     before <- data.table::copy(input)
@@ -958,9 +959,7 @@ test_that("dtplyr Grouping helpers take a key data.table locks", {
   data <- tibble::tibble(
     key = c("a", "a", "b"), g = c("p", "q", "q"), v = c(1, 2, 4)
   )
-  for (name in c(
-    ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
-  )) {
+  for (name in locked_names) {
     local <- dplyr::rename(data, !!name := key)
     lazy <- dtplyr::lazy_dt(local)
     for (call in names(calls)) {
