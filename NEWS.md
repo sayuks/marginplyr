@@ -225,6 +225,13 @@
 
 ## Fixed errors
 
+* On a local input, a summary that binds a value written with an empty argument
+  through `rlang::env_bind()`, `env_bind_active()`, `env_poke()`,
+  `local_bindings()` or `with_bindings()`, such as
+  `rlang::env_bind(env, y = m[, 1])`, no longer fails with `argument "part" is
+  missing`. Neither does one with a trailing comma in a call to any of these
+  but `env_poke()`, such as `rlang::env_bind(env, y = 1, )` (@M-Colley, #2170).
+
 * A share can now select the output of an `across()` written after another
   summary when the `across()` reads an argument already evaluated or a function
   or constant of a package. Whether it could depended on what the session had

@@ -578,3 +578,58 @@ test_that("a closure removing only from its own frame keeps the caller's", {
     })(1)
   ), c(1, 1, 1), prior = sum(x))
 })
+
+test_that("an empty argument in an rlang binding call is not read", {
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  m <- matrix(1:4, 2)
+  env <- rlang::env()
+  summaries <- rlang::exprs(
+    rlang::env_bind(env, y = m[, 1]),
+    rlang::env_bind(env, y = list(m[, 1], rlang::zap())),
+    rlang::env_poke(env, "y", m[, 1]),
+    rlang::env_bind(env, y = switch("a", a = , b = 1)),
+    # jarl-ignore missing_argument: The trailing comma is the input under test.
+    rlang::env_bind(env, y = 1, ),
+    rlang::local_bindings(y = m[, 1], .env = env),
+    rlang::with_bindings(sum(v), y = m[, 1], .env = env),
+    rlang::env_bind_active(env, y = function() m[, 1])
+  )
+  for (binding in summaries) {
+    result <- summarize_with_margins(
+      data, n = {
+        !!binding
+        sum(v)
+      }, .by = g
+    )
+    expect_identical(result$n, c(3, 4))
+  }
+})
+
+test_that("a zap beside an empty argument removes the captured alias", {
+  expect_share_dependencies(captured_removal_data(), alist(
+    (function(prior) {
+      rlang::env_bind(environment(), prior = rlang::zap(), )
+      sum(prior)
+    })(1),
+    (function(prior) {
+      rlang::env_poke(
+        environment(), "prior", switch("a", a = , b = rlang::zap())
+      )
+      sum(prior)
+    })(1)
+  ))
+})
+
+test_that("an empty argument alone does not remove the bound name", {
+  m <- matrix(1:4, 2)
+  expect_share_dependency_values(captured_removal_data(), rlang::quos(
+    (function(prior) {
+      rlang::env_bind(environment(), prior = m[, 1])
+      sum(prior)
+    })(1),
+    (function(prior) {
+      rlang::env_bind(environment(), prior = 3, )
+      sum(prior)
+    })(1)
+  ), 3)
+})
