@@ -860,4 +860,43 @@ for (shape in names(lambda_bodies)) {
     )
   }
 }
+helper_calls <- list(
+  head_any = quote(nrow(filter(X, (if_any)(everything(), ~ .x > 1)))),
+  head_all = quote(nrow(filter(X, (if_all)(everything(), ~ .x > 1)))),
+  head_qualified = quote(
+    nrow(filter(X, (dplyr::if_any)(everything(), ~ .x > 1)))
+  ),
+  head_internal = str2lang(
+    "nrow(filter(X, dplyr:::if_any(everything(), ~ .x > 1)))"
+  ),
+  head_across = quote(sum(pull(mutate(
+    X, (across)(everything(), ~ .x * 2)
+  ), v))),
+  head_pick = quote(sum(pull(mutate(X, z = ncol((pick)(everything()))), z))),
+  head_created = quote(nrow(filter(
+    mutate(X, zz = 7), (if_any)(zz, ~ .x > 6)
+  ))),
+  head_piped = quote(
+    X %>% filter((if_any)(everything(), ~ .x > 1)) %>% nrow()
+  ),
+  head_literal = quote(nrow(filter(X, (if_any)(v, function(z) {
+    z > ncol(pick(everything()))
+  })))),
+  whole = quote(nrow(filter(X, (if_any(everything(), ~ .x > 1))))),
+  body_lambda = quote(nrow(filter(X, if_any(
+    v, ~ if_any(v, ~ .x > ncol(pick(everything())))
+  )))),
+  body_literal = quote(nrow(filter(X, if_any(
+    v, ~ if_any(v, function(z) z > ncol(pick(everything())))
+  )))),
+  body_across = quote(sum(unlist(summarise(X, across(
+    v, ~ across(v, ~ sum(.x) + ncol(pick(everything())))
+  )))))
+)
+for (shape in names(helper_calls)) for (input in names(lambda_inputs)) {
+  pair(
+    paste("helper_call", shape, input, sep = ":"),
+    list(w = fill(helper_calls[[shape]], X = lambda_inputs[[input]]))
+  )
+}
 # nolint end

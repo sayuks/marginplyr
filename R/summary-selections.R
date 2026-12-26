@@ -2751,7 +2751,8 @@ rewrite_summary_selections <- function(expr,
       dot_bound = FALSE,
       as_written = FALSE,
       translated = FALSE,
-      in_fns = FALSE
+      in_fns = FALSE,
+      lambda_body = FALSE
     )
   )
 }
@@ -2809,9 +2810,13 @@ summary_selection_rewrite_step <- function(expr,
     (exempt_group_input && reads_translated_input(expr, state$dot_bound))
   if (translated) shield_independent_masks <- FALSE
   owned <- if (translated) independent_mask_call_parts(expr)
-  written <- if (exempt_group_input) written_call_parts(expr, state$in_fns)
+  # dtplyr translates the arguments of a helper that is a lambda's body as it
+  # does those of any call.
+  reads_parts <- exempt_group_input && !state$lambda_body
+  written <- if (reads_parts) written_call_parts(expr, state$in_fns)
   binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
-  fns <- if (exempt_group_input) fns_index(expr, state$in_fns)
+  fns <- if (reads_parts) fns_index(expr, state$in_fns)
+  helper_body <- state$in_fns && has_helper_body(expr)
   # The head has index 0.
   part_state <- function(expand_pick, index) {
     list(
@@ -2824,7 +2829,8 @@ summary_selection_rewrite_step <- function(expr,
       dot_bound = state$dot_bound || isTRUE(binds_dot[index]),
       as_written = state$as_written || index == 0L || isTRUE(written[index]),
       translated = state$translated || isTRUE(owned[index]),
-      in_fns = index %in% fns
+      in_fns = index %in% fns,
+      lambda_body = helper_body
     )
   }
   skip_parts <- defer_nested_local && state$skip_nested_deferred
@@ -2848,6 +2854,9 @@ summary_selection_rewrite_step <- function(expr,
       )
     },
     finish = function(expr) {
+      if (state$translated && (state$lambda_body || hides_helper(expr))) {
+        return(expr)
+      }
       finish_selection_rewrite(
         expr, state,
         data_proxy = data_proxy,
@@ -3020,7 +3029,8 @@ reads_translated_input <- function(expr, dot_bound) {
 }
 
 # The arguments of `expr` that dtplyr's translation leaves as the caller wrote
-# them (ADR 0019). `in_fns` says that `expr` is a `.fns`.
+# them (ADR 0019). `in_fns` says that `expr` is a `.fns`, or an entry of a
+# `list()` given as one.
 written_call_parts <- function(expr, in_fns) {
   expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
@@ -3031,13 +3041,6 @@ written_call_parts <- function(expr, in_fns) {
     length(args)
   )
   if (rlang::is_call(expr, "function")) written[[1L]] <- TRUE
-  if (in_fns && rlang::is_call(expr, "~", n = 1L)) {
-    # dtplyr looks for a selection helper in the parts of a lambda's body only.
-    written[[1L]] <- !is_parenthesized(args[[1L]]) && any(
-      static_spelling_name(args[[1L]], "selection") %in%
-        c("across", "if_any", "if_all", "pick")
-    )
-  }
   if (takes_fns(expr)) {
     parsed <- parse_across_arguments(expr)
     written[c(parsed$cols_index, parsed$names_index)] <- TRUE
@@ -3057,9 +3060,29 @@ is_unnamed_function <- function(head) {
   ))
 }
 
+# Whether `expr` is a lambda whose whole body is a helper call, which dtplyr
+# leaves as written.
+has_helper_body <- function(expr) {
+  if (!rlang::is_call(expr, "~", n = 1L)) return(FALSE)
+  body <- static_call_args(expr)[1L]
+  !is_parenthesized(body[[1L]]) && any(
+    static_spelling_name(body[[1L]], "selection") %in%
+      c("across", "if_any", "if_all", "pick")
+  )
+}
+
+# Whether `expr` calls a helper by a spelling dtplyr does not read as one, as
+# `(if_any)(v)` does.
+hides_helper <- function(expr) {
+  name <- static_spelling_name(expr, "selection")
+  !is.null(name) && !rlang::is_call(unparenthesized_call(expr), name)
+}
+
 takes_fns <- function(expr) {
-  any(static_spelling_name(expr, "selection") %in%
-        c("across", "if_any", "if_all"))
+  !hides_helper(expr) && any(
+    static_spelling_name(expr, "selection") %in%
+      c("across", "if_any", "if_all")
+  )
 }
 
 # The arguments of `expr` that are a `.fns`, or an entry of a `list()` given as
@@ -3111,8 +3134,6 @@ visit_group_dot <- function(expr, state) {
   if (!rlang::is_call(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
-  # The shield hides an `across()` from dplyr, so the `.` of a function literal
-  # in the `list()` of one counts, and dtplyr translates the operation.
   binds_dot <- dot_binding_parts(expr) |
     written_call_parts(expr, in_fns = FALSE)
   parts <- if (any(binds_dot)) {

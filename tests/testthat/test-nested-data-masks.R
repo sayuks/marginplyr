@@ -642,6 +642,15 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       head(other, replace_values(1, (1 ~ nrow(.)))), v < 9
     )),
     any = nrow(filter(., if_any(everything(), ~ .x > 1))),
+    any_body = nrow(filter(mutate(., q = 1), if_any(
+      v, ~ if_any(v, ~ .x > ncol(pick(everything())))
+    ))),
+    any_body_literal = nrow(filter(mutate(., q = 1), if_any(
+      v, ~ if_any(v, function(z) z > ncol(pick(everything())))
+    ))),
+    any_head_literal = nrow(filter(mutate(., q = 1), (if_any)(
+      v, function(z) z > ncol(pick(everything()))
+    ))),
     any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
     any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow()
   )
@@ -782,6 +791,9 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
       v, list(~ if_any(everything(), function(z) z > 2))
     ))),
     across = ncol(transmute(both, across(v, ~ across(everything(), abs)))),
+    head_helper = nrow(filter(
+      both, (if_any)(everything(), function(z) z > 2)
+    )),
     # dtplyr resolves these two on the step.
     parens = 1L + nrow(filter(
       both, if_any(v, ~ (if_any(everything(), function(z) z > 2)))
@@ -802,7 +814,8 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
   selections <- rlang::exprs(
     head = (function(x) ncol(pick(everything())))(1),
     dollar = length(list(z = pick(everything()))$z),
-    lambda = ncol(transmute(pick(v), across(v, ~ pick(everything()))))
+    lambda = ncol(transmute(pick(v), across(v, ~ pick(everything())))),
+    head_helper = ncol((pick)(everything()))
   )
   for (name in names(selections)) {
     expr <- rlang::expr(
@@ -838,6 +851,13 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expect_equal(expected, c(1, 1))
     expect_identical(group_dot_value(expr, env), expected)
   }
+})
+
+test_that("a helper spelled with `:::` is resolved in the summary itself", {
+  skip_if_suggest_absent("dtplyr")
+  # Native dtplyr fails here.
+  expr <- str2lang("sum(dplyr:::if_any(v, ~ .x > 1))")
+  expect_identical(group_dot_value(expr, group_dot_env()), c(1L, 1L))
 })
 
 test_that("a verb over `pick()` left as written keeps its selections (#2157)", {
