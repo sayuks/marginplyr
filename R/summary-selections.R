@@ -2768,7 +2768,9 @@ summary_selection_rewrite_step <- function(expr,
                                            group_vars,
                                            forbidden_names,
                                            found) {
-  if (!rlang::is_call(expr)) {
+  # dplyr resolves what dtplyr leaves as written in an argument a translated
+  # operation owns.
+  if (!rlang::is_call(expr) || (state$translated && state$as_written)) {
     return(list(value = expr))
   }
   # Eager selection resolution inside a quosure uses its captured environment.
@@ -2837,11 +2839,9 @@ summary_selection_rewrite_step <- function(expr,
       rewrite_evaluated_call_parts(
         expr, rewrite_part,
         rewrite_head = function(part) {
-          if (state$translated) return(part)
           rewrite_part(part, 0L, expand_pick = FALSE)
         },
         rewrite_at = function(index) {
-          if (state$translated && written[[index]]) return(identity)
           function(part) rewrite_part(part, index)
         },
         # dtplyr resolves no selection in what it leaves as written.

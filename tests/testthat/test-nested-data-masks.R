@@ -718,6 +718,8 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     head = (function(x) {
       nrow(filter(frame, if_any(everything(), ~ .x > 2)))
     })(1),
+    head_selection = 1L + (function(x) ncol(pick(everything())))(1),
+    dollar_selection = 1L + length(list(z = pick(everything()))$z),
     head_object = (!!nrow)(filter(frame, if_any(everything(), ~ .x > 2))),
     default = sapply(
       1, function(x, m = nrow(filter(frame, if_any(everything(), ~ .x > 2)))) m
