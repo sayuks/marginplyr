@@ -1756,3 +1756,264 @@ test_that("a dtplyr key read refusal names the summary and the call", {
   )
   expect_snapshot(dplyr::collect(query), error = TRUE)
 })
+
+test_that("`.SD` holds in each grouping set what native dtplyr's holds", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4), i = c(10, 20, 30))
+  step <- dtplyr::lazy_dt(data)
+  written <- rlang::exprs(
+    total = sum(.SD), n = ncol(.SD), names = toString(names(.SD)),
+    dot = sum(.), dot_n = length(.)
+  )
+  held <- data.frame(
+    total = c(33, 34), n = 2L, names = "v, i", dot = c(33, 34), dot_n = 2L
+  )
+  omitted <- data.frame(
+    total = 84, n = 3L, names = "key, v, i", dot = 84, dot_n = 3L
+  )
+  summaries <- function(query) as.data.frame(dplyr::collect(query))[-1L]
+  expect_equal(
+    summaries(summarize_with_margins(step, !!!written, .by = key)), held
+  )
+  expect_equal(
+    summaries(summarize_with_margins(dplyr::group_by(step, key), !!!written)),
+    held
+  )
+  expect_equal(
+    summaries(summarize_with_margins(
+      step, !!!written, .grouping = rollup(key)
+    )),
+    rbind(held, omitted)
+  )
+  # A set that omits one of two keys keeps that key alone.
+  observed <- dplyr::collect(summarize_with_margins(
+    step, names = toString(names(.SD)), .grouping = cube(key, v), .id = "set"
+  ))
+  expect_identical(
+    unique(as.data.frame(observed)[c("set", "names")])$names,
+    c("i", "v, i", "key, i", "key, v, i")
+  )
+  data$key <- c("a", "a", "b")
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), total = sum(.SD), .by = key
+  ))
+  expect_equal(observed$total, c(33, 34))
+})
+
+test_that("a read that hides its name finds `.SD`, and a key beside it", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(
+    data.frame(key = c(5, 5, 7), v = c(1, 2, 4), i = c(10, 20, 30))
+  )
+  # One call each: data.table looks for these names in all summaries at once.
+  summaries <- function(...) {
+    query <- summarize_with_margins(step, ..., .grouping = rollup(key))
+    unname(as.list(dplyr::collect(query))[-1L])
+  }
+  columns <- c(2L, 2L, 3L)
+  expect_identical(summaries(ncol(get(".SD"))), list(columns))
+  expect_identical(summaries(ncol(mget(".SD")[[1L]])), list(columns))
+  expect_identical(summaries(ncol(eval(quote(.SD)))), list(columns))
+  expect_identical(summaries(ncol(eval(str2lang(".SD")))), list(columns))
+  keys <- c(10, 7, 17)
+  expect_equal(summaries(sum(get("key")), ncol(.SD)), list(keys, columns))
+  expect_equal(
+    summaries(sum(eval(str2lang("key"))), ncol(.SD)), list(keys, columns)
+  )
+  expect_equal(
+    summaries(ncol(.SD), sum(eval(str2lang("key")))), list(columns, keys)
+  )
+})
+
+test_that("`.SD` holds the caller's columns beside a share or a helper", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4), i = c(10, 20, 30))
+  summaries <- function(data, ...) {
+    query <- expect_no_warning(summarize_with_margins(
+      dtplyr::lazy_dt(data), ..., .grouping = rollup(key)
+    ))
+    as.list(expect_no_warning(dplyr::collect(query)))[-1L]
+  }
+  expect_equal(
+    summaries(
+      data, s = sum(eval(str2lang("v"))), p = share_of_total(s),
+      total = sum(.SD), names = toString(names(.SD))
+    ),
+    list(
+      s = c(3, 4, 7), p = c(3, 4, 7) / 7, total = c(33, 34, 84),
+      names = c("v, i", "v, i", "key, v, i")
+    )
+  )
+  expect_equal(
+    summaries(data, bit = grouping_bit(key), n = ncol(.SD)),
+    list(bit = c(0L, 0L, 1L), n = c(2L, 2L, 3L))
+  )
+  # A column data.table shadows is renamed beside a share.
+  data$.xSD <- 100
+  expect_equal(
+    summaries(data, s = sum(v), p = share_of_total(s), total = sum(.SD)),
+    list(s = c(3, 4, 7), p = c(3, 4, 7) / 7, total = c(233, 134, 384))
+  )
+  # A column of that name is read in place of the pronoun, so `.SDcols` has
+  # nothing to apply to.
+  names(data)[[4L]] <- ".SD"
+  expect_equal(
+    summaries(data, s = sum(v), p = share_of_total(s), total = sum(.SD)),
+    list(s = c(3, 4, 7), p = c(3, 4, 7) / 7, total = c(200, 100, 300))
+  )
+})
+
+test_that("`.SD` holds an omitted key whose name data.table locks", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(
+    data.frame(.BY = c(5, 5, 7), v = c(1, 2, 4), i = c(10, 20, 30))
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    step, total = sum(.SD), n = ncol(.SD), first = sum(.SD[[1L]]),
+    .grouping = rollup(.BY)
+  ))
+  expect_equal(
+    as.list(observed)[-1L],
+    list(total = c(33, 34, 84), n = c(2L, 2L, 3L), first = c(3, 4, 17))
+  )
+})
+
+test_that("a read of a column beside `.SD` keeps its value and its form", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4), i = c(1L, 2L, 4L))
+  data$l <- structure(data$v, label = "L")
+  summaries <- function(data, ...) {
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(data), ..., .grouping = rollup(key)
+    )
+    as.list(dplyr::collect(query))[-1L]
+  }
+  # Neither `get()`, `mget()` nor `eval()` names the key here.
+  expect_equal(
+    summaries(
+      data, n = ncol(.SD), s = sum(get0("key")), p = share_of_total(s)
+    ),
+    list(n = c(3L, 3L, 4L), s = c(10, 7, 17), p = c(10, 7, 17) / 17)
+  )
+  labelled <- structure(c(1.5, 4, 7 / 3), label = "L")
+  expect_equal(
+    summaries(data, x = mean(l), y = sum(eval(str2lang("v")))),
+    list(x = labelled, y = c(3, 4, 7))
+  )
+  expect_equal(
+    summaries(data, x = mean(.SD$l), y = mean(l)),
+    list(x = labelled, y = labelled)
+  )
+  expect_equal(
+    summaries(
+      data, s = mean(eval(str2lang("l"))), p = share_of_total(s)
+    ),
+    list(s = labelled, p = c(1.5, 4, 7 / 3) / (7 / 3))
+  )
+  setting <- list(x = c(1.5, 4, 2))
+  expect_equal(summaries(data, x = median(i, na.rm = eval(TRUE))), setting)
+  for (name in c("max", "min", "prod", "sd", "sum", "var", "weighted.mean")) {
+    call <- rlang::call2(name, quote(v), na.rm = quote(eval(TRUE)))
+    expect_equal(summaries(data, y = !!call, x = median(i))["x"], setting)
+  }
+  # data.table's own versions of these refuse them, in native dtplyr too.
+  for (call in expression(
+    first(v, na.rm = eval(TRUE)), last(v, na.rm = eval(TRUE)),
+    mean(v, na.rm = eval(TRUE), trim = 0)
+  )) {
+    argument <- if (rlang::is_call(call, "mean")) "trim = 0" else "na.rm = "
+    expect_error(summaries(data, x = !!call), argument, fixed = TRUE)
+  }
+  expect_error(
+    summaries(data, y = shift(v, eval(1L)), x = median(i)), "recycle"
+  )
+  expect_equal(
+    summaries(
+      data, s = sum(v, na.rm = eval(TRUE)), p = share_of_total(s),
+      n = ncol(eval(str2lang(".SD")))
+    ),
+    list(s = c(3, 4, 7), p = c(3, 4, 7) / 7, n = c(3L, 3L, 4L))
+  )
+  expect_equal(
+    summaries(data, x = max(i, ncol(.SD) + 4L)), list(x = c(7L, 7L, 8L))
+  )
+  expect_equal(
+    summaries(data, x = sum(.SD, na.rm = eval(TRUE))), list(x = c(9, 12, 38))
+  )
+  # The key would be a fourth column where it is held.
+  data$v[[2L]] <- NA
+  expect_equal(
+    summaries(
+      data, x = sum(v, na.rm = ncol(eval(str2lang(".SD"))) > 3L),
+      y = toString(i)
+    ),
+    list(x = c(NA, 4, 5), y = c("1, 2", "4", "1, 2, 4"))
+  )
+  data$v[[2L]] <- 2
+  expect_equal(
+    summaries(data, x = prod(v, ncol(eval(str2lang(".SD"))))),
+    list(x = c(6, 12, 32))
+  )
+  expect_equal(
+    summaries(data, x = sum(ncol(eval(str2lang(".SD"))), 0L)),
+    list(x = c(3L, 3L, 4L))
+  )
+  data$eval <- 1:3
+  expect_equal(
+    summaries(data, x = median(i), y = sum(eval)),
+    list(x = c(1.5, 4, 2), y = c(3L, 3L, 6L))
+  )
+  expect_equal(
+    summaries(data, x = sum(eval) + ncol(eval(str2lang(".SD")))),
+    list(x = c(3L, 3L, 6L) + c(4L, 4L, 5L))
+  )
+  names(data)[[5L]] <- ".SD"
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = median(i), y = sum(.SD), .by = key
+  ))
+  expect_equal(as.list(observed)[-1L], list(x = c(1.5, 4), y = c(3L, 3L)))
+  # The argument of a `mean()` can be `.SD` itself, which R's own returns `NA`
+  # for. A key named `.` puts the call out of data.table's, which fails.
+  names(data)[[1L]] <- "."
+  observed <- suppressWarnings(dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data[1:3]), x = mean(.), .by = .
+  )))
+  expect_identical(observed$x, c(NA_real_, NA_real_))
+})
+
+test_that("a `quote()` or `{` of the caller's leaves `.SD` readable", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4))
+  count <- function(step) {
+    dplyr::collect(summarize_with_margins(step, n = ncol(.SD), .by = key))$n
+  }
+  quoting <- function() {
+    quote <- function(...) stop("The caller's `quote()` ran.")
+    dtplyr::lazy_dt(data)
+  }
+  expect_identical(count(quoting()), c(1L, 1L))
+  bracing <- function() {
+    `{` <- function(...) stop("The caller's `{` ran.")
+    dtplyr::lazy_dt(data)
+  }
+  expect_identical(count(bracing()), c(1L, 1L))
+})
+
+test_that("a caller's function reads its argument on `.SD` as written", {
+  skip_if_suggest_absent("dtplyr")
+  # data.table computes a call of these names on a column, but not these.
+  first <- sum <- mean <- function(...) {
+    toString(as.character(substitute(list(...)))[-1L])
+  }
+  step <- dtplyr::lazy_dt(data.frame(key = c(5, 5, 7), v = c(1, 2, 4)))
+  text <- function(...) {
+    dplyr::collect(summarize_with_margins(step, ..., .by = key))$x
+  }
+  expect_identical(text(x = first(.SD$v)), rep(".SD$v", 2L))
+  expect_identical(text(x = sum(.SD, na.rm = TRUE)), rep(".SD, TRUE", 2L))
+  expect_identical(text(x = sum(v, eval(1))), rep("v, eval(1)", 2L))
+  expect_identical(text(x = mean(.SD, "a")), rep(".SD, a", 2L))
+  expect_identical(
+    text(x = mean(.SD, na.rm = TRUE, trim = 0)), rep(".SD, TRUE, 0", 2L)
+  )
+})

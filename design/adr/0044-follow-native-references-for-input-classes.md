@@ -379,8 +379,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 
 Reads of a held key the walk does not see (#1652) are not checked and can
 return extra rows on dtplyr or a missing value on Arrow: a read made by a
-function held as a value, `get("g")`, `.SD$g`, `with(.data, paste0(g, "!"))`,
-or on dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
+function held as a value, `get("g")`, `with(.data, paste0(g, "!"))`, or on
+dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
@@ -396,3 +396,31 @@ dtplyr the check takes a key-reading summary out of GForce, so
 error, as native dtplyr does (#1920), and `matrix(c(first(g), "z"), nrow = 1)`
 is refused as `c(first(g), "z")` is. On Arrow, `.data[["k"]]` inside an
 aggregate, which was refused, returns what the bare `sum(k)` returns.
+
+## Amendment: `.SD` holds native dtplyr's columns in each grouping set (#2148)
+
+In a summary on a dtplyr step, `.SD` holds in each grouping set what it holds in
+native `summarise()` grouped by that set's keys: the input's columns in their
+order, without those keys. That covers the `.` dtplyr writes `.SD` for, and a
+`.SD` read by name through `get()`, `mget()` or `eval()`. A key the set omits
+stays in `.SD`, because native dtplyr does not group by it there. A call that
+takes a held key from `.SD`, such as `split(.SD, by = "g")`, returned and fails,
+as native's does.
+`pick(everything())` and `across(everything())` leave out every column of the
+Grouping plan instead, which is a contract about tidyselect selections.
+
+The branch groups by private copies of the keys, and data.table leaves only the
+grouping columns out of `.SD`, so the branch's `j` names its columns with
+`.SDcols`.
+
+Refusing `.SD` was rejected: it would take away calls that return, and no walk
+sees every read of it, such as `eval(str2lang(".SD"))`.
+
+The caller's own function under a name data.table computes itself can find code
+the package adds in its argument's text, as `weighted.mean(v, nrow(.SD))` does
+where `weighted.mean()` is one that deparses its arguments. Telling that call
+from data.table's was rejected: it depends on the form of every summary in the
+call, so the package would repeat data.table's own rules for all of `j`.
+
+In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
+that key's values under a private name.
