@@ -497,47 +497,47 @@ summarize_with_margins <- function(.data,
     sent_query_scope <- reset_sent_queries() # nolint: object_usage_linter.
   })
   call <- rlang::current_call()
-  dots <- rlang::enquos(...)
-  grouping_quo <- capture_public_grouping(
-    rlang::enquo0(.grouping), substitute(.grouping)
-  )
-  by_quo <- rlang::enquo(.by)
-
-  share_kinds <- with_margin_error_call(
-    {
-      assert_margin_input(.data)
-      assert_reusable_margin_input(.data)
-      normalize_margin_options(
-        .margin_label = .margin_label,
-        .margin_label_position = .margin_label_position,
-        .check_margin_label = .check_margin_label,
-        .duplicates = .duplicates,
-        .sort = .sort,
-        duplicates_choices = margin_duplicates_choices,
-        .id = .id
-      )
-      assert_logical_scalar(.check_share_source)
-      check_option_named_summaries(dots)
-      # Ahead of the two readings of a summary expression below, and after the
-      # one check that reads only names: an empty argument is refused rather
-      # than bound to a local.
-      check_empty_summaries(dots)
-      check_duckplyr_summaries(dots, .data)
-      check_grouping_spec_summaries(dots, .data)
-      check_summary_context_helpers(dots)
-      check_refused_mask_selections(dots)
-      preflight_shares(dots)
-    },
-    call = call
-  )
-
-  first_holds_share <- length(share_kinds) > 0L &&
-    contains_share_helper(rlang::quo_get_expr(dots[[1L]]))
-  # Whether the plan-name hook below is yet to make its call from names alone,
-  # the one ahead of typed metadata.
-  plan_names <- new.env(parent = emptyenv())
-  plan_names$pass_pending <- TRUE
   with_dplyr_methods({
+    dots <- rlang::enquos(...)
+    grouping_quo <- capture_public_grouping(
+      rlang::enquo0(.grouping), substitute(.grouping)
+    )
+    by_quo <- rlang::enquo(.by)
+
+    share_kinds <- with_margin_error_call(
+      {
+        assert_margin_input(.data)
+        assert_reusable_margin_input(.data)
+        normalize_margin_options(
+          .margin_label = .margin_label,
+          .margin_label_position = .margin_label_position,
+          .check_margin_label = .check_margin_label,
+          .duplicates = .duplicates,
+          .sort = .sort,
+          duplicates_choices = margin_duplicates_choices,
+          .id = .id
+        )
+        assert_logical_scalar(.check_share_source)
+        check_option_named_summaries(dots)
+        # Ahead of the two readings of a summary expression below, and after the
+        # one check that reads only names: an empty argument is refused rather
+        # than bound to a local.
+        check_empty_summaries(dots)
+        check_duckplyr_summaries(dots, .data)
+        check_grouping_spec_summaries(dots, .data)
+        check_summary_context_helpers(dots)
+        check_refused_mask_selections(dots)
+        preflight_shares(dots)
+      },
+      call = call
+    )
+
+    first_holds_share <- length(share_kinds) > 0L &&
+      contains_share_helper(rlang::quo_get_expr(dots[[1L]]))
+    # Whether the plan-name hook below is yet to make its call from names alone,
+    # the one ahead of typed metadata.
+    plan_names <- new.env(parent = emptyenv())
+    plan_names$pass_pending <- TRUE
     operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
       .data,
       by_quo = by_quo,

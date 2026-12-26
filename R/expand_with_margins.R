@@ -145,19 +145,19 @@ expand_with_margins <- function(.data,
     sent_query_scope <- reset_sent_queries() # nolint: object_usage_linter.
   })
   call <- rlang::current_call()
-  with_margin_error_call(
-    {
-      assert_margin_input(.data)
-      assert_reusable_margin_input(.data)
-    },
-    call = call
-  )
-  grouping_quo <- capture_public_grouping(
-    rlang::enquo0(.grouping), substitute(.grouping)
-  )
-  by_quo <- rlang::enquo(.by)
-
   with_dplyr_methods({
+    with_margin_error_call(
+      {
+        assert_margin_input(.data)
+        assert_reusable_margin_input(.data)
+      },
+      call = call
+    )
+    grouping_quo <- capture_public_grouping(
+      rlang::enquo0(.grouping), substitute(.grouping)
+    )
+    by_quo <- rlang::enquo(.by)
+
     operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
       .data,
       by_quo = by_quo,

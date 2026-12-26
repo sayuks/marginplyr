@@ -591,6 +591,7 @@ test_that("attaching duckplyr changes no Margin verb's local result", {
   any_true <- function() {
     dplyr::summarise(data.frame(l = c(TRUE, NA)), a = any(l))$a
   }
+  fixed <- function() if (isTRUE(any_true())) "g" else "v"
   calls <- list(
     summarize = function(x) {
       summarize_with_margins(
@@ -605,18 +606,39 @@ test_that("attaching duckplyr changes no Margin verb's local result", {
     caller_verb = function(x) {
       summarize_with_margins(x, a = any_true(), .grouping = rollup(g))
     },
+    caller_verb_share = function(x) {
+      summarize_with_margins(
+        x, a = any_true(), sv = sum(v), p = share_of_total(sv),
+        .grouping = rollup(g)
+      )
+    },
+    caller_verb_arguments = function(x) {
+      summarize_with_margins(
+        x, a = !!any_true(), .by = !!fixed(), .grouping = rollup(f),
+        .margin_label = as.character(any_true())
+      )
+    },
     expand = function(x) {
-      expand_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+      expand_with_margins(
+        x, .by = !!fixed(), .grouping = rollup(f), .margin_label = NULL
+      )
     },
     nest = function(x) {
-      nest_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+      nest_with_margins(
+        x, .by = !!fixed(), .grouping = rollup(f), .margin_label = NULL
+      )
     },
     nest_by = function(x) {
-      nest_by_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+      nest_by_with_margins(
+        x, .by = !!fixed(), .grouping = rollup(f), .margin_label = NULL
+      )
     },
     inspect = function(x) {
       inspect_grouping(
-        x, .grouping = rollup(where(function(x) isTRUE(any_true())))
+        x, .by = !!fixed(),
+        .grouping = rollup(where(function(x) {
+          is.factor(x) && isTRUE(any_true())
+        }))
       )
     }
   )

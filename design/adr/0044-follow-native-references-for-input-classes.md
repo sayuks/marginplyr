@@ -433,14 +433,15 @@ that session too, and on every local input: a Margin verb returns what the same
 call returns before `methods_overwrite()`. While the verb works on `.data`,
 dplyr's own data-frame methods are the registered ones, and duckplyr's are put
 back when it returns or fails. `.data` itself is evaluated before that, under
-the session's methods. A verb a summary calls on a duckplyr frame dispatches on
-that frame's own class, so it stays duckplyr's.
+the session's methods; every other argument is evaluated under dplyr's. A verb
+the caller writes there on a duckplyr frame dispatches on that frame's own
+class, so it stays duckplyr's.
 
 Leaving the attached session unsupported was rejected. Attaching is the usual
 way to use duckplyr, so the two amendments would not reach most callers who
 hold a duckplyr frame, and duckplyr's methods also change the steps the package
 adds: a factor dimension came back as character, and one with an `NA` level
-stopped a sorted call on an internal error.
+stopped a summary on an internal error.
 
 Three other mechanisms were rejected. `duckplyr::methods_restore()` and
 `methods_overwrite()` around each call register a load hook per method, which
@@ -452,9 +453,9 @@ filters.
 
 Accepted cost: with duckplyr attached, a Margin verb's value on a plain data
 frame can differ from `dplyr::summarise()` in the same session, and so can that
-of a dplyr verb a summary calls on one. For the length of a call the package
-also writes in two other packages' S3 tables, which CRAN's policy, "Altering
-the namespace of another package should only be done with the agreement of the
-maintainer of that package", can be read to cover. It writes only over the
-methods duckplyr registered there, and no mechanism found avoids it: the
-caller's own verbs inside a summary dispatch through those tables.
+of a dplyr verb the caller writes in one of its arguments. For the length of a
+call the package also writes in two other packages' S3 tables, which CRAN's
+policy, "Altering the namespace of another package should only be done with the
+agreement of the maintainer of that package", can be read to cover. It writes
+only over the methods duckplyr registered there, and no mechanism found avoids
+it: the caller's own verbs inside a summary dispatch through those tables.

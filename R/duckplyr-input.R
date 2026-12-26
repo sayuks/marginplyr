@@ -194,7 +194,7 @@ with_duckplyr_prudence <- function(.data, call, expr) {
   })
 }
 
-# `expr`, one Margin verb's work, evaluated with dplyr's own data-frame methods
+# `expr`, a Margin verb's body, evaluated with dplyr's own data-frame methods
 # registered where duckplyr has registered its own for every data frame, as
 # `library(duckplyr)` does (ADR 0044's #2152 amendment). The caller has forced
 # `.data`, so the pipeline that made it ran under the session's methods.
