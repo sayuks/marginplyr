@@ -61,6 +61,30 @@ reads <- c(
 positions <- list(
   summary = list(text = "x = %b", column = "v", key = "g"),
   lambda = list(text = "across(v, ~ %b)", column = ".x", key = "g"),
+  lambda_parenthesized = list(
+    text = "across(v, (~ %b))", column = ".data$.x", key = ".data$g"
+  ),
+  lambda_identity = list(
+    text = "across(v, identity(~ %b))", column = ".data$.x", key = ".data$g"
+  ),
+  lambda_braces = list(
+    text = "across(v, { ~ %b })", column = ".data$.x", key = ".data$g"
+  ),
+  lambda_bare_names = list(
+    text = "across(v, (~ %b))", column = ".x", key = "g"
+  ),
+  lambda_held = list(
+    text = "across(v, (local({ f <- ~ %b; f })))", column = ".data$.x",
+    key = ".data$g"
+  ),
+  forwarded_identity = list(
+    text = "across(v, identity(function(value, key) %b), g)",
+    column = "value", key = "key"
+  ),
+  forwarded_reduced = list(
+    text = "across(v, identity(function(value, key) %b), max(g))",
+    column = "value", key = "key"
+  ),
   list_lambda = list(
     text = "across(v, list(a = ~ %b))", column = ".x", key = "g"
   ),
