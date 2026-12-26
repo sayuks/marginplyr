@@ -26,7 +26,8 @@
   row per input row. The same holds where the `~` lambda or the function given to
   `across()` is the value of a call, as in
   `across(x, (~ paste0(.data$region, "!")))` or
-  `across(x, identity(paste0), region)`. On an Arrow input, such a read
+  `across(x, identity(paste0), region)`, except for a read `.data[[name]]` in a
+  lambda not written in the summary. On an Arrow input, such a read
   written `.data[["region"]]` is refused; it returned `NA`. The `.x` and `.` of
   a `~` lambda given to `across()`, `if_any()` or `if_all()` on a dtplyr input
   stand for the summarized column and are no such read, also where a grouping

@@ -1503,7 +1503,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     args[[parsed$fns_index]] <- rlang::call2(
       marginplyr_private_call("check_dtplyr_evaluated_fns"),
       rlang::call2(quote(base::quote), parsed$fns),
-      held = held, forwarded = any(reading), summary = summary,
+      held = held, forwards_key = any(reading), summary = summary,
       call_text = call_text
     )
     return(rebuild_static_call(expr, args))
@@ -1952,9 +1952,9 @@ call_dtplyr_literal <- function(literal, call, env) {
 }
 
 # `funs` is a call that dtplyr would evaluate where this one is made, for the
-# `.fns` of an `across()`, and `forwarded` is whether that `across()` forwards a
-# read of a key `held` names.
-check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
+# `.fns` of an `across()`, and `forwards_key` is whether that `across()`
+# forwards a read of a key `held` names.
+check_dtplyr_evaluated_fns <- function(funs, held, forwards_key, summary,
                                        call_text) {
   env <- parent.frame()
   # A warning raised in `funs` has this call, which dtplyr spells the same, and
@@ -1975,7 +1975,7 @@ check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
     }
     return(fns)
   }
-  if (!forwarded || !is.function(fns)) {
+  if (!forwards_key || !is.function(fns)) {
     return(fns)
   }
   function(...) {

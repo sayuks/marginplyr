@@ -387,7 +387,8 @@ return extra rows on dtplyr or a missing value on Arrow: a read made by a
 function held as a value, `get("g")`, `with(.data, paste0(g, "!"))`, or on
 dtplyr a formal's default or a `.data[[name]]` spliced with `!!`, or in a `~`
 lambda not written in the summary, as `across(v, (f))` takes from a variable and
-`across(v, make_lambda())` from a function. Two shapes of `.fns`
+`across(v, make_lambda())` from a function. Outside a top-level `across()`, as in
+`unlist(across(v, (f)))`, no read in such a lambda is checked. Two shapes of `.fns`
 are not checked on dtplyr either: a call that returns a name or a call other
 than a `~` lambda, as in `across(v, quote(paste0), g)`, and a two-sided formula,
 as in `across(v, y ~ paste0(g, .x))`.
