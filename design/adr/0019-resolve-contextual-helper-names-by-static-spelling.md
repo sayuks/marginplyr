@@ -766,13 +766,15 @@ is not shielded either, and the selections in its own arguments stay as written.
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
 included. Neither is that of a model formula such as `v ~ .`; an arm of
-`case_when()` or of a function that takes arms as it does is no such formula. A
-pipe that starts at a bare `.` is a function, so it binds every `.` in it
-(#1989). An input that assigns `.`, or a part of it other than by `$` or `[[`,
-is not read as the group's data either: dtplyr writes `.SD` for that `.` but not
-for one in a position it leaves as written. That holds in a function or
-`local()` too. The spellings read as assignments are `<-`, `<<-`, `=`, `for`,
-`%<>%`, `assign()` and `delayedAssign()`; a `.` given a value any other way, such
+`case_when()` or of a function that takes arms as it does is no such formula, in
+parentheses either, except that dtplyr's own translation of `case_when()` and
+`case_match()` fails for one in parentheses. A pipe that starts at a bare `.` is
+a function, so it binds every `.` in it (#1989). An input that assigns `.`, or a
+part of it other than by `$` or `[[`, is not read as the group's data either:
+dtplyr writes `.SD` for that `.` but not for one in a position it leaves as
+written. That holds in a function or `local()` too. The spellings read as
+assignments are `<-`, `<<-`, `=`, `for`, `%<>%`, `assign()` and
+`delayedAssign()`; a `.` given a value any other way, such
 as by `list2env()`, is read as the group's data. Where a pipe's left side reads
 the group's data and its right side writes `.` itself, as in
 `pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own shield.

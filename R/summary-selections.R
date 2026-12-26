@@ -3100,16 +3100,21 @@ visit_group_dot <- function(expr, state) {
   # in the `list()` of one counts, and dtplyr translates the operation.
   binds_dot <- dot_binding_parts(expr) |
     written_call_parts(expr, in_fns = FALSE)
+  parts <- if (any(binds_dot)) {
+    static_call_args(expr)[!binds_dot]
+  } else {
+    evaluated_call_args(expr)
+  }
+  name <- static_call_name(expr)
+  # `case_when()` and `case_match()`, which dtplyr translates itself, fail there
+  # for an arm in parentheses.
+  takes_arms <- any(
+    name %in% c("replace_when", "recode_values", "replace_values")
+  )
+  if (takes_arms) parts <- lapply(parts, unparenthesized_value)
   list(
-    parts = if (any(binds_dot)) {
-      static_call_args(expr)[!binds_dot]
-    } else {
-      evaluated_call_args(expr)
-    },
-    state = any(static_call_name(expr) %in% c(
-      "case_when", "case_match", "replace_when", "recode_values",
-      "replace_values"
-    ))
+    parts = parts,
+    state = takes_arms || any(name %in% c("case_when", "case_match"))
   )
 }
 

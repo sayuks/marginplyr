@@ -632,6 +632,15 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     replace = nrow(filter(head(other, replace_when(9, TRUE ~ nrow(.))), v < 9)),
     recode = nrow(filter(head(other, recode_values(1, 1 ~ nrow(.))), v < 9)),
     value = nrow(filter(head(other, replace_values(1, 1 ~ nrow(.))), v < 9)),
+    replace_parens = nrow(filter(
+      head(other, replace_when(9, (TRUE ~ nrow(.)))), v < 9
+    )),
+    recode_parens = nrow(filter(
+      head(other, recode_values(1, (1 ~ nrow(.)))), v < 9
+    )),
+    value_parens = nrow(filter(
+      head(other, replace_values(1, (1 ~ nrow(.)))), v < 9
+    )),
     any = nrow(filter(., if_any(everything(), ~ .x > 1))),
     any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
     any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow()

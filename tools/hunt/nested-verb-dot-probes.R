@@ -788,4 +788,26 @@ for (shape in names(string_targets)) {
     list(w = string_targets[[shape]])
   )
 }
+arms <- list(
+  written = quote(recode_values(1, 1 ~ nrow(.))),
+  replace_when = quote(replace_when(9, (TRUE ~ nrow(.)))),
+  recode_values = quote(recode_values(1, (1 ~ nrow(.)))),
+  replace_values = quote(replace_values(1, (1 ~ nrow(.)))),
+  case_when = quote(case_when((n() > 0 ~ nrow(.)))),
+  case_match = quote(case_match(1, (1 ~ nrow(.)))),
+  model = quote(nrow(model.frame((v ~ .), data = other)))
+)
+for (shape in names(arms)) for (operation in c("filter", "filter_pipe")) {
+  for (caller in c("none", "dot")) pair(
+    paste("parenthesized", "arm", shape, operation, caller, sep = ":"),
+    list(w = fill(
+      operations[[operation]], X = call("head", quote(other), arms[[shape]])
+    )),
+    env = if (caller == "dot") {
+      function() rlang::env(home, . = data.frame(v = rep(9, 3)))
+    } else {
+      function() home
+    }
+  )
+}
 # nolint end
