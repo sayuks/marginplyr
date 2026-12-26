@@ -789,7 +789,7 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       .
     }, v > 1)),
     assigned_equals = nrow(filter({
-      . = other # nolint: assignment_linter. The spelling is under test.
+      . = other
       head(., 9)
     }, v > 1)),
     looped = nrow(filter({
