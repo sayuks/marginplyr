@@ -40,10 +40,6 @@
 
 # The names of every function bound in a namespace.
 #
-# Names rather than the functions themselves, because `body()` is all a gate
-# reads and `get()` is one call away, while two shapes would be two things to
-# keep in step.
-#
 # Parameterized rather than fixed on marginplyr's namespace, because
 # `test-data-pronoun.R`'s self-witness runs its matcher over a synthetic one.
 #
