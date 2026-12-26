@@ -203,7 +203,10 @@ places <- list(
   in_across_formal = quote(across(v, list(a = function(.) sum(.) + X))),
   forwarded = quote(across(v, function(z, n) n, n = X)),
   forwarded_key = quote(across(v, function(z, k, n) n, k = g, n = X)),
-  forwarded_literal = quote(across(v, function(z, f) f(1), f = function(z) X))
+  forwarded_literal = quote(across(v, function(z, f) f(1), f = function(z) X)),
+  literal_dot_parens = quote(
+    sum(vapply(list(other), (function(.) X), 1L))
+  )
 )
 verbs <- list(
   dot = quote(nrow(filter(., v > 1))),
@@ -344,6 +347,15 @@ formulas <- list(
   ))),
   replace_when = quote(nrow(filter(
     head(other, replace_when(1L, n() > 2 ~ nrow(.))), v > 1
+  ))),
+  case_when_parens = quote(nrow(filter(
+    head(other, (case_when(n() > 2 ~ nrow(.), n() <= 2 ~ 1L))), v > 1
+  ))),
+  case_when_head_parens = quote(nrow(filter(
+    head(other, (case_when)(n() > 2 ~ nrow(.), n() <= 2 ~ 1L)), v > 1
+  ))),
+  distinct_head_parens = quote(nrow(filter(
+    data.frame(z = (n_distinct)(.)), z > 0
   )))
 )
 for (shape in names(formulas)) {
@@ -437,7 +449,16 @@ written_verbs <- list(
   ))[1])))),
   object_sd = rlang::inject(quote(nrow(filter(X, v > (!!stats::sd)(c(
     1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
-  ))[1]))))
+  ))[1])))),
+  dollar_parens = quote(nrow(filter(X, v > (filter(
+    frame, if_any(everything(), ~ .x > 2)
+  )$aa)[1]))),
+  index_parens = quote(nrow(filter(X, v > (filter(
+    frame, if_any(everything(), ~ .x > 2)
+  )[["aa"]])[1]))),
+  distinct_parens = quote(nrow(filter(X, v > (n_distinct(pull(filter(
+    frame, if_any(everything(), ~ .x > 2)
+  ), aa))) - 1)))
 )
 for (shape in names(written_verbs)) for (input in c("pick", "frame", "sd")) {
   pair(
@@ -475,7 +496,16 @@ summary_operands <- list(
   ))))),
   head = quote((function(z) {
     nrow(filter(., if_any(everything(), ~ .x > 1)))
-  })(1))
+  })(1)),
+  dollar_parens = quote(
+    sum((filter(., if_any(everything(), ~ .x > 1))$aa))
+  ),
+  index_parens = quote(
+    sum((filter(., if_any(everything(), ~ .x > 1))[["aa"]]))
+  ),
+  distinct_parens = quote((n_distinct(pull(filter(
+    ., if_any(everything(), ~ .x > 1)
+  ), aa))))
 )
 for (shape in names(summary_operands)) {
   pair(paste("operand", shape, sep = ":"), list(w = summary_operands[[shape]]),
@@ -656,6 +686,18 @@ scoped_assignments <- list(
   })),
   delayed_dollar = quote(local({
     delayedAssign(".", other)
+    .[.$v > 1, ]
+  })),
+  local_parens = quote(local({
+    (. <- other)
+    .[.$v > 1, ]
+  })),
+  assign_parens = quote(local({
+    (assign(".", other))
+    .[.$v > 1, ]
+  })),
+  assign_head_parens = quote(local({
+    (assign)(".", other)
     .[.$v > 1, ]
   }))
 )

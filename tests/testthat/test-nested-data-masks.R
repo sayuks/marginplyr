@@ -624,6 +624,10 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     case = case_when(n() > 0 ~ nrow(filter(., v > 1)), TRUE ~ 0L),
     owned = nrow(filter(., v > nrow(filter(., v > 1)))),
     arm = nrow(filter(head(other, case_when(n() > 0 ~ nrow(.))), v < 9)),
+    arm_parens = nrow(filter(
+      head(other, (case_when(n() > 0 ~ nrow(.)))), v < 9
+    )),
+    arm_head = nrow(filter(head(other, (case_when)(n() > 0 ~ nrow(.))), v < 9)),
     match = nrow(filter(head(other, case_match(1, 1 ~ nrow(.))), v < 9)),
     replace = nrow(filter(head(other, replace_when(9, TRUE ~ nrow(.))), v < 9)),
     recode = nrow(filter(head(other, recode_values(1, 1 ~ nrow(.))), v < 9)),
@@ -711,6 +715,9 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
   )
   exprs <- rlang::exprs(
     dollar = length(filter(frame, if_any(everything(), ~ .x > 2))$aa),
+    dollar_parens = length(
+      (filter(frame, if_any(everything(), ~ .x > 2))$aa)
+    ),
     index = length(filter(frame, if_any(everything(), ~ .x > 2))[["aa"]]),
     distinct = n_distinct(pull(
       filter(frame, if_any(everything(), ~ .x > 2)), aa
@@ -835,6 +842,9 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
   above <- nrow(dplyr::filter(env$other, v > 1))
   exprs <- rlang::exprs(
     formal = sum(vapply(list(other), function(.) nrow(filter(., v > 1)), 1L)),
+    formal_parens = sum(vapply(
+      list(other), (function(.) nrow(filter(., v > 1))), 1L
+    )),
     lambda = sum(vapply(
       list(other), rlang::as_function(~ nrow(filter(., v > 1))), 1L
     )),
@@ -851,6 +861,7 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     led_later = nrow((. %>% head(9) %>% filter(v > 1))(other)),
     led_exposed = nrow((. %$% data.frame(v = v) %>% filter(v > 1))(other)),
     model = nrow(filter(model.frame(v ~ ., data = other), v > 1)),
+    model_parens = nrow(filter(model.frame((v ~ .), data = other), v > 1)),
     model_left = nrow(filter(aggregate(. ~ v, data = other, FUN = sum), v > 1)),
     assigned = nrow(filter({
       . <- other
@@ -874,6 +885,14 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     }), v > 1)),
     assigned_by_formal = nrow(filter(local({
       assign(value = other, x = ".")
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_parens = nrow(filter(local({
+      (. <- other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_by_head = nrow(filter(local({
+      (assign)(".", other)
       .[.$v > 1, ]
     }), v > 1)),
     assigned_late = nrow(filter(local({

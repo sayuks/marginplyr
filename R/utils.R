@@ -1391,7 +1391,7 @@ evaluated_call_args <- function(expr,
 # arguments, and function defaults. Captured and independently owned arguments
 # stay as written. `rewrite_head` lets a caller preserve the different
 # expansion boundary dplyr gives a computed head, and `rewrite_at` gives the
-# rewrite of the argument at an index. With `owned` false the independently
+# rewrite of the argument at an index. With `skip_owned` false the independently
 # owned arguments are visited too.
 #
 # The arguments are read by index rather than mapped over, because a rewrite
@@ -1403,9 +1403,9 @@ evaluated_call_args <- function(expr,
 rewrite_evaluated_call_parts <- function(expr, rewrite,
                                          rewrite_head = rewrite,
                                          rewrite_at = function(index) rewrite,
-                                         owned = TRUE) {
+                                         skip_owned = TRUE) {
   captured <- captured_call_parts(expr)
-  if (owned) captured <- captured | independent_mask_call_parts(expr)
+  if (skip_owned) captured <- captured | independent_mask_call_parts(expr)
   language_index <- readable_language_index(expr)
   head <- static_call_head(expr)
   evaluated_head <- evaluated_call_head(expr)

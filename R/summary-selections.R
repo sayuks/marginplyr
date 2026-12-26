@@ -2844,7 +2844,7 @@ summary_selection_rewrite_step <- function(expr,
         rewrite_at = function(index) {
           function(part) rewrite_part(part, index)
         },
-        owned = !translated
+        skip_owned = !translated
       )
     },
     finish = function(expr) {
@@ -3022,6 +3022,7 @@ reads_translated_input <- function(expr, dot_bound) {
 # The arguments of `expr` that dtplyr's translation leaves as the caller wrote
 # them (ADR 0019). `in_fns` says that `expr` is a `.fns`.
 written_call_parts <- function(expr, in_fns) {
+  expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
   written <- rep(
     is_unnamed_function(static_call_head(expr)) || rlang::is_call(
@@ -3064,15 +3065,16 @@ assigns_dot <- function(expr) {
 
 visit_dot_assignment <- function(expr, state) {
   if (!rlang::is_call(expr)) return(NULL)
-  if (rlang::is_call(expr, c("assign", "delayedAssign"))) {
-    args <- static_call_args(expr)
+  name <- static_call_name(expr)
+  args <- static_call_args(expr)
+  if (any(name %in% c("assign", "delayedAssign"))) {
     index <- input_argument_index(args, "x")
     if (index > 0L && identical(args[[index]], ".")) {
       return(list(value = TRUE))
     }
   }
-  if (rlang::is_call(expr, c("<-", "<<-", "=", "for", "%<>%"))) {
-    target <- expr[[2L]]
+  if (any(name %in% c("<-", "<<-", "=", "for", "%<>%"))) {
+    target <- args[[1L]]
     while (rlang::is_call(target) && length(target) > 1L &&
              !rlang::is_call(target, c("$", "[["))) {
       target <- target[[2L]]
@@ -3101,7 +3103,7 @@ visit_group_dot <- function(expr, state) {
     } else {
       evaluated_call_args(expr)
     },
-    state = rlang::is_call(expr, c(
+    state = any(static_call_name(expr) %in% c(
       "case_when", "case_match", "replace_when", "recode_values",
       "replace_values"
     ))
@@ -3109,6 +3111,7 @@ visit_group_dot <- function(expr, state) {
 }
 
 dot_binding_parts <- function(expr) {
+  expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
   binds <- rep(FALSE, length(args))
   if (rlang::is_quosure(expr)) {
