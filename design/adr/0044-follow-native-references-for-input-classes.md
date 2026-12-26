@@ -362,8 +362,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   call is checked and not its body, so a body that ends in `return()` is
   covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
   lambda written as the `.fns` of `across()`, `if_any()` or `if_all()`, or as an
-  entry of its `list()`, or returned by a call written there as `.fns`, the walk
-  does not read as a key of that name the `.x`
+  entry of its `list()`, or returned by a call written as the `.fns` of a
+  top-level `across()`, the walk does not read as a key of that name the `.x`
   and `.` symbols dtplyr writes the column over, `.data$.x` included;
   `.data[[".x"]]`, which dtplyr looks up by the string, is still read.
   So is, outside such a lambda, `.x` in the `~` of any other call, such as
