@@ -751,23 +751,25 @@ test_that("a load after duckplyr is attached binds dplyr's own methods", {
   )
 })
 
+# By value, since dplyr exports `summarise()` as `summarize()` too.
+is_dplyr_generic <- function(value) {
+  dplyr <- asNamespace("dplyr")
+  generics <- mget(
+    sub("[.]data[.]frame$", "", ls(dplyr, pattern = "[.]data[.]frame$")),
+    envir = dplyr, inherits = TRUE
+  )
+  any(vapply(generics, identical, NA, value))
+}
+
 # Where a function of `ns` passes a dplyr generic holding a data-frame method as
 # a value, as in `lapply(x, dplyr::ungroup)`: one entry per site, the function's
 # name and the generic's. Called from another package's function, the generic
 # finds the registered method and not the one marginplyr binds.
 passes_dplyr_generic <- function(ns = asNamespace("marginplyr")) {
-  dplyr <- asNamespace("dplyr")
-  # By identity, since dplyr exports `summarise()` as `summarize()` too.
-  generics <- mget(
-    sub("[.]data[.]frame$", "", ls(dplyr, pattern = "[.]data[.]frame$")),
-    envir = dplyr, inherits = TRUE
-  )
   is_generic <- function(expr) {
     is.call(expr) && identical(expr[[1L]], quote(`::`)) &&
       identical(expr[[2L]], quote(dplyr)) &&
-      any(vapply(
-        generics, identical, NA, getExportedValue("dplyr", expr[[3L]])
-      ))
+      is_dplyr_generic(getExportedValue("dplyr", expr[[3L]]))
   }
   sites <- character()
   for (name in namespace_functions(ns)) {
@@ -799,6 +801,14 @@ test_that("only Arrow's steps pass a dplyr generic as a value", {
       "summarize_margin_branch summarize"
     )
   )
+  # A name bound to a generic would pass it unread by the walk.
+  ns <- asNamespace("marginplyr")
+  for (bindings in list(ns, parent.env(ns))) {
+    expect_identical(
+      names(Filter(is_dplyr_generic, mget(ls(bindings), envir = bindings))),
+      character()
+    )
+  }
   witness <- list2env(list(
     alias = function(x) lapply(x, dplyr::summarize),
     default = function(x, step = dplyr::mutate) lapply(x, step),
