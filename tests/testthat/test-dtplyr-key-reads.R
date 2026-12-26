@@ -1916,6 +1916,17 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
     call <- rlang::call2(name, quote(v), na.rm = quote(eval(TRUE)))
     expect_equal(summaries(data, y = !!call, x = median(i))["x"], setting)
   }
+  # data.table's own versions of these refuse them, in native dtplyr too.
+  for (call in expression(
+    first(v, na.rm = eval(TRUE)), last(v, na.rm = eval(TRUE)),
+    mean(v, na.rm = eval(TRUE), trim = 0)
+  )) {
+    argument <- if (rlang::is_call(call, "mean")) "trim = 0" else "na.rm = "
+    expect_error(summaries(data, x = !!call), argument, fixed = TRUE)
+  }
+  expect_error(
+    summaries(data, y = shift(v, eval(1L)), x = median(i)), "recycle"
+  )
   expect_equal(
     summaries(
       data, s = sum(v, na.rm = eval(TRUE)), p = share_of_total(s),
@@ -1990,18 +2001,19 @@ test_that("a `quote()` or `{` of the caller's leaves `.SD` readable", {
 
 test_that("a caller's function reads its argument on `.SD` as written", {
   skip_if_suggest_absent("dtplyr")
-  # data.table computes a call of either name on a column, but not these.
-  first <- sum <- function(x, ...) deparse(substitute(x))
+  # data.table computes a call of these names on a column, but not these.
+  first <- sum <- mean <- function(...) {
+    toString(as.character(substitute(list(...)))[-1L])
+  }
   step <- dtplyr::lazy_dt(data.frame(key = c(5, 5, 7), v = c(1, 2, 4)))
-  observed <- dplyr::collect(summarize_with_margins(
-    step, x = first(.SD$v), y = sum(.SD, na.rm = TRUE), .by = key
-  ))
-  expect_identical(observed$x, rep(".SD$v", 2L))
-  expect_identical(observed$y, rep(".SD", 2L))
-  mean <- first
-  observed <- dplyr::collect(summarize_with_margins(
-    step, x = mean(.SD, "a"), y = mean(.SD, na.rm = TRUE, trim = 0), .by = key
-  ))
-  expect_identical(observed$x, rep(".SD", 2L))
-  expect_identical(observed$y, rep(".SD", 2L))
+  text <- function(...) {
+    dplyr::collect(summarize_with_margins(step, ..., .by = key))$x
+  }
+  expect_identical(text(x = first(.SD$v)), rep(".SD$v", 2L))
+  expect_identical(text(x = sum(.SD, na.rm = TRUE)), rep(".SD, TRUE", 2L))
+  expect_identical(text(x = sum(v, eval(1))), rep("v, eval(1)", 2L))
+  expect_identical(text(x = mean(.SD, "a")), rep(".SD, a", 2L))
+  expect_identical(
+    text(x = mean(.SD, na.rm = TRUE, trim = 0)), rep(".SD, TRUE, 0", 2L)
+  )
 })
