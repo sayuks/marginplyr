@@ -161,7 +161,7 @@ margins <- function(data, read, grouping, option = "plain", key = "g",
   out <- withCallingHandlers(collect(eval(call_with(
     "marginplyr::summarize_with_margins(step, ",
     paste0(read, spec, options_of[[option]], ")"), key
-  ))), warning = function(cnd) {
+  ), list(step = step))), warning = function(cnd) {
     if (grepl(".SDcols", conditionMessage(cnd), fixed = TRUE)) {
       stop(conditionMessage(cnd), call. = FALSE)
     }
@@ -173,7 +173,8 @@ margins <- function(data, read, grouping, option = "plain", key = "g",
     out[[name]] <- as.character(out[[name]])
     if (option == "unlabelled") out[[name]][is.na(out[[name]])] <- "Total"
   }
-  out$set <- NULL
+  # `p` is what `beside` adds without a counterpart in native dtplyr.
+  out$set <- out$p <- NULL
   sorted(out[c(keys, setdiff(names(out), keys))])
 }
 native <- function(data, read, grouping, key = "g") {
@@ -189,26 +190,26 @@ native <- function(data, read, grouping, key = "g") {
     }
     labelled(collect(ungroup(eval(call_with(
       "summarise(step, ", paste0(read, ")"), key
-    )))), keys, held)
+    ), list(step = step)))), keys, held)
   })))
 }
 
 probes <- list()
+# `before` is what the `margins` and the `native` summaries hold before `read`.
 pair <- function(name, data, read, grouping, option = "plain", key = "g",
-                 grouped = FALSE, native_read = read) {
+                 grouped = FALSE, before = c("", "")) {
   force(data)
-  force(read)
-  force(grouping)
   force(option)
   force(key)
   force(grouped)
-  force(native_read)
-  probes[[paste0("margins:", name)]] <<- function() {
-    margins(data(), read, grouping, option, key, grouped)
-  }
-  probes[[paste0("native:", name)]] <<- function() {
-    native(data(), native_read, grouping, key)
-  }
+  force(grouping)
+  read <- paste0(before, read)
+  out <- list(
+    function() margins(data(), read[[1L]], grouping, option, key, grouped),
+    function() native(data(), read[[2L]], grouping, key)
+  )
+  names(out) <- paste0(c("margins:", "native:"), name)
+  out
 }
 input_of <- function(input, key = "g", type = "number") {
   force(input)
@@ -219,33 +220,45 @@ input_of <- function(input, key = "g", type = "number") {
 
 for (read in names(reads)) {
   for (grouping in names(groupings)) {
-    pair(paste("read", read, grouping, sep = ":"), input_of("lazy"),
-         reads[[read]], grouping)
+    probes <- c(probes, pair(
+      paste("read", read, grouping, sep = ":"),
+      input_of("lazy"), reads[[read]], grouping
+    ))
   }
-  pair(paste("read", read, "grouped", sep = ":"), input_of("lazy"),
-       reads[[read]], "by", grouped = TRUE)
+  probes <- c(probes, pair(
+    paste("read", read, "grouped", sep = ":"),
+    input_of("lazy"), reads[[read]], "by", grouped = TRUE
+  ))
   # Native dtplyr reads a key named `.BY` where every set holds it or the set
   # is the Grand total.
   for (key in c(".BY", "key", "a b")) {
-    pair(paste("key", key, read, sep = ":"), input_of("lazy", key),
-         reads[[read]], if (key == ".BY") "rollup" else "by_rollup",
-         key = key)
+    probes <- c(probes, pair(
+      paste("key", key, read, sep = ":"),
+      input_of("lazy", key),
+      reads[[read]], if (key == ".BY") "rollup" else "by_rollup", key = key
+    ))
   }
 }
 few <- c("sum", "ncol", "names", "dot", "get", "eval_text", "key_beside",
          "other_beside", "across_dots", "across_key_dots", "nested_verb")
 for (read in few) {
   for (input in names(inputs)) for (grouping in c("rollup_two", "cube")) {
-    pair(paste("input", input, read, grouping, sep = ":"), input_of(input),
-         reads[[read]], grouping)
+    probes <- c(probes, pair(
+      paste("input", input, read, grouping, sep = ":"),
+      input_of(input), reads[[read]], grouping
+    ))
   }
   for (type in c("integer", "character", "factor", "logical", "date")) {
-    pair(paste("type", type, read, sep = ":"), input_of("lazy", type = type),
-         reads[[read]], "rollup")
+    probes <- c(probes, pair(
+      paste("type", type, read, sep = ":"),
+      input_of("lazy", type = type), reads[[read]], "rollup"
+    ))
   }
   for (option in names(options_of)[-1L]) {
-    pair(paste("option", option, read, sep = ":"), input_of("lazy"),
-         reads[[read]], "rollup_two", option)
+    probes <- c(probes, pair(
+      paste("option", option, read, sep = ":"),
+      input_of("lazy"), reads[[read]], "rollup_two", option
+    ))
   }
 }
 
@@ -267,25 +280,15 @@ beside <- list(
   )
 )
 roles <- c("rollup", "rollup_two")
-beside_keys <- c("g", ".BY", "special_column", "sd_column")
-for (what in names(beside)) for (read in few) {
-  for (key in beside_keys) for (grouping in roles) {
-    if (grepl("^(helper|total|parent)", what) || key == "g") local({
-      w <- what
-      r <- read
-      k <- if (key %in% names(inputs)) "g" else key
-      input <- if (key %in% names(inputs)) key else "lazy"
-      gr <- grouping
-      name <- paste("beside", w, r, key, gr, sep = ":")
-      probes[[paste0("margins:", name)]] <<- function() {
-        out <- margins(input_of(input, k)(),
-                       paste0(beside[[w]][[1L]], reads[[r]]), gr, key = k)
-        sorted(out[setdiff(names(out), "p")])
-      }
-      probes[[paste0("native:", name)]] <<- function() {
-        native(input_of(input, k)(),
-               paste0(beside[[w]][[2L]], reads[[r]]), gr, key = k)
-      }
-    })
+for (what in names(beside)) for (read in few) for (grouping in roles) {
+  for (key in c("g", ".BY", "special_column", "sd_column")) {
+    if (!grepl("^(helper|total|parent)", what) && key != "g") next
+    input <- if (key %in% names(inputs)) key else "lazy"
+    k <- if (key %in% names(inputs)) "g" else key
+    probes <- c(probes, pair(
+      paste("beside", what, read, key, grouping, sep = ":"),
+      input_of(input, k), reads[[read]], grouping, key = k,
+      before = beside[[what]]
+    ))
   }
 }
