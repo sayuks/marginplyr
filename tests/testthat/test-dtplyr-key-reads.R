@@ -1927,4 +1927,11 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
     dtplyr::lazy_dt(data), x = median(i), y = sum(.SD), .by = key
   ))
   expect_equal(as.list(observed)[-1L], list(x = c(1.5, 4), y = c(3L, 3L)))
+  # The argument of a `mean()` can be `.SD` itself, which R's own returns `NA`
+  # for. A key named `.` puts the call out of data.table's, which fails.
+  names(data)[[1L]] <- "."
+  observed <- suppressWarnings(dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data[1:3]), x = mean(.), .by = .
+  )))
+  expect_identical(observed$x, c(NA_real_, NA_real_))
 })

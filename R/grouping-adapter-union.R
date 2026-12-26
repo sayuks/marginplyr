@@ -1689,8 +1689,9 @@ show_j_columns <- function(expr, vars) {
   for (i in seq_along(expr)[-1L]) {
     if (reads_sd(expr[c(1L, i)])) {
       part <- expr[[i]]
-      expr[[i]] <- if (is_generated_private_call(part) ||
-                         rlang::is_call(part, "mean")) {
+      goes_inside <- is.call(part) &&
+        (is_generated_private_call(part) || rlang::is_call(part, "mean"))
+      expr[[i]] <- if (goes_inside) {
         show_j_columns(part, vars)
       } else {
         call("{", quote(quote(get)), part)
