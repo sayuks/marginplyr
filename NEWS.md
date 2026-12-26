@@ -207,7 +207,10 @@
   is grouped by. It also held those, and a column of the package's own in a
   subtotal or Grand total, so `sum(.SD)`, `ncol(.SD)` and `names(.SD)` were
   wrong. With a character grouping column in `.by`, `sum(.SD)` failed, and now
-  returns the sum of the other columns (#2148).
+  returns the sum of the other columns. In a row grouped by `region`,
+  `.SD$region` is now `NULL`, and `split(.SD, by = "region")` fails. In a row
+  not grouped by it, a grouping column named `.BY`, `.N`, `.I`, `.SDall`, `.GRP`,
+  `.NGRP`, `.xSD` or `.iSD` has a private name in `.SD` (#2148).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).

@@ -1877,3 +1877,54 @@ test_that("`.SD` holds an omitted key whose name data.table locks", {
     list(total = c(33, 34, 84), n = c(2L, 2L, 3L), first = c(3, 4, 17))
   )
 })
+
+test_that("a read of a column beside `.SD` keeps its value and its form", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4), i = c(1L, 2L, 4L))
+  data$l <- structure(data$v, label = "L")
+  summaries <- function(data, ...) {
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(data), ..., .grouping = rollup(key)
+    )
+    as.list(dplyr::collect(query))[-1L]
+  }
+  # Neither `get()`, `mget()` nor `eval()` names the key here.
+  expect_equal(
+    summaries(
+      data, n = ncol(.SD), s = sum(get0("key")), p = share_of_total(s)
+    ),
+    list(n = c(3L, 3L, 4L), s = c(10, 7, 17), p = c(10, 7, 17) / 17)
+  )
+  # data.table keeps the label in its own `mean()` alone.
+  labelled <- structure(c(1.5, 4, 7 / 3), label = "L")
+  expect_equal(
+    summaries(data, x = mean(l), y = sum(eval(str2lang("v")))),
+    list(x = labelled, y = c(3, 4, 7))
+  )
+  expect_equal(
+    summaries(data, x = mean(.SD$l), y = mean(l)),
+    list(x = labelled, y = labelled)
+  )
+  expect_equal(
+    summaries(
+      data, s = mean(eval(str2lang("l"))), p = share_of_total(s)
+    ),
+    list(s = labelled, p = c(1.5, 4, 7 / 3) / (7 / 3))
+  )
+  # An integer `median()` works in data.table's own grouped form alone, which it
+  # uses only where every summary is a plain call on a column.
+  data$eval <- 1:3
+  expect_equal(
+    summaries(data, x = median(i), y = sum(eval)),
+    list(x = c(1.5, 4, 2), y = c(3L, 3L, 6L))
+  )
+  expect_equal(
+    summaries(data, x = sum(eval) + ncol(eval(str2lang(".SD")))),
+    list(x = c(3L, 3L, 6L) + c(4L, 4L, 5L))
+  )
+  names(data)[[5L]] <- ".SD"
+  observed <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data), x = median(i), y = sum(.SD), .by = key
+  ))
+  expect_equal(as.list(observed)[-1L], list(x = c(1.5, 4), y = c(3L, 3L)))
+})

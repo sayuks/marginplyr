@@ -401,9 +401,10 @@ aggregate, which was refused, returns what the bare `sum(k)` returns.
 
 In a summary on a dtplyr step, `.SD` holds in each grouping set what it holds in
 native `summarise()` grouped by that set's keys: the input's columns in their
-order, without those keys and without a private column. That covers the `.`
-dtplyr writes `.SD` for, and a `.SD` read by name, as in `get(".SD")`. A key the
-set omits stays in `.SD`, because native dtplyr does not group by it there.
+order, without those keys. That covers the `.` dtplyr writes `.SD` for, and a
+`.SD` read by name, as in `get(".SD")`. A key the set omits stays in `.SD`,
+because native dtplyr does not group by it there. A call that takes a held key
+from `.SD`, such as `split(.SD, by = "g")`, returned and fails, as native's does.
 `pick(everything())` and `across(everything())` leave out every column of the
 Grouping plan instead, which is a contract about tidyselect selections.
 
@@ -414,5 +415,5 @@ grouping columns out of `.SD`, so the branch's `j` names its columns with
 Refusing `.SD` was rejected: it would take away calls that return, and no walk
 sees every read of it, such as `eval(str2lang(".SD"))`.
 
-A key whose name data.table locks, such as `.BY`, cannot be a column while `j`
-runs. In a set that omits it, `.SD` holds its values under a private name.
+One name departs from native. In a set that omits a key whose name data.table
+locks, such as `.BY`, `.SD` holds that key's values under a private name.

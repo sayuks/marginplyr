@@ -1658,9 +1658,6 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
-# Make `.SD` hold the columns of `step`'s input that `columns` names (#2148). A
-# branch is grouped by private copies of the keys, so data.table alone would
-# leave the caller's keys and the private columns in it.
 limit_dtplyr_sd_columns <- function(step, columns) {
   if (is.null(columns)) {
     return(step)
@@ -1672,14 +1669,36 @@ limit_dtplyr_sd_columns <- function(step, columns) {
   if (!inherits(step, "dtplyr_step_subset")) {
     return(step)
   }
-  if ("eval" %in% all.vars(step$j, TRUE)) {
-    # Beside `.SDcols`, `j` sees the other columns data.table finds named in it,
-    # and all of them where it finds `get`. `eval()` can hide a name.
-    step$j[[2L]] <- call("{", quote(quote(get)), step$j[[2L]])
-  }
+  step$j <- show_j_columns(step$j, step$parent$vars)
   step[["marginplyr_sd_columns"]] <- columns
   class(step) <- c("marginplyr_sd_columns", class(step))
   step
+}
+
+# Beside `.SDcols`, `j` sees the other columns data.table finds named in it, and
+# all of them where it finds `get`. data.table picks its own function for a call
+# such as `mean(v)` or `median(v)` by the call's form, so the `get` leaves those
+# alone, and goes into the argument of a `mean()`.
+show_j_columns <- function(expr, vars) {
+  reads_sd <- function(expr) {
+    any(vapply(c(".SD", "eval"), function(name) {
+      columns <- if (name %in% vars) all.names(expr, functions = FALSE)
+      sum(all.names(expr) == name) > sum(columns == name)
+    }, logical(1)))
+  }
+  for (i in seq_along(expr)[-1L]) {
+    if (reads_sd(expr[c(1L, i)])) {
+      part <- expr[[i]]
+      expr[[i]] <- if (is_generated_private_call(part) ||
+                         rlang::is_call(part, "mean")) {
+        show_j_columns(part, vars)
+      } else {
+        call("{", quote(quote(get)), part)
+      }
+      break
+    }
+  }
+  expr
 }
 
 #' @exportS3Method dtplyr::dt_call
@@ -1687,8 +1706,8 @@ limit_dtplyr_sd_columns <- function(step, columns) {
 dt_call.marginplyr_sd_columns <- function(x, needs_copy = x$needs_copy) {
   call <- NextMethod()
   # data.table warns where `.SDcols` is given and it finds no name in `j` that
-  # can read `.SD`. An `eval` there has a `get` before it.
-  if (any(c(".SD", "get", "mget") %in% all.vars(x$j, TRUE))) {
+  # can read `.SD`. `show_j_columns()` puts a `get` beside a `.SD` or an `eval`.
+  if (any(c("get", "mget") %in% all.vars(x$j, TRUE))) {
     call[[".SDcols"]] <- x[["marginplyr_sd_columns"]]
   }
   call

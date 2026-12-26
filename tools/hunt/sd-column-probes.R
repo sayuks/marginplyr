@@ -49,6 +49,11 @@ inputs <- list(
   special_column = function(d, held) {
     dtplyr::lazy_dt(setNames(d, sub("^w$", ".xSD", names(d))))
   },
+  eval_column = function(d, held) {
+    d$i <- as.integer(d$i)
+    d$eval <- 1:4
+    filter(dtplyr::lazy_dt(d), .data$v < 8)
+  },
   sd_column = function(d, held) {
     dtplyr::lazy_dt(setNames(d, sub("^w$", ".SD", names(d))))
   }
@@ -65,6 +70,7 @@ reads <- c(
   held_field = "x = is.null(.SD$K)",
   held_paste = "x = paste0(.SD$K, '!')",
   held_index = "x = 'K' %in% names(.SD)",
+  held_split = "x = length(split(.SD, by = 'K'))",
   field = "x = sum(.SD$v)",
   bracket = "x = sum(.SD[['v']])",
   sub = "x = .SD[1][['v']]",
@@ -88,6 +94,19 @@ reads <- c(
   eval_other_key = "x = ncol(.SD) + length(unique(eval(str2lang('K'))))",
   eval_key = "x = length(unique(eval(str2lang('K'))))",
   get_key = "x = ncol(.SD) + length(unique(get('K')))",
+  get0_key = "x = ncol(.SD) + length(unique(get0('K')))",
+  base_get_key = "x = ncol(.SD) + length(unique(base::get('K')))",
+  exists_key = "x = ncol(.SD) + exists('K')",
+  tidy_key = "x = ncol(.SD) + length(unique(rlang::eval_tidy(str2lang('K'))))",
+  do_call_key = "x = ncol(.SD) + do.call('n_distinct', list(as.name('K')))",
+  caller_key = paste0(
+    "x = ncol(.SD) + length(unique(",
+    "(function(name) eval.parent(as.name(name)))('K')))"
+  ),
+  frame_key = paste0(
+    "x = ncol(.SD) + length(unique(",
+    "(function(name) dynGet(name))('K')))"
+  ),
   key_beside = "x = ncol(.SD), y = as.character(max(as.character(K)))",
   key_inside = "x = ncol(.SD) + length(unique(K))",
   other_beside = "x = ncol(.SD), y = sum(v), z = median(i), n = n()",
@@ -238,6 +257,50 @@ for (read in names(reads)) {
     ))
   }
 }
+for (grouping in names(groupings)) {
+  for (summaries in c(
+    "x = median(i), y = sum(eval)",
+    "x = sum(eval) + ncol(eval(str2lang('.SD')))"
+  )) {
+    probes <- c(probes, pair(
+      paste("eval_column", summaries, grouping, sep = ":"),
+      input_of("eval_column"), summaries, grouping
+    ))
+  }
+}
+beside_eval <- c(
+  mean = "x = mean(l), y = sum(eval(str2lang('v')))",
+  max = "x = max(l), y = sum(eval(str2lang('v')))",
+  mean_last = "y = sum(eval(str2lang('v'))), x = mean(l)",
+  mean_share = paste0(
+    "x = mean(l), s = sum(eval(str2lang('v'))), p = share_of_total(s)"
+  ),
+  mean_sd = "x = mean(l), y = ncol(.SD)",
+  mean_of_sd = "x = mean(.SD$l), y = ncol(.SD)",
+  mean_of_eval = "x = mean(eval(str2lang('l'))), y = ncol(.SD)",
+  mean_column = "x = mean(l), y = sum(eval)",
+  max_column = "x = max(l), y = sum(eval)"
+)
+label_of <- function(summaries, grouping, eval_column) {
+  force(summaries)
+  force(grouping)
+  force(eval_column)
+  function() {
+    data <- transform(frame(), l = structure(v, label = "L"))
+    if (eval_column) data$eval <- 1:4
+    out <- collect(eval(call_with(
+      "marginplyr::summarize_with_margins(step, ",
+      paste0(summaries, ", ", groupings[[grouping]][[1L]], ")"), "g"
+    ), list(step = dtplyr::lazy_dt(data))))
+    list(sorted(out), label = attr(out$x, "label"))
+  }
+}
+for (what in names(beside_eval)) for (grouping in names(groupings)) {
+  probes[[paste("label", what, grouping, sep = ":")]] <- label_of(
+    beside_eval[[what]], grouping, endsWith(what, "_column")
+  )
+}
+
 few <- c("sum", "ncol", "names", "dot", "get", "eval_text", "key_beside",
          "other_beside", "across_dots", "across_key_dots", "nested_verb")
 for (read in few) {
@@ -276,16 +339,17 @@ beside <- list(
     "s = sum(eval(str2lang('v'))), p = share_of_total(s), ", "s = sum(v), "
   )
 )
-roles <- c("rollup", "rollup_two")
-for (what in names(beside)) for (read in few) for (grouping in roles) {
-  for (key in c("g", ".BY", "special_column", "sd_column")) {
-    if (!grepl("^(helper|total|parent)", what) && key != "g") next
-    input <- if (key %in% names(inputs)) key else "lazy"
-    k <- if (key %in% names(inputs)) "g" else key
-    probes <- c(probes, pair(
-      paste("beside", what, read, key, grouping, sep = ":"),
-      input_of(input, k), reads[[read]], grouping, key = k,
-      before = beside[[what]]
-    ))
+for (what in names(beside)) for (read in few) {
+  for (grouping in c("rollup", "rollup_two")) {
+    for (key in c("g", ".BY", "special_column", "sd_column")) {
+      if (!grepl("^(helper|total|parent)", what) && key != "g") next
+      input <- if (key %in% names(inputs)) key else "lazy"
+      k <- if (key %in% names(inputs)) "g" else key
+      probes <- c(probes, pair(
+        paste("beside", what, read, key, grouping, sep = ":"),
+        input_of(input, k), reads[[read]], grouping, key = k,
+        before = beside[[what]]
+      ))
+    }
   }
 }
