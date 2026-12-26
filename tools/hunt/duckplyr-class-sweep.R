@@ -4,6 +4,7 @@
 # `design/agents/bug-hunt.md` says when to run it.
 #
 #   Rscript tools/hunt/duckplyr-class-sweep.R LIBRARY
+#   Rscript tools/hunt/duckplyr-class-sweep.R LIBRARY attached
 #
 # LIBRARY is the private library holding the pinned build (step 1). Each probe
 # puts one class in one role (a Margin dimension under the default label and
@@ -14,6 +15,12 @@
 # 0044's reference for a duckplyr frame is the same call on the plain data
 # frame, so that call is the oracle. A miss is a probe whose columns are not
 # `identical()` to the oracle's, or that fails where the oracle returns.
+#
+# With `attached`, the question is whether `duckplyr::methods_overwrite()`,
+# which `library(duckplyr)` calls, changes what a Margin verb returns for any
+# local input (#2152). The oracle is the same call on the same frame before
+# `methods_overwrite()`, and a miss is a probe whose class or columns, or
+# whose error, differ from it.
 args <- commandArgs(trailingOnly = TRUE)
 .libPaths(c(args[[1L]], .libPaths()))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0", DUCKPLYR_FALLBACK_AUTOUPLOAD = "0")
@@ -77,6 +84,110 @@ calls <- list(
     expand_with_margins(input, .grouping = rollup(g))
   }
 )
+if (identical(args[-1L], "attached")) {
+  on_data_frame <- function(value) {
+    out <- plain
+    out$z <- value
+    out
+  }
+  builders <- c(builders, list(
+    data_frame = on_data_frame,
+    tibble = function(value) tibble::as_tibble(on_data_frame(value)),
+    data_table = function(value) {
+      data.table::as.data.table(on_data_frame(value))
+    },
+    sf = function(value) {
+      out <- on_data_frame(value)
+      out$x <- out$y <- c(1, 2, 3, 4)
+      sf::st_as_sf(out, coords = c("x", "y"))
+    }
+  ))
+  calls <- c(calls, list(
+    share = function(input) {
+      summarize_with_margins(
+        input, n = sum(v), p = share_of_total(n), .grouping = rollup(z)
+      )
+    },
+    sorted = function(input) {
+      summarize_with_margins(
+        input, n = n(), a = any(v > 1), .grouping = cube(g, z),
+        .sort = "last"
+      )
+    },
+    expand_sorted = function(input) {
+      expand_with_margins(input, .grouping = rollup(z), .sort = "first")
+    },
+    expand_null_label = function(input) {
+      expand_with_margins(input, .grouping = rollup(z), .margin_label = NULL)
+    },
+    nest = function(input) nest_with_margins(input, .grouping = rollup(z)),
+    nest_null_label = function(input) {
+      nest_with_margins(input, .grouping = rollup(z), .margin_label = NULL)
+    },
+    nest_by = function(input) {
+      nest_by_with_margins(input, .grouping = rollup(z))
+    },
+    nest_by_null_label = function(input) {
+      nest_by_with_margins(input, .grouping = rollup(z), .margin_label = NULL)
+    },
+    inspect = function(input) {
+      inspect_grouping(input, .grouping = rollup(where(is.numeric)))
+    }
+  ))
+  attached_outcome <- function(expr) {
+    tryCatch(
+      if (is.data.frame(expr)) list(class(expr), as.list(expr)) else expr,
+      error = function(cnd) {
+        paste(class(cnd)[[1L]], gsub("\\s+", " ", conditionMessage(cnd)))
+      }
+    )
+  }
+  frames <- list()
+  for (class in names(classes)) {
+    for (builder in names(builders)) {
+      frame <- tryCatch({
+        built <- builders[[builder]](classes[[class]])
+        # A frame duckplyr cannot hold fails here, not in the Margin verb.
+        length(built$z)
+        built
+      }, error = function(cnd) NULL)
+      if (is.null(frame)) {
+        cat(sprintf("%-16s %-10s | not built\n", class, builder))
+      } else {
+        frames[[sprintf("%-16s %-10s", class, builder)]] <- frame
+      }
+    }
+  }
+  sweep <- function() {
+    lapply(frames, function(frame) {
+      lapply(calls, function(call) attached_outcome(call(frame)))
+    })
+  }
+  before <- sweep()
+  suppressMessages(duckplyr::methods_overwrite())
+  after <- sweep()
+  misses <- errors <- 0L
+  for (frame in names(frames)) {
+    for (role in names(calls)) {
+      oracle <- before[[frame]][[role]]
+      margin <- after[[frame]][[role]]
+      errors <- errors + (is.character(oracle) && is.character(margin))
+      if (!identical(margin, oracle)) {
+        misses <- misses + 1L
+        cat(sprintf(
+          "%s %-20s | MISS | %s\n", frame, role,
+          if (is.character(margin)) margin else "result differs"
+        ))
+      }
+    }
+  }
+  cat(
+    misses, "of", length(frames) * length(calls),
+    "probes differ once duckplyr's methods are in place;", errors,
+    "fail both ways\n"
+  )
+  quit(status = 0L)
+}
 outcome <- function(expr) {
   tryCatch(as.list(as.data.frame(expr)), error = function(cnd) {
     substr(gsub("\\s+", " ", conditionMessage(cnd)), 1L, 60L)
