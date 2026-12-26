@@ -805,7 +805,7 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       label = name
     )
   }
-  expect_false(is_magrittr_pipe(quote(pkg::`%$%`(other, v))))
+  expect_false(is_magrittr_pipe(str2lang("pkg::`%$%`(other, v)")))
   # The column, in a lambda.
   lambda <- rlang::new_quosure(
     quote(across(v, ~ nrow(filter(data.frame(z = .), z > 1)))), env
