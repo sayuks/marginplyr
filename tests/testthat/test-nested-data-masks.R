@@ -610,6 +610,10 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       z <- .
       z
     }, v > 1)),
+    copied_by_name = nrow(filter(local({
+      assign("z", .)
+      z
+    }), v > 1)),
     injected = nrow(filter(!!rlang::quo(.), v > 1)),
     injected_verb = nrow(!!rlang::quo(filter(., v > 1))),
     piped = as.data.frame(.) %>% filter(v > 1) %>% nrow(),
@@ -718,8 +722,6 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     head = (function(x) {
       nrow(filter(frame, if_any(everything(), ~ .x > 2)))
     })(1),
-    head_selection = 1L + (function(x) ncol(pick(everything())))(1),
-    dollar_selection = 1L + length(list(z = pick(everything()))$z),
     head_object = (!!nrow)(filter(frame, if_any(everything(), ~ .x > 2))),
     default = sapply(
       1, function(x, m = nrow(filter(frame, if_any(everything(), ~ .x > 2)))) m
@@ -750,6 +752,19 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expected <- group_dot_native(expr, env)
     expect_identical(expected, c(2L, 2L))
     expect_identical(group_dot_value(expr, env), expected)
+  }
+  # `q` is no column of the step.
+  selections <- rlang::exprs(
+    head = (function(x) ncol(pick(everything())))(1),
+    dollar = length(list(z = pick(everything()))$z)
+  )
+  for (name in names(selections)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), q = 1L, z = !!selections[[name]]), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
   }
   # dtplyr translates a lambda, any other `list()` and a function it knows.
   translated <- rlang::exprs(
@@ -783,14 +798,11 @@ test_that("a verb over `pick()` left as written keeps its selections (#2157)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   env <- group_dot_env()
-  # `pick()` fails in these positions, so the verb reads `other`, which has a
-  # column the step does not.
+  # `pick()` fails in these positions, so the verb reads `other`, whose `aa` is
+  # no column of the step and holds the second value below 3.
   verb <- quote(filter(
     tryCatch(pick(v), error = function(e) other),
-    if_any(everything(), ~ .x > 3)
-  ))
-  above <- nrow(dplyr::filter(
-    env$other, dplyr::if_any(dplyr::everything(), ~ .x > 3)
+    if_any(everything(), ~ .x < 3)
   ))
   literal <- rlang::expr(function(z) nrow(!!verb))
   exprs <- rlang::exprs(
@@ -800,14 +812,14 @@ test_that("a verb over `pick()` left as written keeps its selections (#2157)", {
   )
   for (name in names(exprs)) {
     expected <- group_dot_native(exprs[[name]], env)
-    expect_identical(expected, c(above, above), label = name)
+    expect_identical(expected, c(2L, 2L), label = name)
     expect_identical(group_dot_value(exprs[[name]], env), expected,
                      label = name)
   }
   for (fns in list(literal, rlang::expr(list(v = !!literal)))) {
     dots <- rlang::new_quosure(rlang::expr(across(v, !!fns)), env)
     native <- dplyr::collect(dplyr::summarise(env$input, !!dots, .by = g))
-    expect_identical(native[[2L]], c(above, above))
+    expect_identical(native[[2L]], c(2L, 2L))
     out <- dplyr::collect(
       summarize_with_margins(env$input, !!dots, .by = g)
     )

@@ -759,9 +759,9 @@ dtplyr, since an `across()` fails under the shield. In an argument owned by a
 translated operation, what stands in one of these positions is left as written
 too, since dplyr resolves a selection in it against the operation it stands in,
 except the selection that a translated `across()`, `if_any()`, `if_all()` or
-`pick()` itself makes, which is rewritten. A nested operation that the summary
-puts in one of these positions keeps the selections in its own arguments as
-written, whatever its input.
+`pick()` itself makes, which is rewritten. An operation whose input
+reads `.` or `pick()` and that the summary itself puts in one of these positions
+is not shielded either, and the selections in its own arguments stay as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
@@ -773,11 +773,11 @@ is not read as the group's data either: dtplyr writes `.SD` for that `.` but not
 for one in a position it leaves as written. That holds in a function or
 `local()` too. The spellings read as assignments are `<-`, `<<-`, `=`, `for`,
 `%<>%`, `assign()` and `delayedAssign()`; a `.` given a value any other way, such
-as by `list2env()`, is read as the group's data. Where a pipe's left side reads the group's data and its right
-side writes `.` itself, as in `pick(v) %>% filter(., v > 1)`, the operation on
-the right keeps its own shield. So does every other nested operation on dtplyr
-that is not in an argument owned by a translated one, including one whose own
-arguments read the group's data.
+as by `list2env()`, is read as the group's data. Where a pipe's left side reads
+the group's data and its right side writes `.` itself, as in
+`pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own shield.
+So does every other nested operation on dtplyr that is not in an argument owned
+by a translated one, including one whose own arguments read the group's data.
 
 Writing `.SD` for the `.` under the shield was rejected: a shielded operation
 does not see the caller's variables (#2196), so `filter(., v > k)` would fail or

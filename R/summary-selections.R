@@ -2810,7 +2810,7 @@ summary_selection_rewrite_step <- function(expr,
   if (translated) shield_independent_masks <- FALSE
   owned <- if (translated) independent_mask_call_parts(expr)
   written <- if (exempt_group_input) written_call_parts(expr, state$in_fns)
-  binds_dot <- if (exempt_group_input) dot_binding_parts(expr) | written
+  binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
   fns <- if (exempt_group_input) across_fns_index(expr)
   # The head has index 0.
   part_state <- function(expand_pick, index) {
@@ -2821,7 +2821,7 @@ summary_selection_rewrite_step <- function(expr,
       skip_nested_deferred = FALSE,
       top_level_unnamed = FALSE,
       expand_local_pick = expand_pick,
-      dot_bound = state$dot_bound || index == 0L || isTRUE(binds_dot[index]),
+      dot_bound = state$dot_bound || isTRUE(binds_dot[index]),
       as_written = state$as_written || index == 0L || isTRUE(written[index]),
       translated = state$translated || isTRUE(owned[index]),
       in_fns = index %in% fns
@@ -2844,8 +2844,7 @@ summary_selection_rewrite_step <- function(expr,
         rewrite_at = function(index) {
           function(part) rewrite_part(part, index)
         },
-        # dtplyr resolves no selection in what it leaves as written.
-        owned = !translated || state$as_written
+        owned = !translated
       )
     },
     finish = function(expr) {
