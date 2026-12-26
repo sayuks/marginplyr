@@ -196,7 +196,6 @@ margins <- function(data, read, grouping, option = "plain", key = "g",
                     grouped = FALSE) {
   step <- if (grouped) group_by(data, across(all_of(key))) else data
   spec <- if (grouped) "" else paste0(", ", groupings[[grouping]][[1L]])
-  # data.table warns where `.SDcols` is given and nothing in `j` reads `.SD`.
   out <- withCallingHandlers(collect(eval(call_with(
     "marginplyr::summarize_with_margins(step, ",
     paste0(read, spec, options_of[[option]], ")"), key
@@ -397,8 +396,6 @@ for (what in names(beside)) for (read in few) {
   }
 }
 
-# The caller's own function, under a name data.table computes itself, reads the
-# text of its arguments.
 caller_text <- function(name, arguments, grouping) {
   force(arguments)
   force(grouping)
