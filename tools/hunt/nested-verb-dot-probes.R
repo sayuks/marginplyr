@@ -1,0 +1,294 @@
+# Probes for `regression-sweep.R`: a dplyr verb nested in a summary on a dtplyr
+# step, whose input reads `.` or `pick()` (#2157). A `margins` probe is the
+# Margin verb's result; its `native` twin binds native dtplyr's `summarise()`
+# of each grouping set.
+suppressMessages(library(dplyr))
+`%!>%` <- magrittr::`%!>%`
+# magrittr fixes the name.
+`%T>%` <- magrittr::`%T>%` # nolint: object_name_linter.
+`%$%` <- magrittr::`%$%`
+
+home <- environment()
+d <- data.frame(
+  g = c("a", "a", "a", "b", "b"), h = c("p", "q", "q", "p", "p"),
+  v = c(1, 2, 4, 8, 3), i = c(5, 3, 1, 2, 2)
+)
+other <- data.frame(aa = 1:4, v = c(1, 2, 3, 9))
+
+groupings <- list(
+  by = list(quote(list(.by = g)), list("g")),
+  rollup = list(
+    quote(list(.grouping = marginplyr::rollup(g, h))),
+    list(c("g", "h"), "g", NULL)
+  )
+)
+
+sorted <- function(x) {
+  x <- as.data.frame(x)
+  x <- x[do.call(order, unname(lapply(x, as.character))), , drop = FALSE]
+  rownames(x) <- NULL
+  x
+}
+label_keys <- function(x, keys, held) {
+  x <- as.data.frame(x)
+  for (key in keys) {
+    x[[key]] <- if (key %in% held) as.character(x[[key]]) else "Total"
+  }
+  x[c(keys, setdiff(names(x), keys))]
+}
+margins <- function(dots, grouping, env = home, step = NULL) {
+  if (is.null(step)) step <- eval(quote(dtplyr::lazy_dt(d)), env)
+  dots <- lapply(dots, rlang::new_quosure, env = env)
+  keys <- unique(unlist(groupings[[grouping]][[2L]]))
+  out <- collect(rlang::inject(marginplyr::summarize_with_margins(
+    step, !!!dots, !!!as.list(groupings[[grouping]][[1L]])[-1L]
+  )))
+  sorted(label_keys(out, keys, keys))
+}
+native <- function(dots, grouping, env = home, step = NULL) {
+  if (is.null(step)) step <- eval(quote(dtplyr::lazy_dt(d)), env)
+  dots <- lapply(dots, rlang::new_quosure, env = env)
+  keys <- unique(unlist(groupings[[grouping]][[2L]]))
+  sorted(do.call(rbind, lapply(groupings[[grouping]][[2L]], function(held) {
+    grouped <- if (length(held)) group_by(step, across(all_of(held))) else step
+    label_keys(collect(ungroup(summarise(grouped, !!!dots))), keys, held)
+  })))
+}
+
+probes <- list()
+pair <- function(name, dots, native_dots = dots, grouping = names(groupings),
+                 env = function() home) {
+  force(dots)
+  force(native_dots)
+  force(env)
+  for (one in grouping) local({
+    grouping <- one
+    probes[[paste("margins", name, grouping, sep = ":")]] <<- function() {
+      margins(dots, grouping, env())
+    }
+    probes[[paste("native", name, grouping, sep = ":")]] <<- function() {
+      native(native_dots, grouping, env())
+    }
+  })
+}
+fill <- function(shape, ...) do.call(substitute, list(shape, list(...)))
+
+# magrittr fixes the pipes' names, and their infix spellings are under test.
+# nolint start: pipe_consistency_linter.
+inputs <- list(
+  dot = quote(.),
+  sd = quote(.SD),
+  frame = quote(as.data.frame(.)),
+  braces = quote({
+    .
+  }),
+  head = quote(head(., 2)),
+  head_n = quote(head(., n() - 1)),
+  subset = quote(subset(., v > 1)),
+  bind = quote(bind_rows(., other)),
+  join = quote(inner_join(., other, by = "v")),
+  verb = quote(filter(., v > 1)),
+  piped = quote(. %>% head(2)),
+  piped_frame = quote(as.data.frame(.) %>% head(2)),
+  exposed = quote(. %$% data.frame(v = v)),
+  exposed_frame = quote(as.data.frame(.) %$% data.frame(v = v)),
+  conditional = quote(if (n() > 1) . else head(., 1)),
+  pick = quote(pick(v, i)),
+  pick_all = quote(pick(everything())),
+  dollar = quote(list(a = .)$a),
+  in_body = quote((function(z) z)(.)),
+  rebound = quote((function(.) .)(other)),
+  other = quote(other),
+  other_column = quote(data.frame(v = v)),
+  indexed = quote(.[seq_len(1), ])
+)
+operations <- list(
+  filter = quote(nrow(filter(X, v > 1))),
+  filter_n = quote(nrow(filter(X, n() > 2))),
+  filter_mean = quote(nrow(filter(X, v > mean(v)))),
+  filter_row = quote(nrow(filter(X, row_number() == 1))),
+  filter_any = quote(nrow(filter(X, if_any(everything(), ~ .x > 3)))),
+  filter_any_v = quote(nrow(filter(X, if_any(v, ~ .x > 3)))),
+  filter_all = quote(nrow(filter(X, if_all(c(v, i), ~ . > 1)))),
+  filter_named = quote(nrow(filter(v > 1, .data = X))),
+  filter_dot_literal = quote(nrow(filter(X, vapply(v, function(.) . > 1, NA)))),
+  filter_owned_dot = quote(nrow(filter(X, v > nrow(.)))),
+  filter_by = quote(nrow(filter(X, v == max(v), .by = i))),
+  filter_native_pipe = quote(X |> filter(v > 1) |> nrow()),
+  filter_pipe = quote(X %>% filter(v > 1) %>% nrow()),
+  filter_pipe_any = quote(
+    X %>% filter(v > 1, if_any(everything(), ~ .x > 3)) %>% nrow()
+  ),
+  filter_pipe_written = quote(X %>% filter(., v > 1) %>% nrow()),
+  filter_pipe_eager = quote(X %!>% filter(v > 1) %!>% nrow()),
+  filter_pipe_tee = quote(nrow(X %T>% filter(v > 1))),
+  filter_pipe_late = quote(X %>% head(3) %>% filter(v > 1) %>% nrow()),
+  filter_pipe_dot = quote(
+    X %>% filter(v > 1) %>% head(nrow(.) - 1L) %>% nrow()
+  ),
+  pull_filter = quote(sum(pull(filter(X, v > 1), v))),
+  slice = quote(nrow(slice(X, 1))),
+  slice_max = quote(sum(pull(slice_max(X, v, n = 1), v))),
+  arrange = quote(paste(pull(arrange(X, desc(v)), v), collapse = " ")),
+  mutate = quote(sum(pull(mutate(X, z = v * 2), z))),
+  mutate_across = quote(sum(pull(mutate(X, across(v, ~ .x * 2)), v))),
+  mutate_all = quote(ncol(mutate(X, across(everything(), as.character)))),
+  mutate_row_filter = quote(
+    sum(pull(mutate(filter(X, v > 1), z = row_number()), z))
+  ),
+  mutate_if_else = quote(sum(pull(mutate(X, z = if_else(v > 1, 1, 0)), z))),
+  mutate_case = quote(sum(pull(mutate(X, z = case_when(
+    v > 1 ~ 1, TRUE ~ 0
+  )), z))),
+  select = quote(ncol(select(X, v))),
+  summarise = quote(pull(summarise(X, z = max(v)), z)),
+  summarise_by = quote(nrow(summarise(X, z = sum(v), .by = i))),
+  summarise_across = quote(sum(unlist(summarise(X, across(c(v, i), max))))),
+  count = quote(nrow(count(X, v))),
+  distinct = quote(nrow(distinct(X, i))),
+  group_split = quote(length(group_split(X, i))),
+  uncount = quote(nrow(tidyr::uncount(X, i))),
+  own_pick = quote(nrow(filter(X, ncol(pick(everything())) > 1))),
+  held_key = quote(nrow(filter(X, g == "a"))),
+  held_key_after = quote(nrow(filter(filter(X, v > 1), g == "a"))),
+  held_key_value = quote(nrow(reframe(X, z = g))),
+  dollar = quote(sum(filter(X, v > 1)$v)),
+  index = quote(sum(filter(X, v > 1)[["v"]])),
+  plain = quote(nrow(subset(X, v > 1)))
+)
+for (operation in names(operations)) for (input in names(inputs)) {
+  pair(
+    paste("cross", operation, input, sep = ":"),
+    list(w = fill(operations[[operation]], X = inputs[[input]]))
+  )
+}
+
+# Where the nested verb stands. `X` is the verb.
+places <- list(
+  minus = quote(n() - X),
+  braces = quote({
+    n <- X
+    n + 1
+  }),
+  condition = quote(if (n() > 2) X else 0L),
+  case_when = quote(case_when(n() > 2 ~ X, TRUE ~ 0L)),
+  literal = quote(sum(vapply(1:2, function(z) X, 1L))),
+  literal_dot = quote(sum(vapply(list(other), function(.) X, 1L))),
+  lambda = quote(sum(vapply(list(other), rlang::as_function(~ X), 1L))),
+  purrr = quote(sum(purrr::map_int(list(other), ~ X))),
+  applied = quote((function(z) z)(X)),
+  local = quote(local({
+    . <- other
+    X
+  })),
+  assigned = quote({
+    . <- other
+    X
+  }),
+  with = quote(with(list(. = other), X)),
+  pipe_right = quote(other %>% head(X) %>% nrow()),
+  pipe_braces = quote(other %>% {
+    X
+  }),
+  sequence = quote((. %>% {
+    X
+  })(other)),
+  quoted = quote(length(all.names(quote(X)))),
+  list_column = quote(list(X)),
+  inner = quote(nrow(filter(other, aa > X))),
+  in_across = quote(across(v, ~ X)),
+  in_across_list = quote(across(v, list(a = ~ X, b = max))),
+  in_across_literal = quote(across(v, function(z) X)),
+  in_across_list_literal = quote(across(v, list(a = function(z) X))),
+  in_across_formal = quote(across(v, list(a = function(.) sum(.) + X))),
+  forwarded = quote(across(v, function(z, n) n, n = X)),
+  forwarded_key = quote(across(v, function(z, k, n) n, k = g, n = X)),
+  forwarded_literal = quote(across(v, function(z, f) f(1), f = function(z) X))
+)
+verbs <- list(
+  dot = quote(nrow(filter(., v > 1))),
+  frame = quote(nrow(filter(as.data.frame(.), v > 1))),
+  any = quote(nrow(filter(., if_any(everything(), ~ .x > 3)))),
+  pipe = quote(filter(., v > 1) %>% nrow()),
+  led = quote(as.data.frame(.) %>% filter(v > 1) %>% nrow()),
+  sequence = quote(. %>% filter(v > 1) %>% nrow()),
+  sd = quote(nrow(filter(.SD, v > 1))),
+  pick = quote(nrow(filter(pick(v), v > 1))),
+  other = quote(nrow(filter(other, aa > 1)))
+)
+for (place in names(places)) for (verb in names(verbs)) {
+  dots <- list(fill(places[[place]], X = verbs[[verb]]))
+  if (!grepl("across|forwarded", place)) names(dots) <- "w"
+  pair(paste("place", place, verb, sep = ":"), dots)
+}
+
+# A caller's `.`, columns named `.` and variables of the caller's.
+callers <- list(
+  dot = function() rlang::env(home, . = data.frame(v = rep(9, 4))),
+  dot_list = function() rlang::env(home, . = list(d = other)),
+  threshold = function() rlang::env(home, k = 2),
+  column = function() rlang::env(home, v = 0, i = 0)
+)
+caller_shapes <- c(verbs, list(
+  field = quote(nrow(filter(.$d, aa > 1))),
+  threshold = quote(nrow(filter(., v > k))),
+  threshold_env = quote(nrow(filter(., v > !!quote(k)))),
+  column = quote(nrow(filter(data.frame(. = 1:3), . > 1))),
+  owned = quote(nrow(filter(other, aa > nrow(.)))),
+  unevaluated = quote(length(quote(filter(., v > 1))))
+))
+for (caller in names(callers)) for (shape in names(caller_shapes)) {
+  pair(paste("caller", caller, shape, sep = ":"),
+       list(w = caller_shapes[[shape]]), env = callers[[caller]])
+}
+
+# Beside a share, a Grouping helper or other summaries. `native` drops the
+# outputs dtplyr has no counterpart for.
+for (verb in names(verbs)) {
+  expr <- verbs[[verb]]
+  beside <- list(
+    source = list(
+      list(w = expr, p = quote(marginplyr::share_of_total(w))), list(w = expr)
+    ),
+    parent = list(
+      list(w = expr, p = quote(marginplyr::share_of_parent(w))), list(w = expr)
+    ),
+    beside = list(
+      list(
+        w = expr, s = quote(sum(v)), p = quote(marginplyr::share_of_total(s))
+      ),
+      list(w = expr, s = quote(sum(v)))
+    ),
+    across = list(
+      list(fill(quote(across(v, function(z, n) n, n = X)), X = expr),
+           p = quote(marginplyr::share_of_total(v))),
+      list(fill(quote(across(v, function(z, n) n, n = X)), X = expr))
+    ),
+    helper = list(
+      list(w = expr, p = quote(marginplyr::grouping_bit(g))), list(w = expr)
+    )
+  )
+  for (what in names(beside)) local({
+    name <- paste("beside", what, verb, sep = ":")
+    written <- beside[[what]][[1L]]
+    twin <- beside[[what]][[2L]]
+    probes[[paste0("margins:", name)]] <<- function() {
+      out <- margins(written, "rollup")
+      out[setdiff(names(out), "p")]
+    }
+    probes[[paste0("native:", name)]] <<- function() native(twin, "rollup")
+  })
+}
+# A Grouping helper in the nested verb's input belongs to the summary, and one
+# in an argument the verb owns is refused.
+probes[["margins:helper:input"]] <- function() {
+  margins(list(w = quote(nrow(filter(
+    head(., 3 - marginplyr::grouping_bit(g)), v > 1
+  )))), "rollup")
+}
+probes[["margins:helper:owned"]] <- function() {
+  margins(
+    list(w = quote(nrow(filter(., v > marginplyr::grouping_bit(g))))), "rollup"
+  )
+}
+# nolint end
