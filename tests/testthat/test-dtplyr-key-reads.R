@@ -103,6 +103,10 @@ expect_key_read_refusals <- function(cases) {
         info = deparse(case$dots)
       )
       expect_identical(cnd$summary, case$name, info = deparse(case$dots))
+      expect_true(
+        rlang::is_call(conditionCall(cnd), "summarize_with_margins"),
+        info = deparse(case$dots)
+      )
     }
   }
 }
@@ -1532,8 +1536,8 @@ test_that("the value of a `.fns` call reads as native dtplyr's does", {
 
 test_that("a lambda a `.fns` call returns reads its `.x` and `.` as columns", {
   skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
   for (name in c(".x", ".")) {
-    data <- dtplyr_key_read_data()
     names(data)[[1L]] <- name
     observed <- dplyr::collect(summarize_with_margins(
       dtplyr::lazy_dt(data),

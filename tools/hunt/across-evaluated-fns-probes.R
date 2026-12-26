@@ -1,6 +1,5 @@
-# Probes for `regression-sweep.R`: spellings of a top-level `across()`'s `.fns`
-# that dtplyr evaluates in the caller's frame, with and without a read of a held
-# grouping key (#2178). A probe with the head `paren`, `identity`, `braces`,
+# Probes for `regression-sweep.R`: spellings of a top-level `across()`'s `.fns`,
+# with and without a read of a held grouping key (#2178). A probe with the head `paren`, `identity`, `braces`,
 # `local` or `held` is read against its `written` one, within one `run` output.
 suppressMessages(library(dplyr))
 options(lifecycle_verbosity = "quiet")

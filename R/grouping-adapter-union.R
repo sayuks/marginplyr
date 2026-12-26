@@ -1516,10 +1516,8 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   }
   # What replaces `fn`, or `NULL` where `fn` stays as written.
   wrap_fn <- function(fn) {
-    if (is_list && !inline && rlang::is_call(fn, "function")) {
+    if (!inline && rlang::is_call(fn, "function")) {
       # The literal is called whole, so a `return()` in it is checked too.
-      # Outside `list()` dtplyr evaluates a literal first, so its body reads no
-      # column.
       if (!reads_dtplyr_key(fn, held, env)) {
         return(NULL)
       }
@@ -1967,8 +1965,6 @@ check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
     judged <- rlang::f_rhs(hide_dtplyr_fn_column(fns, held))
     if (reads_dtplyr_key(judged, held, environment(fns))) {
       body <- rlang::f_rhs(fns)
-      # dtplyr translates this lambda without the input's columns, where a name
-      # that is an argument of a call fails and a `.data$` read does not.
       if (rlang::is_symbol(body)) {
         body <- call("$", quote(.data), body)
       }
