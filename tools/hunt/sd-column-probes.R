@@ -1,6 +1,7 @@
 # Probes for `regression-sweep.R`: a summary on a dtplyr step that reads `.SD`
 # (#2148). A `margins` probe is the Margin verb's result; its `native` twin
-# binds native dtplyr's `summarise()` of each grouping set.
+# binds native dtplyr's `summarise()` of each grouping set. `call_with()`
+# writes the key's name for each `K` in a call's text.
 suppressMessages(library(dplyr))
 
 sorted <- function(x) {
@@ -53,7 +54,6 @@ inputs <- list(
   }
 )
 
-# `K` is the first key.
 reads <- c(
   sum = "x = sum(.SD)",
   ncol = "x = ncol(.SD)",
@@ -113,7 +113,6 @@ reads <- c(
   nested_names = "x = length(names(mutate(.SD, q = 1)))"
 )
 
-# The held keys of each set a specification expands to, in its own spelling.
 groupings <- list(
   by = list(".by = K", list("K")),
   by_two = list(".by = c(K, h)", list(c("K", "h"))),
@@ -262,8 +261,6 @@ for (read in few) {
   }
 }
 
-# A share or a Grouping helper beside a summary that reads `.SD`. The outputs
-# native dtplyr has no counterpart for are dropped.
 beside <- list(
   total = c("s = sum(v), p = share_of_total(s), ", "s = sum(v), "),
   parent = c("s = sum(v), p = share_of_parent(s), ", "s = sum(v), "),
