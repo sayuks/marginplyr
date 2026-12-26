@@ -1955,8 +1955,7 @@ call_dtplyr_literal <- function(literal, call, env) {
 
 # `funs` is a call that dtplyr would evaluate where this one is made, for the
 # `.fns` of an `across()`, and `forwarded` is whether that `across()` forwards a
-# read of a key `held` names. Returns the value of `funs`, checked where it
-# reads such a key.
+# read of a key `held` names.
 check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
                                        call_text) {
   env <- parent.frame()

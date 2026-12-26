@@ -1502,8 +1502,6 @@ test_that("dtplyr refuses a held key read in the value of a `.fns` call", {
 test_that("the value of a `.fns` call reads as native dtplyr's does", {
   skip_if_suggest_absent("dtplyr")
   step <- dtplyr::lazy_dt(dtplyr_key_read_data())
-  # A reducing read, one of no key, and the two values that are not checked: a
-  # two-sided formula and a name.
   for (dots in list(
     rlang::exprs(across(v, (~ paste0(max(.data$g), sum(.data$.x))))),
     rlang::exprs(across(v, identity(~ dplyr::first(.data$g)))),
