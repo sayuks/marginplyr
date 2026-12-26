@@ -1443,6 +1443,106 @@ test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
   expect_identical(nrow(observed), 2L)
 })
 
+test_that("dtplyr refuses a held key read in the value of a `.fns` call", {
+  skip_if_suggest_absent("dtplyr")
+  f <- ~ paste0(.data$g, .data$.x)
+  dots <- rlang::exprs(
+    across(v, (~ paste0(.data$g, .data$.x))),
+    across(v, identity(~ paste0(.data$g, .data$.x))),
+    across(v, {
+      ~ paste0(.data$g, .data$.x)
+    }),
+    across(v, {
+      return(~ paste0(.data$g, .data$.x))
+    }),
+    across(v, local(~ paste0(.data$g, .data$.x))),
+    across(v, (~ .data$g)),
+    across(v, (~ g)),
+    across(v, (f)),
+    across(v, identity(rlang::quo(paste0(.data$g, .data$.x)))),
+    across(v, quote(~ paste0(.data$g, .data$.x))),
+    across(v, identity(paste0), g),
+    across(v, match.fun("paste0"), g),
+    across(v, {
+      return(paste0)
+    }, g)
+  )
+  expect_key_read_refusals(c(
+    lapply(dots, function(dot) {
+      dot <- rlang::new_quosure(dot, rlang::current_env())
+      list(dots = list(dot), name = rlang::as_label(dot))
+    }),
+    list(list(
+      dots = rlang::exprs(x = across(v, (~ paste0(.data$g, .data$.x)))),
+      name = "x"
+    ))
+  ))
+})
+
+test_that("the value of a `.fns` call reads as native dtplyr's does", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  # A reducing read, one of no key, and the two values that are not checked: a
+  # two-sided formula and a name.
+  for (dots in list(
+    rlang::exprs(across(v, (~ paste0(max(.data$g), sum(.data$.x))))),
+    rlang::exprs(across(v, identity(~ dplyr::first(.data$g)))),
+    rlang::exprs(across(v, (~ paste0(max(.data$g), ncol(.SD))))),
+    rlang::exprs(across(
+      v, identity(function(x, k, n) paste0(max(k), sum(x), n)), g, ncol(.SD)
+    )),
+    rlang::exprs(across(v, identity(function(x) paste0(x, "!")))),
+    rlang::exprs(across(v, (y ~ paste0(.data$g, .data$.x)))),
+    rlang::exprs(across(v, quote(paste0), g))
+  )) {
+    expect_equal(
+      as.data.frame(summarize_with_margins(step, !!!dots, .by = g)),
+      as.data.frame(dplyr::summarise(step, !!!dots, .by = g)),
+      info = deparse(dots)
+    )
+  }
+  # rlang deprecates `[[` on a quosure.
+  expect_no_warning(observed <- dplyr::collect(summarize_with_margins(
+    step, across(v, identity(rlang::quo(max(.data$g)))), .by = g
+  )))
+  expect_identical(observed$v, c("a", "b"))
+})
+
+test_that("a lambda a `.fns` call returns reads its `.x` and `.` as columns", {
+  skip_if_suggest_absent("dtplyr")
+  for (name in c(".x", ".")) {
+    data <- dtplyr_key_read_data()
+    names(data)[[1L]] <- name
+    observed <- dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data),
+      across(v, (~ paste0(!!call("$", quote(.data), rlang::sym(name)), "!"))),
+      .by = dplyr::all_of(name)
+    ))
+    expect_identical(observed$v, c("1!", "2!", "4!"), info = name)
+  }
+})
+
+test_that("a `.fns` call is evaluated once, where and as dtplyr does", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  evaluate <- function(summarize) {
+    count <- 0L
+    warned <- expect_warning(
+      query <- summarize(step, across(v, {
+        count <- count + 1L
+        warning("from `.fns`")
+        ~ max(.data$g)
+      }), .by = g),
+      "from `.fns`"
+    )
+    expect_identical(dplyr::collect(query)$v, c("a", "b"))
+    list(count = count, call = conditionCall(warned))
+  }
+  native <- evaluate(dplyr::summarise)
+  expect_identical(native$count, 1L)
+  expect_identical(evaluate(summarize_with_margins), native)
+})
+
 test_that("dtplyr's own error stands for a parenthesized `~` lambda", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()

@@ -1460,7 +1460,8 @@ wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
 
 # `expr` is a call `is_across_call()` accepts. Returns it unchanged unless a
 # `~` lambda in its `.fns`, a `function` literal in its `list()`, or an argument
-# it forwards through `...`, reads a key `held` names.
+# it forwards through `...`, reads a key `held` names, or its `.fns` is a call
+# dtplyr evaluates, which `check_dtplyr_evaluated_fns()` then evaluates.
 wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   parsed <- parse_across_arguments(expr)
   fns <- unparenthesized_value(parsed$fns)
@@ -1496,10 +1497,16 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
-  # A parenthesized `~` lambda errors on dtplyr; one not inlined stays as
-  # written.
-  if (!inline && is_parenthesized(parsed$fns)) {
-    return(expr)
+  if (!inline && is.call(parsed$fns) &&
+        !rlang::is_call(parsed$fns, c("list", "~"))) {
+    args <- static_call_args(expr)
+    args[[parsed$fns_index]] <- rlang::call2(
+      marginplyr_private_call("check_dtplyr_evaluated_fns"),
+      rlang::call2(quote(base::quote), parsed$fns),
+      held = held, forwarded = any(reading), summary = summary,
+      call_text = call_text
+    )
+    return(rebuild_static_call(expr, args))
   }
   check_call <- function(value) {
     rlang::call2(
@@ -1944,6 +1951,43 @@ unwrap_dtplyr_lambda_call <- function(output, arguments) {
 call_dtplyr_literal <- function(literal, call, env) {
   call[[1L]] <- literal
   eval(call, env)
+}
+
+# `funs` is a call that dtplyr would evaluate where this one is made, for the
+# `.fns` of an `across()`, and `forwarded` is whether that `across()` forwards a
+# read of a key `held` names. Returns the value of `funs`, checked where it
+# reads such a key.
+check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
+                                       call_text) {
+  env <- parent.frame()
+  # A warning raised in `funs` has this call, which dtplyr spells the same, and
+  # a `return()` in it ends here.
+  fns <- eval(funs, env)
+  if (rlang::is_call(fns, "~", n = 1L)) {
+    # The lambda can be a quosure, which `[[` warns for.
+    judged <- rlang::f_rhs(hide_dtplyr_fn_column(fns, held))
+    if (reads_dtplyr_key(judged, held, environment(fns))) {
+      body <- rlang::f_rhs(fns)
+      # dtplyr translates this lambda without the input's columns, where a name
+      # that is an argument of a call fails and a `.data$` read does not.
+      if (rlang::is_symbol(body)) {
+        body <- call("$", quote(.data), body)
+      }
+      rlang::f_rhs(fns) <- rlang::call2(
+        marginplyr_private_call("check_dtplyr_key_read"), body,
+        summary = summary, call_text = call_text
+      )
+    }
+    return(fns)
+  }
+  if (!forwarded || !is.function(fns)) {
+    return(fns)
+  }
+  function(...) {
+    check_dtplyr_key_read(
+      call_dtplyr_literal(fns, sys.call(), parent.frame()), summary, call_text
+    )
+  }
 }
 
 # Return one summary value for one grouped row of a dtplyr branch.

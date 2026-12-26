@@ -348,7 +348,11 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   a check would take out of GForce; `first(list(g))` is checked. In a top-level
   `across()` the walk is asked of a `~` lambda body, of a `function` literal in `list()`, and
   of a function given the key through `...`, such as `across(v, paste0, g)`,
-  that `wrap_dtplyr_across_key_reads()` inlines into a lambda. In a lambda
+  that `wrap_dtplyr_across_key_reads()` inlines into a lambda. It is also asked
+  of the one-sided `~` lambda, or of the function given the key, that any other
+  call written as `.fns` returns, as in `across(v, (~ .data$g))` or
+  `across(v, identity(paste0), g)`. `check_dtplyr_evaluated_fns()` evaluates that
+  call where dtplyr would (#2178). In a lambda
   marginplyr writes, but not in a data-mask verb call nested in one (ADR 0019,
   #2157), the caller's `.x` and `.` mean what native dtplyr makes of them in the
   caller's own call, or, in a `function` literal or a parenthesized name that
@@ -358,7 +362,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   call is checked and not its body, so a body that ends in `return()` is
   covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
   lambda written as the `.fns` of `across()`, `if_any()` or `if_all()`, or as an
-  entry of its `list()`, the walk does not read as a key of that name the `.x`
+  entry of its `list()`, or returned by a call written there as `.fns`, the walk
+  does not read as a key of that name the `.x`
   and `.` symbols dtplyr writes the column over, `.data$.x` included;
   `.data[[".x"]]`, which dtplyr looks up by the string, is still read.
   So is, outside such a lambda, `.x` in the `~` of any other call, such as
@@ -380,7 +385,11 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 Reads of a held key the walk does not see (#1652) are not checked and can
 return extra rows on dtplyr or a missing value on Arrow: a read made by a
 function held as a value, `get("g")`, `with(.data, paste0(g, "!"))`, or on
-dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
+dtplyr a formal's default or a `.data[[name]]` spliced with `!!`, or in a lambda
+that `.fns` takes from a variable, as `across(v, (f))` does. Two shapes of `.fns`
+are not checked on dtplyr either: a call that returns a name or a call other
+than a `~` lambda, as in `across(v, quote(paste0), g)`, and a two-sided formula,
+as in `across(v, y ~ paste0(g, .x))`.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
@@ -389,6 +398,9 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 For a literal outside `list()`, reading a column where the caller binds no such
 name was rejected (#2141): a share would still decide whether the summary
 returns, and defining an unrelated variable of that name would change its value.
+
+Reading a `.fns` call through its parentheses instead of evaluating it was
+rejected (#2178): it leaves `identity()` and every other call unchecked.
 
 Accepted cost: both backends refuse calls their own `summarise()` computes. On
 dtplyr the check takes a key-reading summary out of GForce, so
