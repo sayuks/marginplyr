@@ -604,3 +604,17 @@ test_that("an empty argument in an rlang binding call is not read", {
     expect_identical(result$n, c(3, 4))
   }
 })
+
+test_that("a zap beside an empty argument removes the captured alias", {
+  m <- matrix(1:4, 2)
+  expect_share_dependencies(captured_removal_data(), alist(
+    (function(prior) {
+      rlang::env_bind(environment(), prior = rlang::zap(), )
+      sum(prior)
+    })(1),
+    (function(prior) {
+      rlang::env_poke(environment(), "prior", m[, rlang::zap()])
+      sum(prior)
+    })(1)
+  ))
+})

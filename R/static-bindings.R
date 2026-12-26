@@ -625,8 +625,7 @@ is_rlang_zap <- function(part, bound, lookup) {
   )
 }
 
-# Whether a part is or contains a zap per is_rlang_zap(). An empty argument,
-# as in `m[, 1]`, holds none and cannot be read by name.
+# Whether a part is or contains a zap per is_rlang_zap().
 holds_rlang_zap <- function(part, bound, lookup) {
   !rlang::is_missing(part) && (
     is_rlang_zap(part, bound, lookup) || (rlang::is_call(part) && any(vapply(
