@@ -1964,7 +1964,7 @@ check_dtplyr_evaluated_fns <- function(funs, held, forwarded, summary,
   # a `return()` in it ends here.
   fns <- eval(funs, env)
   if (rlang::is_call(fns, "~", n = 1L)) {
-    # The lambda can be a quosure, which `[[` warns for.
+    # The lambda can be a quosure, on which rlang deprecates `[[`.
     judged <- rlang::f_rhs(hide_dtplyr_fn_column(fns, held))
     if (reads_dtplyr_key(judged, held, environment(fns))) {
       body <- rlang::f_rhs(fns)

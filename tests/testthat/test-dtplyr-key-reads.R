@@ -1491,6 +1491,9 @@ test_that("the value of a `.fns` call reads as native dtplyr's does", {
     rlang::exprs(across(
       v, identity(function(x, k, n) paste0(max(k), sum(x), n)), g, ncol(.SD)
     )),
+    rlang::exprs(across(
+      v, identity(function(x, k) deparse(sys.call()[[3L]])), max(g)
+    )),
     rlang::exprs(across(v, identity(function(x) paste0(x, "!")))),
     rlang::exprs(across(v, (y ~ paste0(.data$g, .data$.x)))),
     rlang::exprs(across(v, quote(paste0), g))
@@ -1502,9 +1505,10 @@ test_that("the value of a `.fns` call reads as native dtplyr's does", {
     )
   }
   # rlang deprecates `[[` on a quosure.
-  expect_no_warning(observed <- dplyr::collect(summarize_with_margins(
+  rlang::local_options(lifecycle_verbosity = "error")
+  observed <- dplyr::collect(summarize_with_margins(
     step, across(v, identity(rlang::quo(max(.data$g)))), .by = g
-  )))
+  ))
   expect_identical(observed$v, c("a", "b"))
 })
 
