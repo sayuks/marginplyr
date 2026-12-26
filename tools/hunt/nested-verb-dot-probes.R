@@ -1,7 +1,8 @@
 # Probes for `regression-sweep.R`: a dplyr verb nested in a summary on a dtplyr
 # step, whose input reads `.` or `pick()` (#2157). A `margins` probe is the
 # Margin verb's result; its `native` twin binds native dtplyr's `summarise()`
-# of each grouping set.
+# of each grouping set, without the outputs dtplyr has no counterpart for. In a
+# shape, `X` stands for the input or the verb that `fill()` puts there.
 suppressMessages(library(dplyr))
 `%!>%` <- magrittr::`%!>%`
 # magrittr fixes the name.
@@ -163,7 +164,6 @@ for (operation in names(operations)) for (input in names(inputs)) {
   )
 }
 
-# Where the nested verb stands. `X` is the verb.
 places <- list(
   minus = quote(n() - X),
   braces = quote({
@@ -222,7 +222,6 @@ for (place in names(places)) for (verb in names(verbs)) {
   pair(paste("place", place, verb, sep = ":"), dots)
 }
 
-# A caller's `.`, columns named `.` and variables of the caller's.
 callers <- list(
   dot = function() rlang::env(home, . = data.frame(v = rep(9, 4))),
   dot_list = function() rlang::env(home, . = list(d = other)),
@@ -242,8 +241,6 @@ for (caller in names(callers)) for (shape in names(caller_shapes)) {
        list(w = caller_shapes[[shape]]), env = callers[[caller]])
 }
 
-# Beside a share, a Grouping helper or other summaries. `native` drops the
-# outputs dtplyr has no counterpart for.
 for (verb in names(verbs)) {
   expr <- verbs[[verb]]
   beside <- list(
@@ -279,8 +276,6 @@ for (verb in names(verbs)) {
     probes[[paste0("native:", name)]] <<- function() native(twin, "rollup")
   })
 }
-# A Grouping helper in the nested verb's input belongs to the summary, and one
-# in an argument the verb owns is refused.
 probes[["margins:helper:input"]] <- function() {
   margins(list(w = quote(nrow(filter(
     head(., 3 - marginplyr::grouping_bit(g)), v > 1
@@ -290,5 +285,69 @@ probes[["margins:helper:owned"]] <- function() {
   margins(
     list(w = quote(nrow(filter(., v > marginplyr::grouping_bit(g))))), "rollup"
   )
+}
+# The caller's frame is not the one the step was made in.
+elsewhere <- function() rlang::env(home, k = 2, frame = other)
+owned_verbs <- list(
+  count = quote(nrow(filter(X, v > nrow(filter(frame, aa > k))))),
+  pull = quote(nrow(filter(X, v %in% pull(filter(frame, aa > k), v)))),
+  literal = quote(nrow(filter(X, v > nrow(filter(frame, aa > 2))))),
+  mutate = quote(sum(pull(mutate(X, z = nrow(filter(frame, aa > k))), z))),
+  pipe = quote(nrow(filter(X, v %in% (frame %>% filter(aa > k) %>% pull(v))))),
+  piped = quote(X %>% filter(v > nrow(filter(frame, aa > k))) %>% nrow()),
+  any = quote(nrow(filter(X, v > nrow(filter(
+    frame, if_any(everything(), ~ .x > k)
+  ))))),
+  lambda = quote(nrow(filter(X, v > sum(vapply(
+    list(frame), function(.) nrow(filter(., aa > k)), 1L
+  ))))),
+  written = quote(nrow(filter(X, v %in% (
+    frame %>% filter(., aa > k) %>% pull(v)
+  )))),
+  threshold = quote(nrow(filter(X, v > k)))
+)
+for (shape in names(owned_verbs)) for (input in c("pick", "frame", "sd")) {
+  for (one in names(groupings)) local({
+    name <- paste("elsewhere", shape, input, one, sep = ":")
+    dots <- list(w = fill(owned_verbs[[shape]], X = inputs[[input]]))
+    grouping <- one
+    probes[[paste0("margins:", name)]] <<- function() {
+      margins(dots, grouping, elsewhere(), dtplyr::lazy_dt(d))
+    }
+    probes[[paste0("native:", name)]] <<- function() {
+      native(dots, grouping, elsewhere(), dtplyr::lazy_dt(d))
+    }
+  })
+}
+for (shape in names(owned_verbs)) for (one in names(groupings)) local({
+  name <- paste("shadowed", shape, one, sep = ":")
+  dots <- list(w = fill(owned_verbs[[shape]], X = inputs[["pick"]]))
+  grouping <- one
+  step <- eval(
+    quote(dtplyr::lazy_dt(d)), rlang::env(home, k = 0, frame = other[1:3, ])
+  )
+  probes[[paste0("margins:", name)]] <<- function() {
+    margins(dots, grouping, elsewhere(), step)
+  }
+  probes[[paste0("native:", name)]] <<- function() {
+    native(dots, grouping, elsewhere(), step)
+  }
+})
+formulas <- list(
+  right = quote(nrow(filter(model.frame(v ~ ., data = other), v > 1))),
+  left = quote(nrow(filter(aggregate(. ~ v, data = other, FUN = sum), v > 1))),
+  model = quote(nrow(filter(
+    data.frame(z = residuals(lm(v ~ ., data = other))), z > 0
+  ))),
+  data = quote(nrow(filter(model.frame(v ~ i, data = .), v > 1))),
+  case_when = quote(nrow(filter(
+    head(other, case_when(n() > 2 ~ nrow(.), n() <= 2 ~ 1L)), v > 1
+  ))),
+  replace_when = quote(nrow(filter(
+    head(other, replace_when(1L, n() > 2 ~ nrow(.))), v > 1
+  )))
+)
+for (shape in names(formulas)) {
+  pair(paste("formula", shape, sep = ":"), list(w = formulas[[shape]]))
 }
 # nolint end

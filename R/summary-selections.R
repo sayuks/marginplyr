@@ -2804,8 +2804,7 @@ summary_selection_rewrite_step <- function(expr,
   translated <- state$translated ||
     (exempt_group_input && reads_translated_input(expr, state$dot_bound))
   if (translated) shield_independent_masks <- FALSE
-  # magrittr gives the operation on a pipe's right the pipe's input.
-  inserted <- translated && identical(piped_mask_input(expr), "inserted")
+  owned <- if (translated) independent_mask_call_parts(expr)
   binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
   part_state <- function(expand_pick, index) {
     list(
@@ -2816,7 +2815,7 @@ summary_selection_rewrite_step <- function(expr,
       top_level_unnamed = FALSE,
       expand_local_pick = expand_pick,
       dot_bound = state$dot_bound || isTRUE(binds_dot[index]),
-      translated = inserted && index == 2L
+      translated = state$translated || isTRUE(owned[index])
     )
   }
   skip_parts <- defer_nested_local && state$skip_nested_deferred
@@ -3020,11 +3019,20 @@ visit_group_dot <- function(expr, state) {
   if (rlang::is_symbol(expr, ".")) return(list(value = TRUE))
   # dtplyr leaves the operands of `$` and `[[` as written.
   if (!rlang::is_call(expr) || rlang::is_call(expr, c("$", "[["))) return(NULL)
+  # In a model formula, `.` is the formula's own.
+  if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
   binds_dot <- dot_binding_parts(expr)
-  if (any(binds_dot)) {
-    return(list(parts = static_call_args(expr)[!binds_dot]))
-  }
-  list(parts = evaluated_call_args(expr))
+  list(
+    parts = if (any(binds_dot)) {
+      static_call_args(expr)[!binds_dot]
+    } else {
+      evaluated_call_args(expr)
+    },
+    state = rlang::is_call(expr, c(
+      "case_when", "case_match", "replace_when", "recode_values",
+      "replace_values"
+    ))
+  )
 }
 
 dot_binding_parts <- function(expr) {

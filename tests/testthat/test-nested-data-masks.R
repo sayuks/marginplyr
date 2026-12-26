@@ -621,6 +621,7 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     literal = sum(vapply(1:2, function(i) nrow(filter(., v > i)), 1L)),
     case = case_when(n() > 0 ~ nrow(filter(., v > 1)), TRUE ~ 0L),
     owned = nrow(filter(., v > nrow(filter(., v > 1)))),
+    arm = nrow(filter(head(other, case_when(n() > 0 ~ nrow(.))), v < 9)),
     any = nrow(filter(., if_any(everything(), ~ .x > 1))),
     any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
     any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow()
@@ -669,12 +670,37 @@ test_that("a nested verb over `.` reads the caller's variables (#2157)", {
   }
 })
 
+# dtplyr translates the whole of such a verb, so a verb in one of its arguments
+# reads the caller's variables, and its selections are the summary's.
+test_that("a verb in an argument of one dtplyr translates is too (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  step <- group_dot_env(limit = 9)$input
+  env <- rlang::env(
+    parent.env(globalenv()), `%>%` = magrittr::`%>%`, input = step, limit = 1,
+    frame = data.frame(v = c(0, 1, 5), aa = c(0, 9, 0))
+  )
+  exprs <- rlang::exprs(
+    pick = nrow(filter(pick(v), v > nrow(filter(frame, v > limit)))),
+    dot = nrow(filter(., v > nrow(filter(frame, v > limit)))),
+    piped = pick(v) %>% filter(v > nrow(filter(frame, v > limit))) %>% nrow(),
+    any = nrow(filter(pick(v), v > nrow(filter(
+      frame, if_any(everything(), ~ .x > limit)
+    ))))
+  )
+  for (name in names(exprs)) {
+    expected <- group_dot_native(exprs[[name]], env)
+    expect_identical(expected, c(1L, 1L))
+    expect_identical(group_dot_value(exprs[[name]], env), expected,
+                     label = name)
+  }
+})
+
 test_that("a `.` that something in the summary binds keeps its value (#2157)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   # dtplyr writes the caller's `z` over the column of a verb it translates.
   env <- group_dot_env(z = 0)
-  # Each `.` below is `other`, whose rows no group's data has.
   above <- nrow(dplyr::filter(env$other, v > 1))
   exprs <- rlang::exprs(
     formal = sum(vapply(list(other), function(.) nrow(filter(., v > 1)), 1L)),
@@ -693,6 +719,8 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     led = nrow((. %>% filter(v > 1))(other)),
     led_later = nrow((. %>% head(9) %>% filter(v > 1))(other)),
     led_exposed = nrow((. %$% data.frame(v = v) %>% filter(v > 1))(other)),
+    model = nrow(filter(model.frame(v ~ ., data = other), v > 1)),
+    model_left = nrow(filter(aggregate(. ~ v, data = other, FUN = sum), v > 1)),
     written = pick(v) %>% filter(., v > 1) %>% nrow()
   )
   for (name in names(exprs)) {

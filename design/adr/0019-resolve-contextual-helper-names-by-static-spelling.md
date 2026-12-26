@@ -750,12 +750,14 @@ leaves as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, of the right side of a magrittr pipe, `%$%`
-included, and of the `.fns` of `across()`, `if_any()` or `if_all()`. A pipe that
+included, and of the `.fns` of `across()`, `if_any()` or `if_all()`. Neither is
+that of a model formula such as `v ~ .`; an arm of `case_when()` or of a function
+that takes arms as it does is no such formula. A pipe that
 starts at a bare `.` is a function, so it binds every `.` in it (#1989). Where a
 pipe's left side reads the group's data and its right side writes `.` itself, as
 in `pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own
-shield. Every other nested operation on dtplyr keeps the shield, including one
-whose own arguments read the group's data.
+shield. So does every other nested operation on dtplyr that is not in an argument
+of a translated one, including one whose own arguments read the group's data.
 
 Writing `.SD` for the `.` under the shield was rejected: a shielded operation
 does not see the caller's variables (#2196), so `filter(., v > k)` would fail or
