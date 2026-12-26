@@ -541,6 +541,288 @@ test_that("duckplyr refusing a prudent frame points at as_tbl()", {
   expect_no_match(conditionMessage(error), "as_tbl", fixed = TRUE)
 })
 
+test_that("a share changes no other summary once duckplyr is attached", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(
+    g = factor(c("a", "a", "b")), b = c(TRUE, NA, NA), v = 1:3
+  )
+  inputs <- list(rows, duckplyr::as_duckdb_tibble(rows))
+  local_duckplyr_methods()
+  for (input in inputs) {
+    results <- list(
+      summarize_with_margins(
+        input, a = any(b), n = dplyr::n_distinct(v),
+        .grouping = rollup(g), .margin_label = NULL
+      ),
+      summarize_with_margins(
+        input, a = any(b), n = dplyr::n_distinct(v), p = share_of_total(n),
+        .grouping = rollup(g), .margin_label = NULL
+      )
+    )
+    for (result in results) {
+      # DuckDB's any() is `NA` in every row, and its count a double.
+      expect_identical(result$a, c(TRUE, NA, TRUE))
+      expect_identical(result$n, c(2L, 1L, 3L))
+      expect_identical(result$g, factor(c("a", "b", NA)))
+    }
+  }
+})
+
+test_that("attaching duckplyr changes no Margin verb's local result", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4))
+  rows$f <- factor(c("q", "p", "q", "p"), levels = c("q", "p", "r"))
+  rows$na <- factor(c("p", NA, "p", NA), exclude = NULL)
+  rows$days <- as.difftime(c(2, 1, 2, 1), units = "days")
+  inputs <- list(
+    data_frame = rows,
+    tibble = dplyr::as_tibble(rows),
+    # A frame holds an `NA` level only when duckplyr evaluates it in R.
+    duckplyr = dplyr::mutate(
+      duckplyr::as_duckdb_tibble(rows[c("g", "v")]),
+      f = identity(!!rows$f), na = identity(!!rows$na),
+      days = identity(!!rows$days)
+    )
+  )
+  calls <- list(
+    summarize = function(x) {
+      summarize_with_margins(
+        x, sv = sum(v), .by = days, .grouping = rollup(f), .margin_label = NULL
+      )
+    },
+    na_level_sorted = function(x) {
+      summarize_with_margins(
+        x, n = dplyr::n(), .grouping = cube(g, na), .sort = "last"
+      )
+    },
+    expand = function(x) {
+      expand_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    nest = function(x) {
+      nest_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    nest_by = function(x) {
+      nest_by_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    inspect = function(x) {
+      inspect_grouping(x, .grouping = rollup(where(is.factor)))
+    }
+  )
+  results <- function() {
+    lapply(inputs, function(input) lapply(calls, function(call) call(input)))
+  }
+  expected <- results()
+  local_duckplyr_methods()
+  actual <- results()
+  for (input in names(inputs)) {
+    for (call in names(calls)) {
+      expect_identical(
+        actual[[input]][[call]], expected[[input]][[call]],
+        info = paste(input, call)
+      )
+    }
+  }
+})
+
+test_that("a stingy frame inside a summary still filters in DuckDB", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  lookup <- duckplyr::as_duckdb_tibble(
+    data.frame(k = 1:3, w = c("x", "y", "z")), prudence = "stingy"
+  )
+  local_duckplyr_methods()
+  result <- summarize_with_margins(
+    data.frame(g = c("a", "a", "b"), v = 1:3),
+    n = nrow(dplyr::collect(dplyr::filter(lookup, k > 1L))),
+    .grouping = rollup(g)
+  )
+  expect_identical(result$n, c(2L, 2L, 2L))
+})
+
+# A dplyr call written in a test finds the methods marginplyr binds, so the
+# function that stands for the caller's own code gets the global environment.
+test_that("a dplyr verb the caller writes keeps the session's methods", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(g = c("a", "a", "b"), v = 1:3)
+  any_true <- function() {
+    dplyr::summarise(data.frame(l = c(TRUE, NA)), a = any(l))$a
+  }
+  environment(any_true) <- globalenv()
+  results <- function() {
+    list(
+      pipeline = any_true(),
+      alone = unique(summarize_with_margins(
+        rows, a = any_true(), .grouping = rollup(g)
+      )$a),
+      share = unique(summarize_with_margins(
+        rows, a = any_true(), n = dplyr::n(), p = share_of_total(n),
+        .grouping = rollup(g)
+      )$a)
+    )
+  }
+  expect_identical(unlist(results(), use.names = FALSE), c(TRUE, TRUE, TRUE))
+  local_duckplyr_methods()
+  # DuckDB's any() of `TRUE` and `NA` is `NA`.
+  expect_identical(unlist(results(), use.names = FALSE), c(NA, NA, NA))
+})
+
+registered_dplyr_methods <- function() {
+  lapply(c("dplyr", "generics"), function(package) {
+    table <- asNamespace(package)[[".__S3MethodsTable__."]]
+    mget(ls(table, all.names = TRUE), envir = table)
+  })
+}
+
+# What the package leaves alone is state outside its results, so this test
+# reads the tables that hold registered methods.
+test_that("a Margin verb changes no registered dplyr method", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(g = c("a", "a", "b"), v = 1:3)
+  local_duckplyr_methods()
+  before <- registered_dplyr_methods()
+  inside <- NULL
+  summarize_with_margins(
+    rows, n = {
+      inside <<- registered_dplyr_methods()
+      dplyr::n()
+    },
+    .grouping = NULL
+  )
+  expect_identical(inside, before)
+  for (verb in list(
+    expand_with_margins, nest_with_margins, nest_by_with_margins,
+    inspect_grouping
+  )) {
+    verb(rows, .grouping = rollup(g))
+  }
+  expect_error(
+    summarize_with_margins(rows, n = stop("boom"), .grouping = rollup(g)),
+    "boom"
+  )
+  expect_identical(registered_dplyr_methods(), before)
+})
+
+# A method left unbound changes a result only where duckplyr's own differs, so
+# this test and the next read the bindings.
+test_that("each method duckplyr replaces is bound as dplyr's own", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  replaced <- function() {
+    methods <- Filter(function(method) {
+      identical(environment(method), asNamespace("duckplyr"))
+    }, do.call(c, registered_dplyr_methods()))
+    names(methods)[endsWith(names(methods), ".data.frame")]
+  }
+  expect_length(replaced(), 0L)
+  local_duckplyr_methods()
+  methods <- replaced()
+  expect_true(all(
+    c("summarise.data.frame", "union.data.frame") %in% methods
+  ))
+  for (method in methods) {
+    expect_identical(
+      get(method, envir = asNamespace("marginplyr"), inherits = FALSE),
+      get(method, envir = asNamespace("dplyr"), inherits = FALSE)
+    )
+  }
+})
+
+# `library(duckplyr)` can run before this package loads. The loaded namespace is
+# locked, so a copy of the hook binds into a new environment.
+test_that("a load after duckplyr is attached binds dplyr's own methods", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  local_duckplyr_methods()
+  dplyr <- asNamespace("dplyr")
+  bound <- new.env(parent = asNamespace("marginplyr"))
+  hook <- get(".onLoad", envir = asNamespace("marginplyr"), inherits = FALSE)
+  environment(hook) <- bound
+  before <- registered_dplyr_methods()
+  hook(NULL, "marginplyr")
+  expect_identical(registered_dplyr_methods(), before)
+  names <- ls(dplyr, pattern = "[.]data[.]frame$")
+  expect_true("summarise.data.frame" %in% names)
+  expect_identical(
+    mget(names, envir = bound), mget(names, envir = dplyr)
+  )
+})
+
+# By value, since dplyr exports `summarise()` as `summarize()` too.
+is_dplyr_generic <- function(value) {
+  dplyr <- asNamespace("dplyr")
+  generics <- mget(
+    sub("[.]data[.]frame$", "", ls(dplyr, pattern = "[.]data[.]frame$")),
+    envir = dplyr, inherits = TRUE
+  )
+  any(vapply(generics, identical, NA, value))
+}
+
+# Where a function of `ns` passes a dplyr generic holding a data-frame method as
+# a value, as in `lapply(x, dplyr::ungroup)`: one entry per site, the function's
+# name and the generic's. Called from another package's function, the generic
+# finds the registered method and not the one marginplyr binds.
+passes_dplyr_generic <- function(ns = asNamespace("marginplyr")) {
+  is_generic <- function(expr) {
+    is.call(expr) && identical(expr[[1L]], quote(`::`)) &&
+      identical(expr[[2L]], quote(dplyr)) &&
+      is_dplyr_generic(getExportedValue("dplyr", expr[[3L]]))
+  }
+  sites <- character()
+  for (name in namespace_functions(ns)) {
+    visit <- function(node) {
+      for (index in seq_along(node)[-1L]) {
+        if (is_generic(node[[index]])) {
+          sites <<- c(sites, paste(name, node[[index]][[3L]]))
+        }
+      }
+      # `visit_calls()` enters no formals, whose defaults pass a value too.
+      if (identical(node[[1L]], quote(`function`))) {
+        visit_calls(as.call(c(quote(formals), as.list(node[[2L]]))), visit)
+      }
+    }
+    fn <- get(name, envir = ns)
+    visit_calls(as.call(list(quote(`function`), formals(fn), body(fn))), visit)
+  }
+  sites
+}
+
+test_that("only Arrow's steps pass a dplyr generic as a value", {
+  # Each reaches the generic with an Arrow input alone, which is no data frame.
+  expect_identical(
+    passes_dplyr_generic(),
+    c(
+      "check_observed_label_collision summarize",
+      "mutate_margin_labels mutate",
+      "reorder_margin_columns relocate",
+      "summarize_margin_branch summarize"
+    )
+  )
+  # A name bound to a generic would pass it unread by the walk.
+  ns <- asNamespace("marginplyr")
+  for (bindings in list(ns, parent.env(ns))) {
+    expect_identical(
+      names(Filter(is_dplyr_generic, mget(ls(bindings), envir = bindings))),
+      character()
+    )
+  }
+  witness <- list2env(list(
+    alias = function(x) lapply(x, dplyr::summarize),
+    default = function(x, step = dplyr::mutate) lapply(x, step),
+    nested = function(x) (function(step = dplyr::arrange) lapply(x, step))(),
+    passes = function(x) lapply(x, dplyr::ungroup),
+    calls = function(x) dplyr::ungroup(x[1L, ]),
+    other = function(x) lapply(x, dplyr::n_distinct)
+  ))
+  expect_identical(
+    passes_dplyr_generic(witness),
+    c("alias summarize", "default mutate", "nested arrange", "passes ungroup")
+  )
+})
+
 test_that("the view-release check fails while a view is held", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()

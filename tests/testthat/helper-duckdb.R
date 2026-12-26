@@ -32,13 +32,21 @@ duckdb_test_connection <- function(...) {
 # log out of the user cache directory, which it writes on every fallback.
 #
 # duckplyr is reached through `duckplyr::` and never attached: attaching it
-# replaces dplyr's methods for every data frame in the worker.
+# replaces dplyr's methods for every data frame in the worker. A test about
+# that session calls `local_duckplyr_methods()`.
 local_duckplyr <- function(env = parent.frame()) {
   withr::local_envvar(DUCKPLYR_FALLBACK_COLLECT = "0", .local_envir = env)
   withr::local_options(list(
     duckdb.home = file.path(tempdir(), "duckplyr-home"),
     duckdb.allow_extensions = FALSE
   ), .local_envir = env)
+}
+
+# duckplyr's methods registered for every data frame until `env` exits, as
+# `library(duckplyr)` registers them. The caller is under `local_duckplyr()`.
+local_duckplyr_methods <- function(env = parent.frame()) {
+  withr::defer(suppressMessages(duckplyr::methods_restore()), envir = env)
+  suppressMessages(duckplyr::methods_overwrite())
 }
 
 # `duckplyr::as_tbl()` drops its view from a finalizer through

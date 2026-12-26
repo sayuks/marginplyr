@@ -104,12 +104,28 @@
   `sum(...)` (#1972, #2013, #2110).
 
 * A duckplyr frame's summaries are now evaluated in R, and its columns have the
-  classes the same call on a plain data frame gives, unless duckplyr is
-  attached: `library(duckplyr)` lets DuckDB evaluate a summary of any data frame
-  (#2152). Without a share or an unnamed summary, DuckDB evaluated them, so
-  `any()` over `TRUE` and `NA` was `NA`, and a factor dimension could come back
-  as character (#1880, #1888). A named summary of a `"thrifty"` frame without a
-  share now returns a frame of `"lavish"` prudence (#1886).
+  classes the same call on a plain data frame gives. Without a share or an
+  unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
+  `NA`, and a factor dimension could come back as character (#1880, #1888).
+  A named summary of a `"thrifty"` frame without a share now returns a frame of
+  `"lavish"` prudence (#1886).
+
+* After `library(duckplyr)`, the steps a Margin verb or `inspect_grouping()`
+  takes on a local input are now dplyr's own, so on a plain data frame its
+  values can differ from those of `dplyr::summarise()`. They were duckplyr's,
+  and the result changed where DuckDB computed one of them otherwise than dplyr
+  does. A dplyr verb you write in an argument still runs duckplyr's. For
+  example, on a data frame (#2152):
+
+    * a summary whose arguments are all named and none a share was `NA` for
+      `any()` over `TRUE` and `NA`, had a `difftime` key in seconds and, without
+      `.sort`, no fixed order of groups. Where a dimension was a factor with an
+      `NA` level and `.margin_label` a string, as it is by default, it stopped
+      with an internal error.
+
+    * with `.margin_label = NULL` or `NA_character_`, each Margin verb changed a
+      dimension that a grouping set leaves out. A `difftime` one came back in
+      seconds and, but for a summary with a share, a factor one as character.
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on

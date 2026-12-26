@@ -424,3 +424,36 @@ call, so the package would repeat data.table's own rules for all of `j`.
 
 In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
 that key's values under a private name.
+
+## Amendment: a Margin verb's own steps run dplyr's methods while duckplyr is attached (#2152)
+
+`library(duckplyr)` calls `duckplyr::methods_overwrite()`, which registers
+duckplyr's methods for every data frame. The #1880 and #1888 amendments hold in
+that session too, and on every local input: the steps a Margin verb or
+`inspect_grouping()` takes run dplyr's own data-frame methods, so R evaluates
+every summary. A dplyr verb the caller writes, in `.data` or in another
+argument, runs under the session's methods, as the rest of the caller's code
+does.
+
+R looks for a method in the namespace a generic is called from before it looks
+among the registered ones (`?UseMethod`), and `NextMethod()` does the same.
+`.onLoad()` therefore binds dplyr's data-frame methods in marginplyr's own
+namespace, and nothing outside it changes.
+
+Leaving the attached session unsupported was rejected. Attaching is the usual
+way to use duckplyr, so the two amendments would not reach most callers who
+hold a duckplyr frame, and duckplyr's methods also change the steps the package
+adds: a factor dimension came back as character, and one with an `NA` level
+stopped a summary on an internal error.
+
+Exchanging the registered methods for the length of a call was rejected. It
+also reaches the verbs a caller writes in an argument, but it writes in dplyr's
+and generics' namespaces, and CRAN's policy says "Altering the namespace of
+another package should only be done with the agreement of the maintainer of that
+package". `DUCKPLYR_FALLBACK_FORCE` is undocumented and refuses a stingy frame a
+summary filters.
+
+Accepted cost: with duckplyr attached, a Margin verb's value on a plain data
+frame can differ from `dplyr::summarise()` in the same session. A dplyr generic
+that another package calls for a Margin verb, as sf's `summarise()` method calls
+`group_indices()`, still finds the registered method.
