@@ -123,9 +123,9 @@
       `NA` level and `.margin_label` a string, as it is by default, it stopped
       with an internal error.
 
-    * with `.margin_label = NULL` or `NA_character_`, each Margin verb returned a
-      `difftime` dimension in seconds and, but for a summary with a share, a
-      factor one as character.
+    * with `.margin_label = NULL` or `NA_character_`, each Margin verb changed a
+      dimension that a grouping set leaves out. A `difftime` one came back in
+      seconds and, but for a summary with a share, a factor one as character.
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on

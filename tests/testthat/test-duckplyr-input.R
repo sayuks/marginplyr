@@ -641,9 +641,8 @@ test_that("a stingy frame inside a summary still filters in DuckDB", {
   expect_identical(result$n, c(2L, 2L, 2L))
 })
 
-# testthat runs a test in an environment below marginplyr's namespace, so a
-# dplyr call written in a test finds the methods bound there. The function that
-# stands for the caller's own code is given the global environment instead.
+# A dplyr call written in a test finds the methods marginplyr binds, so the
+# function that stands for the caller's own code gets the global environment.
 test_that("a dplyr verb the caller writes keeps the session's methods", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
@@ -713,13 +712,10 @@ test_that("each method duckplyr replaces is bound as dplyr's own", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()
   replaced <- function() {
-    unlist(lapply(c("dplyr", "generics"), function(package) {
-      table <- asNamespace(package)[[".__S3MethodsTable__."]]
-      Filter(function(name) {
-        identical(environment(table[[name]]), asNamespace("duckplyr")) &&
-          endsWith(name, ".data.frame")
-      }, ls(table))
-    }))
+    methods <- Filter(function(method) {
+      identical(environment(method), asNamespace("duckplyr"))
+    }, do.call(c, registered_dplyr_methods()))
+    names(methods)[endsWith(names(methods), ".data.frame")]
   }
   expect_length(replaced(), 0L)
   local_duckplyr_methods()

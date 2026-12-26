@@ -46,8 +46,6 @@
 #
 # Parameterized rather than fixed on marginplyr's namespace, because
 # `test-data-pronoun.R`'s self-witness runs its matcher over a synthetic one.
-# Every other caller passes the package's own explicitly, needing it again for
-# the `get()` that follows, so the default names what none of them leaves out.
 #
 # A function of dplyr's own is left out: `.onLoad()` binds dplyr's data-frame
 # methods, and a gate reads what this package wrote.
