@@ -1340,4 +1340,119 @@ expect(
   "A directory ran in one worker with the setting unset"
 )
 
+# `run` prints each file's CPU seconds, summed over the workers, and the share
+# the probes that reached no kind spent. A kept result holds no time, and a
+# build that records no kinds has no share. Neither line reaches a result file.
+spinning_probes <- path("spinning.R")
+writeLines(c(
+  "spin <- function(seconds) {",
+  "  until <- sum(proc.time()[1:2]) + seconds",
+  "  while (sum(proc.time()[1:2]) < until) NULL",
+  "  1",
+  "}",
+  "probes <- list(control = function() {",
+  "  Sys.sleep(3)",
+  "  spin(1)",
+  "  stop(\"refused\")",
+  "})",
+  "probe_groups <- list(",
+  "  list(setup = function() {",
+  "    marginplyr:::grouping_backend(data.frame())",
+  "    spin(1)",
+  "  }, outputs = list(reached = function(state) spin(2))),",
+  "  list(setup = function() spin(1),",
+  "       outputs = list(grouped = function(state) state))",
+  ")"
+), spinning_probes)
+cpu_line <- function(result) {
+  line <- grep("CPU seconds", strsplit(result$output, "\n")[[1L]],
+               value = TRUE)
+  expect(length(line) == 1L, result$output)
+  line
+}
+number_after <- function(line, pattern) {
+  as.numeric(sub(paste0(".*", pattern, ".*"), "\\1", line))
+}
+for (workers in c("1", "2")) {
+  timed <- with_workers(
+    workers, "run", parallel_library, spinning_probes,
+    path(paste0("spinning-", workers, ".rds"))
+  )
+  succeeds(timed)
+  seconds <- number_after(cpu_line(timed), "CPU seconds: ([0-9.]+)")
+  share <- number_after(cpu_line(timed), ", ([0-9]+)% in probes that reached")
+  # The control and the setup of the group that reached no kind spend 2 of the
+  # 5 seconds spun, and loading the probe file adds to the total alone.
+  expect(seconds >= 5 && share > 25 && share <= 45, timed$output)
+}
+spun <- readRDS(path("spinning-1.rds"))
+expect(
+  identical(spun, readRDS(path("spinning-2.rds"))) &&
+    identical(names(attributes(spun)), c("names", "backend_kinds")) &&
+    identical(names(attr(spun, "backend_kinds")), c("reached", "values")),
+  "The result file holds more than the outcomes and their kinds"
+)
+unlink(list.files(results, full.names = TRUE))
+measured <- in_repo("run", second, probes_file, path("cpu-measured.rds"))
+fresh(measured)
+entry <- list.files(results, full.names = TRUE)
+expect(
+  length(entry) == 1L &&
+    identical(names(readRDS(entry)), c("outcomes", "versions")),
+  "A cache entry holds more than the outcomes and versions"
+)
+kept <- in_repo("run", second, probes_file, path("cpu-kept.rds"))
+cached(kept)
+expect(grepl("not measured", cpu_line(kept), fixed = TRUE), kept$output)
+kindless <- in_repo("run", first, probes_file, path("cpu-kindless.rds"))
+fresh(kindless)
+expect(
+  grepl("CPU seconds: [0-9.]+; .*no `grouping_backend", cpu_line(kindless)),
+  kindless$output
+)
+
+# Above 5,000 probes, `run` asks for another look at the crossed axes.
+asked <- "look again at which axes are crossed"
+for (count in c(5000L, 5001L)) {
+  many_probes <- with_workers(
+    "1", "run", parallel_library, sized(count), path("many.rds")
+  )
+  succeeds(many_probes)
+  expect(
+    identical(grepl(asked, many_probes$output, fixed = TRUE), count > 5000L),
+    many_probes$output
+  )
+}
+
+# A directory run prints both lines under the file each is about, the second
+# for a kept result too.
+cost_directory <- path("cost")
+dir.create(cost_directory)
+expect(
+  all(file.copy(
+    c(sized(5001L), spinning_probes),
+    file.path(cost_directory, c("many-probes.R", "spinning-probes.R"))
+  )),
+  "Copying the probe files failed"
+)
+printed <- function(pattern) {
+  costs <- with_workers(
+    "2", "run", with_backend, cost_directory, path("cost-out")
+  )
+  succeeds(costs)
+  lines <- strsplit(costs$output, "\n")[[1L]]
+  lines <- lines[seq(grep("^many-probes", lines), length(lines))]
+  expect(
+    identical(grepl(pattern, lines), c(FALSE, TRUE, FALSE, FALSE, TRUE)) &&
+      identical(grepl(asked, lines, fixed = TRUE),
+                c(FALSE, FALSE, TRUE, FALSE, FALSE)),
+    costs$output
+  )
+  lines[c(2L, 5L)]
+}
+spent <- number_after(printed("CPU seconds: [0-9.]+, [0-9]+% in probes"),
+                      "CPU seconds: ([0-9.]+)")
+expect(spent[[1L]] < 5 && spent[[2L]] >= 5, paste(spent, collapse = " "))
+invisible(printed("CPU seconds: not measured"))
+
 cat("Regression sweep command fixtures passed.\n")
