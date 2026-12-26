@@ -194,10 +194,11 @@ with_duckplyr_prudence <- function(.data, call, expr) {
   })
 }
 
-# `expr`, a Margin verb's body, evaluated with dplyr's own data-frame methods
-# registered where duckplyr has registered its own for every data frame, as
-# `library(duckplyr)` does (ADR 0044's #2152 amendment). The caller has forced
-# `.data`, so the pipeline that made it ran under the session's methods.
+# `expr`, the body of a Margin verb or `inspect_grouping()`, evaluated with
+# dplyr's own data-frame methods registered where duckplyr has registered its
+# own for every data frame, as `library(duckplyr)` does (ADR 0044's #2152
+# amendment). The caller has forced `.data`, so the pipeline that made it ran
+# under the session's methods.
 #
 # The replacement runs under suspended interrupts so that duckplyr's methods
 # always return, and `expr` alone is interruptible (`design/architecture.md`,

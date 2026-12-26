@@ -429,13 +429,13 @@ that key's values under a private name.
 
 `library(duckplyr)` calls `duckplyr::methods_overwrite()`, which registers
 duckplyr's methods for every data frame. The #1880 and #1888 amendments hold in
-that session too, and on every local input: a Margin verb returns what the same
-call returns before `methods_overwrite()`. While the verb works on `.data`,
-dplyr's own data-frame methods are the registered ones, and duckplyr's are put
-back when it returns or fails. `.data` itself is evaluated before that, under
-the session's methods; every other argument is evaluated under dplyr's. A verb
-the caller writes there on a duckplyr frame dispatches on that frame's own
-class, so it stays duckplyr's.
+that session too, and on every local input: a Margin verb or
+`inspect_grouping()` returns what the same call returns before
+`methods_overwrite()`. While it works on `.data`, dplyr's own data-frame methods
+are the registered ones, and duckplyr's are put back when it returns or fails.
+`.data` itself is evaluated before that, under the session's methods; every
+other argument is evaluated under dplyr's. A verb the caller writes there on a
+duckplyr frame dispatches on that frame's own class, so it stays duckplyr's.
 
 Leaving the attached session unsupported was rejected. Attaching is the usual
 way to use duckplyr, so the two amendments would not reach most callers who
