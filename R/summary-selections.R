@@ -3073,18 +3073,20 @@ visit_dot_assignment <- function(expr, state) {
       return(list(value = TRUE))
     }
   }
-  if (any(name %in% c("<-", "<<-", "=", "for", "%<>%"))) {
-    target <- args[[1L]]
-    while (rlang::is_call(target) && length(target) > 1L &&
-             !rlang::is_call(target, c("$", "[["))) {
-      target <- target[[2L]]
-    }
-    # R assigns to a name given as a string too.
-    if (rlang::is_symbol(target, ".") || identical(target, ".")) {
-      return(list(value = TRUE))
-    }
+  if (any(name %in% c("<-", "<<-", "=", "for", "%<>%")) &&
+        is_dot_target(args[[1L]])) {
+    return(list(value = TRUE))
   }
   list(parts = evaluated_call_args(expr))
+}
+
+is_dot_target <- function(target) {
+  if (rlang::is_call(target) && length(target) > 1L &&
+        !rlang::is_call(target, c("$", "[["))) {
+    return(is_dot_target(target[[2L]]))
+  }
+  # R assigns to a name given as a string too.
+  rlang::is_symbol(target, ".") || identical(target, ".")
 }
 
 reads_group_dot <- function(expr) {
