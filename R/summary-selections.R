@@ -3019,7 +3019,7 @@ reads_translated_input <- function(expr, dot_bound) {
 
 # The arguments of `expr` that dtplyr's translation leaves as the caller wrote
 # them (ADR 0019). `in_fns` says that `expr` is a `.fns`.
-written_call_parts <- function(expr, in_fns = FALSE) {
+written_call_parts <- function(expr, in_fns) {
   args <- static_call_args(expr)
   written <- rep(
     is_unnamed_function(static_call_head(expr)) || rlang::is_call(
@@ -3044,11 +3044,7 @@ written_call_parts <- function(expr, in_fns = FALSE) {
 # Whether `head` is a function object dtplyr writes no name for.
 is_unnamed_function <- function(head) {
   is.function(head) && !any(vapply(
-    list(
-      min, max, mean, stats::median, stats::var, stats::sd, sum, prod,
-      dplyr::first, dplyr::last, utils::head, utils::tail, dplyr::n,
-      dplyr::row_number
-    ),
+    list(min, max, mean, sum, prod, dplyr::n, dplyr::row_number),
     identical, logical(1), head
   ))
 }
@@ -3065,11 +3061,8 @@ assigns_dot <- function(expr) {
 }
 
 visit_dot_assignment <- function(expr, state) {
-  # An assignment in a scope of its own leaves data.table's `.SD` alone.
-  if (!rlang::is_call(expr) || rlang::is_call(expr, c("function", "local"))) {
-    return(NULL)
-  }
-  if (rlang::is_call(expr, c("<-", "=", "for"))) {
+  if (!rlang::is_call(expr)) return(NULL)
+  if (rlang::is_call(expr, c("<-", "<<-", "=", "for", "%<>%"))) {
     target <- expr[[2L]]
     while (rlang::is_call(target) && length(target) > 1L &&
              !rlang::is_call(target, c("$", "[["))) {
@@ -3089,7 +3082,10 @@ visit_group_dot <- function(expr, state) {
   if (!rlang::is_call(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
-  binds_dot <- dot_binding_parts(expr) | written_call_parts(expr)
+  # The shield hides an `across()` from dplyr, so the `.` of a function literal
+  # in the `list()` of one counts, and dtplyr translates the operation.
+  binds_dot <- dot_binding_parts(expr) |
+    written_call_parts(expr, in_fns = FALSE)
   list(
     parts = if (any(binds_dot)) {
       static_call_args(expr)[!binds_dot]

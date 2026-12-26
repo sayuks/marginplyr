@@ -752,8 +752,10 @@ operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
 `str_glue()`, `pick()` and an injected function object it has no name for, the
 `.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns`, or an
 entry of a `list()` given as one, that is no `~` lambda, and the defaults of a
-function literal. A `.` there is not the group's data, and what stands there in
-an argument owned by a translated operation is left as written too, since dplyr
+function literal. A `.` there is not the group's data, except in an entry of
+such a `list()` in the input of a nested operation: an `across()` fails under
+the shield, so that operation is left to dtplyr. What stands there in an
+argument owned by a translated operation is left as written too, since dplyr
 resolves a selection in it against the operation it stands in.
 
 A `.` that the summary binds is not the group's data: that of a function with a
@@ -762,13 +764,13 @@ included. Neither is that of a model formula such as `v ~ .`; an arm of
 `case_when()` or of a function that takes arms as it does is no such formula. A
 pipe that starts at a bare `.` is a function, so it binds every `.` in it
 (#1989). An input that assigns `.`, or a part of it other than by `$` or `[[`,
-is not read as the group's data either: dtplyr writes `.SD` for that `.` too,
-which data.table does not let `j` assign. An assignment in a function or
-`local()` has a scope of its own and does not count. Where a pipe's left side
-reads the group's data and its right side writes `.` itself, as in
-`pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own shield.
-So does every other nested operation on dtplyr that is not in an argument owned
-by a translated one, including one whose own arguments read the group's data.
+is not read as the group's data either: dtplyr writes `.SD` for that `.` but not
+for one in a position it leaves as written. That holds in a function or
+`local()` too. Where a pipe's left side reads the group's data and its right
+side writes `.` itself, as in `pick(v) %>% filter(., v > 1)`, the operation on
+the right keeps its own shield. So does every other nested operation on dtplyr
+that is not in an argument owned by a translated one, including one whose own
+arguments read the group's data.
 
 Writing `.SD` for the `.` under the shield was rejected: a shielded operation
 does not see the caller's variables (#2196), so `filter(., v > k)` would fail or

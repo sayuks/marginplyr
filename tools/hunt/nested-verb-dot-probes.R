@@ -416,7 +416,28 @@ written_verbs <- list(
   ) - 2L)))),
   object_named = rlang::inject(quote(nrow(filter(X, v > (!!sum)(
     ncol(pick(everything()))
-  ) - 1L))))
+  ) - 1L)))),
+  object_first = rlang::inject(quote(nrow(filter(X, v > (!!dplyr::first)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_last = rlang::inject(quote(nrow(filter(X, v > (!!dplyr::last)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_head = rlang::inject(quote(nrow(filter(X, v > (!!utils::head)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_tail = rlang::inject(quote(nrow(filter(X, v > (!!utils::tail)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_median = rlang::inject(quote(nrow(filter(X, v > (!!stats::median)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_var = rlang::inject(quote(nrow(filter(X, v > (!!stats::var)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1])))),
+  object_sd = rlang::inject(quote(nrow(filter(X, v > (!!stats::sd)(c(
+    1, nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))[1]))))
 )
 for (shape in names(written_verbs)) for (input in c("pick", "frame", "sd")) {
   pair(
@@ -434,6 +455,9 @@ summary_operands <- list(
   ), aa))),
   function_object = rlang::expr((!!nrow)(filter(
     ., if_any(everything(), ~ .x > 1)
+  ))),
+  object_input = rlang::expr(nrow(filter(
+    (!!utils::head)(., 2), if_any(everything(), ~ .x > 1)
   ))),
   cols = quote(sum(unlist(across(
     all_of(names(filter(., if_any(everything(), ~ .x > 1)))[2]), sum
@@ -557,5 +581,72 @@ for (shape in names(evaluated_verbs)) for (input in c("pick", "frame", "sd")) {
     list(w = fill(evaluated_verbs[[shape]], X = inputs[[input]])),
     env = elsewhere
   )
+}
+scoped_assignments <- list(
+  local_dollar = quote(local({
+    . <- other
+    .[.$v > 1, ]
+  })),
+  local_index = quote(local({
+    . <- other
+    .[["v"]] <- .[["v"]] * 2
+    .
+  })),
+  local_part = quote(local({
+    . <- other
+    .$z <- 1
+    .
+  })),
+  local_distinct = quote(local({
+    . <- other
+    data.frame(v = n_distinct(.))
+  })),
+  literal_dollar = quote(do.call(function() {
+    . <- other
+    .[.$v > 1, ]
+  }, list())),
+  local_get = quote(local({
+    . <- other
+    get(".")
+  })),
+  local_called = quote(local({
+    . <- function(x) other
+    .(1)
+  })),
+  local_glue = quote(local({
+    . <- 3
+    data.frame(v = nchar(glue::glue("{.}xx")))
+  })),
+  local_plain = quote(local({
+    . <- other
+    .
+  })),
+  local_group = quote(local({
+    . <- as.data.frame(.)
+    .
+  })),
+  super_literal = quote({
+    f <- function() . <<- other
+    f()
+    .
+  }),
+  compound_names = quote({
+    names(.) %<>% rev()
+    .
+  })
+)
+for (shape in names(scoped_assignments)) {
+  for (operation in c("filter", "mutate")) for (caller in c("none", "dot")) {
+    if (caller == "none" && grepl("super|compound", shape)) next
+    pair(
+      paste("assigned_scope", shape, operation, caller, sep = ":"),
+      list(w = fill(operations[[operation]], X = scoped_assignments[[shape]])),
+      env = if (caller == "dot") {
+        function() rlang::env(home, . = other, `%<>%` = magrittr::`%<>%`)
+      } else {
+        function() rlang::env(home)
+      }
+    )
+  }
 }
 # nolint end

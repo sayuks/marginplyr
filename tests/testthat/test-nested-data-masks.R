@@ -567,6 +567,7 @@ group_dot_env <- function(...) {
   env <- rlang::env(
     parent.env(globalenv()), ...,
     `%>%` = magrittr::`%>%`, `%$%` = magrittr::`%$%`,
+    `%<>%` = magrittr::`%<>%`,
     other = data.frame(v = c(0, 3, 5, 7), aa = 1:4)
   )
   env$input <- eval(quote(dtplyr::lazy_dt(
@@ -612,14 +613,6 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       z <- .
       z
     }, v > 1)),
-    local = nrow(filter(local({
-      . <- as.data.frame(.)
-      .
-    }), v > 1)),
-    own_scope = nrow(filter(do.call(function() {
-      . <- as.data.frame(.)
-      .
-    }, list()), v > 1)),
     injected = nrow(filter(!!rlang::quo(.), v > 1)),
     injected_verb = nrow(!!rlang::quo(filter(., v > 1))),
     piped = as.data.frame(.) %>% filter(v > 1) %>% nrow(),
@@ -815,6 +808,14 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       . = other
       head(., 9)
     }, v > 1)),
+    assigned_locally = nrow(filter(local({
+      . <- other
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_in_function = nrow(filter(do.call(function() {
+      . <- other
+      .[.$v > 1, ]
+    }, list()), v > 1)),
     looped = nrow(filter({
       for (. in list(other)) z <- .
       z
@@ -828,6 +829,7 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       label = name
     )
   }
+  # Below the seam: a call would need a package that exports another `%$%`.
   expect_false(is_magrittr_pipe(str2lang("pkg::`%$%`(other, v)")))
   # The column, in a lambda.
   lambda <- rlang::new_quosure(
@@ -837,9 +839,6 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     summarize_with_margins(env$input, !!lambda, .by = g)
   )
   expect_identical(out$v[order(out$g)], c(1L, 1L))
-  # The caller's, where dtplyr leaves the code as written: `everything()` there
-  # names the columns of the caller's `.`.
-  env <- group_dot_env(. = data.frame(v = c(9, 0, 0), z = c(0, 9, 0)))
   literals <- rlang::exprs(
     across = sum(unlist(across(v, function(x) {
       nrow(filter(., if_any(everything(), ~ .x > 1)))
@@ -870,12 +869,23 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       names(.) <- c("a", "b")
       .
     }, a > 1 | b > 1)),
+    renamed_by_pipe = nrow(filter({
+      names(.) %<>% rev()
+      .
+    }, v > 1 | z > 1)),
+    assigned_above = nrow(filter({
+      f <- function() . <<- data.frame(a = c(2, 2))
+      f()
+      .
+    }, a > 1)),
     indexed = 1L + nrow(filter({
       .[1, "v"] <- 0
       .
     }, v > 1 | z > 1))
   )
   for (name in names(literals)) {
+    # Fresh for each, since one of them assigns to it.
+    env <- group_dot_env(. = data.frame(v = c(9, 0, 0), z = c(0, 9, 0)))
     expect_identical(
       group_dot_value(literals[[name]], env), c(2L, 2L), label = name
     )
@@ -899,7 +909,6 @@ test_that("a `.` that dtplyr leaves as written keeps the shield (#2157)", {
     ),
     c(1L, 1L)
   )
-  # Assigning a part by `$` changes the caller's, and the input is the group's.
   expect_identical(
     group_dot_value(quote(nrow(filter({
       .$d <- 1
