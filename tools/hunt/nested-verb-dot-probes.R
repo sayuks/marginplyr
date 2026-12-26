@@ -738,4 +738,54 @@ for (shape in names(scoped_assignments)) {
     )
   }
 }
+parenthesized <- list(
+  default = quote(nrow(filter(X, v > vapply(
+    1, (function(z, m = nrow(filter(frame, if_any(aa, ~ .x > 2)))) m), 1L
+  ) - 2L))),
+  fns = quote(sum(pull(mutate(X, across(v, (function(x) {
+    x + nrow(filter(frame, if_any(everything(), ~ .x > 3)))
+  }))), v)))
+)
+for (shape in names(parenthesized)) for (input in c("pick", "frame")) {
+  pair(
+    paste("parenthesized", shape, input, sep = ":"),
+    list(w = fill(parenthesized[[shape]], X = inputs[[input]])),
+    env = elsewhere
+  )
+}
+parenthesized_bindings <- list(
+  lambda = quote(sum(purrr::map_int(
+    list(other), (~ nrow(filter(., v > 1)))
+  ))),
+  formal_input = quote(nrow(filter(
+    do.call((function(.) .), list(other)), v > 1
+  ))),
+  pipe_input = quote(nrow(filter((other %>% head(nrow(.))), v > 1))),
+  assigned_plain = quote(nrow(filter(local({
+    (. <- other)
+    .
+  }), v > 1)))
+)
+for (shape in names(parenthesized_bindings)) {
+  pair(
+    paste("parenthesized", "bound", shape, sep = ":"),
+    list(w = parenthesized_bindings[[shape]])
+  )
+}
+string_targets <- list(
+  dollar = quote(nrow(filter(local({
+    "." <- other
+    .[.$v > 1, ]
+  }), v > 1))),
+  plain = quote(nrow(filter(local({
+    "." <- other
+    .
+  }), v > 1)))
+)
+for (shape in names(string_targets)) {
+  pair(
+    paste("assigned_string", shape, sep = ":"),
+    list(w = string_targets[[shape]])
+  )
+}
 # nolint end

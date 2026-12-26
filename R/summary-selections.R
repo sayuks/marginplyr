@@ -3069,7 +3069,7 @@ visit_dot_assignment <- function(expr, state) {
   args <- static_call_args(expr)
   if (any(name %in% c("assign", "delayedAssign"))) {
     index <- input_argument_index(args, "x")
-    if (index > 0L && identical(args[[index]], ".")) {
+    if (index > 0L && identical(unparenthesized_value(args[[index]]), ".")) {
       return(list(value = TRUE))
     }
   }
@@ -3079,7 +3079,10 @@ visit_dot_assignment <- function(expr, state) {
              !rlang::is_call(target, c("$", "[["))) {
       target <- target[[2L]]
     }
-    if (rlang::is_symbol(target, ".")) return(list(value = TRUE))
+    # R assigns to a name given as a string too.
+    if (rlang::is_symbol(target, ".") || identical(target, ".")) {
+      return(list(value = TRUE))
+    }
   }
   list(parts = evaluated_call_args(expr))
 }

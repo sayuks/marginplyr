@@ -891,8 +891,12 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       (. <- other)
       .[.$v > 1, ]
     }), v > 1)),
+    assigned_by_string = nrow(filter(local({
+      "." <- other
+      .[.$v > 1, ]
+    }), v > 1)),
     assigned_by_head = nrow(filter(local({
-      (assign)(".", other)
+      (assign)(("."), other)
       .[.$v > 1, ]
     }), v > 1)),
     assigned_late = nrow(filter(local({
