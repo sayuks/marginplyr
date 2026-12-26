@@ -268,6 +268,8 @@ for (read in names(reads)) {
 for (grouping in names(groupings)) {
   for (summaries in c(
     "x = median(i), y = sum(eval)",
+    "x = median(i, na.rm = eval(TRUE))",
+    "x = max(v, na.rm = eval(TRUE)), y = median(i)",
     "x = sum(eval) + ncol(eval(str2lang('.SD')))"
   )) {
     probes <- c(probes, pair(
@@ -286,6 +288,9 @@ beside_eval <- c(
   mean_sd = "x = mean(l), y = ncol(.SD)",
   mean_of_sd = "x = mean(.SD$l), y = ncol(.SD)",
   mean_of_eval = "x = mean(eval(str2lang('l'))), y = ncol(.SD)",
+  mean_setting = "x = mean(l, na.rm = eval(TRUE))",
+  max_setting = "x = max(l, na.rm = eval(TRUE))",
+  weighted_setting = "x = weighted.mean(l, w, na.rm = eval(TRUE))",
   mean_column = "x = mean(l), y = sum(eval)",
   max_column = "x = max(l), y = sum(eval)"
 )

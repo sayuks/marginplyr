@@ -1676,26 +1676,42 @@ limit_dtplyr_sd_columns <- function(step, columns) {
 }
 
 # Beside `.SDcols`, `j` sees the other columns data.table finds named in it, and
-# all of them where it finds `get`. data.table picks its own function for a call
-# such as `mean(v)` or `median(v)` by the call's form, so the `get` leaves those
-# alone, and goes into the argument of a `mean()`.
+# all of them where it finds `get`. The `get` goes into the first summary that
+# may read `.SD`, and into the argument of a `mean()`, which data.table computes
+# itself by the call's form.
 show_j_columns <- function(expr, vars) {
-  reads_sd <- function(expr) {
+  may_read_sd <- function(call) {
     any(vapply(c(".SD", "eval"), function(name) {
-      columns <- if (name %in% vars) all.names(expr, functions = FALSE)
-      sum(all.names(expr) == name) > sum(columns == name)
+      columns <- if (name %in% vars) all.names(call, functions = FALSE)
+      sum(all.names(call) == name) > sum(columns == name)
     }, logical(1)))
   }
+  # data.table computes such a call itself where no setting names a variable.
+  is_native_call <- function(part) {
+    rlang::is_call(part, c(
+      "first", "last", "max", "mean", "median", "min", "prod", "sd", "shift",
+      "sum", "var", "weighted.mean"
+    )) && length(part) > 2L && is.name(part[[2L]]) &&
+      as.character(part[[2L]]) %in% vars &&
+      !any(vapply(seq_along(part)[-(1:2)], function(k) {
+        setting <- part[c(1L, k)]
+        may_read_sd(setting) && length(all.vars(setting)) > 0L
+      }, logical(1)))
+  }
   for (i in seq_along(expr)[-1L]) {
-    if (reads_sd(expr[c(1L, i)])) {
-      part <- expr[[i]]
-      goes_inside <- is.call(part) &&
-        (is_generated_private_call(part) || rlang::is_call(part, "mean"))
-      expr[[i]] <- if (goes_inside) {
-        show_j_columns(part, vars)
-      } else {
-        rlang::call2(quote(base::`{`), quote(base::quote(get)), part)
-      }
+    if (!may_read_sd(expr[c(1L, i)]) || is_native_call(expr[[i]])) {
+      next
+    }
+    part <- expr[[i]]
+    shown <- if (is.call(part) && (
+      is_generated_private_call(part) || rlang::is_call(part, "mean")
+    )) {
+      show_j_columns(part, vars)
+    } else {
+      rlang::call2(quote(base::`{`), quote(base::quote(get)), part)
+    }
+    if (!identical(shown, part)) {
+      expr[[i]] <- shown
       break
     }
   }

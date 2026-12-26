@@ -1895,7 +1895,6 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
     ),
     list(n = c(3L, 3L, 4L), s = c(10, 7, 17), p = c(10, 7, 17) / 17)
   )
-  # data.table keeps the label in its own `mean()` alone.
   labelled <- structure(c(1.5, 4, 7 / 3), label = "L")
   expect_equal(
     summaries(data, x = mean(l), y = sum(eval(str2lang("v")))),
@@ -1910,6 +1909,25 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
       data, s = mean(eval(str2lang("l"))), p = share_of_total(s)
     ),
     list(s = labelled, p = c(1.5, 4, 7 / 3) / (7 / 3))
+  )
+  setting <- list(x = c(1.5, 4, 2))
+  expect_equal(summaries(data, x = median(i, na.rm = eval(TRUE))), setting)
+  expect_equal(
+    summaries(
+      data, s = sum(v, na.rm = eval(TRUE)), p = share_of_total(s),
+      n = ncol(eval(str2lang(".SD")))
+    ),
+    list(s = c(3, 4, 7), p = c(3, 4, 7) / 7, n = c(3L, 3L, 4L))
+  )
+  expect_equal(
+    summaries(data, x = max(i, ncol(.SD) + 4L)), list(x = c(7L, 7L, 8L))
+  )
+  expect_equal(
+    summaries(data, x = sum(.SD, na.rm = eval(TRUE))), list(x = c(9, 12, 38))
+  )
+  expect_equal(
+    summaries(data, x = sum(ncol(eval(str2lang(".SD"))), 0L)),
+    list(x = c(3L, 3L, 4L))
   )
   data$eval <- 1:3
   expect_equal(
