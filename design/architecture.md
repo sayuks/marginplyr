@@ -837,7 +837,7 @@ or `rlang::is_installed()` — because only the helper can be told, through
 `MARGINPLYR_REQUIRED_SUGGESTS`, that this job promised to prove that package
 and an absence is a failure. `test-optional-backends.R` covers the helper
 itself. Snapshot expectations belong to the same seam: testthat skips them
-under CRAN semantics, so they run only in those jobs.
+under CRAN semantics.
 
 Which test files a check runs at all is a separate decision. Unless something
 asks for the complete suite, `tests/testthat.R` runs the CRAN tier it
