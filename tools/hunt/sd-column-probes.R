@@ -286,7 +286,8 @@ label_of <- function(summaries, grouping, eval_column) {
   force(grouping)
   force(eval_column)
   function() {
-    data <- transform(frame(), l = structure(v, label = "L"))
+    data <- frame()
+    data$l <- structure(data$v, label = "L")
     if (eval_column) data$eval <- 1:4
     out <- collect(eval(call_with(
       "marginplyr::summarize_with_margins(step, ",
