@@ -223,9 +223,7 @@ with_dplyr_methods <- function(expr) {
   suspendInterrupts(scoped())
 }
 
-# The data-frame methods duckplyr has registered in place of dplyr's: for each,
-# its name, the table that holds it, and both functions. The set operations are
-# generics of the generics package, whose table holds their methods.
+# The data-frame methods duckplyr has registered in place of dplyr's.
 duckplyr_overwritten_methods <- function() {
   if (!isNamespaceLoaded("duckplyr")) {
     return(list())
@@ -233,6 +231,7 @@ duckplyr_overwritten_methods <- function() {
   duckplyr <- asNamespace("duckplyr")
   dplyr <- asNamespace("dplyr")
   overwritten <- list()
+  # The set operations are generics of the generics package.
   for (package in c("dplyr", "generics")) {
     table <- asNamespace(package)[[".__S3MethodsTable__."]]
     for (name in ls(table, pattern = "[.]data[.]frame$")) {

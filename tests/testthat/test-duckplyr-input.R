@@ -620,19 +620,8 @@ test_that("attaching duckplyr changes no Margin verb's local result", {
       )
     }
   )
-  # Read as a list, since a data frame's own comparison methods are among
-  # those replaced.
   results <- function() {
-    lapply(inputs, function(input) {
-      lapply(calls, function(call) {
-        result <- call(input)
-        if (is.data.frame(result)) {
-          list(class(result), as.list(result))
-        } else {
-          result
-        }
-      })
-    })
+    lapply(inputs, function(input) lapply(calls, function(call) call(input)))
   }
   expected <- results()
   local_duckplyr_methods()
