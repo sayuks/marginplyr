@@ -1912,6 +1912,10 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
   )
   setting <- list(x = c(1.5, 4, 2))
   expect_equal(summaries(data, x = median(i, na.rm = eval(TRUE))), setting)
+  for (name in c("max", "min", "prod", "sd", "sum", "var", "weighted.mean")) {
+    call <- rlang::call2(name, quote(v), na.rm = quote(eval(TRUE)))
+    expect_equal(summaries(data, y = !!call, x = median(i))["x"], setting)
+  }
   expect_equal(
     summaries(
       data, s = sum(v, na.rm = eval(TRUE)), p = share_of_total(s),
@@ -1982,4 +1986,22 @@ test_that("a `quote()` or `{` of the caller's leaves `.SD` readable", {
     dtplyr::lazy_dt(data)
   }
   expect_identical(count(bracing()), c(1L, 1L))
+})
+
+test_that("a caller's function reads its argument on `.SD` as written", {
+  skip_if_suggest_absent("dtplyr")
+  # data.table computes a call of either name on a column, but not these.
+  first <- sum <- function(x, ...) deparse(substitute(x))
+  step <- dtplyr::lazy_dt(data.frame(key = c(5, 5, 7), v = c(1, 2, 4)))
+  observed <- dplyr::collect(summarize_with_margins(
+    step, x = first(.SD$v), y = sum(.SD, na.rm = TRUE), .by = key
+  ))
+  expect_identical(observed$x, rep(".SD$v", 2L))
+  expect_identical(observed$y, rep(".SD", 2L))
+  mean <- first
+  observed <- dplyr::collect(summarize_with_margins(
+    step, x = mean(.SD, "a"), y = mean(.SD, na.rm = TRUE, trim = 0), .by = key
+  ))
+  expect_identical(observed$x, rep(".SD", 2L))
+  expect_identical(observed$y, rep(".SD", 2L))
 })

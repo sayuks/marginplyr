@@ -396,3 +396,31 @@ for (what in names(beside)) for (read in few) {
     }
   }
 }
+
+# The caller's own function, under a name data.table computes itself, reads the
+# text of its arguments.
+caller_text <- function(name, arguments, grouping) {
+  force(arguments)
+  force(grouping)
+  text <- function(...) {
+    paste(vapply(as.list(substitute(list(...)))[-1L], function(argument) {
+      paste(deparse(argument), collapse = "")
+    }, ""), collapse = ",")
+  }
+  read <- paste0("x = ", name, "(", arguments, ")")
+  input <- function() {
+    assign(name, text)
+    d <- frame()
+    dtplyr::lazy_dt(d)
+  }
+  pair(paste("caller", name, arguments, grouping, sep = ":"), input, read,
+       grouping)
+}
+for (name in c("first", "last", "max", "median", "min", "prod", "sd", "shift",
+               "sum", "var", "weighted.mean", "other")) {
+  for (arguments in c(".SD", ".SD$v", "eval(v)", "v, eval(1)")) {
+    for (grouping in c("by", "rollup")) {
+      probes <- c(probes, caller_text(name, arguments, grouping))
+    }
+  }
+}

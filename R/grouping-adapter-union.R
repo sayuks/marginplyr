@@ -1676,10 +1676,9 @@ limit_dtplyr_sd_columns <- function(step, columns) {
 }
 
 # Beside `.SDcols`, `j` sees the other columns data.table finds named in it, and
-# all of them where it finds `get`. data.table computes many calls of the
-# functions in `computed` itself, by their form, so there the `get` goes into
-# the argument. It is a call, because a variable in a setting such as `na.rm`
-# rules that out.
+# all of them where it finds `get`. data.table computes some calls itself, by
+# their form, so there the `get` goes into the argument. It is a call, because a
+# variable in a setting such as `na.rm` rules that out.
 show_j_columns <- function(expr, vars) {
   may_read_sd <- function(call) {
     any(vapply(c(".SD", "eval"), function(name) {
@@ -1687,15 +1686,24 @@ show_j_columns <- function(expr, vars) {
       sum(all.names(call) == name) > sum(columns == name)
     }, logical(1)))
   }
-  computed <- c(
-    "first", "last", "max", "mean", "median", "min", "prod", "sd", "shift",
-    "sum", "var", "weighted.mean"
-  )
+  is_computed <- function(call) {
+    setting <- rlang::names2(call)[-(1:2)]
+    plain <- length(setting) == 0L || startsWith(setting[[1L]], "na")
+    if (rlang::is_call(call, "mean") && plain && length(call) <= 3L) {
+      return(TRUE)
+    }
+    by_form <- rlang::is_call(call, c("shift", "weighted.mean")) ||
+      plain && rlang::is_call(call, c(
+        "first", "last", "max", "mean", "median", "min", "prod", "sd", "sum",
+        "var"
+      ))
+    by_form && is.symbol(call[[2L]]) && as.character(call[[2L]]) %in% vars
+  }
   for (i in seq_along(expr)[-1L]) {
     if (may_read_sd(expr[c(1L, i)])) {
       part <- expr[[i]]
       goes_inside <- is.call(part) &&
-        (is_generated_private_call(part) || rlang::is_call(part, computed))
+        (is_generated_private_call(part) || is_computed(part))
       expr[[i]] <- if (goes_inside) {
         show_j_columns(part, vars)
       } else {
