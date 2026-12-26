@@ -23,9 +23,10 @@
 * On a dtplyr input, a summary that reads a grouping column outside an
   aggregate, such as `paste0(region, "!")`, is now refused where the grouping
   set holds the column, unless it returns one value per group. It returned one
-  row per input row. So is such a read in the `~` lambda or function that a call
-  given to `across()` returns, as in `across(x, (~ paste0(.data$region, "!")))`
-  or `across(x, identity(paste0), region)`. On an Arrow input, such a read
+  row per input row. The same holds where the `~` lambda or the function given to
+  `across()` is the value of a call, as in
+  `across(x, (~ paste0(.data$region, "!")))` or
+  `across(x, identity(paste0), region)`. On an Arrow input, such a read
   written `.data[["region"]]` is refused; it returned `NA`. The `.x` and `.` of
   a `~` lambda given to `across()`, `if_any()` or `if_all()` on a dtplyr input
   stand for the summarized column and are no such read, also where a grouping

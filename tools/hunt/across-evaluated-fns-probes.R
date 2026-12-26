@@ -52,14 +52,14 @@ run_margin <- function(text, key) {
   env$step <- dtplyr::lazy_dt(frame(key))
   as.data.frame(collect(eval(parse(text = text), env)))
 }
-probes <- list()
-add <- function(name, summary, key, tail, companion) {
+probe <- function(summary, key, tail, companion) {
   force(key)
   dots <- gsub("%k", key, paste0(companions[[companion]], summary))
   text <- paste0("summarize_with_margins(step, ", dots, ", ",
                  gsub("%k", key, tails[[tail]]), ")")
-  probes[[name]] <<- function() run_margin(text, key)
+  function() run_margin(text, key)
 }
+probes <- list()
 for (key in c("g", ".x")) for (tail in names(tails)) {
   for (companion in names(companions)) {
     if (companion == "share" && tail == "by") next
@@ -67,14 +67,14 @@ for (key in c("g", ".x")) for (tail in names(tails)) {
     if (key == ".x" && tail == "by_rollup") next
     id <- paste(key, tail, companion, sep = ":")
     for (head in names(heads)) for (lambda in names(lambdas)) {
-      add(paste(id, head, lambda, sep = ":"), paste0(
+      probes[[paste(id, head, lambda, sep = ":")]] <- probe(paste0(
         "across(v, ", sub("%f", lambdas[[lambda]], heads[[head]], fixed = TRUE),
         ")"
       ), key, tail, companion)
     }
     for (head in setdiff(names(heads), "listed")) for (fn in names(functions)) {
       for (forward in names(forwards)) {
-        add(paste(id, head, fn, forward, sep = ":"), paste0(
+        probes[[paste(id, head, fn, forward, sep = ":")]] <- probe(paste0(
           "across(v, ",
           sub("%f", functions[[fn]], heads[[head]], fixed = TRUE), ", ",
           forwards[[forward]], ")"

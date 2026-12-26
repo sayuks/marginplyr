@@ -1446,37 +1446,57 @@ test_that("dtplyr's own `.fns` error stands with a held key in `...`", {
 test_that("dtplyr refuses a held key read in the value of a `.fns` call", {
   skip_if_suggest_absent("dtplyr")
   f <- ~ paste0(.data$g, .data$.x)
-  dots <- rlang::exprs(
-    across(v, (~ paste0(.data$g, .data$.x))),
-    across(v, identity(~ paste0(.data$g, .data$.x))),
-    across(v, {
-      ~ paste0(.data$g, .data$.x)
-    }),
-    across(v, {
-      return(~ paste0(.data$g, .data$.x))
-    }),
-    across(v, local(~ paste0(.data$g, .data$.x))),
-    across(v, (~ .data$g)),
-    across(v, (~ g)),
-    across(v, (f)),
-    across(v, identity(rlang::quo(paste0(.data$g, .data$.x)))),
-    across(v, quote(~ paste0(.data$g, .data$.x))),
-    across(v, identity(paste0), g),
-    across(v, match.fun("paste0"), g),
-    across(v, {
-      return(paste0)
-    }, g)
-  )
-  expect_key_read_refusals(c(
-    lapply(dots, function(dot) {
-      dot <- rlang::new_quosure(dot, rlang::current_env())
-      list(dots = list(dot), name = rlang::as_label(dot))
-    }),
-    list(list(
-      dots = rlang::exprs(x = across(v, (~ paste0(.data$g, .data$.x)))),
+  cases <- list(
+    list(
+      dots = rlang::quos(across(v, (~ paste0(.data$g, .data$.x)))),
+      name = "across(v, (~paste0(.data$g, .data$.x)))"
+    ),
+    list(
+      dots = rlang::quos(x = across(v, (~ paste0(.data$g, .data$.x)))),
       name = "x"
-    ))
-  ))
+    ),
+    list(
+      dots = rlang::quos(across(v, identity(~ paste0(.data$g, .data$.x)))),
+      name = "across(v, identity(~paste0(.data$g, .data$.x)))"
+    ),
+    list(
+      dots = rlang::quos(across(v, local(~ paste0(.data$g, .data$.x)))),
+      name = "across(v, local(~paste0(.data$g, .data$.x)))"
+    ),
+    list(
+      dots = rlang::quos(x = across(v, {
+        return(~ paste0(.data$g, .data$.x))
+      })),
+      name = "x"
+    ),
+    list(
+      dots = rlang::quos(across(v, (~ .data$g))), name = "across(v, (~.data$g))"
+    ),
+    list(dots = rlang::quos(across(v, (~ g))), name = "across(v, (~g))"),
+    list(dots = rlang::quos(across(v, (f))), name = "across(v, (f))"),
+    list(
+      dots = rlang::quos(x = across(v, identity(rlang::quo(g)))), name = "x"
+    ),
+    list(
+      dots = rlang::quos(across(v, quote(~ .data$g))),
+      name = "across(v, quote(~.data$g))"
+    ),
+    list(
+      dots = rlang::quos(across(v, identity(paste0), g)),
+      name = "across(v, identity(paste0), g)"
+    ),
+    list(
+      dots = rlang::quos(across(v, match.fun("paste0"), g)),
+      name = "across(v, match.fun(\"paste0\"), g)"
+    ),
+    list(
+      dots = rlang::quos(x = across(v, {
+        return(paste0)
+      }, g)),
+      name = "x"
+    )
+  )
+  expect_key_read_refusals(cases)
 })
 
 test_that("the value of a `.fns` call reads as native dtplyr's does", {
