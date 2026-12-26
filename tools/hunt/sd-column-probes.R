@@ -56,6 +56,14 @@ inputs <- list(
   },
   sd_column = function(d, held) {
     dtplyr::lazy_dt(setNames(d, sub("^w$", ".SD", names(d))))
+  },
+  quote_bound = function(d, held) {
+    quote <- function(ticker) stop("The caller's `quote()` ran.")
+    dtplyr::lazy_dt(d)
+  },
+  brace_bound = function(d, held) {
+    `{` <- function(...) stop("The caller's `{` ran.")
+    dtplyr::lazy_dt(d)
   }
 )
 

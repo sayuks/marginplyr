@@ -1911,8 +1911,6 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
     ),
     list(s = labelled, p = c(1.5, 4, 7 / 3) / (7 / 3))
   )
-  # An integer `median()` works in data.table's own grouped form alone, which it
-  # uses only where every summary is a plain call on a column.
   data$eval <- 1:3
   expect_equal(
     summaries(data, x = median(i), y = sum(eval)),
@@ -1934,4 +1932,22 @@ test_that("a read of a column beside `.SD` keeps its value and its form", {
     dtplyr::lazy_dt(data[1:3]), x = mean(.), .by = .
   )))
   expect_identical(observed$x, c(NA_real_, NA_real_))
+})
+
+test_that("a `quote()` or `{` of the caller's leaves `.SD` readable", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(key = c(5, 5, 7), v = c(1, 2, 4))
+  count <- function(step) {
+    dplyr::collect(summarize_with_margins(step, n = ncol(.SD), .by = key))$n
+  }
+  quoting <- function() {
+    quote <- function(...) stop("The caller's `quote()` ran.")
+    dtplyr::lazy_dt(data)
+  }
+  expect_identical(count(quoting()), c(1L, 1L))
+  bracing <- function() {
+    `{` <- function(...) stop("The caller's `{` ran.")
+    dtplyr::lazy_dt(data)
+  }
+  expect_identical(count(bracing()), c(1L, 1L))
 })

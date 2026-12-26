@@ -1694,7 +1694,7 @@ show_j_columns <- function(expr, vars) {
       expr[[i]] <- if (goes_inside) {
         show_j_columns(part, vars)
       } else {
-        call("{", quote(quote(get)), part)
+        rlang::call2(quote(base::`{`), quote(base::quote(get)), part)
       }
       break
     }

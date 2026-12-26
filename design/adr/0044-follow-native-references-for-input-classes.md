@@ -415,5 +415,5 @@ grouping columns out of `.SD`, so the branch's `j` names its columns with
 Refusing `.SD` was rejected: it would take away calls that return, and no walk
 sees every read of it, such as `eval(str2lang(".SD"))`.
 
-One name departs from native. In a set that omits a key whose name data.table
-locks, such as `.BY`, `.SD` holds that key's values under a private name.
+In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
+that key's values under a private name.
