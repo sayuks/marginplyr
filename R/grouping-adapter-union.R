@@ -1180,7 +1180,9 @@ rewrite_key_read <- function(expr, keys, env, bound = character(),
         !any(all.names(expr) %in% c(names(keys), ".data"))) {
     return(expr)
   }
-  if (rlang::is_call(expr, c("::", ":::"))) {
+  # A Grouping helper takes the names of the plan, not their copies.
+  if (rlang::is_call(expr, c("::", ":::")) ||
+        !is.null(grouping_helper_name(expr))) {
     return(expr)
   }
   if (rlang::is_quosure(expr)) {
@@ -2279,7 +2281,9 @@ summarize_margin_union <- function(.data,
   read_keys <- character()
   if (length(group_vars) > 0L) {
     special_keys <- if (identical(backend$kind, "dtplyr")) {
-      intersect(group_vars, c(".N", ".I", ".SD", ".GRP", ".NGRP"))
+      intersect(group_vars, c(
+        ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
+      ))
     } else {
       character()
     }

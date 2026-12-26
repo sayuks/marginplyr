@@ -281,6 +281,12 @@
   `with(list(a = 1), exists("z", envir = w) && TRUE)`, where `w` is an
   environment of yours (@M-Colley, #2165).
 
+* On a dtplyr input, a summary such as `max(.BY)` or `length(.BY)` no longer
+  fails when `.BY` is a grouping column, and neither does one that reads a
+  grouping column named `.SDall`, `.xSD` or `.iSD` in this way. `grouping_bit()`
+  and `grouping_id()` now accept a grouping column named `.N`, `.I`, `.SD`,
+  `.GRP` or `.NGRP` (#2147).
+
 * A `NULL` written in a call no longer makes these fail: on a dtplyr input with
   a grouping column named `.N`, a summary `{ for (z in max(.N)) NULL; max(v) }`;
   on an Arrow input with a grouping column `g`, a summary

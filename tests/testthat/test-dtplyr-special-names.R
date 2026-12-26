@@ -1,3 +1,7 @@
+locked_names <- c(
+  ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
+)
+
 test_that("dtplyr expansion reads a .N dimension without losing its name", {
   skip_if_suggest_absent("dtplyr")
   input <- tibble::tibble(.N = c("b", "a"), value = 1:2)
@@ -550,26 +554,29 @@ test_that("dtplyr ordinary reads keep every special key role", {
     }
     summarize_with_margins(
       data, bare = sum(!!key), dollar = sum(!!dollar),
-      bracket = sum(.data[[name]]), count = dplyr::n(),
+      bracket = sum(.data[[name]]), size = length(!!key), count = dplyr::n(),
       .by = !!if (identical(role, "fixed")) key else NULL,
       .grouping = if (identical(role, "dimension")) rollup(dplyr::all_of(name)),
       .margin_label = NULL, .id = "set", .sort = "last"
     )
   }
-  safe <- dtplyr::lazy_dt(fixture)
-  for (name in c(".N", ".I", ".SD", ".GRP", ".NGRP")) {
+  roles <- c("dimension", "fixed", "inherited")
+  safe <- lapply(stats::setNames(roles, roles), function(role) {
+    dplyr::collect(run(dtplyr::lazy_dt(fixture), "key", role))
+  })
+  for (name in locked_names) {
     input <- data.table::as.data.table(fixture)
     data.table::setnames(input, "key", name)
     before <- data.table::copy(input)
     source <- dtplyr::lazy_dt(input, immutable = TRUE)
     local <- tibble::as_tibble(input)
-    for (role in c("dimension", "fixed", "inherited")) {
+    for (role in roles) {
       info <- paste(name, role)
       query <- run(source, name, role)
       expect_s3_class(query, "dtplyr_step")
       actual <- dplyr::collect(query)
       expected <- run(local, name, role)
-      renamed <- dplyr::collect(run(safe, "key", role))
+      renamed <- safe[[role]]
       names(renamed)[[1L]] <- name
       expect_identical(actual, expected, info = info)
       expect_identical(actual, renamed, info = info)
@@ -917,6 +924,58 @@ test_that("dtplyr keeps a NULL part of a call that spells its key", {
     for (call in names(locked)) {
       expect_error(dplyr::collect(run(locked[[call]])),
                    paste0("locked binding for '", name, "'"), fixed = TRUE,
+                   info = paste(name, call))
+    }
+  }
+})
+
+test_that("dtplyr refuses a row-wise read of a key data.table locks", {
+  skip_if_suggest_absent("dtplyr")
+  for (name in c(".BY", ".SDall", ".xSD", ".iSD")) {
+    data <- stats::setNames(tibble::tibble(key = c("a", "a", "b")), name)
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(data), x = paste0(!!as.name(name), "!"),
+      .by = dplyr::all_of(name)
+    )
+    expect_error(dplyr::collect(query),
+                 class = "marginplyr_key_read_cardinality_error", info = name)
+  }
+})
+
+test_that("dtplyr Grouping helpers take a key data.table locks", {
+  skip_if_suggest_absent("dtplyr")
+  calls <- list(
+    alone = quote(run(bit = grouping_bit(key))),
+    id = quote(run(id = grouping_id(key, g))),
+    unnamed = quote(run(grouping_bit(key))),
+    nested = quote(run(
+      x = if (grouping_bit(key) == 1L) "all" else dplyr::first(key)
+    )),
+    lambda = quote(run(dplyr::across(v, ~ sum(.x) + grouping_bit(key)))),
+    share = quote(run(
+      total = sum(v), share = share_of_total(total), bit = grouping_bit(key)
+    ))
+  )
+  data <- tibble::tibble(
+    key = c("a", "a", "b"), g = c("p", "q", "q"), v = c(1, 2, 4)
+  )
+  for (name in locked_names) {
+    local <- dplyr::rename(data, !!name := key)
+    lazy <- dtplyr::lazy_dt(local)
+    for (call in names(calls)) {
+      expr <- do.call(
+        substitute, list(calls[[call]], list(key = as.name(name)))
+      )
+      collected <- lapply(list(lazy, local), function(input) {
+        run <- function(...) {
+          summarize_with_margins(
+            input, ..., .grouping = rollup(dplyr::all_of(name), g),
+            .sort = "last"
+          )
+        }
+        tibble::as_tibble(eval(expr))
+      })
+      expect_equal(collected[[1L]], collected[[2L]],
                    info = paste(name, call))
     }
   }
