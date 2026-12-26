@@ -2811,7 +2811,7 @@ summary_selection_rewrite_step <- function(expr,
   owned <- if (translated) independent_mask_call_parts(expr)
   written <- if (exempt_group_input) written_call_parts(expr, state$in_fns)
   binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
-  fns <- if (exempt_group_input) across_fns_index(expr)
+  fns <- if (exempt_group_input) fns_index(expr, state$in_fns)
   # The head has index 0.
   part_state <- function(expand_pick, index) {
     list(
@@ -3031,13 +3031,18 @@ written_call_parts <- function(expr, in_fns) {
     length(args)
   )
   if (rlang::is_call(expr, "function")) written[[1L]] <- TRUE
-  fns <- across_fns_index(expr)
-  if (!is.null(fns)) {
+  if (in_fns && rlang::is_call(expr, "~", n = 1L)) {
+    # dtplyr looks for a selection helper in the parts of a lambda's body only.
+    written[[1L]] <- !is_parenthesized(args[[1L]]) && any(
+      static_spelling_name(args[[1L]], "selection") %in%
+        c("across", "if_any", "if_all", "pick")
+    )
+  }
+  if (takes_fns(expr)) {
     parsed <- parse_across_arguments(expr)
     written[c(parsed$cols_index, parsed$names_index)] <- TRUE
-  } else if (in_fns && rlang::is_call(expr, "list")) {
-    fns <- seq_along(args)
   }
+  fns <- fns_index(expr, in_fns)
   for (index in fns[fns > 0L]) {
     written[[index]] <- !rlang::is_call(args[[index]], c("~", "list"))
   }
@@ -3052,10 +3057,18 @@ is_unnamed_function <- function(head) {
   ))
 }
 
-across_fns_index <- function(expr) {
-  if (any(static_spelling_name(expr, "selection") %in%
-            c("across", "if_any", "if_all"))) {
+takes_fns <- function(expr) {
+  any(static_spelling_name(expr, "selection") %in%
+        c("across", "if_any", "if_all"))
+}
+
+# The arguments of `expr` that are a `.fns`, or an entry of a `list()` given as
+# one.
+fns_index <- function(expr, in_fns) {
+  if (takes_fns(expr)) {
     parse_across_arguments(expr)$fns_index
+  } else if (in_fns && rlang::is_call(expr, "list")) {
+    seq_along(static_call_args(expr))
   }
 }
 

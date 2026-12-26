@@ -810,4 +810,54 @@ for (shape in names(arms)) for (operation in c("filter", "filter_pipe")) {
     }
   )
 }
+lambda_bodies <- list(
+  if_any = quote(nrow(filter(X, if_any(v, ~ if_any(everything(), ~ .x > 1))))),
+  if_all = quote(nrow(filter(X, if_all(v, ~ if_all(everything(), ~ .x > 3))))),
+  literal = quote(nrow(filter(X, if_any(
+    v, ~ if_any(everything(), function(z) z > 1)
+  )))),
+  listed = quote(nrow(filter(X, if_any(
+    v, list(~ if_any(everything(), ~ .x > 1))
+  )))),
+  across = quote(sum(unlist(mutate(X, across(
+    v, ~ across(everything(), max)
+  ))))),
+  mutate = quote(sum(pull(mutate(X, across(
+    v, ~ if_any(everything(), ~ .x > 1)
+  )), v))),
+  piped = quote(
+    X %>% filter(if_any(v, ~ if_any(everything(), ~ .x > 1))) %>% nrow()
+  ),
+  owned = quote(nrow(filter(X, v > nrow(filter(
+    frame, if_any(v, ~ if_any(everything(), ~ .x > 2))
+  ))))),
+  created = quote(nrow(filter(mutate(X, q = 100), if_any(
+    v, ~ if_any(everything(), ~ .x > 50)
+  )))),
+  filtered = quote(nrow(filter(X, if_any(v, ~ if_any(
+    everything(), ~ .x > nrow(filter(frame, if_any(everything(), ~ .x > 5)))
+  ))))),
+  pick = quote(sum(unlist(mutate(X, across(v, ~ pick(everything())))))),
+  parens = quote(nrow(filter(mutate(X, q = 100), if_any(
+    v, ~ (if_any(everything(), function(z) z > 50))
+  )))),
+  nested = quote(nrow(filter(X, if_any(
+    v, ~ any(if_any(v, function(z) z > 1))
+  ))))
+)
+lambda_inputs <- c(
+  list(
+    pick_v = quote(pick(v)), frame_v = quote(select(as.data.frame(.), v))
+  ),
+  inputs[c("pick", "dot")]
+)
+for (shape in names(lambda_bodies)) {
+  for (input in names(lambda_inputs)) {
+    pair(
+      paste("lambda_body", shape, input, sep = ":"),
+      list(w = fill(lambda_bodies[[shape]], X = lambda_inputs[[input]])),
+      env = elsewhere
+    )
+  }
+}
 # nolint end

@@ -769,10 +769,40 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expect_identical(expected, c(2L, 2L))
     expect_identical(group_dot_value(expr, env), expected)
   }
+  # A lambda's body that is a helper itself. `bb` is no column of the step.
+  env$both <- data.frame(v = c(3, 0, 0), bb = c(0, 0, 5))
+  bodies <- rlang::exprs(
+    any = nrow(filter(
+      both, if_any(v, ~ if_any(everything(), function(z) z > 2))
+    )),
+    all = 1L + nrow(filter(
+      both, if_all(v, ~ if_all(everything(), function(z) z < 3))
+    )),
+    listed = nrow(filter(both, if_any(
+      v, list(~ if_any(everything(), function(z) z > 2))
+    ))),
+    across = ncol(transmute(both, across(v, ~ across(everything(), abs)))),
+    # dtplyr resolves these two on the step.
+    parens = 1L + nrow(filter(
+      both, if_any(v, ~ (if_any(everything(), function(z) z > 2)))
+    )),
+    elsewhere = 1L + nrow(filter(both, do.call(
+      rlang::as_function(~ if_any(everything(), function(z) z > 2)), list(1)
+    )))
+  )
+  for (name in names(bodies)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), z = as.integer(!!bodies[[name]])), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
+  }
   # `q` is no column of the step.
   selections <- rlang::exprs(
     head = (function(x) ncol(pick(everything())))(1),
-    dollar = length(list(z = pick(everything()))$z)
+    dollar = length(list(z = pick(everything()))$z),
+    lambda = ncol(transmute(pick(v), across(v, ~ pick(everything()))))
   )
   for (name in names(selections)) {
     expr <- rlang::expr(
