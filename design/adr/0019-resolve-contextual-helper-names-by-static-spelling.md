@@ -738,12 +738,28 @@ dplyr expands `pick()` in call arguments and skips computed call heads. The
 selection rewrite shields the nested operation in such a head. Arrow evaluates its own expressions and
 receives the nested call directly, so its translation and refusal follow ADR 0025.
 
-dtplyr translates a `pick()` it can see, and the shield hides one in a head it
-cannot, so a nested operation whose input reads the enclosing summary's
-`pick()` is not shielded on a dtplyr input (#1974). The input is searched as
-dplyr expands `pick()`: not into function bodies, formulas or computed heads.
-Every other nested operation on dtplyr keeps the shield, including one whose
-own arguments read the outer `pick()`.
+dtplyr translates the group's data, a `pick()` or a `.`, only where it can see
+it, and the shield hides it in a head. So on a dtplyr input a nested operation
+whose input reads either is not shielded, and dtplyr translates it whole, its
+own arguments included (#1974, #2157). dtplyr resolves a selection in those
+against the enclosing step, so they are rewritten as the enclosing summary's
+selections are; left as written, `everything()` also took the grouping keys and
+the package's private columns. A read in a computed head does not count, nor a
+`pick()` in a function body, nor a `.` in an operand of `$` or `[[`, which dtplyr
+leaves as written.
+
+A `.` that the summary binds is not the group's data: that of a function with a
+formal `.`, of a one-sided `~`, of the right side of a magrittr pipe, `%$%`
+included, and of the `.fns` of `across()`, `if_any()` or `if_all()`. A pipe that
+starts at a bare `.` is a function, so it binds every `.` in it (#1989). Where a
+pipe's left side reads the group's data and its right side writes `.` itself, as
+in `pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own
+shield. Every other nested operation on dtplyr keeps the shield, including one
+whose own arguments read the group's data.
+
+Writing `.SD` for the `.` under the shield was rejected: a shielded operation
+does not see the caller's variables (#2196), so `filter(., v > k)` would fail or
+read another `k`.
 
 ## Amendment: preserve parenthesized across evaluation
 

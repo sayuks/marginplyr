@@ -1481,9 +1481,9 @@ plan_summary_expressions <- function(dots,
     local = TRUE,
     "pipe"
   )
-  # dtplyr translates a `pick()` it can see, which a shielded head hides (ADR
-  # 0019, *Amendment: independent data-mask ownership*).
-  exempt_pick_input <- identical(backend_kind, "dtplyr")
+  # dtplyr translates a read of the group's data that it can see, and a shielded
+  # head hides one (ADR 0019, *Amendment: independent data-mask ownership*).
+  exempt_group_input <- identical(backend_kind, "dtplyr")
   deferred <- rep(FALSE, length(dots))
   nested_deferred <- rep(FALSE, length(dots))
   if (defer_local) {
@@ -1553,7 +1553,7 @@ plan_summary_expressions <- function(dots,
       group_vars = group_vars,
       caller_labels = caller_labels,
       shield_independent_masks = shield_independent_masks,
-      exempt_pick_input = exempt_pick_input,
+      exempt_group_input = exempt_group_input,
       skip_shares = holds_share,
       defer_local = deferred,
       defer_nested_local = nested_deferred,
@@ -1709,7 +1709,7 @@ plan_summary_expressions <- function(dots,
     caller_labels = caller_labels,
     across_backend = backend_kind,
     shield_independent_masks = shield_independent_masks,
-    exempt_pick_input = exempt_pick_input,
+    exempt_group_input = exempt_group_input,
     defer_local = deferred,
     defer_nested_local = nested_deferred,
     forbidden_names = if (defer_local) selection_state else character(),
@@ -2640,7 +2640,7 @@ resolve_summary_selections <- function(dots,
                                        selection_proxy,
                                        across_backend = NULL,
                                        shield_independent_masks = TRUE,
-                                       exempt_pick_input = FALSE,
+                                       exempt_group_input = FALSE,
                                        skip_shares = FALSE,
                                        defer_local = FALSE,
                                        defer_nested_local = FALSE,
@@ -2687,7 +2687,7 @@ resolve_summary_selections <- function(dots,
           data_proxy = selection_proxy,
           across_backend = across_backend,
           shield_independent_masks = shield_independent_masks,
-          exempt_pick_input = exempt_pick_input,
+          exempt_group_input = exempt_group_input,
           defer_local = defer_local[[i]],
           defer_nested_local = defer_nested_local[[i]],
           skip_nested_deferred = skip_nested_deferred,
@@ -2718,7 +2718,7 @@ rewrite_summary_selections <- function(expr,
                                        data_proxy,
                                        across_backend = NULL,
                                        shield_independent_masks = TRUE,
-                                       exempt_pick_input = FALSE,
+                                       exempt_group_input = FALSE,
                                        defer_local = FALSE,
                                        defer_nested_local = FALSE,
                                        skip_nested_deferred = FALSE,
@@ -2735,7 +2735,7 @@ rewrite_summary_selections <- function(expr,
         data_proxy = data_proxy,
         across_backend = across_backend,
         shield_independent_masks = shield_independent_masks,
-        exempt_pick_input = exempt_pick_input,
+        exempt_group_input = exempt_group_input,
         group_vars = group_vars,
         forbidden_names = forbidden_names,
         found = found
@@ -2747,7 +2747,9 @@ rewrite_summary_selections <- function(expr,
       defer_nested_local = defer_nested_local,
       skip_nested_deferred = skip_nested_deferred,
       top_level_unnamed = top_level_unnamed,
-      expand_local_pick = expand_local_pick
+      expand_local_pick = expand_local_pick,
+      dot_bound = FALSE,
+      translated = FALSE
     )
   )
 }
@@ -2760,7 +2762,7 @@ summary_selection_rewrite_step <- function(expr,
                                            data_proxy,
                                            across_backend,
                                            shield_independent_masks,
-                                           exempt_pick_input,
+                                           exempt_group_input,
                                            group_vars,
                                            forbidden_names,
                                            found) {
@@ -2797,28 +2799,43 @@ summary_selection_rewrite_step <- function(expr,
   # dplyr's pick expansion skips function bodies, defaults and computed heads.
   expand_nested_pick <- expand_local_pick &&
     !any(static_call_name(expr) %in% c("function", "~"))
-  part_state <- function(expand_pick) {
+  # Decided before the parts are rewritten, since it says whether the arguments
+  # the operation owns are among them.
+  translated <- state$translated ||
+    (exempt_group_input && reads_translated_input(expr, state$dot_bound))
+  if (translated) shield_independent_masks <- FALSE
+  # magrittr gives the operation on a pipe's right the pipe's input.
+  inserted <- translated && identical(piped_mask_input(expr), "inserted")
+  binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
+  part_state <- function(expand_pick, index) {
     list(
       env = env,
       defer_local = defer_local || defer_nested_local,
       defer_nested_local = FALSE,
       skip_nested_deferred = FALSE,
       top_level_unnamed = FALSE,
-      expand_local_pick = expand_pick
+      expand_local_pick = expand_pick,
+      dot_bound = state$dot_bound || isTRUE(binds_dot[index]),
+      translated = inserted && index == 2L
     )
   }
   skip_parts <- defer_nested_local && state$skip_nested_deferred
   list(
     map = function(rewrite) {
-      rewrite_part <- function(part, expand_pick = expand_nested_pick) {
+      rewrite_part <- function(part, expand_pick = expand_nested_pick,
+                               index = 0L) {
         if (skip_parts) {
           return(part)
         }
-        rewrite(part, part_state(expand_pick))
+        rewrite(part, part_state(expand_pick, index))
       }
       rewrite_evaluated_call_parts(
         expr, rewrite_part,
-        rewrite_head = function(part) rewrite_part(part, expand_pick = FALSE)
+        rewrite_head = function(part) rewrite_part(part, expand_pick = FALSE),
+        rewrite_at = function(index) {
+          function(part) rewrite_part(part, index = index)
+        },
+        owned = !translated
       )
     },
     finish = function(expr) {
@@ -2827,7 +2844,6 @@ summary_selection_rewrite_step <- function(expr,
         data_proxy = data_proxy,
         across_backend = across_backend,
         shield_independent_masks = shield_independent_masks,
-        exempt_pick_input = exempt_pick_input,
         group_vars = group_vars,
         forbidden_names = forbidden_names,
         found = found
@@ -2838,12 +2854,9 @@ summary_selection_rewrite_step <- function(expr,
 
 # `expr`, a call whose parts are rewritten, shielded where it owns an
 # independent mask, and `NULL` where it owns none to shield.
-shield_independent_operation <- function(expr, shield_independent_masks,
-                                         exempt_pick_input) {
+shield_independent_operation <- function(expr, shield_independent_masks) {
   if (identical(shield_independent_masks, "pipe") &&
-        !is.null(shielded_step_input(expr)) &&
-        !(exempt_pick_input &&
-            reads_expanded_pick(static_call_args(expr)[[1L]]))) {
+        !is.null(shielded_step_input(expr))) {
     args <- static_call_args(expr)
     args[[2L]] <- unshielded(args[[2L]])
     return(rlang::call2(rlang::call2(
@@ -2855,8 +2868,7 @@ shield_independent_operation <- function(expr, shield_independent_masks,
     return(shield_piped_operation(expr))
   }
   if (!isFALSE(shield_independent_masks) &&
-        any(independent_mask_call_parts(expr)) &&
-        !(exempt_pick_input && independent_mask_reads_pick(expr))) {
+        any(independent_mask_call_parts(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
     return(rlang::call2(rlang::call2(
@@ -2877,16 +2889,13 @@ finish_selection_rewrite <- function(expr,
                                      data_proxy,
                                      across_backend,
                                      shield_independent_masks,
-                                     exempt_pick_input,
                                      group_vars,
                                      forbidden_names,
                                      found) {
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  shielded <- shield_independent_operation(
-    expr, shield_independent_masks, exempt_pick_input
-  )
+  shielded <- shield_independent_operation(expr, shield_independent_masks)
   call_name <- if (is.null(shielded)) static_spelling_name(expr, "selection")
   if (is.null(shielded) && is.null(call_name)) {
     return(expr)
@@ -2986,14 +2995,66 @@ spelled_head <- function(head) {
   attr(head, "marginplyr_spelled_head", exact = TRUE)
 }
 
-# Whether the input of `expr`, a call owning an independent mask, reads a
-# `pick()` that dplyr would expand. `expr` holds its parts already rewritten.
-# dplyr skips function bodies, formulas and computed heads, so the search does
-# too, and it does not enter an argument the nested operation owns.
-independent_mask_reads_pick <- function(expr) {
-  owned <- independent_mask_call_parts(expr)
-  inputs <- static_call_args(expr)[!owned]
-  any(vapply(inputs, reads_expanded_pick, logical(1)))
+# Whether `expr` is an independent operation, or a data pipe into one, whose
+# input reads what dtplyr translates to the group's data: a `pick()`, or, unless
+# `dot_bound`, a `.`.
+reads_translated_input <- function(expr, dot_bound) {
+  args <- static_call_args(expr)
+  inputs <- if (is.null(piped_mask_input(expr))) {
+    owned <- independent_mask_call_parts(expr)
+    if (any(owned)) args[!owned]
+  } else if (!rlang::is_symbol(args[[1L]], ".")) {
+    # A pipe that starts at a bare `.` is a function.
+    args[1L]
+  }
+  any(vapply(inputs, function(input) {
+    reads_expanded_pick(input) || (!dot_bound && reads_group_dot(input))
+  }, logical(1)))
+}
+
+reads_group_dot <- function(expr) {
+  isTRUE(search_language(expr, visit_group_dot, first = TRUE))
+}
+
+visit_group_dot <- function(expr, state) {
+  if (rlang::is_symbol(expr, ".")) return(list(value = TRUE))
+  # dtplyr leaves the operands of `$` and `[[` as written.
+  if (!rlang::is_call(expr) || rlang::is_call(expr, c("$", "[["))) return(NULL)
+  binds_dot <- dot_binding_parts(expr)
+  if (any(binds_dot)) {
+    return(list(parts = static_call_args(expr)[!binds_dot]))
+  }
+  list(parts = evaluated_call_args(expr))
+}
+
+dot_binding_parts <- function(expr) {
+  args <- static_call_args(expr)
+  binds <- rep(FALSE, length(args))
+  if (rlang::is_quosure(expr)) {
+    return(binds)
+  }
+  if (rlang::is_call(expr, "function")) {
+    binds[] <- "." %in% names(args[[1L]])
+  } else if (rlang::is_call(expr, "~", n = 1L)) {
+    binds[] <- TRUE
+  } else if (length(args) == 2L && is_magrittr_pipe(expr)) {
+    left <- if (input_argument_index(args, "lhs") == 2L) 2L else 1L
+    # One that starts at a bare `.` is a function.
+    binds[] <- seq_along(args) != left | rlang::is_symbol(args[[left]], ".")
+  } else if (any(static_spelling_name(expr, "selection") %in%
+                   c("across", "if_any", "if_all"))) {
+    binds[parse_across_arguments(expr)$fns_index] <- TRUE
+  }
+  binds
+}
+
+# `%$%` is no registered data pipe, since it exposes its left side rather than
+# supplying an input.
+is_magrittr_pipe <- function(expr) {
+  if (!is.null(static_spelling_name(expr, "data_pipe"))) return(TRUE)
+  namespace <- static_call_ns(expr)
+  identical(static_call_name(expr), "%$%") &&
+    (is.null(namespace) || identical(namespace, "magrittr"))
 }
 
 visit_expanded_pick <- function(expr, state) {

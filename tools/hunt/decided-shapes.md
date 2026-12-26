@@ -404,8 +404,9 @@ Filed, open on that date:
 - #1973 a Grouping helper as the subject of `case_match()` on SQL is
   parenthesised at that position only; a literal subject the caller wrote
   stays refused.
-- #1974 on dtplyr a nested independent mask whose input reads the enclosing
-  `pick()` is not shielded; every other nested mask keeps the shield (#1819).
+- #1974, #2157 on dtplyr a nested independent mask whose input reads the
+  enclosing `pick()`, or a `.` nothing in the summary binds, is not shielded;
+  every other nested mask keeps the shield (#1819).
 - #1976 a `sql()` fragment holding `OVER` as a token outside a single-quoted
   literal takes the portable adapter, so a caller's window runs per grain on
   both adapters. Decided with it: a caller-written `PARTITION BY GROUPING(g)`
