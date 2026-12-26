@@ -350,4 +350,109 @@ formulas <- list(
 for (shape in names(formulas)) {
   pair(paste("formula", shape, sep = ":"), list(w = formulas[[shape]]))
 }
+written_verbs <- list(
+  dollar = quote(nrow(filter(X, v > filter(
+    frame, if_any(everything(), ~ .x > 2)
+  )$aa[1]))),
+  dollar_named = quote(nrow(filter(X, v > filter(
+    frame, if_any(aa, ~ .x > 2)
+  )$aa[1]))),
+  dollar_mutate = quote(nrow(filter(X, v > mutate(
+    frame, across(everything(), ~ .x * 2)
+  )$aa[1]))),
+  dollar_own = quote(sum(pull(mutate(X, z = v, q = pick(z)$z), q))),
+  dollar_piped = quote(
+    X %>%
+      filter(v > filter(frame, if_any(everything(), ~ .x > 2))$aa[1]) %>%
+      nrow()
+  ),
+  index = quote(nrow(filter(X, v > filter(
+    frame, if_any(everything(), ~ .x > 2)
+  )[["aa"]][1]))),
+  head = quote(nrow(filter(X, v > (function(z) {
+    nrow(filter(z, if_any(everything(), ~ .x > 2)))
+  })(frame)))),
+  fns = quote(sum(pull(mutate(X, across(v, function(x) {
+    x + nrow(filter(frame, if_any(everything(), ~ .x > 3)))
+  })), v))),
+  fns_list = quote(sum(pull(mutate(X, across(v, list(z = function(x) {
+    x + nrow(filter(frame, if_any(everything(), ~ .x > 3)))
+  }))), v_z))),
+  fns_if_any = quote(nrow(filter(X, if_any(v, function(x) {
+    x > nrow(filter(frame, if_any(everything(), ~ .x > 3)))
+  })))),
+  dollar_count = quote(nrow(filter(X, v > filter(frame, aa > k)$aa[1]))),
+  distinct = quote(nrow(filter(X, v > n_distinct(pull(filter(
+    frame, if_any(everything(), ~ .x > 2)
+  ), aa)) - 1))),
+  distinct_qualified = quote(nrow(filter(X, v > dplyr::n_distinct(pull(filter(
+    frame, if_any(aa, ~ .x > 2)
+  ), aa)) - 1))),
+  glued = quote(nrow(filter(X, v > nchar(glue::glue(
+    "{n}", n = nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  ))))),
+  forwarded = quote(sum(pull(mutate(X, across(
+    v, function(x, n) x + n, n = nrow(filter(frame, aa > k))
+  )), v))),
+  fns_lambda = quote(sum(pull(mutate(X, across(
+    v, ~ .x + nrow(filter(frame, aa > k))
+  )), v)))
+)
+for (shape in names(written_verbs)) for (input in c("pick", "frame", "sd")) {
+  pair(
+    paste("written", shape, input, sep = ":"),
+    list(w = fill(written_verbs[[shape]], X = inputs[[input]])),
+    env = elsewhere
+  )
+}
+summary_operands <- list(
+  dollar = quote(sum(filter(., if_any(everything(), ~ .x > 1))$aa)),
+  index = quote(sum(filter(., if_any(everything(), ~ .x > 1))[["aa"]])),
+  column = quote(sum(filter(., aa > 1)$aa)),
+  distinct = quote(n_distinct(pull(filter(
+    ., if_any(everything(), ~ .x > 1)
+  ), aa))),
+  distinct_column = quote(n_distinct(pull(filter(., aa > 1), aa))),
+  distinct_input = quote(nrow(filter(data.frame(aa = n_distinct(.)), aa > 1))),
+  glued = quote(nchar(glue::glue("{n}", n = nrow(filter(
+    ., if_any(everything(), ~ .x > 1)
+  ))))),
+  head = quote((function(z) {
+    nrow(filter(., if_any(everything(), ~ .x > 1)))
+  })(1))
+)
+for (shape in names(summary_operands)) {
+  pair(paste("operand", shape, sep = ":"), list(w = summary_operands[[shape]]),
+       env = function() rlang::env(home, . = other))
+}
+assigned_inputs <- list(
+  braces = quote({
+    . <- other
+    .
+  }),
+  equals = quote({
+    . = other
+    head(., 3)
+  }),
+  local = quote(local({
+    . <- other
+    head(., 3)
+  })),
+  loop = quote({
+    for (. in list(other)) z <- .
+    z
+  }),
+  other_name = quote({
+    z <- .
+    z
+  })
+)
+for (shape in names(assigned_inputs)) {
+  for (operation in c("filter", "slice", "mutate", "filter_pipe")) {
+    pair(
+      paste("assigned", shape, operation, sep = ":"),
+      list(w = fill(operations[[operation]], X = assigned_inputs[[shape]]))
+    )
+  }
+}
 # nolint end

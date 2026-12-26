@@ -212,13 +212,15 @@
   not grouped by it, a grouping column named `.BY`, `.N`, `.I`, `.SDall`, `.GRP`,
   `.NGRP`, `.xSD` or `.iSD` has a private name in `.SD` (#2148).
 
-* On a dtplyr input, a `.` in the input of a dplyr or tidyr verb nested in a
-  summary, such as `nrow(filter(., v > 1))` or
-  `as.data.frame(.) %>% filter(v > 1)`, now stands for the rows of the group, as
-  in `dplyr::summarise()`. It stood for a variable of yours named `.`, or for the
-  `.` of `with(list(. = other), ...)`, and the summary failed where there was
-  none. A `.` that a function, a `~` lambda or a pipe gives a value keeps it.
-  Where the input of such a verb is `pick()`, an `across()`, `if_any()`,
+* On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
+  nested in a summary now reads the rows of the group where its input is `.` or
+  is made from it, as in `nrow(filter(., v > 1))` or
+  `as.data.frame(.) %>% filter(v > 1)`. This is what `dplyr::summarise()` does.
+  It read a variable of yours named `.`, or the `.` of
+  `with(list(. = other), ...)`, and the summary failed where there was none. A
+  `.` that a function, a `~` lambda, a pipe or an assignment in the input gives
+  a value keeps it, and one in `.$x`, `.[["x"]]` or `n_distinct(.)` is still
+  yours. Where the input of such a verb is `pick()`, an `across()`, `if_any()`,
   `if_all()` or `pick()` in its other arguments no longer selects the grouping
   columns or, in a subtotal or Grand total, columns of the package's own:
   `ncol(mutate(pick(v), across(everything(), as.character)))` counted them

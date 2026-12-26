@@ -543,8 +543,6 @@ test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
   }
 })
 
-# The shield stays where the input is not the enclosing `pick()`, so these
-# return what the eager input returns, as they did before #1974.
 test_that("a nested verb over another input stays shielded (#1974)", {
   skip_if_suggest_absent("dtplyr")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
@@ -564,7 +562,6 @@ test_that("a nested verb over another input stays shielded (#1974)", {
   }
 })
 
-# Where the summaries below are written. The step is made there too, since
 # dtplyr evaluates its translation where `lazy_dt()` was called.
 group_dot_env <- function(...) {
   env <- rlang::env(
@@ -612,6 +609,10 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     plain = nrow(subset(., v > 1)),
     wrapped = nrow(filter(as.data.frame(.), v > 1)),
     named = nrow(filter(v > 1, .data = .)),
+    copied = nrow(filter({
+      z <- .
+      z
+    }, v > 1)),
     injected = nrow(filter(!!rlang::quo(.), v > 1)),
     injected_verb = nrow(!!rlang::quo(filter(., v > 1))),
     piped = as.data.frame(.) %>% filter(v > 1) %>% nrow(),
@@ -622,6 +623,10 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     case = case_when(n() > 0 ~ nrow(filter(., v > 1)), TRUE ~ 0L),
     owned = nrow(filter(., v > nrow(filter(., v > 1)))),
     arm = nrow(filter(head(other, case_when(n() > 0 ~ nrow(.))), v < 9)),
+    match = nrow(filter(head(other, case_match(1, 1 ~ nrow(.))), v < 9)),
+    replace = nrow(filter(head(other, replace_when(9, TRUE ~ nrow(.))), v < 9)),
+    recode = nrow(filter(head(other, recode_values(1, 1 ~ nrow(.))), v < 9)),
+    value = nrow(filter(head(other, replace_values(1, 1 ~ nrow(.))), v < 9)),
     any = nrow(filter(., if_any(everything(), ~ .x > 1))),
     any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
     any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow()
@@ -670,9 +675,7 @@ test_that("a nested verb over `.` reads the caller's variables (#2157)", {
   }
 })
 
-# dtplyr translates the whole of such a verb, so a verb in one of its arguments
-# reads the caller's variables, and its selections are the summary's.
-test_that("a verb in an argument of one dtplyr translates is too (#2157)", {
+test_that("a verb a translated verb owns is translated too (#2157)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   step <- group_dot_env(limit = 9)$input
@@ -692,6 +695,66 @@ test_that("a verb in an argument of one dtplyr translates is too (#2157)", {
     expected <- group_dot_native(exprs[[name]], env)
     expect_identical(expected, c(1L, 1L))
     expect_identical(group_dot_value(exprs[[name]], env), expected,
+                     label = name)
+  }
+})
+
+test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  # The verb and its selection stay the caller's in each: two rows of `frame`
+  # hold a value above 2, and no column of it is the step's.
+  env <- group_dot_env(
+    frame = data.frame(aa = c(3, 0, 0), bb = c(0, 0, 5)),
+    glue = function(n, ...) n, str_glue = function(n, ...) n
+  )
+  exprs <- rlang::exprs(
+    dollar = length(filter(frame, if_any(everything(), ~ .x > 2))$aa),
+    index = length(filter(frame, if_any(everything(), ~ .x > 2))[["aa"]]),
+    distinct = n_distinct(pull(
+      filter(frame, if_any(everything(), ~ .x > 2)), aa
+    )),
+    glue = glue(n = nrow(filter(frame, if_any(everything(), ~ .x > 2)))),
+    str_glue = str_glue(
+      n = nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+    ),
+    head = (function(x) {
+      nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+    })(1)
+  )
+  for (name in names(exprs)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), z = as.integer(!!exprs[[name]])), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
+  }
+  literal <- quote(function(x) {
+    nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  })
+  for (fns in list(literal, rlang::expr(list(!!literal)))) {
+    expr <- rlang::expr(sum(unlist(summarise(pick(v), across(v, !!fns)))))
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(2L, 2L))
+    expect_identical(group_dot_value(expr, env), expected)
+  }
+  # dtplyr translates a lambda and any other `list()`.
+  translated <- rlang::exprs(
+    lambda = sum(unlist(summarise(
+      pick(v), across(v, ~ ncol(pick(everything())))
+    ))),
+    listed = sum(unlist(summarise(
+      pick(v), across(v, list(z = ~ ncol(pick(everything()))))
+    ))),
+    list = pull(summarise(
+      pick(v), z = unlist(list(ncol(pick(everything()))))
+    ), z)
+  )
+  for (name in names(translated)) {
+    expected <- group_dot_native(translated[[name]], env)
+    expect_identical(expected, c(1L, 1L), label = name)
+    expect_identical(group_dot_value(translated[[name]], env), expected,
                      label = name)
   }
 })
@@ -721,6 +784,18 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     led_exposed = nrow((. %$% data.frame(v = v) %>% filter(v > 1))(other)),
     model = nrow(filter(model.frame(v ~ ., data = other), v > 1)),
     model_left = nrow(filter(aggregate(. ~ v, data = other, FUN = sum), v > 1)),
+    assigned = nrow(filter({
+      . <- other
+      .
+    }, v > 1)),
+    assigned_equals = nrow(filter({
+      . = other # nolint: assignment_linter. The spelling is under test.
+      head(., 9)
+    }, v > 1)),
+    looped = nrow(filter({
+      for (. in list(other)) z <- .
+      z
+    }, v > 1)),
     written = pick(v) %>% filter(., v > 1) %>% nrow()
   )
   for (name in names(exprs)) {
@@ -730,6 +805,7 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
       label = name
     )
   }
+  expect_false(is_magrittr_pipe(quote(pkg::`%$%`(other, v))))
   # The column, in a lambda.
   lambda <- rlang::new_quosure(
     quote(across(v, ~ nrow(filter(data.frame(z = .), z > 1)))), env
@@ -738,8 +814,8 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     summarize_with_margins(env$input, !!lambda, .by = g)
   )
   expect_identical(out$v[order(out$g)], c(1L, 1L))
-  # The caller's, in a function literal: dtplyr evaluates one where it is
-  # written, so `everything()` there names the columns of the caller's `.`.
+  # The caller's, where dtplyr leaves the code as written: `everything()` there
+  # names the columns of the caller's `.`.
   env <- group_dot_env(. = data.frame(v = c(9, 0, 0), z = c(0, 9, 0)))
   literals <- rlang::exprs(
     across = sum(unlist(across(v, function(x) {
@@ -750,7 +826,13 @@ test_that("a `.` that something in the summary binds keeps its value (#2157)", {
     })),
     all = sum(if_all(v, function(x) {
       nrow(filter(., if_any(everything(), ~ .x > 1)))
-    }))
+    })),
+    dollar = length(filter(., if_any(everything(), ~ .x > 1))$z),
+    index = length(filter(., if_any(everything(), ~ .x > 1))[["z"]]),
+    distinct = n_distinct(pull(filter(., if_any(everything(), ~ .x > 1)), z)),
+    head = (function(x) {
+      nrow(filter(., if_any(everything(), ~ .x > 1)))
+    })(1)
   )
   for (name in names(literals)) {
     expect_identical(
@@ -770,6 +852,12 @@ test_that("a `.` that dtplyr leaves as written keeps the shield (#2157)", {
   )) {
     expect_identical(group_dot_value(expr, env), c(2L, 2L))
   }
+  expect_identical(
+    group_dot_value(
+      quote(nrow(filter(data.frame(z = n_distinct(.$d)), z == 3))), env
+    ),
+    c(1L, 1L)
+  )
   # An argument the verb owns is not its input.
   expect_identical(
     group_dot_value(quote(nrow(filter(data.frame(. = 1:3), . > 1))), env),

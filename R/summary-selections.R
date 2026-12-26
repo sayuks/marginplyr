@@ -2749,7 +2749,8 @@ rewrite_summary_selections <- function(expr,
       top_level_unnamed = top_level_unnamed,
       expand_local_pick = expand_local_pick,
       dot_bound = FALSE,
-      translated = FALSE
+      translated = FALSE,
+      in_fns = FALSE
     )
   )
 }
@@ -2767,6 +2768,9 @@ summary_selection_rewrite_step <- function(expr,
                                            forbidden_names,
                                            found) {
   if (!rlang::is_call(expr)) {
+    return(list(value = expr))
+  }
+  if (state$translated && dtplyr_leaves_written(expr, state$in_fns)) {
     return(list(value = expr))
   }
   # Eager selection resolution inside a quosure uses its captured environment.
@@ -2805,7 +2809,11 @@ summary_selection_rewrite_step <- function(expr,
     (exempt_group_input && reads_translated_input(expr, state$dot_bound))
   if (translated) shield_independent_masks <- FALSE
   owned <- if (translated) independent_mask_call_parts(expr)
-  binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
+  binds_dot <- if (exempt_group_input) {
+    dot_binding_parts(expr) | dtplyr_leaves_operands(expr)
+  }
+  fns <- if (state$translated) fns_parts(expr, state$in_fns)
+  # The head has index 0.
   part_state <- function(expand_pick, index) {
     list(
       env = env,
@@ -2814,15 +2822,15 @@ summary_selection_rewrite_step <- function(expr,
       skip_nested_deferred = FALSE,
       top_level_unnamed = FALSE,
       expand_local_pick = expand_pick,
-      dot_bound = state$dot_bound || isTRUE(binds_dot[index]),
-      translated = state$translated || isTRUE(owned[index])
+      dot_bound = state$dot_bound || index == 0L || isTRUE(binds_dot[index]),
+      translated = state$translated || isTRUE(owned[index]),
+      in_fns = isTRUE(fns[index])
     )
   }
   skip_parts <- defer_nested_local && state$skip_nested_deferred
   list(
     map = function(rewrite) {
-      rewrite_part <- function(part, expand_pick = expand_nested_pick,
-                               index = 0L) {
+      rewrite_part <- function(part, index, expand_pick = expand_nested_pick) {
         if (skip_parts) {
           return(part)
         }
@@ -2830,10 +2838,11 @@ summary_selection_rewrite_step <- function(expr,
       }
       rewrite_evaluated_call_parts(
         expr, rewrite_part,
-        rewrite_head = function(part) rewrite_part(part, expand_pick = FALSE),
-        rewrite_at = function(index) {
-          function(part) rewrite_part(part, index = index)
+        rewrite_head = function(part) {
+          if (state$translated) return(part)
+          rewrite_part(part, 0L, expand_pick = FALSE)
         },
+        rewrite_at = function(index) function(part) rewrite_part(part, index),
         owned = !translated
       )
     },
@@ -3007,8 +3016,47 @@ reads_translated_input <- function(expr, dot_bound) {
     args[1L]
   }
   any(vapply(inputs, function(input) {
-    reads_expanded_pick(input) || (!dot_bound && reads_group_dot(input))
+    reads_expanded_pick(input) ||
+      (!dot_bound && !assigns_dot(input) && reads_group_dot(input))
   }, logical(1)))
+}
+
+# `in_fns` says that `expr` is a `.fns`, or an entry of a `list()` given as one.
+dtplyr_leaves_written <- function(expr, in_fns) {
+  if (in_fns) return(!rlang::is_call(expr, c("~", "list")))
+  dtplyr_leaves_operands(expr)
+}
+
+# dtplyr's translation does not enter these calls (ADR 0019).
+dtplyr_leaves_operands <- function(expr) {
+  rlang::is_call(expr, c("$", "[[", "n_distinct", "glue", "str_glue"))
+}
+
+fns_parts <- function(expr, in_fns) {
+  parts <- rep(in_fns && rlang::is_call(expr, "list"),
+               length(static_call_args(expr)))
+  parts[across_fns_index(expr)] <- TRUE
+  parts
+}
+
+across_fns_index <- function(expr) {
+  if (any(static_spelling_name(expr, "selection") %in%
+            c("across", "if_any", "if_all"))) {
+    parse_across_arguments(expr)$fns_index
+  }
+}
+
+assigns_dot <- function(expr) {
+  isTRUE(search_language(expr, visit_dot_assignment, first = TRUE))
+}
+
+visit_dot_assignment <- function(expr, state) {
+  if (!rlang::is_call(expr)) return(NULL)
+  if (rlang::is_call(expr, c("<-", "=", "for")) &&
+        rlang::is_symbol(expr[[2L]], ".")) {
+    return(list(value = TRUE))
+  }
+  list(parts = evaluated_call_args(expr))
 }
 
 reads_group_dot <- function(expr) {
@@ -3017,8 +3065,7 @@ reads_group_dot <- function(expr) {
 
 visit_group_dot <- function(expr, state) {
   if (rlang::is_symbol(expr, ".")) return(list(value = TRUE))
-  # dtplyr leaves the operands of `$` and `[[` as written.
-  if (!rlang::is_call(expr) || rlang::is_call(expr, c("$", "[["))) return(NULL)
+  if (!rlang::is_call(expr) || dtplyr_leaves_operands(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
   binds_dot <- dot_binding_parts(expr)
@@ -3049,9 +3096,8 @@ dot_binding_parts <- function(expr) {
     left <- if (input_argument_index(args, "lhs") == 2L) 2L else 1L
     # One that starts at a bare `.` is a function.
     binds[] <- seq_along(args) != left | rlang::is_symbol(args[[left]], ".")
-  } else if (any(static_spelling_name(expr, "selection") %in%
-                   c("across", "if_any", "if_all"))) {
-    binds[parse_across_arguments(expr)$fns_index] <- TRUE
+  } else {
+    binds[across_fns_index(expr)] <- TRUE
   }
   binds
 }
