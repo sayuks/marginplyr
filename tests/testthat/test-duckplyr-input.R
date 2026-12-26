@@ -541,6 +541,225 @@ test_that("duckplyr refusing a prudent frame points at as_tbl()", {
   expect_no_match(conditionMessage(error), "as_tbl", fixed = TRUE)
 })
 
+test_that("a share changes no other summary once duckplyr is attached", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(
+    g = factor(c("a", "a", "b")), b = c(TRUE, NA, NA), v = 1:3
+  )
+  inputs <- list(rows, duckplyr::as_duckdb_tibble(rows))
+  local_duckplyr_methods()
+  for (input in inputs) {
+    results <- list(
+      summarize_with_margins(
+        input, a = any(b), n = dplyr::n_distinct(v),
+        .grouping = rollup(g), .margin_label = NULL
+      ),
+      summarize_with_margins(
+        input, a = any(b), n = dplyr::n_distinct(v), p = share_of_total(n),
+        .grouping = rollup(g), .margin_label = NULL
+      )
+    )
+    for (result in results) {
+      # DuckDB's any() is `NA` in every row, and its count a double.
+      expect_identical(result$a, c(TRUE, NA, TRUE))
+      expect_identical(result$n, c(2L, 1L, 3L))
+      expect_identical(result$g, factor(c("a", "b", NA)))
+    }
+  }
+})
+
+test_that("attaching duckplyr changes no Margin verb's local result", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4))
+  rows$f <- factor(c("q", "p", "q", "p"), levels = c("q", "p", "r"))
+  rows$na <- factor(c("p", NA, "p", NA), exclude = NULL)
+  rows$days <- as.difftime(c(2, 1, 2, 1), units = "days")
+  inputs <- list(
+    data_frame = rows,
+    tibble = dplyr::as_tibble(rows),
+    # A frame holds an `NA` level only when duckplyr evaluates it in R.
+    duckplyr = dplyr::mutate(
+      duckplyr::as_duckdb_tibble(rows[c("g", "v")]),
+      f = identity(!!rows$f), na = identity(!!rows$na),
+      days = identity(!!rows$days)
+    )
+  )
+  # A dplyr verb the caller writes on a plain data frame: `NA` under duckplyr's
+  # methods.
+  any_true <- function() {
+    dplyr::summarise(data.frame(l = c(TRUE, NA)), a = any(l))$a
+  }
+  calls <- list(
+    summarize = function(x) {
+      summarize_with_margins(
+        x, sv = sum(v), .by = days, .grouping = rollup(f), .margin_label = NULL
+      )
+    },
+    na_level_sorted = function(x) {
+      summarize_with_margins(
+        x, n = dplyr::n(), .grouping = cube(g, na), .sort = "last"
+      )
+    },
+    caller_verb = function(x) {
+      summarize_with_margins(x, a = any_true(), .grouping = rollup(g))
+    },
+    expand = function(x) {
+      expand_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    nest = function(x) {
+      nest_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    nest_by = function(x) {
+      nest_by_with_margins(x, .grouping = rollup(f), .margin_label = NULL)
+    },
+    inspect = function(x) {
+      inspect_grouping(
+        x, .grouping = rollup(where(function(x) isTRUE(any_true())))
+      )
+    }
+  )
+  # Read as a list, since a data frame's own comparison methods are among
+  # those replaced.
+  results <- function() {
+    lapply(inputs, function(input) {
+      lapply(calls, function(call) {
+        result <- call(input)
+        if (is.data.frame(result)) {
+          list(class(result), as.list(result))
+        } else {
+          result
+        }
+      })
+    })
+  }
+  expected <- results()
+  local_duckplyr_methods()
+  actual <- results()
+  for (input in names(inputs)) {
+    for (call in names(calls)) {
+      expect_identical(
+        actual[[input]][[call]], expected[[input]][[call]],
+        info = paste(input, call)
+      )
+    }
+  }
+})
+
+test_that("a stingy frame inside a summary still filters in DuckDB", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  lookup <- duckplyr::as_duckdb_tibble(
+    data.frame(k = 1:3, w = c("x", "y", "z")), prudence = "stingy"
+  )
+  local_duckplyr_methods()
+  result <- summarize_with_margins(
+    data.frame(g = c("a", "a", "b"), v = 1:3),
+    n = nrow(dplyr::collect(dplyr::filter(lookup, k > 1L))),
+    .grouping = rollup(g)
+  )
+  expect_identical(result$n, c(2L, 2L, 2L))
+})
+
+# The registered methods are state outside the verbs' results, so these two
+# tests read the tables that hold them.
+registered_method_owners <- function() {
+  unique(unlist(lapply(
+    list(c("dplyr", "summarise"), c("dplyr", "union_all"),
+         c("generics", "union")),
+    function(generic) {
+      table <- asNamespace(generic[[1L]])[[".__S3MethodsTable__."]]
+      method <- table[[paste0(generic[[2L]], ".data.frame")]]
+      environmentName(environment(method))
+    }
+  )))
+}
+
+test_that("duckplyr's methods return however a Margin verb ends", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  rows <- data.frame(g = c("a", "a", "b"), v = 1:3)
+  local_duckplyr_methods()
+  expect_identical(registered_method_owners(), "duckplyr")
+
+  seen <- list()
+  see <- function() {
+    seen[[length(seen) + 1L]] <<- registered_method_owners()
+  }
+  summarize_with_margins(
+    rows,
+    n = {
+      see()
+      inner <- summarize_with_margins(rows, m = sum(v), .grouping = rollup(g))
+      see()
+      nrow(inner)
+    },
+    .grouping = NULL
+  )
+  expect_identical(seen, list("dplyr", "dplyr"))
+  expect_identical(registered_method_owners(), "duckplyr")
+
+  # `.data` is the caller's pipeline, which runs under the session's methods.
+  for (verb in list(
+    summarize_with_margins, expand_with_margins, nest_with_margins,
+    nest_by_with_margins, inspect_grouping
+  )) {
+    seen <- list()
+    verb({
+      see()
+      rows
+    }, .grouping = rollup(g))
+    expect_identical(seen, list("duckplyr"))
+  }
+
+  leaving <- list(
+    error = function() stop("boom"),
+    interrupt = function() rlang::interrupt(),
+    condition = function() rlang::signal("left", class = "left")
+  )
+  for (leave in leaving) {
+    left <- tryCatch(
+      summarize_with_margins(rows, n = leave(), .grouping = rollup(g)),
+      error = function(cnd) "left", interrupt = function(cnd) "left",
+      left = function(cnd) "left"
+    )
+    expect_identical(left, "left")
+    expect_identical(registered_method_owners(), "duckplyr")
+  }
+})
+
+test_that("an interrupt cannot keep duckplyr's methods from returning", {
+  skip_if_suggest_absent("duckplyr")
+  local_duckplyr()
+  local_duckplyr_methods()
+  caught <- function(expr) {
+    tryCatch(expr, interrupt = function(cnd) "interrupt")
+  }
+  # One pending as the verb's work ends is not delivered while the methods are
+  # put back.
+  shadow <- shadow_pending_interrupt(with_dplyr_methods, polls = "assign")
+  expect_identical(caught(shadow$fn({
+    shadow$pend()
+    registered_method_owners()
+  })), "dplyr")
+  expect_identical(registered_method_owners(), "duckplyr")
+  expect_identical(caught(shadow$deliver()), "interrupt")
+
+  # One pending before the methods change leaves with none changed.
+  shadow <- shadow_pending_interrupt(
+    with_dplyr_methods,
+    pends = "duckplyr_overwritten_methods", polls = "assign"
+  )
+  expect_identical(caught(shadow$fn("work")), "interrupt")
+  expect_identical(registered_method_owners(), "duckplyr")
+
+  # The work itself stays interruptible.
+  limit <- catch_time_limited(with_dplyr_methods(expire_time_limit()))
+  expect_match(conditionMessage(limit), time_limit_message(), fixed = TRUE)
+  expect_identical(registered_method_owners(), "duckplyr")
+})
+
 test_that("the view-release check fails while a view is held", {
   skip_if_suggest_absent("duckplyr")
   local_duckplyr()

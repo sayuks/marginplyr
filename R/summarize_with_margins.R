@@ -537,115 +537,119 @@ summarize_with_margins <- function(.data,
   # the one ahead of typed metadata.
   plan_names <- new.env(parent = emptyenv())
   plan_names$pass_pending <- TRUE
-  operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
-    .data,
-    by_quo = by_quo,
-    grouping_quo = grouping_quo,
-    .margin_label = .margin_label,
-    .margin_label_position = .margin_label_position,
-    .check_margin_label = .check_margin_label,
-    .duplicates = .duplicates,
-    .sort = .sort,
-    duplicates_choices = margin_duplicates_choices,
-    # A summary result holds the grouping columns and the caller's outputs, so
-    # the fixed `.by` keys are the whole of what it carries from the input. A
-    # summary output is free to reuse another column's name, which is why this
-    # is not the input's column names narrowed to what the result happens to
-    # hold: that name would be rebuilt from the input column's levels.
-    carried_columns = function(data_vars, plan) plan$by,
-    # A summary's rows do not depend on an unlimited input ordering.
-    keeps_input_order = FALSE,
-    .id = .id,
-    strip_duckplyr = TRUE,
-    validate_grouping = share_grouping_spec_validator(share_kinds),
-    validate_plan_names = function(fixed, dimensions, data_vars, complete) {
-      if (complete && length(dots) > 0L && !first_holds_share) {
-        preflight_static_selection(
-          dots[[1L]],
-          grouping_name_proxy(setdiff(data_vars, c(fixed$columns, dimensions)))
-        )
+  with_dplyr_methods({
+    operation <- with_duckplyr_prudence(.data, call, prepare_margin_operation(
+      .data,
+      by_quo = by_quo,
+      grouping_quo = grouping_quo,
+      .margin_label = .margin_label,
+      .margin_label_position = .margin_label_position,
+      .check_margin_label = .check_margin_label,
+      .duplicates = .duplicates,
+      .sort = .sort,
+      duplicates_choices = margin_duplicates_choices,
+      # A summary result holds the grouping columns and the caller's outputs, so
+      # the fixed `.by` keys are the whole of what it carries from the input. A
+      # summary output is free to reuse another column's name, which is why this
+      # is not the input's column names narrowed to what the result happens to
+      # hold: that name would be rebuilt from the input column's levels.
+      carried_columns = function(data_vars, plan) plan$by,
+      # A summary's rows do not depend on an unlimited input ordering.
+      keeps_input_order = FALSE,
+      .id = .id,
+      strip_duckplyr = TRUE,
+      validate_grouping = share_grouping_spec_validator(share_kinds),
+      validate_plan_names = function(fixed, dimensions, data_vars, complete) {
+        if (complete && length(dots) > 0L && !first_holds_share) {
+          preflight_static_selection(
+            dots[[1L]],
+            grouping_name_proxy(
+              setdiff(data_vars, c(fixed$columns, dimensions))
+            )
+          )
+        }
+        # The helper-call check runs on the call from names alone, after the
+        # `.grouping` and `.by` checks that names decide. An input whose
+        # metadata sends a statement runs it there even on an unsettled plan,
+        # so no statement precedes a refusal the call alone decides (ADR 0005);
+        # a `.by` or `.grouping` refusal that only typed metadata decides then
+        # follows it. Any other input runs it there only on a settled plan and
+        # otherwise leaves it to `check_grouping_helper_calls()` in
+        # `execute_margin_summary()`, after every `.grouping` and `.by` refusal.
+        if (
+          plan_names$pass_pending &&
+            (complete || metadata_sends_statements(.data))
+        ) {
+          check_grouping_helper_args(dots)
+        }
+        plan_names$pass_pending <- FALSE
+      },
+      call = call
+    ))
+    execution <- with_duckplyr_prudence(.data, call, execute_margin_summary(
+      operation,
+      dots,
+      check_share_source = .check_share_source,
+      has_share_helpers = length(share_kinds) > 0L
+    ))
+    typed_dimensions <- names(operation$margin_labels)[vapply(
+      operation$margin_labels,
+      is_missing_margin_label,
+      logical(1)
+    )]
+    # Share staging, SQLite Margin order, and the public `.id` projection can
+    # wrap the union's source-column anchor. The finalizer anchors the result.
+    has_anchor <- length(share_kinds) > 0L ||
+      sqlite_final_anchor_path(operation)
+    existing_anchor_needed <- (
+      identical(operation$backend$kind, "sql") &&
+        has_anchor &&
+        length(typed_dimensions) > 0L &&
+        length(operation$plan$sets) > 1L
+    ) || (
+      sqlite_declared_type_result(operation) &&
+        (length(share_kinds) > 0L || !is.null(operation$set_id_name))
+    )
+    # A source key and a summary output both reach generated `.env` references.
+    sql_env_column <- operation$backend$is_sql &&
+      ".env" %in% all_col_names(execution$result)
+    sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
+    sqlite_boolean_column <- live_sqlite_margin_result(operation) &&
+      length(sqlite_boolean_columns(dplyr::tbl_vars(execution$result))) > 0L
+    anchor_needed <- existing_anchor_needed || (
+      sqlite_declared_type_result(operation) &&
+        length(execution$declared_types) > 0L
+    ) || sqlite_env_column || sqlite_boolean_column
+    # The typed result's companion anchors declare these columns where the
+    # query would lose them; the query's own types are already right.
+    # `CREATE TABLE AS` over a compound SELECT drops a typed-missing
+    # dimension's declaration, and the ordering wrapper and a text label's
+    # typed destination hide a fixed key's.
+    compound_typed_dimension <- length(operation$plan$sets) > 1L &&
+      length(typed_dimensions) > 0L
+    hidden_fixed_key <- length(operation$plan$by) > 0L &&
+      (margin_sorting(operation) ||
+         length(typed_dimensions) < length(operation$margin_labels))
+    companion_anchor_needed <- !anchor_needed &&
+      sqlite_declared_type_result(operation) &&
+      (compound_typed_dimension || hidden_fixed_key)
+    final_type_anchor <- if (anchor_needed || companion_anchor_needed) {
+      if (live_sqlite_margin_result(operation)) {
+        always_present <- Reduce(intersect, operation$plan$sets)
+        unique(c(operation$plan$by, typed_dimensions, always_present))
+      } else {
+        c(operation$plan$by, typed_dimensions)
       }
-      # The helper-call check runs on the call from names alone, after the
-      # `.grouping` and `.by` checks that names decide. An input whose metadata
-      # sends a statement runs it there even on an unsettled plan, so no
-      # statement precedes a refusal the call alone decides (ADR 0005); a
-      # `.by` or `.grouping` refusal that only typed metadata decides then
-      # follows it. Any other input runs it there only on a settled plan and
-      # otherwise leaves it to `check_grouping_helper_calls()` in
-      # `execute_margin_summary()`, after every `.grouping` and `.by` refusal.
-      if (
-        plan_names$pass_pending &&
-          (complete || metadata_sends_statements(.data))
-      ) {
-        check_grouping_helper_args(dots)
-      }
-      plan_names$pass_pending <- FALSE
-    },
-    call = call
-  ))
-  execution <- with_duckplyr_prudence(.data, call, execute_margin_summary(
-    operation,
-    dots,
-    check_share_source = .check_share_source,
-    has_share_helpers = length(share_kinds) > 0L
-  ))
-  typed_dimensions <- names(operation$margin_labels)[vapply(
-    operation$margin_labels,
-    is_missing_margin_label,
-    logical(1)
-  )]
-  # Share staging, SQLite Margin order, and the public `.id` projection can
-  # wrap the union's source-column anchor. The finalizer anchors the result.
-  has_anchor <- length(share_kinds) > 0L ||
-    sqlite_final_anchor_path(operation)
-  existing_anchor_needed <- (
-    identical(operation$backend$kind, "sql") &&
-      has_anchor &&
-      length(typed_dimensions) > 0L &&
-      length(operation$plan$sets) > 1L
-  ) || (
-    sqlite_declared_type_result(operation) &&
-      (length(share_kinds) > 0L || !is.null(operation$set_id_name))
-  )
-  # A source key and a summary output both reach generated `.env` references.
-  sql_env_column <- operation$backend$is_sql &&
-    ".env" %in% all_col_names(execution$result)
-  sqlite_env_column <- sql_env_column && live_sqlite_margin_result(operation)
-  sqlite_boolean_column <- live_sqlite_margin_result(operation) &&
-    length(sqlite_boolean_columns(dplyr::tbl_vars(execution$result))) > 0L
-  anchor_needed <- existing_anchor_needed || (
-    sqlite_declared_type_result(operation) &&
-      length(execution$declared_types) > 0L
-  ) || sqlite_env_column || sqlite_boolean_column
-  # The typed result's companion anchors declare these columns where the query
-  # would lose them; the query's own types are already right. `CREATE TABLE AS`
-  # over a compound SELECT drops a typed-missing dimension's declaration, and
-  # the ordering wrapper and a text label's typed destination hide a fixed
-  # key's.
-  compound_typed_dimension <- length(operation$plan$sets) > 1L &&
-    length(typed_dimensions) > 0L
-  hidden_fixed_key <- length(operation$plan$by) > 0L &&
-    (margin_sorting(operation) ||
-       length(typed_dimensions) < length(operation$margin_labels))
-  companion_anchor_needed <- !anchor_needed &&
-    sqlite_declared_type_result(operation) &&
-    (compound_typed_dimension || hidden_fixed_key)
-  final_type_anchor <- if (anchor_needed || companion_anchor_needed) {
-    if (live_sqlite_margin_result(operation)) {
-      always_present <- Reduce(intersect, operation$plan$sets)
-      unique(c(operation$plan$by, typed_dimensions, always_present))
     } else {
-      c(operation$plan$by, typed_dimensions)
+      character()
     }
-  } else {
-    character()
-  }
-  result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
-    operation, execution, type_anchor_columns = final_type_anchor,
-    anchor_query = !companion_anchor_needed,
-    sql_env_column = sql_env_column
-  ))
-  as_duckplyr_result(result, .data, expansion = FALSE, call = call)
+    result <- with_duckplyr_prudence(.data, call, finalize_margin_operation(
+      operation, execution, type_anchor_columns = final_type_anchor,
+      anchor_query = !companion_anchor_needed,
+      sql_env_column = sql_env_column
+    ))
+    as_duckplyr_result(result, .data, expansion = FALSE, call = call)
+  })
 }
 
 # `has_share_helpers` says whether `preflight_shares()` found a share helper in

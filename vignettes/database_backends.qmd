@@ -395,9 +395,14 @@ Margin verb computes it locally. `summarize_with_margins()` and
 `expand_with_margins()` compute on the plain data frame it holds and return a
 duckplyr frame whose columns are those of the same call on that data frame,
 while `nest_with_margins()` returns a tibble and `nest_by_with_margins()` a
-`rowwise_df`. The frame's summaries are R expressions. To use DuckDB's own
-functions, such as `arg_max()` or `string_agg()`, convert the frame with
-`duckplyr::as_tbl()` first. The converted table is an ordinary DuckDB input: the summary is a lazy
+`rowwise_df`. The result is the same with duckplyr attached.
+`library(duckplyr)` replaces dplyr's methods for every data frame, and a Margin
+verb uses dplyr's own, so on a plain data frame its values can then differ from
+those of `dplyr::summarise()`.
+
+The frame's summaries are R expressions. To use DuckDB's own functions, such as
+`arg_max()` or `string_agg()`, convert the frame with `duckplyr::as_tbl()`
+first. The converted table is an ordinary DuckDB input: the summary is a lazy
 DuckDB query, written as for any dbplyr table, and
 `duckplyr::as_duckdb_tibble()` turns the result back into a duckplyr frame:
 

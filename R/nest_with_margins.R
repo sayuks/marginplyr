@@ -225,7 +225,7 @@ nest_with_margins <- function(.data,
   )
   by_quo <- rlang::enquo(.by)
 
-  nest_margin_pipeline(
+  with_dplyr_methods(nest_margin_pipeline(
     .data = .data,
     by_quo = by_quo,
     grouping_quo = grouping_quo,
@@ -239,7 +239,7 @@ nest_with_margins <- function(.data,
     .keep = .keep,
     call = call,
     rowwise = FALSE
-  )
+  ))
 }
 
 # The nesting verbs narrow the Margin `.duplicates` vocabulary and do not offer

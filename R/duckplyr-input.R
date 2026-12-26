@@ -193,3 +193,57 @@ with_duckplyr_prudence <- function(.data, call, expr) {
     }
   })
 }
+
+# `expr`, one Margin verb's work, evaluated with dplyr's own data-frame methods
+# registered where duckplyr has registered its own for every data frame, as
+# `library(duckplyr)` does (ADR 0044's #2152 amendment). The caller has forced
+# `.data`, so the pipeline that made it ran under the session's methods.
+#
+# The methods are replaced in the tables that hold them, since
+# `registerS3method()` and duckplyr's own `methods_restore()` each leave a
+# record in the session on every call. The replacement runs under suspended
+# interrupts so that duckplyr's methods always return, and `expr` alone is
+# interruptible (`design/architecture.md`, *Exit actions and interrupt
+# suspension*).
+with_dplyr_methods <- function(expr) {
+  overwritten <- duckplyr_overwritten_methods()
+  if (length(overwritten) == 0L) {
+    return(expr)
+  }
+  register <- function(owner) {
+    for (method in overwritten) {
+      assign(method$name, method[[owner]], envir = method$table)
+    }
+  }
+  scoped <- function() {
+    on.exit(register("duckplyr"), add = TRUE)
+    register("dplyr")
+    allowInterrupts(expr)
+  }
+  suspendInterrupts(scoped())
+}
+
+# The data-frame methods duckplyr has registered in place of dplyr's: for each,
+# its name, the table that holds it, and both functions. The set operations are
+# generics of the generics package, whose table holds their methods.
+duckplyr_overwritten_methods <- function() {
+  if (!isNamespaceLoaded("duckplyr")) {
+    return(list())
+  }
+  duckplyr <- asNamespace("duckplyr")
+  dplyr <- asNamespace("dplyr")
+  overwritten <- list()
+  for (package in c("dplyr", "generics")) {
+    table <- asNamespace(package)[[".__S3MethodsTable__."]]
+    for (name in ls(table, pattern = "[.]data[.]frame$")) {
+      method <- get(name, envir = table, inherits = FALSE)
+      if (identical(environment(method), duckplyr)) {
+        overwritten[[length(overwritten) + 1L]] <- list(
+          name = name, table = table, duckplyr = method,
+          dplyr = get(name, envir = dplyr, inherits = FALSE)
+        )
+      }
+    }
+  }
+  overwritten
+}

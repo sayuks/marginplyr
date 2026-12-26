@@ -104,12 +104,12 @@
   `sum(...)` (#1972, #2013, #2110).
 
 * A duckplyr frame's summaries are now evaluated in R, and its columns have the
-  classes the same call on a plain data frame gives, unless duckplyr is
-  attached: `library(duckplyr)` lets DuckDB evaluate a summary of any data frame
-  (#2152). Without a share or an unnamed summary, DuckDB evaluated them, so
-  `any()` over `TRUE` and `NA` was `NA`, and a factor dimension could come back
-  as character (#1880, #1888). A named summary of a `"thrifty"` frame without a
-  share now returns a frame of `"lavish"` prudence (#1886).
+  classes the same call on a plain data frame gives. Without a share or an
+  unnamed summary, DuckDB evaluated them, so `any()` over `TRUE` and `NA` was
+  `NA`, and a factor dimension could come back as character (#1880, #1888).
+  This also holds after `library(duckplyr)`, for a plain data frame too
+  (#2152). A named summary of a `"thrifty"` frame without a share now returns a
+  frame of `"lavish"` prudence (#1886).
 
 * On a SQL input, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set on

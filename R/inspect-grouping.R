@@ -232,15 +232,17 @@ inspect_grouping <- function(.data,
       if (inherits(.data, "RecordBatchReader")) {
         .data <- dplyr::select(.data, dplyr::everything())
       }
-      grouping <- with_duckplyr_prudence(.data, call, prepare_grouping_plan(
-        .data,
-        by_quo = by_quo,
-        grouping_quo = grouping_quo,
-        .duplicates = .duplicates,
-        duplicates_choices = margin_duplicates_choices,
-        builds_margin_branches = FALSE,
-        call = call
-      ))
+      grouping <- with_dplyr_methods(
+        with_duckplyr_prudence(.data, call, prepare_grouping_plan(
+          .data,
+          by_quo = by_quo,
+          grouping_quo = grouping_quo,
+          .duplicates = .duplicates,
+          duplicates_choices = margin_duplicates_choices,
+          builds_margin_branches = FALSE,
+          call = call
+        ))
+      )
       format_grouping_plan(grouping$plan, format = .format)
     },
     call = call
