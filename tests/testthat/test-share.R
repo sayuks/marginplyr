@@ -1559,6 +1559,24 @@ test_that("Parent dependencies distinguish data-mask and environment lookups", {
   expect_type(external$share, "double")
 })
 
+test_that("a dtplyr source that names an earlier summary is refused", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  # dtplyr reads this one and not the earlier summary (#2181).
+  w <- 5
+  plain <- dplyr::collect(summarize_with_margins(
+    step, w = sum(v), dplyr::across(v, \(x) sum(x) + w), .by = g
+  ))
+  expect_identical(plain$v, c(8, 9))
+  expect_error(
+    summarize_with_margins(
+      step, w = sum(v), dplyr::across(v, \(x) sum(x) + w),
+      p = share_of_total(v), .by = g
+    ),
+    "depends on earlier summary alias `w`", class = "marginplyr_error"
+  )
+})
+
 test_that("Parent dependencies detect get indirection through the data mask", {
   data <- data.frame(group = c("x", "y"), value = 1:2)
 
