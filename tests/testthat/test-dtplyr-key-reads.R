@@ -2250,6 +2250,70 @@ test_that("a share takes its source from the right side of a `~`", {
   }
 })
 
+test_that("a share reads a `~` lambda in parentheses as written without them", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  # Made where nothing of this frame is bound.
+  step <- rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
+  summarize <- function(source, share) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!share), .grouping = rollup(g)
+    ))
+    as.data.frame(observed)[-1L]
+  }
+  v <- c(3, 4, 7)
+  for (fns in rlang::exprs(
+    (~ sum(.data$.x)), ((~ sum(.data$.x))), (~ sum(.x)), (y ~ sum(.x))
+  )) {
+    expect_equal(
+      summarize(rlang::expr(across(v, !!fns)), quote(v)),
+      data.frame(v = v, p = v / 7), info = deparse1(fns)
+    )
+  }
+  expect_equal(
+    summarize(quote(across(v, list(a = (~ sum(.x))))), quote(v_a)),
+    data.frame(v_a = v, p = v / 7)
+  )
+  # A held key read, which a check follows, and a Grouping helper.
+  v <- c(13, 14, 17)
+  expect_equal(
+    summarize(
+      quote(across(v, (~ sum(.data$.x) + 10 * nchar(max(.data$g))))), quote(v)
+    ),
+    data.frame(v = v, p = v / 17)
+  )
+  v <- c(3, 4, 107)
+  expect_equal(
+    summarize(
+      quote(across(v, (~ sum(.data$.x) + 100 * grouping_bit(g)))), quote(v)
+    ),
+    data.frame(v = v, p = v / 107)
+  )
+  # dtplyr's own refusal of `...` beside a lambda, as without the parentheses.
+  expect_error(
+    summarize(quote(across(v, (~ sum(.x)), na.rm = TRUE)), quote(v)),
+    "does not support `...` when a purrr-style lambda is used", fixed = TRUE
+  )
+})
+
+test_that("a share of an across() given a quosure deprecates nothing", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  rlang::local_options(lifecycle_verbosity = "error")
+  fn <- rlang::quo(~ sum(.data$.x))
+  for (source in rlang::exprs(
+    across(v, !!fn), across(v, (!!fn)),
+    across(v, list(a = !!fn)), across(v, list(a = (!!fn)))
+  )) {
+    share <- if (grepl("list(", deparse1(source), fixed = TRUE)) "v_a" else "v"
+    error <- expect_error(dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!rlang::sym(share)),
+      .grouping = rollup(g)
+    )))
+    expect_no_match(conditionMessage(error), "deprecated")
+  }
+})
+
 expect_quosure_values <- function(expected, ...) {
   data <- dtplyr_key_read_data()
   rlang::local_options(lifecycle_verbosity = "error")

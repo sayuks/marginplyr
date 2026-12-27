@@ -1227,12 +1227,9 @@ wrap_dtplyr_share_across <- function(expr, checks, call) {
   if (is.null(function_names)) {
     function_names <- rep("", length(functions))
   }
-  can_inline_forwarded <- !any(vapply(
-    functions,
-    rlang::is_call,
-    logical(1),
-    name = "~"
-  ))
+  can_inline_forwarded <- !any(vapply(functions, function(fn) {
+    rlang::is_call(unparenthesized_value(fn), "~")
+  }, logical(1)))
 
   for (function_index in seq_along(functions)) {
     function_checks <- Filter(
@@ -1320,9 +1317,10 @@ inline_dtplyr_forwarded_fn <- function(fn, forwarded_args) {
 
 wrap_dtplyr_share_function <- function(fn, mapping, forwarded_args, call) {
   # In a lambda the caller wrote, `.x` means what native dtplyr makes of it.
-  if (rlang::is_call(fn, "~")) {
+  lambda <- unparenthesized_value(fn)
+  if (rlang::is_call(lambda, "~")) {
     lambda_input <- quote(.x)
-    value <- rlang::f_rhs(fn)
+    value <- rlang::f_rhs(lambda)
   } else {
     lambda_input <- dtplyr_lambda_input()
     value <- rlang::call2(fn, lambda_input, !!!forwarded_args)
