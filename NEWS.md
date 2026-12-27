@@ -383,11 +383,10 @@
   `.margin_label = NULL` no longer fails (#1768).
 
 * On a dtplyr input, `sum({{ x }})` in a function of yours, and `across()`
-  given a quosure as its `.fns`, with or without a share of it, no longer
-  signal rlang's deprecation of `[[` on a quosure, so they no longer fail
-  under `options(lifecycle_verbosity = "error")`. Where dtplyr's own
-  translation reads a quosure, as in a `~` lambda that holds one, the signal
-  stays (#2200).
+  given a `quosure` as its `.fns`, with or without a share of it, no longer
+  signal the deprecation of `[[` on a `quosure`, so they no longer fail under
+  `options(lifecycle_verbosity = "error")`. Where the translation of `dtplyr`
+  itself reads one, as in a `~` lambda that holds it, the signal stays (#2200).
 
 ## Minor improvements
 
