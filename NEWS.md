@@ -211,9 +211,10 @@
   error where nothing defines it. In the rows grouped by that column, a `.`
   that a function, a `~` lambda or a pipe such as `%>%` or `%$%` in the
   argument binds keeps that meaning, unless what you pass of the column is
-  only `first()` or `last()` of it. In an `across()` that a share is taken
-  from, such a `.` keeps that meaning in every row, whether or not you pass a
-  grouping column (#2129, #2201).
+  only `first()` or `last()` of it, or `.fns` is code that computes the
+  function, such as `identity(f)` or `fs$f`. In an `across()` that a share is
+  taken from, such a `.` keeps that meaning in every row, whether or not you
+  pass a grouping column (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -388,12 +389,14 @@
   those with their own support, a sorted summary with a share and
   `.margin_label = NULL` no longer fails (#1768).
 
-* On a dtplyr input, `sum({{ x }})` in a function of yours, and `across()`
-  given a quosure as its `.fns` or in a `list()` there, with or without a share
-  of it, no longer signal the deprecation of `[[` on a quosure from rlang, so
-  they no longer fail under `options(lifecycle_verbosity = "error")`. Where the
-  dtplyr translation itself reads a quosure, as in a `~` lambda that holds one,
-  the signal stays (#2200).
+* On a dtplyr input, `sum({{ x }})` in a function of yours no longer signals the
+  deprecation of `[[` on a quosure from rlang, so it no longer fails under
+  `options(lifecycle_verbosity = "error")`. The same holds in an `across()` for
+  a quosure that is its `.fns`, stands in a `list()` there or is an argument
+  passed through `...`. The signal stays where the dtplyr translation itself
+  reads the quosure, as in a `~` lambda that holds one, or in a `function` in a
+  `list()` that takes a grouping column through `...` or that a share is taken
+  from (#2200).
 
 * On a dtplyr input, the refusal of a summary that reads a grouping column named
   `.N`, `.I`, `.SD`, `.SDall`, `.GRP`, `.NGRP`, `.BY`, `.xSD` or `.iSD` now names
