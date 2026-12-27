@@ -491,13 +491,11 @@ test_that("a forwarded `.` that a magrittr pipe binds stays bound on dtplyr", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   `%$%` <- magrittr::`%$%`
-  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
   other <- data.frame(v = 1:4)
   f <- function(z, k, n) n
   value <- function(dot, ...) {
-    dplyr::collect(
-      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, ...)
-    )$v
+    dplyr::collect(summarize_with_margins(input, !!dot, ...))$v
   }
   # The magrittr pipes bind the `.` this tests.
   # nolint start: pipe_consistency_linter.
@@ -2223,11 +2221,11 @@ test_that("a caller's function reads its argument on `.SD` as written", {
 
 test_that("a share takes its source from the right side of a `~`", {
   skip_if_suggest_absent("dtplyr")
-  data <- dtplyr_key_read_data()
+  input <- dtplyr::lazy_dt(dtplyr_key_read_data())
   summarize <- function(...) {
-    as.data.frame(dplyr::collect(summarize_with_margins(
-      dtplyr::lazy_dt(data), ..., .grouping = rollup(g)
-    )))
+    as.data.frame(dplyr::collect(
+      summarize_with_margins(input, ..., .grouping = rollup(g))
+    ))
   }
   cases <- list(
     list(fns = quote(sum(.x) ~ max(.x)), column = "v"),

@@ -946,16 +946,18 @@ test_that("a refusal names an across() as written for a locked key", {
   skip_if_suggest_absent("dtplyr")
   data <- tibble::tibble(key = c("a", "a", "b"), h = c("x", "y", "x"),
                          v = c(1, 2, 4))
-  refused_summary <- function(name, ...) {
-    query <- summarize_with_margins(
-      dtplyr::lazy_dt(dplyr::rename(data, !!name := key)), ...
-    )
+  named_input <- function(name) {
+    dtplyr::lazy_dt(dplyr::rename(data, !!name := key))
+  }
+  refused_summary <- function(input, ...) {
+    query <- summarize_with_margins(input, ...)
     expect_error(dplyr::collect(query),
                  class = "marginplyr_key_read_cardinality_error")$summary
   }
   for (name in locked_names) {
     expect_identical(
-      refused_summary(name, across(v, ~ paste0(.data[[!!name]], "!")),
+      refused_summary(named_input(name),
+                      across(v, ~ paste0(.data[[!!name]], "!")),
                       .by = dplyr::all_of(name)),
       paste0("across(v, ~paste0(.data[[\"", name, "\"]], \"!\"))")
     )
@@ -968,12 +970,13 @@ test_that("a refusal names an across() as written for a locked key", {
     list(dot = quote(across(v, paste0, .SD)),
          summary = "across(v, paste0, .SD)")
   )
+  input <- named_input(".SD")
   for (case in cases) {
     observed <- list(
-      by = refused_summary(".SD", !!case$dot, .by = .SD),
-      rollup = refused_summary(".SD", !!case$dot, .grouping = rollup(.SD, h)),
+      by = refused_summary(input, !!case$dot, .by = .SD),
+      rollup = refused_summary(input, !!case$dot, .grouping = rollup(.SD, h)),
       share = refused_summary(
-        ".SD", !!case$dot, s = dplyr::n(), p = share_of_total(s),
+        input, !!case$dot, s = dplyr::n(), p = share_of_total(s),
         .grouping = rollup(.SD, h)
       )
     )
