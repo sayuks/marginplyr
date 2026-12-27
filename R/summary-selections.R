@@ -2901,9 +2901,7 @@ shielded_call <- function(expr, caller) {
   rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values))
 }
 
-# The variables of `env`, the environment of the summary `expr` stands in, that
-# dtplyr would write into `expr`, as a list of one environment, or `NULL` for
-# none.
+# `env` is the environment of the summary `expr` stands in.
 caller_values <- function(expr, env) {
   if (is_dtplyr_global(env)) {
     return(NULL)
@@ -2938,7 +2936,6 @@ is_dtplyr_global <- function(env) {
     (identical(names(env), ".") && identical(parent.env(env), globalenv()))
 }
 
-# Binds in `env` each of `names` to a promise of its value in `from`.
 bind_variables <- function(env, names, from) {
   # A list of symbols names itself with backticks.
   rlang::env_bind_lazy(
@@ -2946,7 +2943,6 @@ bind_variables <- function(env, names, from) {
   )
 }
 
-# The symbols in `expr` that dtplyr reads as variables.
 visit_caller_variable <- function(expr, state) {
   if (rlang::is_symbol(expr)) {
     return(list(value = as.character(expr)))
@@ -3267,11 +3263,10 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# Returns a closure for the supplied nested call. `values`, an environment or
-# `NULL`, holds the caller's variables the call reads. data.table evaluates the
-# call in a frame that holds its own names and the step's columns, beneath the
-# environment `lazy_dt()` was called in, and the variables stand between the two
-# while the call runs.
+# `values`, an environment or `NULL`, holds the caller's variables the call
+# reads. data.table evaluates the call in a frame that holds its own names and
+# the step's columns, beneath the environment `lazy_dt()` was called in, and the
+# variables stand between the two while the call runs.
 nested_mask_thunk <- function(value, values = NULL) {
   scope <- parent.frame()
   function(...) {
@@ -3291,8 +3286,7 @@ nested_mask_thunk <- function(value, values = NULL) {
   }
 }
 
-# The frame data.table evaluates a `j` in, looked for from `env` upwards, or the
-# empty environment where there is none.
+# data.table binds `.SDall` in the frame it evaluates a `j` in.
 data_table_frame <- function(env) {
   while (!identical(env, emptyenv()) && !rlang::env_has(env, ".SDall")) {
     env <- parent.env(env)

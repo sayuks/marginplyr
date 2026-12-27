@@ -1703,7 +1703,6 @@ show_j_columns <- function(expr, vars) {
   precede_j_read(expr, vars, may_read_sd, quote(base::quote(get())))
 }
 
-# A read of `.BY` in `j` finds its elements named after `keys`.
 name_j_keys <- function(expr, vars, keys) {
   precede_j_read(
     expr, vars, function(call) may_read_dtplyr_by(call, vars),
@@ -1711,9 +1710,7 @@ name_j_keys <- function(expr, vars, keys) {
   )
 }
 
-# Whether `expr` names `.BY`, or a function that can read it by a name computed
-# as `j` runs. A call that writes out what it reads is judged by that, and a
-# column in `vars` can have the name of such a function.
+# A column in `vars` can have the name of a function that reads by name.
 may_read_dtplyr_by <- function(expr, vars) {
   readers <- c("eval", "get", "get0", "mget")
   names <- c(".BY", setdiff(readers, vars))
@@ -1743,8 +1740,7 @@ may_read_dtplyr_by <- function(expr, vars) {
   }, first = TRUE))
 }
 
-# Whether `call`, of `eval()`, `get()`, `get0()` or `mget()`, holds the code or
-# the names it reads, and not something that computes them.
+# `call` is a call of `eval()`, `get()`, `get0()` or `mget()`.
 writes_out_read <- function(call) {
   if (length(call) < 2L) {
     return(FALSE)
@@ -1949,10 +1945,7 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   expr
 }
 
-# What the head `fn` of a share's source is once a call that returns a function
-# is evaluated in `env`, the caller's frame. `fn` is not marginplyr's own
-# function. A function written in the call comes back as a literal, which reads
-# the columns, and any other as a function object. Other heads stay as written.
+# `env` is the caller's frame, and `fn` is not marginplyr's own function.
 evaluate_dtplyr_share_fn <- function(fn, env) {
   if (!is.call(fn) || rlang::is_call(fn, c("function", "::", ":::")) ||
         rlang::is_symbol(unparenthesized_value(fn))) {

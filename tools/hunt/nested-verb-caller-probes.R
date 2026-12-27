@@ -47,7 +47,6 @@ modes <- list(
   maker = function() {
     list(caller = rlang::env(home), maker = rlang::env(home, !!!makers))
   },
-  # A variable named like a column of the nested verb's data.
   clash = function() {
     list(caller = rlang::env(home, !!!callers, aa = 100),
          maker = rlang::env(home, !!!makers, aa = 0))

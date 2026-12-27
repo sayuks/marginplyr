@@ -1,11 +1,9 @@
-# A dtplyr step made where `...` are bound, away from the caller's variables.
 nested_caller_step <- function(...) {
   data <- data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
   eval(rlang::expr(dtplyr::lazy_dt(!!data)), rlang::env(globalenv(), ...))
 }
 
-# The outputs `verb` gives `summaries`, a list of quosures, in each group of
-# `g`, as a list without `g`.
+# `summaries` is a list of quosures.
 nested_caller_values <- function(step, summaries,
                                  verb = summarize_with_margins) {
   out <- dplyr::collect(verb(step, !!!summaries, .by = "g"))

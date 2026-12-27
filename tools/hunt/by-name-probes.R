@@ -131,7 +131,6 @@ reads <- c(
   beside_key = "x = .BY$K, y = length(`K`), z = max(as.character(`K`))",
   twice = "x = .BY$K, y = paste(names(.BY), collapse = ' ')",
   size = "x = .N * length(.BY$K)",
-  # Reads nothing of `.BY`.
   unread = "x = sum(v)",
   unread_median = "x = median(i)",
   unread_get = "x = sum(get('v'))",
@@ -140,7 +139,6 @@ reads <- c(
   unread_setting_text = "x = median(i, na.rm = eval(str2lang('TRUE')))",
   unread_mean = "x = mean(eval(quote(v))), y = mean(v)",
   unread_sd = "x = ncol(.SD)",
-  # Reads no walk of `j` sees.
   unseen_value = "x = paste(names(f_get('.BY')), collapse = ' ')",
   unseen_frame = "x = f_frame()"
 )
@@ -318,8 +316,7 @@ for (read in few) {
   }
 }
 
-# A share or a Grouping helper beside a summary that reads `.BY`. The outputs
-# native dtplyr has no counterpart for are dropped.
+# The second element drops the outputs native dtplyr has no counterpart for.
 beside <- list(
   total = c("s = sum(v), p = share_of_total(s), ", "s = sum(v), "),
   total_plain = c(
