@@ -2961,8 +2961,9 @@ finish_selection_rewrite <- function(expr,
       env,
       data_proxy,
       call_name = call_name,
-      # dtplyr leaves `.names` to the operation such an `across()` stands in.
-      across_backend = if (!state$translated) across_backend
+      across_backend = across_backend,
+      # dtplyr leaves the rest to the operation such an `across()` stands in.
+      selection_only = state$translated
     ))
   }
   if (identical(call_name, "pick")) {
@@ -3895,7 +3896,8 @@ rewrite_across_selection <- function(expr,
                                      env,
                                      data_proxy,
                                      call_name,
-                                     across_backend = NULL) {
+                                     across_backend = NULL,
+                                     selection_only = FALSE) {
   parsed <- parse_across_arguments(expr)
   call_args <- parsed$call_args
   selection_index <- parsed$cols_index
@@ -3922,6 +3924,9 @@ rewrite_across_selection <- function(expr,
     selection_index <- 1L
   } else {
     call_args[[selection_index]] <- summary_all_of_expr(selected, data_proxy)
+  }
+  if (selection_only) {
+    return(rebuild_static_call(expr, call_args))
   }
 
   if (identical(call_name, "across")) {

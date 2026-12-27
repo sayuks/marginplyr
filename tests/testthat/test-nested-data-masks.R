@@ -658,6 +658,9 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
     ), z)),
     across_names_bare = ncol(mutate(
       pick(v), across(v, function(x) x + 1, .names = "z")
+    )),
+    across_names_shared = ncol(mutate(
+      pick(v), across(v, list(a = ~ .x + 1, b = abs), .names = "z")
     ))
   )
   for (name in names(exprs)) {

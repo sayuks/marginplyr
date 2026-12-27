@@ -900,6 +900,9 @@ for (shape in names(helper_calls)) for (input in names(lambda_inputs)) {
   )
 }
 name_templates <- list(
+  shared = quote(sum(unlist(mutate(
+    X, across(v, list(a = ~ .x + 1, b = abs), .names = "z")
+  )))),
   created = quote(sum(pull(mutate(
     X, q = 1, across(v, list(a = function(x) x + q), .names = "z")
   ), z))),
