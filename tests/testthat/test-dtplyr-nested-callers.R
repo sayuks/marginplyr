@@ -155,6 +155,33 @@ test_that("a nested verb in a share's source reads the caller's (#2196)", {
   expect_equal(out$share, c(1 / 3, 2 / 3, 1))
 })
 
+test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  lookup <- data.frame(aa = 1:4)
+  step <- nested_caller_step(k = 1, lookup = data.frame(aa = 1:9))
+  values <- function(source, ...) {
+    nested_caller_values(step, rlang::quos(!!source, ...))[[1L]]
+  }
+  # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
+  for (source in rlang::exprs(
+    across(v, (~ sum(.data$.x) * nrow(dplyr::filter(lookup, aa > k)))),
+    across(v, ((~ sum(.data$.x) * nrow(dplyr::filter(lookup, aa > k)))))
+  )) {
+    expect_identical(values(source), c(7, 11))
+    expect_identical(values(source, p = share_of_total(v)), c(7, 11))
+  }
+  expect_identical(
+    values(
+      quote(across(
+        v, list(a = (~ sum(.x) * nrow(dplyr::filter(lookup, aa > k))))
+      )),
+      p = share_of_total(v_a)
+    ),
+    c(7, 11)
+  )
+})
+
 test_that("a nested verb's own names come before the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.
@@ -186,6 +213,43 @@ test_that("a nested verb's own names come before the caller's (#2196)", {
   expect_identical(g, "caller")
 })
 
+test_that("a nested verb in a data.table's `[` reads the step first (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  k <- 3
+  v <- 100
+  lookup <- data.table::data.table(aa = 1:4)
+  data <- data.frame(g = c("a", "b"), v = c(1, 3), fcoalesce = 1)
+  summaries <- rlang::quos(
+    step_column = lookup[TRUE, nrow(dplyr::filter(.SD, aa > min(v)))],
+    formal = sum(vapply(
+      1:2, function(k) lookup[TRUE, nrow(dplyr::filter(.SD, aa > k))], 1L
+    )),
+    caller = lookup[TRUE, nrow(dplyr::filter(.SD, aa > k))],
+    named = nrow(dplyr::filter(lookup, aa > k, max(fcoalesce) == 1)),
+    named_formal = vapply(
+      1, function(fcoalesce) nrow(dplyr::filter(lookup, aa > k)), 1L
+    )
+  )
+  expected <- list(
+    step_column = c(3L, 1L), formal = c(5L, 5L), caller = c(1L, 1L),
+    named = c(1L, 1L), named_formal = c(1L, 1L)
+  )
+  step <- local({
+    k <- 1
+    dtplyr::lazy_dt(data)
+  })
+  expect_identical(nested_caller_values(step, summaries), expected)
+  inside <- data.table::data.table(one = 1)[, {
+    step <- local({
+      k <- 1
+      dtplyr::lazy_dt(data)
+    })
+    list(list(nested_caller_values(step, summaries)))
+  }]
+  expect_identical(inside[[1L]][[1L]], expected)
+})
+
 test_that("a nested verb leaves a name dtplyr does not write (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.
@@ -195,18 +259,20 @@ test_that("a nested verb leaves a name dtplyr does not write (#2196)", {
   above <- function(x) x > 3
   cfg <- list(min = 3)
   lookup <- data.frame(aa = 1:4)
-  # dtplyr writes `TRUE` for it.
-  rlang::local_bindings(T = FALSE)
+  nm <- "other"
+  # dtplyr writes `TRUE` and `FALSE` for them.
+  rlang::local_bindings(T = FALSE, F = 9)
   # dtplyr writes `.SD` for one it translates (#2157).
   . <- data.frame(x = 1:3)
   step <- nested_caller_step(
-    k = 1, many = 1, cfg = list(min = 1), . = 1, above = function(x) x > 1,
-    str_glue = glue::glue
+    k = 1, many = 1, cfg = list(min = 1), nm = "min", . = 1,
+    above = function(x) x > 1, str_glue = glue::glue
   )
   summaries <- rlang::quos(
     pronoun = nrow(dplyr::filter(.SD, v > .env$k)),
     dollar = nrow(dplyr::filter(.SD, v > cfg$min)),
     bracket = nrow(dplyr::filter(.SD, v > cfg[["min"]])),
+    bracket_name = nrow(dplyr::filter(.SD, v > cfg[[nm]])),
     distinct = nrow(dplyr::filter(.SD, v > dplyr::n_distinct(many))),
     glue = nrow(dplyr::filter(
       .SD, v > as.numeric(glue::glue("{x}", x = k))
@@ -220,6 +286,7 @@ test_that("a nested verb leaves a name dtplyr does not write (#2196)", {
       v, function(x, y = k) x > y, NA
     ))),
     true = nrow(dplyr::filter(lookup, aa > 1 & !!rlang::sym("T"))),
+    false = nrow(dplyr::filter(lookup, aa > !!rlang::sym("F"))),
     dot = nrow(dplyr::filter(lookup, aa > NROW(.))),
     dplyr::across(
       v, list(as_written = function(x) {
@@ -229,9 +296,11 @@ test_that("a nested verb leaves a name dtplyr does not write (#2196)", {
   )
   expect_identical(nested_caller_values(step, summaries), list(
     pronoun = c(2L, 2L), dollar = c(2L, 2L), bracket = c(2L, 2L),
+    bracket_name = c(2L, 2L),
     distinct = c(2L, 2L), glue = c(2L, 2L), str_glue = c(2L, 2L),
     head = c(2L, 2L), object = c(2L, 2L), default = c(2L, 2L),
-    true = c(3L, 3L), dot = c(3L, 3L), v_as_written = c(3L, 3L)
+    true = c(3L, 3L), false = c(4L, 4L), dot = c(3L, 3L),
+    v_as_written = c(3L, 3L)
   ))
 })
 

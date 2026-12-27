@@ -161,6 +161,18 @@ shapes <- alist(
   pick = ncol(mutate(lookup, z = ncol(pick(all_of(cols))))),
   n_mask = nrow(filter(lookup, n() > k)),
   n_sd = nrow(filter(lookup, aa > .N)),
+  table_column = data.table::as.data.table(lookup)[
+    TRUE, nrow(filter(.SD, aa > min(i)))
+  ],
+  table_column_by = sum(data.table::as.data.table(lookup)[
+    TRUE, nrow(filter(.SD, aa > min(i))), by = aa
+  ]),
+  table_formal = sum(vapply(1:2, function(k) {
+    data.table::as.data.table(lookup)[TRUE, nrow(filter(.SD, aa > k))]
+  }, 1L)),
+  table_caller = data.table::as.data.table(lookup)[
+    TRUE, nrow(filter(.SD, aa > k))
+  ],
   sd_rows = nrow(filter(lookup, aa > nrow(.SD))),
   by_key = nrow(filter(lookup, .BY[[1L]] == "a")),
   true = nrow(

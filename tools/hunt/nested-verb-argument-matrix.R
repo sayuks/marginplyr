@@ -81,7 +81,8 @@ verbs_value <- c(
   pull = "data.frame(y = pull(mutate(X, y = E), y))",
   after = "mutate(X, k = 3, y = E)", with = "with(X, data.frame(y = E))",
   transform = "transform(X, y = E)", add_count = "add_count(X, wt = E)",
-  join = "left_join(mutate(X, v = v + 0), mutate(other, y = max(E)), by = 'v')"
+  join = "left_join(mutate(X, v = v + 0), mutate(other, y = max(E)), by = 'v')",
+  table = "data.table::as.data.table(X)[TRUE, mutate(.SD, y = E)]"
 )
 values <- c(
   "n()", "row_number()", "row_number(v)", "cur_group_id()", "nrow(cur_group())",

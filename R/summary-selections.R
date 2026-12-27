@@ -3119,7 +3119,8 @@ written_call_parts <- function(expr, in_fns) {
   }
   fns <- fns_index(expr, in_fns)
   for (index in fns[fns > 0L]) {
-    written[[index]] <- !rlang::is_call(args[[index]], c("~", "list"))
+    written[[index]] <- !rlang::is_call(args[[index]], c("~", "list")) &&
+      !rlang::is_call(unparenthesized_value(args[[index]]), "~")
   }
   written
 }
@@ -3288,10 +3289,18 @@ nested_mask_thunk <- function(value, values = NULL) {
 
 # data.table binds `.SDall` in the frame it evaluates a `j` in.
 data_table_frame <- function(env) {
-  while (!identical(env, emptyenv()) && !rlang::env_has(env, ".SDall")) {
+  found <- emptyenv()
+  while (!identical(env, emptyenv())) {
+    if (rlang::env_has(env, ".SDall")) {
+      found <- env
+    } else if (identical(
+      get0("fcoalesce", env, inherits = FALSE), data.table::fcoalesce
+    )) {
+      break
+    }
     env <- parent.env(env)
   }
-  env
+  found
 }
 
 shielded_step_input <- function(expr) {
