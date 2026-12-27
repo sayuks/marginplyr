@@ -376,6 +376,12 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   or is given a key through `...` (#2141). Its body reads the caller's
   variables and no column, and a name the caller does not bind is R's own
   error.
+- On dtplyr, a call in the `list()` of an `across()` that computes the source of
+  a share is evaluated in the caller's frame, as the local data frame evaluates
+  it, so `list(a = times(k))` takes the caller's `k`. Only a `function` literal
+  or a `~` lambda written in that call reads the columns (#2179). A `~` lambda
+  in parentheses that computes the source of a share is read as the lambda
+  without them (#2197).
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or
@@ -402,6 +408,8 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 For a literal outside `list()`, reading a column where the caller binds no such
 name was rejected (#2141): a share would still decide whether the summary
 returns, and defining an unrelated variable of that name would change its value.
+This does not reach a `~` lambda in parentheses (#2197): dtplyr's reading and
+the local data frame's give no such lambda two values.
 
 Reading a `.fns` call through its parentheses instead of evaluating it was
 rejected (#2178): it leaves `identity()` and every other call unchecked.

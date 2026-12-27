@@ -520,3 +520,26 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   native dtplyr, and so does one inside a `function` literal in a `list()`
   that takes a held key through `...` or computes the source of a share,
   which marginplyr writes into a lambda.
+
+## The triage of #2179, #2181 and #2197, 2026-12-28
+
+- #2179 on dtplyr, a call in the `list()` of an `across()` that a share is taken
+  from fails where it reads a name the caller does not bind, a grouping column's
+  included, as in `times(nchar(g))`, and where a function written in it reads a
+  variable the call sets, as in `{ z <- 3; \(x) sum(x) * z }`. The local data
+  frame fails there too. A call such as `match.fun("sum")` over a summarized
+  column with a name data.table gives its own meaning, such as `.BY`, gets the
+  refusal every function object gets there.
+- #2179 leaves as they are, on dtplyr: `list(a = times(k), b = times(k))` with
+  a share of one entry, which dtplyr refuses for the other; `.data$k` in a
+  function or a lambda written in the entry; `identity(\(x) sum(x * w))` under
+  `.names`, which reads the caller's `w` without a share (#2116) and the column
+  with one; a quosure as the whole entry; a lambda held in a variable, as in
+  `(f)`; a grouping key with a name data.table locks, read in the entry, as in
+  `times(.BY)` (#2207); and a name only the caller binds, read in a function
+  written in the entry, where the step was made elsewhere.
+- #2181 on dtplyr, a share's source that names an earlier summary is refused
+  although dtplyr would read the caller's variable or a column there. ADR 0010
+  reads the names alike on every backend.
+- #2197 on dtplyr, `across(v, (~ sum(.x)))` returns with a share taken from it
+  and fails with dtplyr's own error without one.

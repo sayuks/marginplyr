@@ -147,7 +147,11 @@ analysis cannot read counts there as a possible read of every name the closure
 can reach, whether or not the closure is later called (#1687). Soundness
 therefore never depends on knowing which closure a value holds: tracking
 closures through calls only lets more sources be accepted. The same reading
-decides when an ordinary summary uses an earlier share.
+decides when an ordinary summary uses an earlier share. The walk
+reads the names a source writes in the same way on every backend. On a dtplyr
+input no summary reads an earlier one, so a name it finds there is the caller's
+variable or a column; the source is refused all the same, and renaming the
+variable or the earlier summary avoids it (#2181).
 
 A direct call must have an explicit output name distinct from its source
 summary. `across()` is supported when its selection resolves to preceding
