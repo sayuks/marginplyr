@@ -10,8 +10,10 @@
 # Each library holds one build. Every cell is one `summarize_with_margins()`
 # call, run on both builds. On a dtplyr step its references are the same call on
 # the data frame; HEAD's value for a lambda without its parentheses; BASE's
-# value where `lazy_dt()` is called in the caller's frame; and, without a share,
-# native `summarise()` at each grouping set's keys, bound. On any other input
+# value where `lazy_dt()` is called in the caller's frame; without a share,
+# native `summarise()` at each grouping set's keys, bound; and, for a call that
+# returns a function of another environment than the one it is evaluated in, the
+# data frame's value with that function in place of the call. On any other input
 # the reference is BASE.
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose value
@@ -32,6 +34,26 @@ lambdas <- c(
   literal_across = paste0(
     "sum(%c) + sum(unlist(mutate(pick(w), across(everything(), ",
     "function(x) x + 1))))"
+  ),
+  across_literal = paste0(
+    "sum(%c) + sum(unlist(mutate(pick(w), across(w, ",
+    "list(a = (function(x) x + k))))))"
+  ),
+  across_second = paste0(
+    "sum(%c) + sum(unlist(mutate(pick(w), across(w, ",
+    "list(b = max, a = (function(x) x + k))))))"
+  ),
+  across_list = paste0(
+    "sum(%c) + sum(unlist(mutate(pick(w), across(w, ",
+    "(list(a = function(x) x + k))))))"
+  ),
+  across_lambda = paste0(
+    "sum(%c) + sum(unlist(mutate(pick(w), across(w, ",
+    "(list(a = ~ . + k))))))"
+  ),
+  across_sd = paste0(
+    "sum(%c) + sum(unlist(mutate(.SD, across(w, ",
+    "list(a = (function(x) x + k))))))"
   ),
   table = "sum(%c) + tab[TRUE, nrow(filter(.SD, z >= min(w)))]",
   dollar = "sum(%c) + filter(tb, z > k)$z[1]",
@@ -58,13 +80,23 @@ calls <- c(
   composed_formal = "purrr::compose(function(w) sum(w), abs)",
   composed_default = "purrr::compose(function(x, y = w) sum(x * y), abs)",
   composed_quote = "purrr::compose(function(x) sum(x * eval(quote(w))), abs)",
+  composed_get = "purrr::compose(function(x) sum(x * get('w')), abs)",
+  composed_eval =
+    "purrr::compose(function(x) sum(x * eval(str2lang('w'))), abs)",
+  composed_count = "purrr::compose(function(x) sum(x) * .N, abs)",
   partial = "purrr::partial(function(x, n) sum(x * w) * n, n = 2)",
   partial_column = "purrr::partial(function(x, n) sum(x * w) * n, n = max(w))",
   partial_name = "purrr::partial(sum, max(w))",
   local = "local(function(x) sum(x * w))",
   forced = "(function(n) { force(n); function(x) sum(x * w) * n })(max(k))",
   forced_free = "(function(n) { force(n); function(x) sum(x) * n })(max(k))",
+  forced_first =
+    "(function(n) { force(n); function(x) sum(x * w) * n[1] })(k)",
+  set = "{ z <- 3; function(x) sum(x) * z }",
+  set_local = "local({ z <- 3; function(x) sum(x) * z })",
+  returned = "weighted()",
   made = "make(k, function(x) sum(x))",
+  made_subset = "make(k, function(x) sum(subset(data.frame(v = x), v > 1)$v))",
   made_lambda = "make(k, ~ sum(.x))",
   made_column = "make(k, function(x) sum(x * w))",
   made_quosure = "make(k, !!rlang::quo(function(x) sum(x * 3)))",
@@ -167,6 +199,7 @@ cell_frames <- function(cell) {
   }
   caller$fit <- function(formula, k) caller$times(k)
   caller$chosen <- function(first, second) first
+  caller$weighted <- eval(quote(function() function(x) sum(x * w)), caller)
   if (cell$binds) {
     caller$k <- 3
     caller$w <- 5
@@ -178,9 +211,20 @@ cell_frames <- function(cell) {
     step$tb <- data.frame(z = 1:9)
     step$tab <- data.table::as.data.table(step$tb)
     step$times <- function(k) function(x) -1
-    step$make <- step$fit <- step$chosen <- function(...) function(x) -1
+    step$make <- step$fit <- step$chosen <- step$weighted <-
+      function(...) function(x) -1
   }
   list(caller = caller, step = step)
+}
+
+made_elsewhere <- function(text, caller) {
+  frame <- new.env(parent = caller)
+  fn <- tryCatch(
+    eval(rlang::call2(rlang::inject, str2lang(text), frame), frame),
+    error = function(cnd) NULL
+  )
+  if (rlang::is_formula(fn)) fn <- rlang::as_function(fn)
+  if (is.function(fn) && !identical(environment(fn), frame)) fn
 }
 
 # `pass` is `base`, `head`, which also runs the references, or `beside`, which
@@ -220,6 +264,10 @@ run_cells <- function(cells, pass) {
     if (cell$head %in% c("paren", "double")) {
       body <- gsub("%c", cell$column, lambdas[[cell$fn]], fixed = TRUE)
       references$twin <- margins(step, paste("~", body))
+    }
+    if (cell$kind == "call") {
+      frames$caller$fn <- made_elsewhere(cell$text, frames$caller)
+      if (!is.null(frames$caller$fn)) references$made <- margins(data, "fn")
     }
     if (!cell$share) {
       references$native <- attempt(do.call(dplyr::bind_rows, lapply(

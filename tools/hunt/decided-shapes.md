@@ -524,11 +524,14 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 ## The triage of #2179, #2181 and #2197, 2026-12-28
 
 - #2179 on dtplyr, a call in the `list()` of an `across()` that a share is taken
-  from fails where it reads a name the caller does not bind, a grouping column's
-  included, as in `times(nchar(g))`, unless a function written in it names a
-  column, and where one written in it that it returns reads a variable the call
-  sets, as in `{ z <- 3; \(x) sum(x) * z }`. The local data frame fails there
-  too. A call such as `match.fun("sum")` over a summarized
+  from fails where it reads a name the caller does not bind, a column's included,
+  as in `times(nchar(g))`. Only a function it returns whose environment is the
+  one the call is evaluated in reads the columns, so
+  `purrr::compose(\(x) sum(x * w), abs)` takes the caller's `w`, or fails without
+  one. One that reads a variable the call sets, as in
+  `{ z <- 3; \(x) sum(x) * z }`, fails, and in `local()` it returns. The local
+  data frame fails on each but the last, `compose()` with a caller's `w` included.
+  A call such as `match.fun("sum")` over a summarized
   column with a name data.table gives its own meaning, such as `.BY`, gets the
   refusal every function object gets there. `times(.BY)` with a grouping key
   `.BY` fails with "object '..marginplyr_read_key_1' not found", also where the
@@ -538,8 +541,8 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   function or a lambda written in the entry; `identity(\(x) sum(x * w))` under
   `.names`, which reads the caller's `w` without a share (#2116) and the column
   with one; a quosure as the whole entry; a lambda held in a variable, as in
-  `(f)`; and a name only the caller binds, read in a function written in the
-  entry, where the step was made elsewhere.
+  `(f)`; and a name only the caller binds, read in a function that reads the
+  columns, where the step was made elsewhere.
 - #2181 on dtplyr, a share's source that names an earlier summary is refused
   although dtplyr would read the caller's variable or a column there. ADR 0010
   reads the names alike on every backend.

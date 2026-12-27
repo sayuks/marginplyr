@@ -208,13 +208,16 @@
   is now evaluated where you make the summary, as on a local data frame. It
   read a column `k` before your variable `k`, which could return a wrong value,
   and failed where the place you called `lazy_dt()` could not see `times()`.
-  A function or `~` lambda written in the call and returned by it, as in
-  `identity(\(x) sum(x * w))`, still reads the columns. Where the call returns
-  another function and one written in it names a column, as in
-  `purrr::compose(\(x) sum(x * w), abs)`, nothing changes: the whole call reads
-  the columns first. Some other calls that returned now fail. A name that only a
-  column has, as in `times(nchar(region))`, is not found. Neither is a variable
-  the call sets for a function it returns, as in
+  A function or `~` lambda that the call returns as you wrote it, as in
+  `identity(\(x) sum(x * w))`, still reads the columns. Any other function
+  written in the call now reads your variable `w` and not the column `w`, and
+  fails if you have none: one the call does not return, as in
+  `purrr::compose(\(x) sum(x * w), abs)`, and one made inside a function or
+  `local()`, as in `local(\(x) sum(x * w))`. Some other calls that returned now
+  fail. A name that only a column has, as in `times(nchar(region))`, is not
+  found, and neither is one that only data.table gives a meaning, as in
+  `times(.N)` or `purrr::compose(\(x) sum(x) * .N, abs)`. Nor is a variable the
+  call sets for a function it returns, as in
   `{ z <- 3; \(x) sum(x) * z }`, which works in `local()`. With a column that
   has a name data.table gives its own meaning, such as `.BY` or `.SD`, two more
   fail until you rename it: `times(.BY)` where it is a grouping column, even if
