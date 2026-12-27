@@ -512,3 +512,11 @@ Reported changed: the dbplyr 2.6.1 lane found limit 6 of PR #1799 above not
 holding on 2026-12-20, with an expansion without `.id` rendering, collecting
 and computing under `sql_options(cte = TRUE)` on DuckDB, SQLite and
 PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
+
+## The triage of #2200, 2026-12-27
+
+- #2200 on dtplyr, the signals of dtplyr's own translation stay: a quosure
+  inside a `~` lambda, such as `~ sum(!!quo(.x))`, deprecates `[[` as in
+  native dtplyr, and so does one inside a `function` literal in a `list()`
+  that takes a held key through `...` or computes the source of a share,
+  which marginplyr writes into a lambda.

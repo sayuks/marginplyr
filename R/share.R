@@ -1322,7 +1322,7 @@ wrap_dtplyr_share_function <- function(fn, mapping, forwarded_args, call) {
   # In a lambda the caller wrote, `.x` means what native dtplyr makes of it.
   if (rlang::is_call(fn, "~")) {
     lambda_input <- quote(.x)
-    value <- fn[[2L]]
+    value <- rlang::f_rhs(fn)
   } else {
     lambda_input <- dtplyr_lambda_input()
     value <- rlang::call2(fn, lambda_input, !!!forwarded_args)

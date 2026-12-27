@@ -2143,3 +2143,69 @@ test_that("a caller's function reads its argument on `.SD` as written", {
     text(x = mean(.SD, na.rm = TRUE, trim = 0)), rep(".SD, TRUE, 0", 2L)
   )
 })
+
+test_that("a share takes its source from the right side of a `~`", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  summarize <- function(...) {
+    as.data.frame(dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data), ..., .grouping = rollup(g)
+    )))
+  }
+  cases <- list(
+    list(fns = quote(sum(.x) ~ max(.x)), column = "v"),
+    list(fns = quote(list(a = sum(.x) ~ max(.x))), column = "v_a"),
+    list(fns = quote(5 ~ sum(.x)), column = "v"),
+    list(fns = quote(n() ~ sum(.x)), column = "v"),
+    list(fns = quote(y ~ sum(.x)), column = "v"),
+    list(fns = quote(y ~ sum(.data$.x)), column = "v"),
+    list(fns = quote(. ~ sum(.x)), column = "v")
+  )
+  for (case in cases) {
+    info <- deparse1(case$fns)
+    source <- rlang::expr(across(v, !!case$fns))
+    plain <- summarize(!!source)
+    observed <- summarize(
+      !!source, p = share_of_total(!!rlang::sym(case$column))
+    )
+    expect_identical(observed[names(plain)], plain, info = info)
+    # The Grand total holds the largest value in each case.
+    value <- observed[[case$column]]
+    expect_equal(observed$p, value / max(value), info = info)
+  }
+})
+
+# Expects a summary of `v` by `g`, written as `summarize_with_margins()` takes
+# it, to be `expected` under rlang's strictest deprecation setting.
+expect_quosure_values <- function(expected, ...) {
+  data <- dtplyr_key_read_data()
+  rlang::local_options(lifecycle_verbosity = "error")
+  observed <- dplyr::collect(
+    summarize_with_margins(dtplyr::lazy_dt(data), ..., .by = "g")
+  )
+  expect_equal(as.data.frame(observed)[-1L], expected)
+}
+
+test_that("dtplyr deprecates nothing in a summary with an injected quosure", {
+  skip_if_suggest_absent("dtplyr")
+  total <- function(x) {
+    expect_quosure_values(data.frame(w = c(3, 4)), w = sum({{ x }}))
+  }
+  total(v)
+})
+
+test_that("dtplyr deprecates nothing in an across() given a quosure", {
+  skip_if_suggest_absent("dtplyr")
+  expect_quosure_values(
+    data.frame(v = c(3, 4)), across(v, !!rlang::quo(sum(.x)))
+  )
+  expect_quosure_values(
+    data.frame(v = c(3, 4), p = c(1, 1)),
+    across(v, !!rlang::quo(sum(.x))), p = share_of_total(v)
+  )
+  # One that reads a held key is rewritten around its check.
+  expect_quosure_values(
+    data.frame(v = c("2a", "4b")),
+    across(v, !!rlang::quo(paste0(max(.x), max(g))))
+  )
+})

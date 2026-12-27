@@ -1348,6 +1348,9 @@ reads_dtplyr_key <- function(expr, keys, env) {
     if (!is.call(part)) {
       return(FALSE)
     }
+    if (rlang::is_quosure(part)) {
+      return(reads(rlang::quo_get_expr(part)))
+    }
     if (identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
       return(rlang::is_string(name) && name %in% keys)
@@ -1550,11 +1553,12 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     # A `.x` in a lambda written above is the caller's, not the column.
     judged <- if (inline) lambda else hide_dtplyr_fn_column(lambda, held)
+    # A lambda can be a quosure, on which rlang deprecates `[[`.
     if (!rlang::is_call(judged, "~", n = 1L) ||
-          !reads_dtplyr_key(judged[[2L]], held, env)) {
+          !reads_dtplyr_key(rlang::f_rhs(judged), held, env)) {
       return(if (inline) lambda)
     }
-    lambda[[2L]] <- check_call(lambda[[2L]])
+    rlang::f_rhs(lambda) <- check_call(rlang::f_rhs(lambda))
     lambda
   }
   wrapped <- inline

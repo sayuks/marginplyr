@@ -269,6 +269,12 @@
   #1873). An interrupt no longer leaves an option the package set for its own
   use changed for the rest of the session (#1870, #1871).
 
+* On a dtplyr input, a share of an `across()` whose `.fns` is a two-sided
+  formula now takes its source from the right side, as the summary without the
+  share does. In `across(v, sum(.x) ~ max(.x))` beside `share_of_total(v)`,
+  `v` was `sum()` and is now `max()`. With `y ~ sum(.x)` the call failed, and
+  with `5 ~ sum(.x)` `v` was 5 (#2200).
+
 ## Fixed errors
 
 * On a local input, a summary that binds a value written with an empty argument
@@ -375,6 +381,13 @@
   accepts dbplyr's deprecated `cte` argument (#1777). On a database other than
   those with their own support, a sorted summary with a share and
   `.margin_label = NULL` no longer fails (#1768).
+
+* On a dtplyr input, `sum({{ x }})` in a function of yours, and `across()`
+  given a quosure as its `.fns`, with or without a share of it, no longer
+  signal rlang's deprecation of `[[` on a quosure, so they no longer fail
+  under `options(lifecycle_verbosity = "error")`. Where dtplyr's own
+  translation reads a quosure, as in a `~` lambda that holds one, the signal
+  stays (#2200).
 
 ## Minor improvements
 
