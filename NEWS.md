@@ -365,8 +365,7 @@
 * On a dtplyr input, a share can now be taken from an `across()` whose `~` lambda
   is in parentheses, as in `across(v, (~ sum(.x)))` or
   `across(v, list(a = (~ sum(.x))))`, or is returned by a call in the `list()`,
-  as in `list(a = identity(~ sum(.x)))`. Such a call failed with "attempt to
-  apply non-function" (#2179, #2197).
+  as in `list(a = identity(~ sum(.x)))`. Such a call failed (#2179, #2197).
 
 * On a dtplyr input, a summary such as `max(.BY)` or `length(.BY)` no longer
   fails when `.BY` is a grouping column, and neither does one that reads a
