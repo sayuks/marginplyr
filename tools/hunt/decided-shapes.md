@@ -525,9 +525,10 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 
 - #2179 on dtplyr, a call in the `list()` of an `across()` that a share is taken
   from fails where it reads a name the caller does not bind, a grouping column's
-  included, as in `times(nchar(g))`, and where a function written in it reads a
-  variable the call sets, as in `{ z <- 3; \(x) sum(x) * z }`. The local data
-  frame fails there too. A call such as `match.fun("sum")` over a summarized
+  included, as in `times(nchar(g))`, unless a function written in it names a
+  column, and where one written in it that it returns reads a variable the call
+  sets, as in `{ z <- 3; \(x) sum(x) * z }`. The local data frame fails there
+  too. A call such as `match.fun("sum")` over a summarized
   column with a name data.table gives its own meaning, such as `.BY`, gets the
   refusal every function object gets there. `times(.BY)` with a grouping key
   `.BY` fails with "object '..marginplyr_read_key_1' not found", also where the
@@ -551,8 +552,9 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   is called from, as `f()` does with `get(".BY", envir = parent.frame())`, can
   find the private names, and so can a read after a caller's own `median()` that
   leaves the argument holding the first read unevaluated.
-- #2192 on dtplyr, `names(.BY)` follows the order in which the grouping set is
-  written: `grouping_sets(key, c(h, key))` gives `key, h` in its second set.
+- #2192 on dtplyr, `names(.BY)` follows the order in which the dimensions first
+  appear in `.grouping`: `grouping_sets(key, c(h, key))` gives `key, h` in its
+  second set.
 - #2192 on dtplyr, `{ .BY <- 1; max(v) }` fails with data.table's
   locked-binding error, natively too, and a summary that reads `.BY` in the
   Grand total fails with "object '.BY' not found" or finds the caller's.
@@ -574,4 +576,4 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   environment finds as a function, such as `eval(call)`, fails, natively too.
 - #2196 leaves as they are, on dtplyr: a caller's variable named `print`; a pipe
   that is a function, such as `(. %>% filter(aa > k))(lookup)`; and an injected
-  quosure whose own environment lacks the variable. Each fails.
+  quosure whose own environment lacks the variable.

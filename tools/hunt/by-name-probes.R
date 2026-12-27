@@ -47,7 +47,6 @@ inputs <- list(
 held <- quote(paste(names(.BY), collapse = " "))
 key_name <- "g"
 
-# `K` is the first key.
 reads <- c(
   field = "x = .BY$K",
   index = "x = .BY[['K']]",
