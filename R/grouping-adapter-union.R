@@ -1526,14 +1526,12 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
       if (!reads_dtplyr_key(fn, held, env)) {
         return(NULL)
       }
-      # Without the trailing `NULL`, rlang fails to record the calls behind the
-      # refusal.
-      return(call(
-        "function", as.pairlist(alist(... = )),
+      return(function_literal(
+        alist(... = ),
         check_call(rlang::call2(
           marginplyr_private_call("call_dtplyr_literal"), call("quote", fn),
           quote(sys.call()), quote(parent.frame())
-        )), NULL
+        ))
       ))
     }
     lambda <- if (inline) unparenthesized_value(fn) else fn
@@ -1894,7 +1892,7 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   head <- expr[[1L]]
   # `expr` is also marginplyr's own `dtplyr_share_input_name()` call.
   if (share && !is_generated_private_call(expr)) {
-    head <- evaluate_dtplyr_share_fn(head, env)
+    head <- evaluate_dtplyr_share_fn(head, env, vars)
   }
   if (rlang::is_call(head, "function")) {
     # `rewrite_across_selection()` marks a literal it takes out of a `list()`.
@@ -1916,11 +1914,8 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
         if (rlang::env_has(env, name, inherit = TRUE)) {
           # A `list()` keeps a symbol or a call from being evaluated.
           value <- list(rlang::env_get(env, name, inherit = TRUE))
-          formal <- as.pairlist(rlang::set_names(alist(x = ), name))
-          # Without the trailing `NULL`, rlang fails to record the calls behind
-          # an error the literal raises.
           head <- rlang::call2(
-            call("function", formal, head, NULL),
+            function_literal(rlang::set_names(alist(x = ), name), head),
             rlang::call2("[[", value, 1L)
           )
         }
@@ -1945,17 +1940,28 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   expr
 }
 
-# `env` is the caller's frame, and `fn` is not marginplyr's own function.
-evaluate_dtplyr_share_fn <- function(fn, env) {
+# `env` is the caller's frame, `vars` the input's columns, and `fn` is not
+# marginplyr's own function.
+evaluate_dtplyr_share_fn <- function(fn, env, vars) {
   if (!is.call(fn) || rlang::is_call(fn, c("function", "::", ":::")) ||
         rlang::is_symbol(unparenthesized_value(fn))) {
     return(fn)
   }
-  # `eval_tidy()` evaluates in an environment of its own below `env`, which only
-  # a function written in `fn` is made in.
-  evaluated <- rlang::eval_tidy(
-    rlang::call2(base::list, fn, rlang::call2(base::environment)), env = env
-  )
+  written <- written_functions(fn)
+  reads_column <- any(vapply(written, function(one) {
+    reads_dtplyr_key(hide_dtplyr_fn_column(one, vars), vars, env)
+  }, logical(1)))
+  # `eval_tidy()` evaluates in an environment of its own below `env`.
+  evaluate <- function() {
+    rlang::eval_tidy(
+      rlang::call2(base::list, fn, rlang::call2(base::environment)), env = env
+    )
+  }
+  evaluated <- if (reads_column) {
+    tryCatch(evaluate(), error = function(cnd) unless_time_limit(cnd, NULL))
+  } else {
+    evaluate()
+  }
   value <- evaluated[[1L]]
   if (rlang::is_formula(value)) {
     value <- rlang::as_function(value)
@@ -1963,14 +1969,37 @@ evaluate_dtplyr_share_fn <- function(fn, env) {
   if (!is.function(value)) {
     return(fn)
   }
-  if (!identical(environment(value), evaluated[[2L]])) {
+  made_here <- identical(environment(value), evaluated[[2L]])
+  returns_written <- made_here && any(vapply(written, function(one) {
+    identical(body(rlang::as_function(eval(one))), body(value))
+  }, logical(1)))
+  if (reads_column && !returns_written) {
+    return(fn)
+  }
+  if (!made_here) {
     return(value)
   }
-  # Without the trailing `NULL`, rlang fails to record the calls behind an error
-  # the literal raises.
-  literal <- call("function", as.pairlist(formals(value)), body(value), NULL)
+  literal <- function_literal(formals(value), body(value))
   attr(literal, "marginplyr_unlisted") <- TRUE
   literal
+}
+
+written_functions <- function(expr) {
+  if (!is.call(expr) || rlang::is_quosure(expr)) {
+    return(list())
+  }
+  if (rlang::is_call(expr, "function") ||
+        (rlang::is_call(expr, "~", n = 1L) &&
+           any(c(".x", ".", "..1") %in% all.names(expr)))) {
+    return(list(expr))
+  }
+  unlist(lapply(as.list(expr), written_functions), recursive = FALSE)
+}
+
+# Without the trailing `NULL`, rlang fails to record the calls behind an error
+# the literal raises.
+function_literal <- function(formals, body) {
+  call("function", as.pairlist(formals), body, NULL)
 }
 
 # Rename the symbols `names` maps wherever `expr` holds them. Formals and

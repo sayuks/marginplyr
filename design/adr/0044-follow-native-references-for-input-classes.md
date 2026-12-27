@@ -378,10 +378,14 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   error.
 - On dtplyr, a call in the `list()` of an `across()` that computes the source of
   a share is evaluated in the caller's frame, as the local data frame evaluates
-  it, so `list(a = times(k))` takes the caller's `k`. Only a `function` literal
-  or a `~` lambda written in that call reads the columns (#2179). A `~` lambda
-  in parentheses that computes the source of a share is read as the lambda
-  without them (#2197).
+  it, so `list(a = times(k))` takes the caller's `k`. A function the call makes
+  in that evaluation and returns, such as a `function` literal or a `~` lambda
+  written in it, reads the columns. A call that returns no function written in
+  it is evaluated beside the columns instead where a `function` literal in it, or
+  a one-sided `~` that writes `.x`, `.` or `..1`, reads a column by its name, as
+  in `list(a = purrr::compose(\(x) sum(x * w), abs))` (#2179). A `~` lambda in
+  parentheses that computes the source of a share is read as the lambda without
+  them (#2197).
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or

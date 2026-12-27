@@ -2292,7 +2292,8 @@ test_that("a read that hides its name finds the names of `.BY`", {
     get(paste0(".", "BY"))$key, (get)(paste0(".", "BY"))$key,
     do.call(get, list(paste0(".", "BY")))$key,
     get0(".BY")$key, get0(paste0(".", "BY"))$key, mget(".BY")[[1L]]$key,
-    mget(c("v", ".BY"))[[2L]]$key, mget(paste0(".", "BY"))[[1L]]$key,
+    mget(c("v", ".BY"))[[2L]]$key, mget(!!c("v", ".BY"))[[2L]]$key,
+    mget(paste0(".", "BY"))[[1L]]$key,
     mget(c("v", paste0(".", "BY")))[[2L]]$key,
     eval(quote(.BY$key)), eval(quote(get(paste0(".", "BY"))))$key,
     eval(str2lang(".BY$key")), eval(expression(.BY$key)),
@@ -2475,13 +2476,14 @@ test_that("a share reads a `~` lambda in parentheses as written without them", {
     as.data.frame(observed)[-1L]
   }
   v <- c(3, 4, 7)
+  expected <- data.frame(v = v, p = v / 7)
   # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
   for (fns in rlang::exprs(
     (~ sum(.data$.x)), ((~ sum(.data$.x))), (~ sum(.x)), (y ~ sum(.x))
   )) {
     expect_equal(
       summarize(rlang::expr(across(v, !!fns)), quote(v)),
-      data.frame(v = v, p = v / 7), info = deparse1(fns)
+      expected, info = deparse1(fns)
     )
   }
   expect_equal(
@@ -2522,6 +2524,16 @@ test_that("a call in a share's across() list() is made where its caller is", {
     function(x, n = 0) sum(x) * k[1] + n
   }
   total <- function(x) sum(x) * w
+  fit <- function(formula, k) times(k)
+  chosen <- function(first, second) first
+  scaled <- function(k, f) {
+    force(k)
+    f <- rlang::as_function(f)
+    function(x) f(x) * k[1]
+  }
+  bound <- function(f) {
+    rlang::new_function(alist(x = ), rlang::expr((!!f)(x)), parent.frame())
+  }
   steps <- list(
     here = dtplyr::lazy_dt(data),
     # Made where nothing of this frame is bound.
@@ -2550,19 +2562,59 @@ test_that("a call in a share's across() list() is made where its caller is", {
       )),
       c(7, 4, 11)
     ),
-    # One that comes from elsewhere is called as it is.
     list(quote(across(v, list(a = rlang::as_function(~ sum(.x))))), c(3, 4, 7)),
-    list(quote(across(v, list(a = base::sum))), c(3, 4, 7))
+    list(quote(across(v, list(a = base::sum))), c(3, 4, 7)),
+    list(quote(across(v, list(a = local(\(x) sum(x * w))))), c(7, 4, 11)),
+    list(quote(across(v, list(a = local(rlang::as_function(~ sum(.x * w)))))),
+         c(7, 4, 11)),
+    list(quote(across(v, list(a = local(rlang::as_function(~ sum(. * w)))))),
+         c(7, 4, 11)),
+    list(quote(across(v, list(a = local(rlang::as_function(~ sum(..1 * w)))))),
+         c(7, 4, 11)),
+    list(quote(across(v, list(a = (\(n) {
+      force(n)
+      \(x) sum(x * w) * n
+    })(nchar(max(g)))))), c(7, 4, 11)),
+    list(quote(across(v, list(a = local(\(x, y = w) sum(x * y))))),
+         c(15, 20, 35)),
+    list(quote(across(v, list(a = scaled(k, \(x) sum(x))))), c(6, 8, 14)),
+    list(quote(across(v, list(a = scaled(k, ~ sum(.x))))), c(6, 8, 14)),
+    list(quote(across(v, list(a = fit(v ~ ., k)))), c(6, 8, 14)),
+    list(quote(across(v, list(a = fit(~ w, k)))), c(6, 8, 14)),
+    list(quote(across(v, list(a = fit(data[1, ], k)))), c(6, 8, 14)),
+    list(quote(across(v, list(a = chosen(\(x) sum(x), \(x) max(x * w))))),
+         c(3, 4, 7))
   )
   for (case in cases) {
+    expected <- data.frame(v_a = case[[2L]], p = case[[2L]] / case[[2L]][[3L]])
     for (made in names(steps)) {
       expect_equal(
-        summarize(steps[[made]], case[[1L]], quote(v_a)),
-        data.frame(v_a = case[[2L]], p = case[[2L]] / case[[2L]][[3L]]),
+        summarize(steps[[made]], case[[1L]], quote(v_a)), expected,
         info = paste(made, deparse1(case[[1L]]))
       )
     }
   }
+  expect_equal(
+    summarize(
+      steps$here, quote(across(v, list(a = bound(\(x) sum(x * w))))),
+      quote(v_a)
+    )$v_a,
+    c(7, 4, 11)
+  )
+  expect_equal(
+    summarize(
+      dtplyr::lazy_dt(cbind(data, .x = 9)),
+      quote(across(v, list(a = scaled(k, ~ sum(.x))))), quote(v_a)
+    )$v_a,
+    c(6, 8, 14)
+  )
+  own <- rlang::quo(\(x) sum(x * w))
+  expect_equal(
+    summarize(
+      steps$here, rlang::expr(across(v, list(a = scaled(k, !!own)))), quote(v_a)
+    )$v_a,
+    c(30, 40, 70)
+  )
   expect_error(
     summarize(
       steps$here, quote(across(v, list(a = identity(\(x) x)))), quote(v_a)
@@ -2584,11 +2636,27 @@ test_that("a call in a share's across() list() is made where its caller is", {
     summarize(step, quote(across(v, list(a = (step_total)))), quote(v_a))$v_a,
     c(30, 40, 70)
   )
+  expect_error(
+    summarize(steps$here, quote(across(v, list(a = times(v)))), quote(v_a)),
+    "object 'v' not found", fixed = TRUE
+  )
   # A call that returns no function, which the local data frame refuses too.
   expect_error(
     summarize(steps$here, quote(across(v, list(a = quote(sum)))), quote(v_a)),
     "attempt to apply non-function", fixed = TRUE
   )
+})
+
+test_that("a time limit ends a call in a share's across() list()", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  cnd <- catch_time_limited(summarize_with_margins(
+    step, across(v, list(a = local({
+      expire_time_limit()
+      \(x) sum(x * i)
+    }))), p = share_of_total(v_a), .by = g
+  ))
+  expect_true(is_time_limit_error(cnd))
 })
 
 test_that("a share reads an across() function over a column named `.BY`", {
@@ -2600,7 +2668,8 @@ test_that("a share reads an across() function over a column named `.BY`", {
     list(quote(list(a = identity(\(x) sum(x * w)))), c(7, 4, 11)),
     list(quote(list(a = (~ sum(.x)))), c(3, 4, 7)),
     # A function object is refused over such a column, so this stays a name.
-    list(quote(list(a = base::sum)), c(3, 4, 7))
+    list(quote(list(a = base::sum)), c(3, 4, 7)),
+    list(str2lang("list(a = base:::sum)"), c(3, 4, 7))
   )) {
     observed <- dplyr::collect(summarize_with_margins(
       step, across(.BY, !!case[[1L]]), p = share_of_total(.BY_a),
