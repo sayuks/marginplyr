@@ -1731,23 +1731,15 @@ may_read_dtplyr_by <- function(expr, vars) {
       return(NULL)
     }
     parts <- as.list(node)
-    parts <- parts[!vapply(parts, rlang::is_missing, logical(1))]
-    if (!is.call(node)) {
-      return(list(parts = parts))
-    }
     # A generated call evaluates the summary it is given first, and its other
     # arguments only to describe one.
-    if (is_generated_private_call(node)) {
+    if (is.call(node) && is_generated_private_call(node)) {
       return(list(parts = parts[2L]))
     }
     if (!rlang::is_call(node, readers)) {
       return(list(parts = parts))
     }
-    if (writes_out_read(as.call(parts))) {
-      list(parts = parts[-1L])
-    } else {
-      list(value = TRUE)
-    }
+    if (writes_out_read(node)) list(parts = parts[-1L]) else list(value = TRUE)
   }, first = TRUE))
 }
 
@@ -1757,18 +1749,18 @@ writes_out_read <- function(call) {
   if (length(call) < 2L) {
     return(FALSE)
   }
-  read <- call[[2L]]
+  # Not bound to a name, because an empty argument could not be read from one.
   if (rlang::is_call(call, "eval")) {
-    return(!is.language(read) || rlang::is_call(read, "quote"))
+    return(!is.language(call[[2L]]) || rlang::is_call(call[[2L]], "quote"))
   }
-  is.character(read) || rlang::is_call(read, "c") &&
-    all(vapply(as.list(read)[-1L], is.character, logical(1)))
+  is.character(call[[2L]]) || rlang::is_call(call[[2L]], "c") &&
+    all(vapply(as.list(call[[2L]])[-1L], is.character, logical(1)))
 }
 
 # data.table names the elements of `.BY` after the `by` columns, which are
 # private copies of the keys, and fills the one list again for each group.
-# Where data.table computes `j` itself there is no `.BY`, and one the caller
-# holds is not to be renamed.
+# Where data.table computes a call of `j` itself, the frame it evaluates a
+# setting in holds no `.BY`, and one in an enclosing frame is not this list.
 name_dtplyr_by <- function(keys) {
   by <- get0(".BY", parent.frame(), inherits = FALSE)
   if (!is.null(by)) {

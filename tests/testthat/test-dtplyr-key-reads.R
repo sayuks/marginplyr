@@ -2291,8 +2291,9 @@ test_that("a read that hides its name finds the names of `.BY`", {
     get(".BY")$key, base::get(".BY")$key, get(name)$key,
     get(paste0(".", "BY"))$key, (get)(paste0(".", "BY"))$key,
     do.call(get, list(paste0(".", "BY")))$key,
-    get0(".BY")$key, mget(".BY")[[1L]]$key,
+    get0(".BY")$key, get0(paste0(".", "BY"))$key, mget(".BY")[[1L]]$key,
     mget(c("v", ".BY"))[[2L]]$key, mget(paste0(".", "BY"))[[1L]]$key,
+    mget(c("v", paste0(".", "BY")))[[2L]]$key,
     eval(quote(.BY$key)), eval(quote(get(paste0(".", "BY"))))$key,
     eval(str2lang(".BY$key")), eval(expression(.BY$key)),
     evalq(.BY$key), !!rlang::quo(.BY$key),
@@ -2300,6 +2301,7 @@ test_that("a read that hides its name finds the names of `.BY`", {
       held <- .BY
       held$key
     }), (function() .BY$key)(), (function(held = .BY) held$key)(),
+    (function() data.frame(a = .BY$key)[, "a"])(),
     dplyr::summarise(.SD, z = .BY$key)$z
   )
   for (read in reads) {
@@ -2347,6 +2349,9 @@ test_that("a summary beside a read of `.BY` keeps its value", {
     list(x = c(1.5, 4))
   )
   expect_identical(.BY, list(mine = 1))
+  # A function of the caller's can have the name of one that reads by name.
+  get0 <- function() 5
+  expect_equal(summaries(x = get0()), list(x = c(5, 5)))
   # rlang signals on `[` of a quosure, which stays one in a literal.
   rlang::local_options(lifecycle_verbosity = "error")
   held <- 7
