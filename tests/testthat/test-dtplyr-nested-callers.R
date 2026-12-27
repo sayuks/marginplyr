@@ -1,0 +1,395 @@
+# A dtplyr step made where `...` are bound, away from the caller's variables.
+nested_caller_step <- function(...) {
+  data <- data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
+  eval(rlang::expr(dtplyr::lazy_dt(!!data)), rlang::env(globalenv(), ...))
+}
+
+# The outputs `verb` gives `summaries`, a list of quosures, in each group of
+# `g`, as a list without `g`.
+nested_caller_values <- function(step, summaries,
+                                 verb = summarize_with_margins) {
+  out <- dplyr::collect(verb(step, !!!summaries, .by = "g"))
+  as.list(out[order(out$g), names(out) != "g"])
+}
+
+test_that("a nested verb reads the variables of the summary's caller (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  only_here <- 3
+  lookup <- data.frame(aa = 1:4)
+  step <- nested_caller_step(k = 1, lookup = data.frame(aa = 9))
+  summaries <- rlang::quos(
+    shared = nrow(dplyr::filter(.SD, v > k)),
+    unshared = nrow(dplyr::filter(.SD, v > only_here)),
+    frame = nrow(dplyr::filter(lookup, aa > 1)),
+    frame_and_value = nrow(dplyr::filter(lookup, aa >= k)),
+    base = nrow(subset(lookup, aa > 1))
+  )
+  expected <- list(
+    shared = c(1L, 1L), unshared = c(1L, 1L), frame = c(3L, 3L),
+    frame_and_value = c(2L, 2L), base = c(3L, 3L)
+  )
+  expect_identical(nested_caller_values(step, summaries), expected)
+  expect_identical(
+    nested_caller_values(step, summaries, dplyr::summarise), expected
+  )
+})
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# rewrite reads.
+# nolint start: object_name_linter, pipe_consistency_linter.
+test_that("a nested verb in a pipe reads the caller's variables (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  `%>%` <- magrittr::`%>%`
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  `%<>%` <- magrittr::`%<>%`
+  `%$%` <- magrittr::`%$%`
+  k <- 3
+  lookup <- data.frame(aa = 1:4)
+  # dtplyr leaves a pipe's name to data.table.
+  step <- nested_caller_step(
+    k = 1, lookup = data.frame(aa = c(9, 9)), `%>%` = `%>%`, `%!>%` = `%!>%`,
+    `%T>%` = `%T>%`, `%<>%` = `%<>%`, `%$%` = `%$%`
+  )
+  summaries <- rlang::quos(
+    pipe = lookup %>% dplyr::filter(aa > k) %>% nrow(),
+    eager = lookup %!>% dplyr::filter(aa > k) %!>% nrow(),
+    tee = nrow(lookup %T>% dplyr::filter(aa > k)),
+    exposed = lookup %$% nrow(dplyr::filter(data.frame(x = aa), x > k)),
+    written = lookup %>% dplyr::filter(., aa > nrow(.) - k) %>% nrow(),
+    native = lookup |> dplyr::filter(aa > k) |> nrow(),
+    assigned = {
+      x <- lookup
+      x %<>% dplyr::filter(aa > k)
+      nrow(x)
+    }
+  )
+  expect_identical(nested_caller_values(step, summaries), list(
+    pipe = c(1L, 1L), eager = c(1L, 1L), tee = c(4L, 4L),
+    exposed = c(1L, 1L), written = c(3L, 3L), native = c(1L, 1L),
+    assigned = c(1L, 1L)
+  ))
+})
+# nolint end
+
+test_that("a nested verb's arguments read the caller's variables (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  cols <- "aa"
+  nm <- "v"
+  shift <- 3
+  rlang::local_bindings("odd name" = 3)
+  lookup <- data.frame(aa = 1:4, bb = 1)
+  step <- nested_caller_step(k = 1, nm = "g", `odd name` = 1)
+  # rlang writes the index's value into a call it captures itself.
+  index <- rlang::new_quosure(
+    quote(nrow(dplyr::filter(.SD, .data[[nm]] > k))), environment()
+  )
+  inner <- function(k) rlang::quo(nrow(dplyr::filter(lookup, aa > k)))
+  summaries <- rlang::quos(
+    across = sum(dplyr::pull(dplyr::mutate(
+      lookup, dplyr::across(dplyr::all_of(cols), ~ .x * k)
+    ), aa)),
+    if_any = nrow(dplyr::filter(
+      lookup, dplyr::if_any(dplyr::all_of(cols), ~ .x > k)
+    )),
+    index = !!index,
+    enclosing = !!inner(2),
+    backticks = nrow(dplyr::filter(.SD, v > `odd name`)),
+    omitted = nrow(dplyr::filter(lookup[1:3, ], aa >= k)),
+    # data.table has a function of this name.
+    wrapped = nrow(dplyr::filter(lookup, aa > shift)),
+    input = nrow(dplyr::filter(dplyr::filter(lookup, aa > 1), aa < k))
+  )
+  expect_identical(nested_caller_values(step, summaries), list(
+    across = c(30, 30), if_any = c(1L, 1L), index = c(1L, 1L),
+    enclosing = c(2L, 2L), backticks = c(1L, 1L), omitted = c(1L, 1L),
+    wrapped = c(1L, 1L), input = c(1L, 1L)
+  ))
+})
+
+test_that("a nested tidyr verb reads the caller's variables (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  skip_if_suggest_absent("tidyr")
+  k <- 3
+  lookup <- data.frame(aa = 1:4)
+  expect_identical(
+    nested_caller_values(nested_caller_step(k = 1), rlang::quos(
+      rows = nrow(tidyr::uncount(lookup, aa + k))
+    )),
+    list(rows = c(22L, 22L))
+  )
+})
+
+test_that("a nested verb in a function reads the caller's variables (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr reads a function literal only with dplyr attached.
+  withr::local_package("dplyr")
+  k <- 3
+  lookup <- data.frame(aa = 1:4)
+  step <- nested_caller_step(k = 1, lookup = data.frame(aa = c(9, 9, 9)))
+  summaries <- rlang::quos(
+    literal = sum(vapply(
+      1:2, function(i) nrow(dplyr::filter(lookup, aa > k)), 1L
+    )),
+    dplyr::across(
+      v, ~ nrow(dplyr::filter(lookup, aa > k)), .names = "lambda"
+    ),
+    dplyr::across(
+      v, function(x, n) n, n = nrow(dplyr::filter(lookup, aa > k)),
+      .names = "forwarded"
+    )
+  )
+  expect_identical(nested_caller_values(step, summaries), list(
+    literal = c(2L, 2L), lambda = c(1L, 1L), forwarded = c(1L, 1L)
+  ))
+})
+
+test_that("a nested verb in a share's source reads the caller's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  out <- dplyr::collect(summarize_with_margins(
+    nested_caller_step(k = 1), n = nrow(dplyr::filter(.SD, v >= k)),
+    share = share_of_total(n), .grouping = rollup(g), .sort = "last"
+  ))
+  expect_identical(out$n, c(1L, 2L, 3L))
+  expect_equal(out$share, c(1 / 3, 2 / 3, 1))
+})
+
+test_that("a nested verb's own names come before the caller's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr reads a function literal only with dplyr attached.
+  withr::local_package("dplyr")
+  # The summaries read these, unless a name of their own comes first.
+  k <- 3
+  v <- 100
+  g <- "caller"
+  lookup <- data.frame(aa = 1:4)
+  expect_identical(
+    nested_caller_values(nested_caller_step(k = 1), rlang::quos(
+      column = nrow(dplyr::filter(data.frame(k = 1:5), k > 4)),
+      formal = sum(vapply(
+        1:2, function(k) nrow(dplyr::filter(lookup, aa > k)), 1L
+      )),
+      assigned = nrow(dplyr::filter({
+        k <- 2
+        lookup
+      }, aa > k)),
+      step_column = nrow(dplyr::filter(lookup, aa > min(v))),
+      step_key = nrow(dplyr::filter(lookup, g[1] == "a"))
+    )),
+    list(
+      column = c(1L, 1L), formal = c(5L, 5L), assigned = c(2L, 2L),
+      step_column = c(3L, 1L), step_key = c(4L, 0L)
+    )
+  )
+  expect_identical(c(k, v), c(3, 100))
+  expect_identical(g, "caller")
+})
+
+test_that("a nested verb leaves a name dtplyr does not write (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr reads a function literal only with dplyr attached.
+  withr::local_package("dplyr")
+  k <- 3
+  many <- 1:3
+  above <- function(x) x > 3
+  cfg <- list(min = 3)
+  lookup <- data.frame(aa = 1:4)
+  # dtplyr writes `TRUE` for it.
+  rlang::local_bindings(T = FALSE)
+  # dtplyr writes `.SD` for one it translates (#2157).
+  . <- data.frame(x = 1:3)
+  step <- nested_caller_step(
+    k = 1, many = 1, cfg = list(min = 1), . = 1, above = function(x) x > 1,
+    str_glue = glue::glue
+  )
+  summaries <- rlang::quos(
+    pronoun = nrow(dplyr::filter(.SD, v > .env$k)),
+    dollar = nrow(dplyr::filter(.SD, v > cfg$min)),
+    bracket = nrow(dplyr::filter(.SD, v > cfg[["min"]])),
+    distinct = nrow(dplyr::filter(.SD, v > dplyr::n_distinct(many))),
+    glue = nrow(dplyr::filter(
+      .SD, v > as.numeric(glue::glue("{x}", x = k))
+    )),
+    str_glue = nrow(dplyr::filter(
+      .SD, v > as.numeric(str_glue("{x}", x = k))
+    )),
+    head = nrow(dplyr::filter(.SD, above(v))),
+    object = nrow(dplyr::filter(.SD, (!!function(x, y) x > y)(v, k))),
+    default = nrow(dplyr::filter(.SD, vapply(
+      v, function(x, y = k) x > y, NA
+    ))),
+    true = nrow(dplyr::filter(lookup, aa > 1 & !!rlang::sym("T"))),
+    dot = nrow(dplyr::filter(lookup, aa > NROW(.))),
+    dplyr::across(
+      v, list(as_written = function(x) {
+        nrow(dplyr::filter(data.frame(aa = 1:4), aa > k))
+      })
+    )
+  )
+  expect_identical(nested_caller_values(step, summaries), list(
+    pronoun = c(2L, 2L), dollar = c(2L, 2L), bracket = c(2L, 2L),
+    distinct = c(2L, 2L), glue = c(2L, 2L), str_glue = c(2L, 2L),
+    head = c(2L, 2L), object = c(2L, 2L), default = c(2L, 2L),
+    true = c(3L, 3L), dot = c(3L, 3L), v_as_written = c(3L, 3L)
+  ))
+})
+
+test_that("a nested verb takes `...` from where the step was made (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  above <- function(data, ...) {
+    step <- dtplyr::lazy_dt(data)
+    nested_caller_values(step, rlang::quos(w = nrow(dplyr::filter(.SD, ...))))
+  }
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  expect_identical(above(data, v > 1), list(w = c(1L, 1L)))
+})
+
+test_that("a nested verb leaves data.table's own names to it (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  # The Grand total has no `.BY` (#2192).
+  .BY <- 3 # nolint: object_name_linter. data.table fixes the name.
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      nested_caller_step(), w = nrow(dplyr::filter(.SD, v > .BY))
+    )),
+    "object '.BY' not found", fixed = TRUE
+  )
+})
+
+test_that("a nested verb in an injected quosure reads its variables (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  verb <- rlang::new_quosure(
+    quote(nrow(dplyr::filter(lookup, aa > k))),
+    rlang::env(globalenv(), k = 1, lookup = data.frame(aa = 1:9))
+  )
+  expect_identical(
+    nested_caller_values(
+      nested_caller_step(k = 5), rlang::quos(w = !!verb + k)
+    ),
+    list(w = c(11, 11))
+  )
+})
+
+test_that("a nested verb leaves global variables to data.table (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  rlang::local_bindings(marginplyr_test_k = 3, .env = globalenv())
+  step <- nested_caller_step(marginplyr_test_k = 1)
+  expr <- quote(nrow(dplyr::filter(.SD, v > marginplyr_test_k)))
+  # The second is the frame a magrittr pipe evaluates a call in.
+  envs <- list(globalenv(), rlang::env(globalenv(), . = 1))
+  for (env in envs) {
+    summary <- list(w = rlang::new_quosure(expr, env))
+    expect_identical(
+      nested_caller_values(step, summary), list(w = c(2L, 2L))
+    )
+  }
+})
+
+test_that("a nested verb reads a variable when the verb is called (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  step <- nested_caller_step()
+  queries <- list()
+  for (k in 1:3) {
+    queries[[k]] <- summarize_with_margins(
+      step, w = nrow(dplyr::filter(.SD, v > k)), .by = g, .sort = "last"
+    )
+  }
+  expect_identical(
+    lapply(queries, function(query) dplyr::collect(query)$w),
+    list(c(2L, 2L), c(1L, 2L), c(1L, 1L))
+  )
+})
+
+test_that("a nested verb needs only the variables it reads (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  unread <- function(step, k) {
+    nested_caller_values(step, rlang::quos(
+      w = nrow(dplyr::filter(data.frame(k = 1:5), k > 3))
+    ))
+  }
+  read <- function(step, k) {
+    nested_caller_values(step, rlang::quos(
+      w = nrow(dplyr::filter(.SD, v > k))
+    ))
+  }
+  step <- nested_caller_step(k = 1)
+  expect_identical(unread(step), list(w = c(2L, 2L)))
+  expect_identical(unread(step, stop("no value")), list(w = c(2L, 2L)))
+  # `k` where the step was made is another variable.
+  cnd <- expect_error(read(step))
+  expect_match(conditionMessage(cnd$parent), "missing", fixed = TRUE)
+  cnd <- expect_error(suppressWarnings(read(step, stop("no value"))))
+  expect_match(conditionMessage(cnd$parent), "no value", fixed = TRUE)
+})
+
+test_that("a nested verb reads no variable for a quosure in it (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  read <- FALSE
+  own <- rlang::new_quosure(quote(v > k), rlang::env(globalenv(), k = 2))
+  summarize <- function(step, k) {
+    nested_caller_values(step, rlang::quos(
+      w = nrow(dplyr::filter(.SD, !!own))
+    ))
+  }
+  expect_identical(
+    summarize(nested_caller_step(), {
+      read <- TRUE
+      3
+    }),
+    list(w = c(1L, 2L))
+  )
+  expect_false(read)
+})
+
+test_that("a nested verb leaves no variable behind (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr reads a function literal only with dplyr attached.
+  withr::local_package("dplyr")
+  only_here <- 3
+  one <- 1
+  lookup <- data.frame(aa = 1:4)
+  expect_identical(
+    nested_caller_values(nested_caller_step(), rlang::quos(
+      returned = {
+        rows <- nrow(dplyr::filter(.SD, v > only_here))
+        c(rows, exists("only_here"))[2L]
+      },
+      failed = tryCatch(
+        nrow(dplyr::filter(.SD, stop(only_here))),
+        error = function(cnd) exists("only_here")
+      ),
+      # The inner verb returns before the outer one reads `only_here`.
+      nested = nrow(dplyr::filter(
+        dplyr::filter(lookup, aa > one), aa < only_here
+      )),
+      # The verb runs inside itself.
+      recursive = {
+        above <- function(depth) {
+          if (depth == 0) return(0L)
+          nrow(dplyr::filter(lookup, aa > above(depth - 1)))
+        }
+        above(3)
+      }
+    )),
+    list(
+      returned = c(0L, 0L), failed = c(FALSE, FALSE), nested = c(1L, 1L),
+      recursive = c(4L, 4L)
+    )
+  )
+})
+
+test_that("a time limit ends the read of a caller's variable (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  summarize <- function(step, k) {
+    summarize_with_margins(
+      step, w = nrow(dplyr::filter(.SD, v > k)), .by = g
+    )
+  }
+  step <- nested_caller_step(k = 1)
+  cnd <- catch_time_limited(summarize(step, expire_time_limit()))
+  expect_true(is_time_limit_error(cnd))
+})

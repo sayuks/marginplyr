@@ -279,6 +279,21 @@
   `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
   (#2157).
 
+* On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
+  nested in a summary now reads your variables where you write the summary, as
+  they are when you call the Margin verb. It looked for them where `lazy_dt()`
+  was called, when the result was collected. So in a function that takes the
+  step and a `k`, `nrow(filter(.SD, v > k))` failed or used another `k`, a data
+  frame made in the function was not found by `nrow(filter(lookup, aa > 2))`,
+  and queries built in a `for` loop over `k` and collected after it all used the
+  last `k`. Where the verb needs an argument of your function that is missing or
+  fails, the summary now fails too, also where `lazy_dt()` was called beside
+  another `k`. A column of the nested data or of the input still comes before
+  your variable of its name. A variable that dtplyr does not read itself, such
+  as the `cfg` of `cfg$min`, is still looked for where `lazy_dt()` was called,
+  and so is every variable of a summary you write in the global environment
+  (#2196).
+
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
 

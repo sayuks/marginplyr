@@ -784,9 +784,34 @@ the group's data and its right side writes `.` itself, as in
 So does every other nested operation on dtplyr that is not in an argument owned
 by a translated one, including one whose own arguments read the group's data.
 
-Writing `.SD` for the `.` under the shield was rejected: a shielded operation
-does not see the caller's variables (#2196), so `filter(., v > k)` would fail or
-read another `k`.
+dtplyr writes a caller's variable into the call it builds, because data.table
+evaluates that call where `lazy_dt()` was called, and the shield hides the
+variable from it. So a shielded operation on a dtplyr input is given the
+variables dtplyr would have written into it (#2196): every symbol in its
+arguments that the summary's environment binds, or that of the injected quosure
+it stands in. Not among them are a call's head; an operand of `$` or `[[`,
+except the index of `.data[[nm]]`; an argument of `n_distinct()`, `glue()`,
+`str_glue()` or an injected function object dtplyr has no name for; a default of
+a function literal; what a quosure injected into the operation holds, which
+carries its own environment; and `T`, `F`, `.`, `...` and data.table's `.SD`,
+`.BY`, `.N`, `.I`, `.GRP` and `.NGRP`. An operation that the summary itself puts
+in a position dtplyr leaves as written is given none, and neither is one whose
+environment is the global one or magrittr's frame directly above it, whose
+variables dtplyr leaves to data.table.
+
+The variables are read when the Margin verb is called, as dtplyr reads them. One
+whose read fails, such as a missing argument, is read again by the operation
+that needs it. While the operation runs they stand between the frame data.table
+evaluates the summary in and the environment `lazy_dt()` was called in. So a
+column of the nested data comes first, then a function literal's formals and
+assignments, the step's columns and data.table's names, then the caller's
+variables, and last those of the step's environment.
+
+Writing the values into the shielded call, as dtplyr does, was rejected: it puts
+a caller's `aa` over the column `aa` of `filter(lookup, aa > 2)`, and the nested
+data's columns are not known before the operation runs. Evaluating the operation
+in a copy of data.table's frame was rejected because it loses an assignment in
+the operation's input.
 
 ## Amendment: preserve parenthesized across evaluation
 

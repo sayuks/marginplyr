@@ -556,3 +556,22 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 - #2192 on dtplyr, `{ .BY <- 1; max(v) }` fails with data.table's
   locked-binding error, natively too, and a summary that reads `.BY` in the
   Grand total fails with "object '.BY' not found" or finds the caller's.
+
+## The triage of #2196, 2026-12-28
+
+- #2196 on dtplyr, a nested verb leaves what dtplyr leaves as written outside
+  one: a function only the caller's frame defines, called as `above(v)`;
+  `cfg$min`; `.env$k`; `n_distinct(k)`; `get("k")`; a `{nm}` in the `.names` of
+  `across()`; and `...`. Each fails or reads the environment `lazy_dt()` was
+  called in, and so does every variable of a summary written in the global
+  environment.
+- #2196 on dtplyr, a name the nested verb supplies, such as a column of its
+  data, a formal, its `n()` or a pipe's `.`, comes before the caller's variable or the
+  step's value, where native dtplyr writes that over it.
+- #2196 on dtplyr, `filter(.SD, above(v), is.function(above))` uses the caller's
+  `above` in both places, and native dtplyr the step's in the first. A verb that
+  reads a variable only the step's environment holds, by a name the caller's
+  environment finds as a function, such as `eval(call)`, fails, natively too.
+- #2196 leaves as they are, on dtplyr: a caller's variable named `print`; a pipe
+  that is a function, such as `(. %>% filter(aa > k))(lookup)`; and an injected
+  quosure whose own environment lacks the variable. Each fails.

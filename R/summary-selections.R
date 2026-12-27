@@ -2864,22 +2864,24 @@ summary_selection_rewrite_step <- function(expr,
         shield_independent_masks = shield_independent_masks,
         group_vars = group_vars,
         forbidden_names = forbidden_names,
-        found = found
+        found = found,
+        bind_caller = exempt_group_input
       )
     }
   )
 }
 
 # `expr`, a call whose parts are rewritten, shielded where it owns an
-# independent mask, and `NULL` where it owns none to shield.
-shield_independent_operation <- function(expr, shield_independent_masks) {
+# independent mask, and `NULL` where it owns none to shield. `caller` is the
+# environment whose variables a shielded call on a dtplyr step is given, or
+# `NULL`.
+shield_independent_operation <- function(expr, shield_independent_masks,
+                                         caller = NULL) {
   if (identical(shield_independent_masks, "pipe") &&
         !is.null(shielded_step_input(expr))) {
     args <- static_call_args(expr)
     args[[2L]] <- unshielded(args[[2L]])
-    return(rlang::call2(rlang::call2(
-      nested_mask_thunk, rebuild_static_call(expr, args)
-    )))
+    return(shielded_call(rebuild_static_call(expr, args), caller))
   }
   if (isTRUE(shield_independent_masks) &&
         !is.null(shielded_step_input(expr))) {
@@ -2889,11 +2891,79 @@ shield_independent_operation <- function(expr, shield_independent_masks) {
         any(independent_mask_call_parts(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
-    return(rlang::call2(rlang::call2(
-      nested_mask_thunk, expr
-    )))
+    return(shielded_call(expr, caller))
   }
   NULL
+}
+
+shielded_call <- function(expr, caller) {
+  values <- if (!is.null(caller)) caller_values(expr, caller)
+  rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values))
+}
+
+# The variables of `env`, the environment of the summary `expr` stands in, that
+# dtplyr would write into `expr`, as a list of one environment, or `NULL` for
+# none.
+caller_values <- function(expr, env) {
+  if (is_dtplyr_global(env)) {
+    return(NULL)
+  }
+  names <- as.character(unlist(search_language(expr, visit_caller_variable)))
+  # dtplyr reads these itself, and an omitted argument has no name.
+  names <- setdiff(names, c(
+    "T", "F", ".", "...", ".SD", ".BY", ".N", ".I", ".GRP", ".NGRP", ""
+  ))
+  names <- names[rlang::env_has(env, names, inherit = TRUE)]
+  if (length(names) == 0L) {
+    return(NULL)
+  }
+  values <- new.env(parent = emptyenv())
+  bind_variables(values, names, env)
+  for (name in names) {
+    # Read now, as dtplyr reads it. The nested data may have a column of a name
+    # whose read fails, so a failure is left to the call that needs the value.
+    tryCatch(
+      get(name, envir = values),
+      error = function(cnd) unless_time_limit(cnd, NULL)
+    )
+  }
+  list(values)
+}
+
+# Whether dtplyr leaves the variables of `env` to data.table, which reads them
+# where `lazy_dt()` was called: the global environment, or magrittr's frame
+# directly above it.
+is_dtplyr_global <- function(env) {
+  identical(env, globalenv()) ||
+    (identical(names(env), ".") && identical(parent.env(env), globalenv()))
+}
+
+# Binds in `env` each of `names` to a promise of its value in `from`.
+bind_variables <- function(env, names, from) {
+  # A list of symbols names itself with backticks.
+  rlang::env_bind_lazy(
+    env, !!!rlang::set_names(rlang::syms(names), names), .eval_env = from
+  )
+}
+
+# The symbols in `expr` that dtplyr reads as variables.
+visit_caller_variable <- function(expr, state) {
+  if (rlang::is_symbol(expr)) {
+    return(list(value = as.character(expr)))
+  }
+  # A quosure carries its own environment.
+  if (!rlang::is_call(expr) || rlang::is_quosure(expr)) {
+    return(NULL)
+  }
+  if (rlang::is_call(expr, "[[") && rlang::is_symbol(expr[[2L]], ".data")) {
+    return(list(parts = as.list(expr)[-(1:2)]))
+  }
+  # dtplyr leaves the arguments of these as written.
+  if (is_unnamed_function(expr[[1L]]) ||
+        rlang::is_call(expr, c("$", "[[", "n_distinct", "glue", "str_glue"))) {
+    return(NULL)
+  }
+  list(parts = as.list(expr)[-1L])
 }
 
 # A call whose parts `rewrite_summary_selections()` has rewritten, rewritten
@@ -2909,11 +2979,16 @@ finish_selection_rewrite <- function(expr,
                                      shield_independent_masks,
                                      group_vars,
                                      forbidden_names,
-                                     found) {
+                                     found,
+                                     bind_caller = FALSE) {
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  shielded <- shield_independent_operation(expr, shield_independent_masks)
+  # dtplyr leaves a call in such a position as written, its variables included.
+  shielded <- shield_independent_operation(
+    expr, shield_independent_masks,
+    caller = if (bind_caller && !state$as_written) env
+  )
   call_name <- if (is.null(shielded)) static_spelling_name(expr, "selection")
   if (is.null(shielded) && is.null(call_name)) {
     return(expr)
@@ -3192,9 +3267,37 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# Returns a closure for the supplied nested call.
-nested_mask_thunk <- function(value) {
-  function(...) value
+# Returns a closure for the supplied nested call. `values`, an environment or
+# `NULL`, holds the caller's variables the call reads. data.table evaluates the
+# call in a frame that holds its own names and the step's columns, beneath the
+# environment `lazy_dt()` was called in, and the variables stand between the two
+# while the call runs.
+nested_mask_thunk <- function(value, values = NULL) {
+  scope <- parent.frame()
+  function(...) {
+    frame <- if (is.null(values)) emptyenv() else data_table_frame(scope)
+    if (!identical(frame, emptyenv())) {
+      outer <- parent.env(frame)
+      on.exit({
+        parent.env(frame) <- outer
+      }, add = TRUE)
+      # A new environment each time, since the call can run inside itself. A
+      # variable whose first read failed fails again where the call reads it.
+      bound <- new.env(parent = outer)
+      bind_variables(bound, names(values), values)
+      parent.env(frame) <- bound
+    }
+    value
+  }
+}
+
+# The frame data.table evaluates a `j` in, looked for from `env` upwards, or the
+# empty environment where there is none.
+data_table_frame <- function(env) {
+  while (!identical(env, emptyenv()) && !rlang::env_has(env, ".SDall")) {
+    env <- parent.env(env)
+  }
+  env
 }
 
 shielded_step_input <- function(expr) {
@@ -3234,7 +3337,7 @@ unshielded <- function(expr) {
 
 is_nested_mask_shield <- function(expr) {
   is.call(expr) && length(expr) == 1L && is.call(expr[[1L]]) &&
-    length(expr[[1L]]) == 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)
+    length(expr[[1L]]) >= 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)
 }
 
 # Builds a selection in dplyr's active selection scope, retaining an explicitly

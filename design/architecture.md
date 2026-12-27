@@ -692,8 +692,10 @@ Every other exit action is an attempt, and no comment or contract says more
 of it: the warning replays in `summarize_margin_union()`,
 `plan_summary_expressions()` and `plan_first_local_across()`, which ADR 0035
 leaves interruptible; the resumption observer `observe_sent_query_resumption()`
-injects; and the private DuckDB connection `duckdb_stored_macros()` closes,
-which DuckDB's finalizer closes too.
+injects; the private DuckDB connection `duckdb_stored_macros()` closes,
+which DuckDB's finalizer closes too; and the caller's variables
+`nested_mask_thunk()` takes out from above data.table's evaluation frame, which
+is made for one evaluation of the query, so nothing outlives a skipped one.
 
 The remaining functions that change the suspension register no exit action:
 the five tracked calls' entry shields (ADR 0027),
