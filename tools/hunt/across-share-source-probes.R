@@ -77,18 +77,26 @@ entries <- c(
   made_with_literal = "make(k, function(x) sum(x))",
   made_with_formula = "fit(v ~ w, k)",
   chosen_literal = "chosen(function(x) sum(x), function(x) max(x * w))",
+  nested_lambda =
+    "identity(~ sum(.x) * nrow(filter(data.frame(z = c(3, 200)), z < m)))",
+  nested_literal =
+    "function(x) sum(x) * nrow(filter(data.frame(z = c(3, 200)), z < m))",
+  nested_literal_paren =
+    "(function(x) sum(x) * nrow(filter(data.frame(z = c(3, 200)), z < m)))",
   object = "!!own", object_made = "!!times(2)", formula_object = "!!held"
 )
 places <- c(
   bare = "across(v, %f%a)", list = "across(v, list(a = %f)%a)",
   unlisted = "across(v, list(a = %f)%a, .names = '{.col}_a')",
+  paren_list = "across(v, (list(a = %f))%a)",
   twice = "across(v, list(a = %f, b = %f)%a)",
   other = "across(v, list(b = max, a = %f)%a)",
   special = "across(.BY, list(a = %f)%a)"
 )
 # The summary the share is taken from.
 sources <- c(
-  bare = "v", list = "v_a", unlisted = "v_a", twice = "v_a", other = "v_b",
+  bare = "v", list = "v_a", unlisted = "v_a", paren_list = "v_a",
+  twice = "v_a", other = "v_b",
   special = ".BY_a"
 )
 forwards <- c(
@@ -114,8 +122,12 @@ cells <- rbind(
        binding = c("caller", "apart"), tail = "rollup"),
   grid(fn = names(lambdas), head = "paren", place = c("bare", "list"),
        forward = "no", binding = "unbound", tail = "rollup"),
-  grid(fn = "nested", head = names(heads), place = c("bare", "list"),
-       forward = "no", binding = "other", tail = "rollup"),
+  grid(fn = "nested", head = names(heads),
+       place = c("bare", "list", "paren_list"), forward = "no",
+       binding = "other", tail = "rollup"),
+  grid(fn = c("nested_lambda", "nested_literal", "nested_literal_paren"),
+       head = "entry", place = c("list", "paren_list"), forward = "no",
+       binding = "other", tail = "rollup"),
   grid(fn = names(lambdas), head = "paren", place = "bare",
        forward = "no", binding = "caller", tail = c("by", "by_rollup")),
   grid(fn = names(lambdas), head = "paren", place = "bare",

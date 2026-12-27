@@ -171,15 +171,50 @@ test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
     expect_identical(values(source), c(7, 11))
     expect_identical(values(source, p = share_of_total(v)), c(7, 11))
   }
-  expect_identical(
-    values(
-      quote(across(
-        v, list(a = (~ sum(.x) * nrow(dplyr::filter(lookup, aa > k))))
-      )),
-      p = share_of_total(v_a)
-    ),
-    c(7, 11)
+})
+
+test_that("a nested verb in an across() list() reads the caller's (#2197)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  lookup <- data.frame(aa = 1:4)
+  step <- nested_caller_step(k = 1, lookup = data.frame(aa = 1:9))
+  values <- function(source, ...) {
+    nested_caller_values(step, rlang::quos(!!source, ...))[[1L]]
+  }
+  lambda <- quote(~ sum(.x) * nrow(dplyr::filter(lookup, aa > k)))
+  literal <- quote(\(x) sum(x) * nrow(dplyr::filter(lookup, aa > k)))
+  # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
+  unshared <- rlang::exprs(
+    across(v, (list(a = !!lambda))),
+    across(v, ((list(a = !!lambda)))),
+    across(v, list(a = !!call("(", literal))),
+    across(v, (list(a = !!call("(", literal))))
   )
+  shared <- rlang::exprs(
+    across(v, list(a = !!call("(", lambda))),
+    across(v, (list(a = !!call("(", lambda)))),
+    across(v, list(a = identity(!!lambda))),
+    across(v, list(a = identity(!!literal))),
+    across(v, list(b = max, a = identity(!!lambda)))
+  )
+  for (source in unshared) {
+    expect_identical(values(source), c(7, 11), info = deparse1(source))
+  }
+  for (source in c(unshared, shared)) {
+    observed <- nested_caller_values(
+      step, rlang::quos(!!source, p = share_of_total(v_a))
+    )
+    expect_identical(observed$v_a, c(7, 11), info = deparse1(source))
+  }
+  for (source in rlang::exprs(
+    across(v, list(a = !!literal)), across(v, (list(a = !!literal))),
+    across(v, list(b = max, a = !!literal))
+  )) {
+    observed <- nested_caller_values(
+      step, rlang::quos(!!source, p = share_of_total(v_a))
+    )
+    expect_identical(observed$v_a, c(56, 88), info = deparse1(source))
+  }
 })
 
 test_that("a nested verb's own names come before the caller's (#2196)", {

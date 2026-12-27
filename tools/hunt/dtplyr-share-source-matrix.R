@@ -37,7 +37,12 @@ lambdas <- c(
   dollar = "sum(%c) + filter(tb, z > k)$z[1]",
   bit = "sum(%c) + marginplyr::grouping_bit(g) * nrow(filter(tb, z > k))"
 )
-heads <- c(written = "~ %f", paren = "(~ %f)", double = "((~ %f))")
+heads <- c(
+  written = "~ %f", paren = "(~ %f)", double = "((~ %f))",
+  identity = "identity(~ %f)", literal = "function(.x) %f",
+  literal_paren = "(function(.x) %f)",
+  literal_identity = "identity(function(.x) %f)"
+)
 calls <- c(
   times = "times(k)", constant = "times(2)", key = "times(nchar(max(g)))",
   literal = "identity(function(x) sum(x * w))",
@@ -71,7 +76,8 @@ calls <- c(
 )
 places <- c(
   bare = "across(v, %f)", list = "across(v, list(a = %f), .names = '{.col}')",
-  two = "across(v, list(v = %f, b = max), .names = '{.fn}')"
+  two = "across(v, list(v = %f, b = max), .names = '{.fn}')",
+  paren_list = "across(v, (list(a = %f)), .names = '{.col}')"
 )
 groupings <- list(
   by = list(tail = ".by = g", sets = list("g")),
@@ -116,6 +122,14 @@ cell_table <- function() {
   cells <- cbind(functions[cells$id, names(functions) != "id"], cells[-1L])
   rownames(cells) <- NULL
   cells <- cells[cells$kind == "lambda" | cells$share & cells$place != "bare", ]
+  in_list <- cells$place == "paren_list" | cells$head %in% c(
+    "identity", "literal", "literal_paren", "literal_identity"
+  )
+  cells <- cells[
+    !in_list | cells$place %in% c("list", "paren_list") &
+      cells$column != ".data$.x" & cells$grouping == "rollup" &
+      cells$head != "double",
+  ]
   cells[cells$kind == "call" | cells$binds, ]
 }
 
