@@ -2962,7 +2962,6 @@ finish_selection_rewrite <- function(expr,
       data_proxy,
       call_name = call_name,
       across_backend = across_backend,
-      # dtplyr leaves the rest to the operation such an `across()` stands in.
       selection_only = state$translated
     ))
   }
@@ -3135,10 +3134,10 @@ visit_group_dot <- function(expr, state) {
   if (!rlang::is_call(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
-  binds_dot <- dot_binding_parts(expr) |
+  own_dot <- dot_binding_parts(expr) |
     written_call_parts(expr, in_fns = FALSE)
-  parts <- if (any(binds_dot)) {
-    static_call_args(expr)[!binds_dot]
+  parts <- if (any(own_dot)) {
+    static_call_args(expr)[!own_dot]
   } else {
     evaluated_call_args(expr)
   }
