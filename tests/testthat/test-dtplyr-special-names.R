@@ -942,6 +942,61 @@ test_that("dtplyr refuses a row-wise read of a key data.table locks", {
   }
 })
 
+test_that("a refusal names an across() as written for a locked key", {
+  skip_if_suggest_absent("dtplyr")
+  data <- tibble::tibble(key = c("a", "a", "b"), h = c("x", "y", "x"),
+                         v = c(1, 2, 4))
+  refused_summary <- function(name, ...) {
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(dplyr::rename(data, !!name := key)), ...
+    )
+    expect_error(dplyr::collect(query),
+                 class = "marginplyr_key_read_cardinality_error")$summary
+  }
+  for (name in locked_names) {
+    expect_identical(
+      refused_summary(name, across(v, ~ paste0(.data[[!!name]], "!")),
+                      .by = dplyr::all_of(name)),
+      paste0("across(v, ~paste0(.data[[\"", name, "\"]], \"!\"))")
+    )
+  }
+  cases <- list(
+    list(dot = quote(across(v, ~ paste0(.SD, "!"))),
+         summary = "across(v, ~paste0(.SD, \"!\"))"),
+    list(dot = quote(across(v, list(m = max, k = ~ paste0(.SD, "!")))),
+         summary = "across(v, list(m = max, k = ~paste0(.SD, \"!\")))"),
+    list(dot = quote(across(v, paste0, .SD)),
+         summary = "across(v, paste0, .SD)")
+  )
+  for (case in cases) {
+    observed <- list(
+      by = refused_summary(".SD", !!case$dot, .by = .SD),
+      rollup = refused_summary(".SD", !!case$dot, .grouping = rollup(.SD, h)),
+      share = refused_summary(
+        ".SD", !!case$dot, s = dplyr::n(), p = share_of_total(s),
+        .grouping = rollup(.SD, h)
+      )
+    )
+    expect_identical(
+      observed,
+      list(by = case$summary, rollup = case$summary, share = case$summary)
+    )
+  }
+})
+
+test_that("an unnamed summary of a locked key keeps its output names", {
+  skip_if_suggest_absent("dtplyr")
+  query <- summarize_with_margins(
+    dtplyr::lazy_dt(tibble::tibble(.SD = c("a", "a", "b"), v = c(1, 2, 4))),
+    paste0(max(.SD), "!"), across(v, ~ paste0(max(.SD), max(.x))), .by = .SD
+  )
+  expect_identical(
+    dplyr::collect(query),
+    tibble::tibble(.SD = c("a", "b"), `paste0(max(.SD), "!")` = c("a!", "b!"),
+                   v = c("a2", "b4"))
+  )
+})
+
 test_that("dtplyr Grouping helpers take a key data.table locks", {
   skip_if_suggest_absent("dtplyr")
   calls <- list(

@@ -389,6 +389,11 @@
   translation itself reads a quosure, as in a `~` lambda that holds one, the
   signal stays (#2200).
 
+* On a dtplyr input, the refusal of a summary that reads a grouping column named
+  `.N`, `.I`, `.SD`, `.SDall`, `.GRP`, `.NGRP`, `.BY`, `.xSD` or `.iSD` now names
+  an unnamed `across()` as you wrote it, such as `across(v, ~paste0(.SD, "!"))`.
+  It named the call the package had made of it (#2203).
+
 ## Minor improvements
 
 * An expansion of a SQLite input with many columns is now built much faster
