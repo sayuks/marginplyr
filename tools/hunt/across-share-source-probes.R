@@ -74,9 +74,27 @@ entries <- c(
   wrapped_literal = "local({ function(x) sum(x * w) })",
   wrapped_lambda = "purrr::compose(~ sum(.x * w), abs)",
   returned_literal = "(function(n) function(x) sum(x * w) * n)(2)",
+  composed_get = "purrr::compose(function(x) sum(x * get('w')), abs)",
+  composed_mget =
+    "purrr::compose(function(x) sum(x * mget('w', inherits = TRUE)[[1]]), abs)",
+  composed_eval =
+    "purrr::compose(function(x) sum(x * eval(str2lang('w'))), abs)",
+  identity_get = "identity(function(x) sum(x * get('w')))",
+  chosen_get = "chosen(times(k), function(x) sum(x * get('w')))",
+  made_with_get = "make(k, function(x) sum(x) * get(paste0('m')))",
   made_with_literal = "make(k, function(x) sum(x))",
   made_with_formula = "fit(v ~ w, k)",
   chosen_literal = "chosen(function(x) sum(x), function(x) max(x * w))",
+  made_subset =
+    "make(k, function(x) sum(subset(data.frame(v = x), v > 1)$v))",
+  made_subset_lambda =
+    "make(k, rlang::as_function(~ sum(subset(data.frame(v = .x), v > 1)$v)))",
+  made_model = paste0(
+    "make(k, function(x) sum(x) * ",
+    "length(coef(lm(w ~ 1, data = data.frame(w = x)))))"
+  ),
+  made_formula = "make(k, function(x) sum(x) * length(all.vars(~ v + w)))",
+  made_reads_column = "make(k, function(x) sum(x * w))",
   nested_lambda =
     "identity(~ sum(.x) * nrow(filter(data.frame(z = c(3, 200)), z < m)))",
   nested_literal =
@@ -103,9 +121,6 @@ forwards <- c(
   no = "", named = ", na.rm = TRUE", column = ", w[1]",
   key = ", nchar(max(g))", key_rows = ", nchar(g)"
 )
-# Where the caller's variables are bound: `caller` where the call is made and
-# the step is too, `apart` where the call alone is made, `unbound` nowhere.
-bindings <- c("caller", "apart", "unbound")
 tails <- c(
   by = ".by = g", rollup = ".grouping = marginplyr::rollup(g)",
   by_rollup = ".by = g, .grouping = marginplyr::rollup(h)"
