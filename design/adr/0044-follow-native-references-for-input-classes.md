@@ -353,8 +353,9 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   call written as `.fns` returns, as in `across(v, (~ .data$g))` or
   `across(v, identity(paste0), g)`. `check_dtplyr_evaluated_fns()` evaluates that
   call where dtplyr would (#2178). In a lambda
-  marginplyr writes, but not in a data-mask verb call nested in one (ADR 0019,
-  #2157), the caller's `.x` and `.` mean what native dtplyr makes of them in the
+  marginplyr writes, but not in an argument owned by a data-mask verb nested in
+  one that dtplyr does not translate (ADR 0019),
+  the caller's `.x` and `.` mean what native dtplyr makes of them in the
   caller's own call, or, in a `function` literal or a parenthesized name that
   computes the source of a share in a `list()`, what the local data frame does,
   except that a `.` which a function, a one-sided `~` or a pipe binds inside a

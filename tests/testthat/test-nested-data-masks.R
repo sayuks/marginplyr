@@ -543,8 +543,6 @@ test_that("a nested verb over the enclosing pick() matches dtplyr (#1974)", {
   }
 })
 
-# The shield stays where the input is not the enclosing `pick()`, so these
-# return what the eager input returns, as they did before #1974.
 test_that("a nested verb over another input stays shielded (#1974)", {
   skip_if_suggest_absent("dtplyr")
   data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
@@ -562,6 +560,540 @@ test_that("a nested verb over another input stays shielded (#1974)", {
       )
     )
   }
+})
+
+# dtplyr evaluates its translation where `lazy_dt()` was called.
+group_dot_env <- function(...) {
+  env <- rlang::env(
+    parent.env(globalenv()), ...,
+    `%>%` = magrittr::`%>%`, `%$%` = magrittr::`%$%`,
+    `%<>%` = magrittr::`%<>%`,
+    other = data.frame(v = c(0, 3, 5, 7), aa = 1:4)
+  )
+  env$input <- eval(quote(dtplyr::lazy_dt(
+    data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  )), env)
+  env
+}
+
+group_dot_value <- function(expr, env, summarise = summarize_with_margins) {
+  out <- dplyr::collect(summarise(
+    env$input, w = !!rlang::new_quosure(expr, env), .by = "g"
+  ))
+  out$w[order(out$g)]
+}
+
+group_dot_native <- function(expr, env) {
+  group_dot_value(expr, env, dplyr::summarise)
+}
+
+# magrittr fixes the pipes' names, and their infix spellings are what is under
+# test.
+# nolint start: pipe_consistency_linter.
+test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  # The check for held keys subsets an injected quosure.
+  withr::local_options(lifecycle_verbosity = "quiet")
+  # A `.` of the caller's is not the group's data either.
+  envs <- list(
+    unbound = group_dot_env(),
+    caller = group_dot_env(. = data.frame(v = c(9, 9, 9, 9)))
+  )
+  exprs <- rlang::exprs(
+    filter = nrow(filter(., v > 1)),
+    slice = nrow(slice(., 1)),
+    plain = nrow(subset(., v > 1)),
+    wrapped = nrow(filter(as.data.frame(.), v > 1)),
+    named = nrow(filter(v > 1, .data = .)),
+    copied = nrow(filter({
+      z <- .
+      z
+    }, v > 1)),
+    copied_by_name = nrow(filter(local({
+      assign("z", .)
+      z
+    }), v > 1)),
+    injected = nrow(filter(!!rlang::quo(.), v > 1)),
+    injected_verb = nrow(!!rlang::quo(filter(., v > 1))),
+    piped = as.data.frame(.) %>% filter(v > 1) %>% nrow(),
+    exposed = nrow(filter(as.data.frame(.) %$% data.frame(v = v), v > 1)),
+    swapped = nrow(filter(`%>%`(rhs = head(9), lhs = as.data.frame(.)), v > 1)),
+    formula = nrow(filter(model.frame(v ~ 1, data = .), v > 1)),
+    literal = sum(vapply(1:2, function(i) nrow(filter(., v > i)), 1L)),
+    case = case_when(n() > 0 ~ nrow(filter(., v > 1)), TRUE ~ 0L),
+    owned = nrow(filter(., v > nrow(filter(., v > 1)))),
+    arm = nrow(filter(head(other, case_when(n() > 0 ~ nrow(.))), v < 9)),
+    arm_parens = nrow(filter(
+      head(other, (case_when(n() > 0 ~ nrow(.)))), v < 9
+    )),
+    arm_head = nrow(filter(head(other, (case_when)(n() > 0 ~ nrow(.))), v < 9)),
+    match = nrow(filter(head(other, case_match(1, 1 ~ nrow(.))), v < 9)),
+    replace = nrow(filter(head(other, replace_when(9, TRUE ~ nrow(.))), v < 9)),
+    recode = nrow(filter(head(other, recode_values(1, 1 ~ nrow(.))), v < 9)),
+    value = nrow(filter(head(other, replace_values(1, 1 ~ nrow(.))), v < 9)),
+    replace_parens = nrow(filter(
+      head(other, replace_when(9, (TRUE ~ nrow(.)))), v < 9
+    )),
+    recode_parens = nrow(filter(
+      head(other, recode_values(1, (1 ~ nrow(.)))), v < 9
+    )),
+    value_parens = nrow(filter(
+      head(other, replace_values(1, (1 ~ nrow(.)))), v < 9
+    )),
+    any = nrow(filter(., if_any(everything(), ~ .x > 1))),
+    any_body = nrow(filter(mutate(., q = 1), if_any(
+      v, ~ if_any(v, ~ .x > ncol(pick(everything())))
+    ))),
+    any_body_literal = nrow(filter(mutate(., q = 1), if_any(
+      v, ~ if_any(v, function(z) z > ncol(pick(everything())))
+    ))),
+    any_head_literal = nrow(filter(mutate(., q = 1), (if_any)(
+      v, function(z) z > ncol(pick(everything()))
+    ))),
+    any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
+    any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow(),
+    across_names = sum(pull(mutate(
+      pick(v), q = 1, across(v, list(a = function(x) x + q), .names = "z")
+    ), z)),
+    across_names_bare = ncol(mutate(
+      pick(v), across(v, function(x) x + 1, .names = "z")
+    )),
+    across_names_shared = ncol(mutate(
+      pick(v), across(v, list(a = ~ .x + 1, b = abs), .names = "z")
+    ))
+  )
+  for (name in names(exprs)) {
+    expected <- group_dot_native(exprs[[name]], envs$unbound)
+    for (env in names(envs)) {
+      expect_identical(
+        group_dot_value(exprs[[name]], envs[[env]]), expected,
+        label = paste(name, env)
+      )
+    }
+  }
+})
+
+test_that("a nested verb in a forwarded argument matches dtplyr (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  env <- group_dot_env()
+  forwarded <- rlang::new_quosure(quote(across(
+    v, function(x, k, n) n, k = g, n = nrow(filter(as.data.frame(.), v > 1))
+  )), env)
+  out <- dplyr::collect(
+    summarize_with_margins(env$input, !!forwarded, .by = g)
+  )
+  native <- dplyr::collect(dplyr::summarise(env$input, !!forwarded, .by = g))
+  expect_identical(out$v[order(out$g)], native$v[order(native$g)])
+})
+
+test_that("a nested verb over `.` reads the caller's variables (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  env <- group_dot_env()
+  count_above <- function(step, k) {
+    summarize_with_margins(step, w = nrow(dplyr::filter(., v > k)), .by = g)
+  }
+  native <- function(step, k) {
+    dplyr::summarise(step, w = nrow(dplyr::filter(., v > k)), .by = g)
+  }
+  for (k in 1:3) {
+    expect_identical(
+      dplyr::collect(count_above(env$input, k)),
+      dplyr::collect(native(env$input, k)),
+      label = k
+    )
+  }
+})
+
+test_that("a verb a translated verb owns is translated too (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  step <- group_dot_env(limit = 9)$input
+  env <- rlang::env(
+    parent.env(globalenv()), `%>%` = magrittr::`%>%`, input = step, limit = 1,
+    frame = data.frame(v = c(0, 1, 5), aa = c(0, 9, 0))
+  )
+  exprs <- rlang::exprs(
+    pick = nrow(filter(pick(v), v > nrow(filter(frame, v > limit)))),
+    dot = nrow(filter(., v > nrow(filter(frame, v > limit)))),
+    piped = pick(v) %>% filter(v > nrow(filter(frame, v > limit))) %>% nrow(),
+    any = nrow(filter(pick(v), v > nrow(filter(
+      frame, if_any(everything(), ~ .x > limit)
+    ))))
+  )
+  for (name in names(exprs)) {
+    expected <- group_dot_native(exprs[[name]], env)
+    expect_identical(expected, c(1L, 1L))
+    expect_identical(group_dot_value(exprs[[name]], env), expected,
+                     label = name)
+  }
+})
+
+test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  # The verb and its selection stay the caller's in each: two rows of `frame`
+  # hold a value above 2, and no column of it is the step's.
+  env <- group_dot_env(
+    frame = data.frame(aa = c(3, 0, 0), bb = c(0, 0, 5)),
+    glue = function(n, ...) n, str_glue = function(n, ...) n
+  )
+  exprs <- rlang::exprs(
+    dollar = length(filter(frame, if_any(everything(), ~ .x > 2))$aa),
+    dollar_parens = length(
+      (filter(frame, if_any(everything(), ~ .x > 2))$aa)
+    ),
+    index = length(filter(frame, if_any(everything(), ~ .x > 2))[["aa"]]),
+    distinct = n_distinct(pull(
+      filter(frame, if_any(everything(), ~ .x > 2)), aa
+    )),
+    glue = glue(n = nrow(filter(frame, if_any(everything(), ~ .x > 2)))),
+    str_glue = str_glue(
+      n = nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+    ),
+    head = (function(x) {
+      nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+    })(1),
+    head_object = (!!nrow)(filter(frame, if_any(everything(), ~ .x > 2))),
+    default = sapply(
+      1, function(x, m = nrow(filter(frame, if_any(everything(), ~ .x > 2)))) m
+    ),
+    cols = 1L + ncol(across(
+      any_of(c("v", names(filter(frame, if_any(everything(), ~ .x > 2))))), abs
+    )),
+    names = 1L + ncol(across(
+      v, abs, .names = names(filter(frame, if_any(everything(), ~ .x > 2)))[1]
+    )),
+    pick = 1L + ncol(pick(
+      any_of(c("v", names(filter(frame, if_any(everything(), ~ .x > 2)))))
+    ))
+  )
+  for (name in names(exprs)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), z = as.integer(!!exprs[[name]])), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
+  }
+  literal <- quote(function(x) {
+    nrow(filter(frame, if_any(everything(), ~ .x > 2)))
+  })
+  for (fns in list(literal, rlang::expr(list(!!literal)))) {
+    expr <- rlang::expr(sum(unlist(summarise(pick(v), across(v, !!fns)))))
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(2L, 2L))
+    expect_identical(group_dot_value(expr, env), expected)
+  }
+  # `bb` is no column of the step.
+  env$both <- data.frame(v = c(3, 0, 0), bb = c(0, 0, 5))
+  bodies <- rlang::exprs(
+    any = nrow(filter(
+      both, if_any(v, ~ if_any(everything(), function(z) z > 2))
+    )),
+    all = 1L + nrow(filter(
+      both, if_all(v, ~ if_all(everything(), function(z) z < 3))
+    )),
+    listed = nrow(filter(both, if_any(
+      v, list(~ if_any(everything(), function(z) z > 2))
+    ))),
+    across = ncol(transmute(both, across(v, ~ across(everything(), abs)))),
+    head_helper = nrow(filter(
+      both, (if_any)(everything(), function(z) z > 2)
+    )),
+    # dtplyr resolves these two on the step.
+    parens = 1L + nrow(filter(
+      both, if_any(v, ~ (if_any(everything(), function(z) z > 2)))
+    )),
+    elsewhere = 1L + nrow(filter(both, do.call(
+      rlang::as_function(~ if_any(everything(), function(z) z > 2)), list(1)
+    )))
+  )
+  for (name in names(bodies)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), z = as.integer(!!bodies[[name]])), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
+  }
+  # `q` is no column of the step.
+  selections <- rlang::exprs(
+    head = (function(x) ncol(pick(everything())))(1),
+    dollar = length(list(z = pick(everything()))$z),
+    lambda = ncol(transmute(pick(v), across(v, ~ pick(everything())))),
+    head_helper = ncol((pick)(everything()))
+  )
+  for (name in names(selections)) {
+    expr <- rlang::expr(
+      sum(pull(mutate(pick(v), q = 1L, z = !!selections[[name]]), z))
+    )
+    expected <- group_dot_native(expr, env)
+    expect_identical(expected, c(4L, 2L), label = name)
+    expect_identical(group_dot_value(expr, env), expected, label = name)
+  }
+  # dtplyr translates a lambda, any other `list()` and a function it knows.
+  translated <- rlang::exprs(
+    lambda = sum(unlist(summarise(
+      pick(v), across(v, ~ ncol(pick(everything())))
+    ))),
+    listed = sum(unlist(summarise(
+      pick(v), across(v, list(z = ~ ncol(pick(everything()))))
+    ))),
+    list = pull(summarise(
+      pick(v), z = unlist(list(ncol(pick(everything()))))
+    ), z)
+  )
+  for (name in names(translated)) {
+    expected <- group_dot_native(translated[[name]], env)
+    expect_identical(expected, c(1L, 1L), label = name)
+    expect_identical(group_dot_value(translated[[name]], env), expected,
+                     label = name)
+  }
+  for (known in list(min, max, mean, sum, prod)) {
+    expr <- rlang::expr(pull(summarise(
+      pick(v), z = (!!known)(ncol(pick(everything())))
+    ), z))
+    expected <- group_dot_native(expr, env)
+    expect_equal(expected, c(1, 1))
+    expect_identical(group_dot_value(expr, env), expected)
+  }
+})
+
+test_that("a helper spelled with `:::` is resolved in the summary itself", {
+  skip_if_suggest_absent("dtplyr")
+  # Native dtplyr fails here.
+  expr <- str2lang("sum(dplyr:::if_any(v, ~ .x > 1))")
+  expect_identical(group_dot_value(expr, group_dot_env()), c(1L, 1L))
+})
+
+test_that("a verb over `pick()` left as written keeps its selections (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  env <- group_dot_env()
+  # `pick()` fails in these positions, so the verb reads `other`, whose `aa` is
+  # no column of the step and holds the second value below 3.
+  verb <- quote(filter(
+    tryCatch(pick(v), error = function(e) other),
+    if_any(everything(), ~ .x < 3)
+  ))
+  literal <- rlang::expr(function(z) nrow(!!verb))
+  exprs <- rlang::exprs(
+    head = (!!literal)(1),
+    dollar = length((!!verb)$aa),
+    distinct = n_distinct(pull(!!verb, aa))
+  )
+  for (name in names(exprs)) {
+    expected <- group_dot_native(exprs[[name]], env)
+    expect_identical(expected, c(2L, 2L), label = name)
+    expect_identical(group_dot_value(exprs[[name]], env), expected,
+                     label = name)
+  }
+  for (fns in list(literal, rlang::expr(list(v = !!literal)))) {
+    dots <- rlang::new_quosure(rlang::expr(across(v, !!fns)), env)
+    native <- dplyr::collect(dplyr::summarise(env$input, !!dots, .by = g))
+    expect_identical(native[[2L]], c(2L, 2L))
+    out <- dplyr::collect(
+      summarize_with_margins(env$input, !!dots, .by = g)
+    )
+    expect_identical(out[[2L]], native[[2L]])
+  }
+})
+
+test_that("a `.` that something in the summary binds keeps its value (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  # dtplyr writes the caller's `z` over the column of a verb it translates.
+  env <- group_dot_env(z = 0)
+  above <- nrow(dplyr::filter(env$other, v > 1))
+  exprs <- rlang::exprs(
+    formal = sum(vapply(list(other), function(.) nrow(filter(., v > 1)), 1L)),
+    formal_parens = sum(vapply(
+      list(other), (function(.) nrow(filter(., v > 1))), 1L
+    )),
+    lambda = sum(vapply(
+      list(other), rlang::as_function(~ nrow(filter(., v > 1))), 1L
+    )),
+    right = other %>% {
+      nrow(filter(., v > 1))
+    },
+    right_named = `%>%`(rhs = {
+      nrow(filter(., v > 1))
+    }, lhs = other),
+    exposed = other %$% nrow(filter(., v > 1)),
+    qualified = magrittr::`%$%`(other, nrow(filter(., v > 1))),
+    in_input = nrow(filter(other %>% data.frame(z = .$v), v > 1)),
+    led = nrow((. %>% filter(v > 1))(other)),
+    led_later = nrow((. %>% head(9) %>% filter(v > 1))(other)),
+    led_exposed = nrow((. %$% data.frame(v = v) %>% filter(v > 1))(other)),
+    model = nrow(filter(model.frame(v ~ ., data = other), v > 1)),
+    model_parens = nrow(filter(model.frame((v ~ .), data = other), v > 1)),
+    model_left = nrow(filter(aggregate(. ~ v, data = other, FUN = sum), v > 1)),
+    assigned = nrow(filter({
+      . <- other
+      .
+    }, v > 1)),
+    assigned_equals = nrow(filter({
+      . = other
+      head(., 9)
+    }, v > 1)),
+    assigned_locally = nrow(filter(local({
+      . <- other
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_in_function = nrow(filter(do.call(function() {
+      . <- other
+      .[.$v > 1, ]
+    }, list()), v > 1)),
+    assigned_by_name = nrow(filter(local({
+      assign(".", other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_by_formal = nrow(filter(local({
+      assign(value = other, x = ".")
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_parens = nrow(filter(local({
+      (. <- other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_by_string = nrow(filter(local({
+      "." <- other
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_by_head = nrow(filter(local({
+      (assign)(("."), other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    assigned_late = nrow(filter(local({
+      delayedAssign(".", other)
+      .[.$v > 1, ]
+    }), v > 1)),
+    looped = nrow(filter({
+      for (. in list(other)) z <- .
+      z
+    }, v > 1)),
+    written = pick(v) %>% filter(., v > 1) %>% nrow()
+  )
+  for (name in names(exprs)) {
+    expect_identical(
+      group_dot_value(exprs[[name]], env),
+      if (name == "written") c(1L, 1L) else c(above, above),
+      label = name
+    )
+  }
+  # Below the seam: a call would need a package that exports another `%$%`.
+  expect_false(is_magrittr_pipe(str2lang("pkg::`%$%`(other, v)")))
+  # The column, in a lambda.
+  lambda <- rlang::new_quosure(
+    quote(across(v, ~ nrow(filter(data.frame(z = .), z > 1)))), env
+  )
+  out <- dplyr::collect(
+    summarize_with_margins(env$input, !!lambda, .by = g)
+  )
+  expect_identical(out$v[order(out$g)], c(1L, 1L))
+  literals <- rlang::exprs(
+    across = sum(unlist(across(v, function(x) {
+      nrow(filter(., if_any(everything(), ~ .x > 1)))
+    }))),
+    any = sum(if_any(v, function(x) {
+      nrow(filter(., if_any(everything(), ~ .x > 1)))
+    })),
+    all = sum(if_all(v, function(x) {
+      nrow(filter(., if_any(everything(), ~ .x > 1)))
+    })),
+    dollar = length(filter(., if_any(everything(), ~ .x > 1))$z),
+    index = length(filter(., if_any(everything(), ~ .x > 1))[["z"]]),
+    distinct = n_distinct(pull(filter(., if_any(everything(), ~ .x > 1)), z)),
+    head = (function(x) {
+      nrow(filter(., if_any(everything(), ~ .x > 1)))
+    })(1),
+    head_object = (!!nrow)(filter(., if_any(everything(), ~ .x > 1))),
+    default = sapply(
+      1, function(x, m = nrow(filter(., if_any(everything(), ~ .x > 1)))) m
+    ),
+    names = 1L + length(across(
+      v, sum, .names = names(filter(., if_any(everything(), ~ .x > 1)))[2]
+    )),
+    cols = 1L + length(across(
+      all_of(names(filter(., if_any(everything(), ~ .x > 1)))[1]), sum
+    )),
+    renamed = nrow(filter({
+      names(.) <- c("a", "b")
+      .
+    }, a > 1 | b > 1)),
+    renamed_by_pipe = nrow(filter({
+      names(.) %<>% rev()
+      .
+    }, v > 1 | z > 1)),
+    assigned_above = nrow(filter({
+      f <- function() . <<- data.frame(a = c(2, 2))
+      f()
+      .
+    }, a > 1)),
+    indexed = 1L + nrow(filter({
+      .[1, "v"] <- 0
+      .
+    }, v > 1 | z > 1))
+  )
+  for (name in names(literals)) {
+    # Fresh for each, since one of them assigns to it.
+    env <- group_dot_env(. = data.frame(v = c(9, 0, 0), z = c(0, 9, 0)))
+    expect_identical(
+      group_dot_value(literals[[name]], env), c(2L, 2L), label = name
+    )
+  }
+})
+# nolint end
+
+test_that("a `.` that dtplyr leaves as written keeps the shield (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  # dtplyr writes no `.SD` for an operand of `$` or `[[`.
+  env <- group_dot_env(. = list(d = data.frame(aa = 1:3)), aa = 0)
+  for (expr in expression(
+    nrow(filter(.$d, aa > 1)), nrow(filter(.[["d"]], aa > 1))
+  )) {
+    expect_identical(group_dot_value(expr, env), c(2L, 2L))
+  }
+  expect_identical(
+    group_dot_value(
+      quote(nrow(filter(data.frame(z = n_distinct(.$d)), z == 3))), env
+    ),
+    c(1L, 1L)
+  )
+  expect_identical(
+    group_dot_value(quote(nrow(filter({
+      .$d <- 1
+      .
+    }, v > 1))), env),
+    c(1L, 1L)
+  )
+  # An argument the verb owns is not its input.
+  expect_identical(
+    group_dot_value(quote(nrow(filter(data.frame(. = 1:3), . > 1))), env),
+    c(2L, 2L)
+  )
+})
+
+test_that("a Grouping helper in a verb over `.` follows its owner (#2157)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  out <- dplyr::collect(summarize_with_margins(
+    input, w = nrow(dplyr::filter(head(., 1 + grouping_bit(g)), v > 0)),
+    .grouping = rollup(g), .sort = "last"
+  ))
+  expect_identical(out$w, c(1L, 1L, 2L))
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      input, w = nrow(dplyr::filter(., v > grouping_bit(g))),
+      .grouping = rollup(g)
+    )),
+    "can only be used inside `summarize_with_margins()`", fixed = TRUE
+  )
 })
 
 test_that("Grouping helpers inside filter_out() are refused as in filter()", {

@@ -228,7 +228,8 @@ and which language object a call is statically known to build.
 The searches, rewrites, and dependency walk respect data-mask ownership through
 `independent_mask_call_parts()` in `R/contextual-helpers.R`. They traverse a
 nested operation's input expression but leave its other arguments to that
-operation (ADR 0019, *Amendment: independent data-mask ownership*).
+operation (ADR 0019, *Amendment: independent data-mask ownership*). The
+selection rewrite also enters the arguments of one dtplyr translates.
 
 It also owns the one reading of a redundant pair of parentheses. `(` is the
 identity function, so `(f)(x)`, `(f(x))`, and `f(x)` are one call written three

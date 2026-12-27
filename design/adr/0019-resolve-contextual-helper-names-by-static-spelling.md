@@ -674,8 +674,9 @@ function is chosen dynamically still names no Contextual helper by itself.
 #781 bounds Contextual helper recognition to the operation that owns the
 expression. A nested Margin operation or dplyr or tidyr data-mask verb owns its
 arguments; the enclosing Margin summary neither searches them for its helpers
-nor rewrites them with its Grouping plan or selection proxy. The nested call's
-input expression still belongs to the enclosing scope and is traversed.
+nor rewrites them with its Grouping plan or selection proxy, except the selections
+of an operation left to dtplyr, below. The nested call's input expression still
+belongs to the enclosing scope and is traversed.
 
 The registry records these ordinary operation spellings, their namespaces,
 and their input formal. It covers every exported dplyr verb that evaluates
@@ -738,12 +739,54 @@ dplyr expands `pick()` in call arguments and skips computed call heads. The
 selection rewrite shields the nested operation in such a head. Arrow evaluates its own expressions and
 receives the nested call directly, so its translation and refusal follow ADR 0025.
 
-dtplyr translates a `pick()` it can see, and the shield hides one in a head it
-cannot, so a nested operation whose input reads the enclosing summary's
-`pick()` is not shielded on a dtplyr input (#1974). The input is searched as
-dplyr expands `pick()`: not into function bodies, formulas or computed heads.
-Every other nested operation on dtplyr keeps the shield, including one whose
-own arguments read the outer `pick()`.
+dtplyr translates the group's data, a `pick()` or a `.`, only where it can see
+it, and the shield hides it in a head. So on a dtplyr input a nested operation
+whose input reads either is not shielded, and dtplyr translates it whole, its
+own arguments included (#1974, #2157). dtplyr resolves a selection in those
+against the enclosing step, so they are rewritten as the enclosing summary's
+selections are; left as written, `everything()` also took the grouping keys and
+the package's private columns. A read in a computed head does not count, nor a
+`pick()` in a function body.
+
+dtplyr leaves some positions as the caller wrote them: a computed head, the
+operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
+`str_glue()`, `pick()` and an injected function object it has no name for, the
+`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns`, or an
+entry of a `list()` given as one, that is no `~` lambda, and the defaults of a
+function literal. A `.` there is not the group's data. One in an entry of such a
+`list()` in the input of a nested operation still leaves that operation to
+dtplyr, since an `across()` fails under the shield. In an argument owned by a
+translated operation, what stands in one of these positions is left as written
+too, since dplyr resolves a selection in it against the operation it stands in,
+except the selection that a translated `across()`, `if_any()`, `if_all()` or
+`pick()` itself makes, which is rewritten. In such an argument, a helper that is
+the whole body of a `~` lambda given as a `.fns`, or whose head dtplyr does not
+read, as `(if_any)(v)`, is not translated: its own selection is left as written,
+and its arguments are translated. An operation whose input reads `.` or `pick()`
+and that the summary itself puts in one of these positions is not shielded
+either, and the selections in its own arguments stay as written.
+
+A `.` that the summary binds is not the group's data: that of a function with a
+formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
+included. Neither is that of a model formula such as `v ~ .`; an arm of
+`case_when()` or of a function that takes arms as it does is no such formula, in
+parentheses either, except that dtplyr's own translation of `case_when()` and
+`case_match()` fails for one in parentheses. A pipe that starts at a bare `.` is
+a function, so it binds every `.` in it (#1989). An input that assigns `.`, or a
+part of it other than by `$` or `[[`, is not read as the group's data either:
+dtplyr writes `.SD` for that `.` but not for one in a position it leaves as
+written. That holds in a function or `local()` too. The spellings read as
+assignments are `<-`, `<<-`, `=`, `for`, `%<>%`, `assign()` and
+`delayedAssign()`; a `.` given a value any other way, such
+as by `list2env()`, is read as the group's data. Where a pipe's left side reads
+the group's data and its right side writes `.` itself, as in
+`pick(v) %>% filter(., v > 1)`, the operation on the right keeps its own shield.
+So does every other nested operation on dtplyr that is not in an argument owned
+by a translated one, including one whose own arguments read the group's data.
+
+Writing `.SD` for the `.` under the shield was rejected: a shielded operation
+does not see the caller's variables (#2196), so `filter(., v > k)` would fail or
+read another `k`.
 
 ## Amendment: preserve parenthesized across evaluation
 

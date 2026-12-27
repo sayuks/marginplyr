@@ -1390,7 +1390,9 @@ evaluated_call_args <- function(expr,
 # The call a rewrite gives back after visiting its computed head, evaluated
 # arguments, and function defaults. Captured and independently owned arguments
 # stay as written. `rewrite_head` lets a caller preserve the different
-# expansion boundary dplyr gives a computed head.
+# expansion boundary dplyr gives a computed head, and `rewrite_at` gives the
+# rewrite of the argument at an index. With `skip_owned` false the independently
+# owned arguments are visited too.
 #
 # The arguments are read by index rather than mapped over, because a rewrite
 # has to put its replacements back in the positions they came from, and the
@@ -1399,8 +1401,11 @@ evaluated_call_args <- function(expr,
 # dropped them would turn `across(value, .names = "{.col}")` into a call whose
 # template is a positional argument.
 rewrite_evaluated_call_parts <- function(expr, rewrite,
-                                         rewrite_head = rewrite) {
-  captured <- captured_call_parts(expr) | independent_mask_call_parts(expr)
+                                         rewrite_head = rewrite,
+                                         rewrite_at = function(index) rewrite,
+                                         skip_owned = TRUE) {
+  captured <- captured_call_parts(expr)
+  if (skip_owned) captured <- captured | independent_mask_call_parts(expr)
   language_index <- readable_language_index(expr)
   head <- static_call_head(expr)
   evaluated_head <- evaluated_call_head(expr)
@@ -1417,6 +1422,7 @@ rewrite_evaluated_call_parts <- function(expr, rewrite,
   map_call_parts(
     expr,
     function(part, index) {
+      rewrite <- rewrite_at(index)
       if (captured[[index]]) {
         if (is_bquote_capture(expr, captured)) {
           return(map_bquote_substitutions(
