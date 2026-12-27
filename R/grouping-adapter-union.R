@@ -962,7 +962,8 @@ summarize_margin_branch <- function(.data,
                                     placeholder_name = NULL,
                                     native_share_outputs = character(),
                                     assign_after = logical(),
-                                    sd_columns = NULL) {
+                                    sd_columns = NULL,
+                                    held_keys = character()) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -1096,7 +1097,7 @@ summarize_margin_branch <- function(.data,
       written_names <- names(result$parent$j)[-1L]
       result <- remove_j_outputs(result, after_names)
     }
-    result <- limit_dtplyr_sd_columns(result, sd_columns)
+    result <- limit_dtplyr_sd_columns(result, sd_columns, held_keys)
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
     if (length(after_names) > 0L) {
@@ -1668,27 +1669,30 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
-limit_dtplyr_sd_columns <- function(step, columns) {
+limit_dtplyr_sd_columns <- function(step, columns, keys) {
   if (is.null(columns)) {
     return(step)
   }
   if (inherits(step, "dtplyr_step_group")) {
-    step$parent <- limit_dtplyr_sd_columns(step$parent, columns)
+    step$parent <- limit_dtplyr_sd_columns(step$parent, columns, keys)
     return(step)
   }
   if (!inherits(step, "dtplyr_step_subset")) {
     return(step)
   }
-  step$j <- show_j_columns(step$j, step$parent$vars)
+  vars <- step$parent$vars
+  # Before `show_j_columns()`, which adds a `get` to `j`.
+  if (length(keys) > 0L && !".BY" %in% vars) {
+    step$j <- name_j_keys(step$j, vars, keys)
+  }
+  step$j <- show_j_columns(step$j, vars)
   step[["marginplyr_sd_columns"]] <- columns
   class(step) <- c("marginplyr_sd_columns", class(step))
   step
 }
 
 # Beside `.SDcols`, `j` sees the other columns data.table finds named in it, and
-# all of them where it finds `get`. data.table computes some calls itself, by
-# their form, so there the `get` goes into the argument. It is a call, because a
-# variable in a setting such as `na.rm` rules that out.
+# all of them where it finds `get`.
 show_j_columns <- function(expr, vars) {
   may_read_sd <- function(call) {
     any(vapply(c(".SD", "eval"), function(name) {
@@ -1696,6 +1700,87 @@ show_j_columns <- function(expr, vars) {
       sum(all.names(call) == name) > sum(columns == name)
     }, logical(1)))
   }
+  precede_j_read(expr, vars, may_read_sd, quote(base::quote(get())))
+}
+
+# A read of `.BY` in `j` finds its elements named after `keys`.
+name_j_keys <- function(expr, vars, keys) {
+  precede_j_read(
+    expr, vars, function(call) may_read_dtplyr_by(call, vars),
+    rlang::call2(marginplyr_private_call("name_dtplyr_by"), keys)
+  )
+}
+
+# Whether `expr` names `.BY`, or a function that can read it by a name computed
+# as `j` runs. A call that writes out what it reads is judged by that, and a
+# column in `vars` can have the name of such a function.
+may_read_dtplyr_by <- function(expr, vars) {
+  readers <- c("eval", "get", "get0", "mget")
+  names <- c(".BY", setdiff(readers, vars))
+  isTRUE(search_language(expr, function(node, state) {
+    if (is.symbol(node)) {
+      return(list(value = if (as.character(node) %in% names) TRUE))
+    }
+    if (is.character(node)) {
+      return(list(value = if (".BY" %in% node) TRUE))
+    }
+    if (rlang::is_quosure(node)) {
+      return(list(parts = list(rlang::quo_get_expr(node))))
+    }
+    if (!is.call(node) && !is.pairlist(node)) {
+      return(NULL)
+    }
+    parts <- as.list(node)
+    parts <- parts[!vapply(parts, rlang::is_missing, logical(1))]
+    if (!is.call(node)) {
+      return(list(parts = parts))
+    }
+    # A generated call evaluates the summary it is given first, and its other
+    # arguments only to describe one.
+    if (is_generated_private_call(node)) {
+      return(list(parts = parts[2L]))
+    }
+    if (!rlang::is_call(node, readers)) {
+      return(list(parts = parts))
+    }
+    if (writes_out_read(as.call(parts))) {
+      list(parts = parts[-1L])
+    } else {
+      list(value = TRUE)
+    }
+  }, first = TRUE))
+}
+
+# Whether `call`, of `eval()`, `get()`, `get0()` or `mget()`, holds the code or
+# the names it reads, and not something that computes them.
+writes_out_read <- function(call) {
+  if (length(call) < 2L) {
+    return(FALSE)
+  }
+  read <- call[[2L]]
+  if (rlang::is_call(call, "eval")) {
+    return(!is.language(read) || rlang::is_call(read, "quote"))
+  }
+  is.character(read) || rlang::is_call(read, "c") &&
+    all(vapply(as.list(read)[-1L], is.character, logical(1)))
+}
+
+# data.table names the elements of `.BY` after the `by` columns, which are
+# private copies of the keys, and fills the one list again for each group.
+# Where data.table computes `j` itself there is no `.BY`, and one the caller
+# holds is not to be renamed.
+name_dtplyr_by <- function(keys) {
+  by <- get0(".BY", parent.frame(), inherits = FALSE)
+  if (!is.null(by)) {
+    data.table::setattr(by, "names", keys)
+  }
+}
+
+# Evaluate `statement` before the first argument of `expr` that `may_read()`
+# accepts, given as a call of it alone. data.table computes some calls itself,
+# by their form, so there `statement` goes into the argument. It is a call,
+# because a variable in a setting such as `na.rm` rules that out.
+precede_j_read <- function(expr, vars, may_read, statement) {
   is_computed <- function(call) {
     setting <- rlang::names2(call)[-(1:2)]
     plain <- length(setting) == 0L || startsWith(setting[[1L]], "na")
@@ -1710,14 +1795,14 @@ show_j_columns <- function(expr, vars) {
     by_form && is.symbol(call[[2L]]) && as.character(call[[2L]]) %in% vars
   }
   for (i in seq_along(expr)[-1L]) {
-    if (may_read_sd(expr[c(1L, i)])) {
+    if (may_read(expr[c(1L, i)])) {
       part <- expr[[i]]
       goes_inside <- is.call(part) &&
         (is_generated_private_call(part) || is_computed(part))
       expr[[i]] <- if (goes_inside) {
-        show_j_columns(part, vars)
+        precede_j_read(part, vars, may_read, statement)
       } else {
-        rlang::call2(quote(base::`{`), quote(base::quote(get())), part)
+        rlang::call2(quote(base::`{`), statement, part)
       }
       break
     }
@@ -2597,7 +2682,8 @@ summarize_margin_union <- function(.data,
             assign_after = assign_after,
             sd_columns = unname(
               sd_columns[!names(sd_columns) %in% grouping_set]
-            )
+            ),
+            held_keys = grouping_set
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)

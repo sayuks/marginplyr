@@ -2219,6 +2219,214 @@ test_that("a caller's function reads its argument on `.SD` as written", {
   )
 })
 
+dtplyr_by_name_data <- function() {
+  data.frame(
+    key = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4),
+    i = c(1L, 2L, 4L)
+  )
+}
+
+test_that("`.BY` holds the grouping keys under their own names", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  written <- rlang::exprs(
+    paste = paste0(.BY$key, "!"), null = is.null(.BY$key),
+    max = max(.BY$key), names = toString(names(.BY)), field = .BY$key,
+    index = .BY[["key"]], position = .BY[[1L]], length = length(.BY)
+  )
+  # One call each, so that no summary finds the names another needed.
+  summaries <- function(data, ...) {
+    lapply(written, function(summary) {
+      dplyr::collect(summarize_with_margins(data, x = !!summary, ...))$x
+    })
+  }
+  held <- list(
+    paste = c("a!", "b!"), null = c(FALSE, FALSE), max = c("a", "b"),
+    names = c("key", "key"), field = c("a", "b"), index = c("a", "b"),
+    position = c("a", "b"), length = c(1L, 1L)
+  )
+  expect_identical(summaries(step, .by = key), held)
+  expect_identical(summaries(dplyr::group_by(step, key)), held)
+  # Three rows of `key` and `h`, then two of `key`.
+  expect_identical(
+    summaries(step, .by = key, .grouping = rollup(h)),
+    list(
+      paste = c("a!", "a!", "b!", "a!", "b!"), null = rep(FALSE, 5L),
+      max = c("a", "a", "b", "a", "b"),
+      names = rep(c("key, h", "key"), 3:2), field = c("a", "a", "b", "a", "b"),
+      index = c("a", "a", "b", "a", "b"),
+      position = c("a", "a", "b", "a", "b"), length = rep(2:1, 3:2)
+    )
+  )
+})
+
+test_that("the names of `.BY` are each grouping set's keys, in its order", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  names_of <- function(...) {
+    query <- summarize_with_margins(step, x = toString(names(.BY)), ...)
+    dplyr::collect(query)$x
+  }
+  expect_identical(
+    names_of(.by = h, .grouping = rollup(key)), rep(c("h, key", "h"), 3:2)
+  )
+  expect_identical(
+    names_of(.grouping = grouping_sets(key, c(h, key))),
+    rep(c("key", "key, h"), 2:3)
+  )
+  expect_identical(names_of(.by = c(key, key)), c("key", "key"))
+  # The Grand total has no `.BY`, so there a summary finds the caller's.
+  expect_error(names_of(.grouping = rollup(key)), "'.BY'", fixed = TRUE)
+  .BY <- list(mine = 1) # nolint: object_name_linter. data.table's name.
+  expect_identical(names_of(.grouping = rollup(key)), c("key", "key", "mine"))
+})
+
+test_that("a read that hides its name finds the names of `.BY`", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  name <- ".BY"
+  code <- quote(names(.BY))
+  # One call each, so that no summary finds the names another needed.
+  reads <- rlang::exprs(
+    get(".BY")$key, base::get(".BY")$key, get(name)$key,
+    get(paste0(".", "BY"))$key, (get)(paste0(".", "BY"))$key,
+    do.call(get, list(paste0(".", "BY")))$key,
+    get0(".BY")$key, mget(".BY")[[1L]]$key,
+    mget(c("v", ".BY"))[[2L]]$key, mget(paste0(".", "BY"))[[1L]]$key,
+    eval(quote(.BY$key)), eval(quote(get(paste0(".", "BY"))))$key,
+    eval(str2lang(".BY$key")), eval(expression(.BY$key)),
+    evalq(.BY$key), !!rlang::quo(.BY$key),
+    local({
+      held <- .BY
+      held$key
+    }), (function() .BY$key)(), (function(held = .BY) held$key)(),
+    dplyr::summarise(.SD, z = .BY$key)$z
+  )
+  for (read in reads) {
+    query <- summarize_with_margins(step, x = !!read, .by = key)
+    expect_identical(
+      dplyr::collect(query)$x, c("a", "b"), info = rlang::expr_text(read)
+    )
+  }
+  query <- summarize_with_margins(step, x = eval(code), .by = key)
+  expect_identical(dplyr::collect(query)$x, c("key", "key"))
+  across_reads <- rlang::exprs(
+    across(v, ~ paste0(.BY$key, sum(.x))),
+    across(v, function(x, held) paste0(held$key, sum(x)), held = .BY),
+    across(v, function(x, held) paste0(held, sum(x)), .BY$key),
+    across(v, list(function(x) paste0(.BY$key, sum(x))))
+  )
+  for (read in across_reads) {
+    query <- summarize_with_margins(step, !!read, .by = key)
+    expect_identical(
+      dplyr::collect(query)[[2L]], c("a3", "b4"), info = rlang::expr_text(read)
+    )
+  }
+})
+
+test_that("a summary beside a read of `.BY` keeps its value", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_by_name_data()
+  data$eval <- 1:3
+  data$get <- 4:6
+  step <- dtplyr::lazy_dt(data)
+  summaries <- function(...) {
+    query <- summarize_with_margins(step, ..., .by = key)
+    as.list(dplyr::collect(query))[-1L]
+  }
+  # data.table computes an integer `median()` of groups of odd and even size
+  # itself, or fails.
+  expect_equal(
+    summaries(x = median(i), y = sum(eval), z = sum(get)),
+    list(x = c(1.5, 4), y = c(3L, 3L), z = c(9L, 6L))
+  )
+  # It evaluates the setting where there is no `.BY` of its own.
+  .BY <- list(mine = 1) # nolint: object_name_linter. data.table's name.
+  expect_equal(
+    summaries(x = median(i, na.rm = eval(str2lang("TRUE")))),
+    list(x = c(1.5, 4))
+  )
+  expect_identical(.BY, list(mine = 1))
+  # rlang signals on `[` of a quosure, which stays one in a literal.
+  rlang::local_options(lifecycle_verbosity = "error")
+  held <- 7
+  expect_identical(
+    summaries(across(v, list(a = function(x) {
+      paste(sum(x), rlang::eval_tidy(!!rlang::quo(held)))
+    }))),
+    list(v_a = c("3 7", "4 7"))
+  )
+})
+
+test_that("a summary that reads no `.BY` keeps its query", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_by_name_data()
+  # Read from the query, because a needless statement changes no value: it
+  # costs time in every group.
+  names_by <- function(data, ...) {
+    query <- summarize_with_margins(
+      dtplyr::lazy_dt(data), ..., .grouping = rollup(key)
+    )
+    text <- paste(deparse(dplyr::show_query(query)), collapse = "")
+    grepl("name_dtplyr_by", text, fixed = TRUE)
+  }
+  expect_true(names_by(data, x = length(.BY[[1L]])))
+  columns <- c("v", "i")
+  name <- "v"
+  unread <- rlang::exprs(
+    sum(v), median(i), sum(get("v")), sum(get0("v")), sum(get(name)),
+    sum(eval(quote(v))), sum(unlist(mget(columns))),
+    sum(unlist(mget(c("v", "i")))), median(i, na.rm = eval(TRUE)), ncol(.SD)
+  )
+  for (summary in unread) {
+    expect_false(names_by(data, x = !!summary), info = deparse(summary))
+  }
+  expect_false(names_by(data, `.BY` = sum(v), p = share_of_total(`.BY`)))
+  # A column of that name is read in place of data.table's list.
+  data$.BY <- c(1, 2, 4)
+  expect_false(names_by(data, s = sum(.BY), p = share_of_total(s)))
+})
+
+test_that("`.BY` holds the keys' names beside a share", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  summaries <- function(...) {
+    query <- expect_no_warning(summarize_with_margins(
+      step, ..., .by = h, .grouping = rollup(key)
+    ))
+    as.list(expect_no_warning(dplyr::collect(query)))[-(1:2)]
+  }
+  v <- c(1, 4, 2, 5, 2)
+  names <- rep(c("h, key", "h"), 3:2)
+  parent <- c(0.2, 0.8, 1, 1, 1)
+  expect_equal(
+    summaries(s = sum(v) * nchar(.BY$h), p = share_of_parent(s)),
+    list(s = v, p = parent)
+  )
+  expect_identical(
+    summaries(s = sum(v), p = share_of_parent(s), x = .BY$h)$x,
+    c("p", "p", "q", "p", "q")
+  )
+  # The checks of a share hold its source's name, which reads nothing.
+  expect_equal(
+    summaries(
+      `.BY` = sum(v), x = toString(names(get(".BY"))),
+      p = share_of_parent(`.BY`)
+    ),
+    list(`.BY` = v, x = names, p = parent)
+  )
+  # The formals of a literal are no call.
+  expect_equal(
+    summaries(
+      s = sum(v), p = share_of_parent(s),
+      across(v, function(x, f) f(x), f = list(function(x, held = .BY) {
+        toString(names(held))
+      })[[1L]])
+    ),
+    list(s = v, p = parent, v = names)
+  )
+})
+
 test_that("a share takes its source from the right side of a `~`", {
   skip_if_suggest_absent("dtplyr")
   input <- dtplyr::lazy_dt(dtplyr_key_read_data())
