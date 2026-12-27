@@ -2307,6 +2307,7 @@ test_that("a call in a share's across() list() is made where its caller is", {
     force(k)
     function(x, n = 0) sum(x) * k[1] + n
   }
+  total <- function(x) sum(x) * w
   steps <- list(
     here = dtplyr::lazy_dt(data),
     # Made where nothing of this frame is bound.
@@ -2329,6 +2330,12 @@ test_that("a call in a share's across() list() is made where its caller is", {
     # A function written in the entry reads the column `w`.
     list(quote(across(v, list(a = identity(\(x) sum(x * w))))), c(7, 4, 11)),
     list(quote(across(v, list(a = identity(~ sum(.x * w))))), c(7, 4, 11)),
+    list(
+      quote(across(
+        v, list(a = identity(\(x) sum(x * w))), .names = "{.col}_a"
+      )),
+      c(7, 4, 11)
+    ),
     # One that comes from elsewhere is called as it is.
     list(quote(across(v, list(a = rlang::as_function(~ sum(.x))))), c(3, 4, 7)),
     list(quote(across(v, list(a = base::sum))), c(3, 4, 7))
@@ -2348,6 +2355,21 @@ test_that("a call in a share's across() list() is made where its caller is", {
     ),
     class = "marginplyr_share_cardinality_error"
   )
+  # A function made in the frame of the call is not one written in the entry.
+  observed <- dplyr::collect(summarize_with_margins(
+    steps$here, across(v, list(a = identity(total))), p = share_of_total(v_a),
+    .grouping = rollup(g)
+  ))
+  expect_equal(observed$v_a, c(15, 20, 35))
+  # A name only the step's frame binds is found there.
+  step <- local({
+    step_total <- function(x) sum(x) * 10
+    dtplyr::lazy_dt(data)
+  })
+  expect_equal(
+    summarize(step, quote(across(v, list(a = (step_total)))), quote(v_a))$v_a,
+    c(30, 40, 70)
+  )
   # A call that returns no function, which the local data frame refuses too.
   expect_error(
     summarize(steps$here, quote(across(v, list(a = quote(sum)))), quote(v_a)),
@@ -2362,7 +2384,9 @@ test_that("a share reads an across() function over a column named `.BY`", {
   )
   for (case in list(
     list(quote(list(a = identity(\(x) sum(x * w)))), c(7, 4, 11)),
-    list(quote(list(a = (~ sum(.x)))), c(3, 4, 7))
+    list(quote(list(a = (~ sum(.x)))), c(3, 4, 7)),
+    # A function object is refused over such a column, so this stays a name.
+    list(quote(list(a = base::sum)), c(3, 4, 7))
   )) {
     observed <- dplyr::collect(summarize_with_margins(
       step, across(.BY, !!case[[1L]]), p = share_of_total(.BY_a),

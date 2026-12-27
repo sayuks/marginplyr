@@ -1881,10 +1881,10 @@ evaluate_dtplyr_share_fn <- function(fn, env) {
         rlang::is_symbol(unparenthesized_value(fn))) {
     return(fn)
   }
-  # Only a function written in `fn` has the new environment as its own.
+  # `eval_tidy()` evaluates in an environment of its own below `env`, which only
+  # a function written in `fn` is made in.
   evaluated <- rlang::eval_tidy(
-    rlang::call2(base::list, fn, rlang::call2(base::environment)),
-    env = new.env(parent = env)
+    rlang::call2(base::list, fn, rlang::call2(base::environment)), env = env
   )
   value <- evaluated[[1L]]
   if (rlang::is_formula(value)) {
