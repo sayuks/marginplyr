@@ -1,0 +1,221 @@
+# Probes for `regression-sweep.R`: what the `.fns` of an `across()` reads on
+# dtplyr where a share is taken from it (#2179, #2197).
+#
+# A `share:` probe is a Margin call on a dtplyr step. The probes of the same
+# name are its twins: `margins:` without the share, `native:` dtplyr's own
+# `summarise()` at each grouping set's keys, bound, and `local:` the same call
+# on the data frame. Every one returns the source summaries alone.
+suppressMessages(library(dplyr))
+options(lifecycle_verbosity = "quiet")
+
+# In the `special` place the summarized column has a name data.table gives its
+# own meaning.
+# `k`, `w` and `g` are columns and can be the caller's too, `m` is only the
+# caller's.
+frame <- data.frame(
+  g = c("a", "a", "b"), h = c("p", "q", "p"), k = c(10, 20, 30),
+  w = c(1, 3, 1), v = c(1, 2, 4)
+)
+
+lambdas <- c(
+  pronoun = "~ sum(.data$.x)", bare = "~ sum(.x)", dot = "~ sum(.)",
+  scaled = "~ sum(.data$.x) * 2", column = "~ sum(.x * w)",
+  column_pronoun = "~ sum(.data$.x * .data$w)", shared = "~ sum(.x) * k[1]",
+  caller = "~ sum(.x) * m", field = "~ sum(.data$.x) * o$k",
+  whole = "~ .data$w", whole_bare = "~ w", whole_caller = "~ m",
+  constant = "~ 1", count = "~ n()", dt_count = "~ .N",
+  index = "~ sum(.data[['w']])", env = "~ sum(.data$.x) * .env$m",
+  key = "~ nchar(max(.data$g))", key_bare = "~ nchar(max(g))",
+  key_rows = "~ .data$.x + nchar(.data$g)", key_text = "~ max(.data$g)",
+  bit = "~ sum(.data$.x) + marginplyr::grouping_bit(g)",
+  literal = "~ sum(sapply(.data$.x, function(z) z * 2))",
+  two_sided = "y ~ sum(.data$.x)"
+)
+heads <- c(written = "%f", paren = "(%f)", double = "((%f))")
+
+entries <- c(
+  times = "times(k)", times_paren = "(times(k))", times_head = "(times)(k)",
+  times_column = "times(w)", times_caller = "times(m)", times_two = "times(2)",
+  times_key = "times(nchar(g))", times_unbound = "times(nosuch)",
+  times_pronoun = "times(.data$k)", times_bit =
+    "times(marginplyr::grouping_bit(g) + 1)",
+  times_quosure = "times(!!rlang::quo(m))", times_injected = "times(!!m)",
+  times_qualified = "helpers$times(k)", late = "late(k)",
+  literal = "function(x) sum(x * w)",
+  literal_paren = "(function(x) sum(x * w))",
+  literal_shared = "(function(x) sum(x) * k[1])",
+  identity_literal = "identity(function(x) sum(x * w))",
+  identity_shared = "identity(function(x) sum(x) * k[1])",
+  identity_caller = "identity(function(x) sum(x) * m)",
+  identity_pronoun = "identity(function(x) sum(x * .data$w))",
+  identity_bit = "identity(function(x) sum(x) + marginplyr::grouping_bit(g))",
+  identity_key = "identity(function(x) sum(x) + nchar(max(g)))",
+  identity_key_rows = "identity(function(x) x + nchar(g))",
+  braces = "{ function(x) sum(x * w) }",
+  braces_local = "{ z <- 3; function(x) sum(x) * z }",
+  condition = "if (TRUE) function(x) sum(x) * k[1] else sum",
+  identity_lambda = "identity(~ sum(.x * w))",
+  identity_lambda_pronoun = "identity(~ sum(.data$.x))",
+  as_function = "rlang::as_function(~ sum(.x) * k[1])",
+  made_lambda = "lambda()", made_lambda_column = "lambda(k)",
+  held_lambda = "(held)",
+  name = "sum", name_paren = "(sum)", own = "own", own_paren = "(own)",
+  qualified = "base::sum", qualified_paren = "(base::sum)",
+  identity_name = "identity(sum)", match_fun = "match.fun('sum')",
+  dplyr_name = "dplyr::n_distinct", dplyr_paren = "(dplyr::n_distinct)",
+  partial = "purrr::partial(weighted.mean, w = w)",
+  partial_constant = "purrr::partial(sum, 1)",
+  partial_injected = "purrr::partial(sum, !!m)",
+  compose = "purrr::compose(sum, abs)", vectorize = "Vectorize(sum)",
+  field = "o$f", index = "o[['f']]", string = "'sum'",
+  identity_string = "identity('sum')", quoted = "quote(sum)",
+  quosure = "!!rlang::quo(sum)", quosure_call = "!!rlang::quo(times(k))",
+  object = "!!own", object_made = "!!times(2)", formula_object = "!!held"
+)
+places <- c(
+  bare = "across(v, %f%a)", list = "across(v, list(a = %f)%a)",
+  unlisted = "across(v, list(a = %f)%a, .names = '{.col}_a')",
+  twice = "across(v, list(a = %f, b = %f)%a)",
+  other = "across(v, list(b = max, a = %f)%a)",
+  special = "across(.BY, list(a = %f)%a)"
+)
+# The summary the share is taken from.
+sources <- c(
+  bare = "v", list = "v_a", unlisted = "v_a", twice = "v_a", other = "v_b",
+  special = ".BY_a"
+)
+forwards <- c(
+  no = "", named = ", na.rm = TRUE", column = ", w[1]",
+  key = ", nchar(max(g))", key_rows = ", nchar(g)"
+)
+# Where the caller's variables are bound: `caller` where the call is made and
+# the step is too, `apart` where the call alone is made, `unbound` nowhere.
+# `m` and the functions follow the call.
+bindings <- c("caller", "apart", "unbound")
+tails <- c(
+  by = ".by = g", rollup = ".grouping = marginplyr::rollup(g)",
+  by_rollup = ".by = g, .grouping = marginplyr::rollup(h)"
+)
+sets_of <- list(
+  by = list("g"), rollup = list("g", character()),
+  by_rollup = list(c("g", "h"), "g")
+)
+
+grid <- function(...) expand.grid(..., stringsAsFactors = FALSE)
+cells <- rbind(
+  grid(fn = names(lambdas), head = names(heads),
+       place = c("bare", "list", "unlisted"), forward = "no",
+       binding = c("caller", "apart"), tail = "rollup"),
+  grid(fn = names(lambdas), head = "paren", place = c("bare", "list"),
+       forward = "no", binding = "unbound", tail = "rollup"),
+  grid(fn = names(lambdas), head = "paren", place = "bare",
+       forward = "no", binding = "caller", tail = c("by", "by_rollup")),
+  grid(fn = names(lambdas), head = "paren", place = "bare",
+       forward = "named", binding = "caller", tail = "rollup"),
+  grid(fn = names(entries), head = "entry", place = c("list", "unlisted"),
+       forward = "no", binding = c("caller", "apart"), tail = "rollup"),
+  grid(fn = names(entries), head = "entry", place = "list",
+       forward = "no", binding = "unbound", tail = "rollup"),
+  grid(fn = names(entries), head = "entry", place = c("twice", "other"),
+       forward = "no", binding = "caller", tail = "rollup"),
+  grid(fn = names(entries), head = "entry", place = "list",
+       forward = "no", binding = "caller", tail = "by_rollup"),
+  grid(fn = names(entries), head = "entry", place = "special",
+       forward = "no", binding = "caller", tail = "rollup"),
+  grid(fn = names(lambdas), head = c("written", "paren"), place = "special",
+       forward = "no", binding = "caller", tail = "rollup"),
+  grid(fn = names(entries), head = "entry", place = "list",
+       forward = names(forwards)[-1L], binding = "caller", tail = "rollup")
+)
+cells <- cells[cells$head != "double" |
+                 cells$binding == "caller" & cells$place == "bare", ]
+
+fill <- function(text, mark, value) gsub(mark, value, text, fixed = TRUE)
+cell_text <- function(cell) {
+  fn <- if (cell$head == "entry") {
+    entries[[cell$fn]]
+  } else {
+    fill(heads[[cell$head]], "%f", lambdas[[cell$fn]])
+  }
+  fill(fill(places[[cell$place]], "%f", fn), "%a", forwards[[cell$forward]])
+}
+
+caller_frame <- function(cell) {
+  env <- new.env(parent = globalenv())
+  env$times <- function(k) {
+    force(k)
+    function(x, ...) sum(x, ...) * k[1]
+  }
+  env$late <- function(k) function(x, ...) sum(x, ...) * k[1]
+  env$lambda <- function(k = 1) {
+    force(k)
+    ~ sum(.x) * k[1]
+  }
+  env$own <- function(x, ...) sum(x, ...)
+  env$held <- eval(quote(~ sum(.x)), env)
+  env$helpers <- list(times = env$times)
+  env$o <- list(f = sum, k = 7)
+  env$m <- 100
+  if (cell$binding != "unbound") {
+    env$k <- 2
+    env$w <- 5
+  }
+  data <- if (cell$place == "special") {
+    stats::setNames(frame, sub("^v$", ".BY", names(frame)))
+  } else {
+    frame
+  }
+  env$local_frame <- data
+  made_in <- if (cell$binding == "apart") {
+    new.env(parent = globalenv())
+  } else {
+    env
+  }
+  made_in$data <- data
+  env$step <- eval(quote(dtplyr::lazy_dt(data)), made_in)
+  env
+}
+result <- function(x, keys) {
+  x <- as.data.frame(x)
+  x <- x[c(keys, setdiff(names(x), c(keys, "p")))]
+  x <- x[do.call(order, unname(lapply(x, as.character))), , drop = FALSE]
+  rownames(x) <- NULL
+  x
+}
+probe <- function(cell, kind) {
+  force(cell)
+  force(kind)
+  function() {
+    env <- caller_frame(cell)
+    run <- function(text) {
+      as.data.frame(suppressWarnings(collect(eval(parse(text = text), env))))
+    }
+    sets <- sets_of[[cell$tail]]
+    keys <- unique(unlist(sets))
+    if (kind != "native") {
+      share <- if (kind != "margins") {
+        sprintf(", p = marginplyr::share_of_total(%s)", sources[[cell$place]])
+      }
+      return(result(run(paste0(
+        "marginplyr::summarize_with_margins(",
+        if (kind == "local") "local_frame" else "step", ", ", cell_text(cell),
+        share, ", ", tails[[cell$tail]],
+        ", .margin_label = '(all)')"
+      )), keys))
+    }
+    result(bind_rows(lapply(sets, function(set) {
+      by <- if (length(set)) sprintf(", .by = c(%s)", toString(set))
+      out <- run(paste0("dplyr::summarise(step, ", cell_text(cell), by, ")"))
+      for (key in setdiff(keys, set)) out[[key]] <- "(all)"
+      out
+    })), keys)
+  }
+}
+
+ids <- apply(cells[c("fn", "head", "place", "forward", "binding", "tail")], 1,
+             function(cell) paste(trimws(cell), collapse = ":"))
+rows <- lapply(seq_len(nrow(cells)), function(j) as.list(cells[j, ]))
+kinds <- c("share", "margins", "native", "local")
+probes <- unlist(lapply(kinds, function(kind) {
+  stats::setNames(lapply(rows, probe, kind = kind), paste0(kind, ":", ids))
+}))
