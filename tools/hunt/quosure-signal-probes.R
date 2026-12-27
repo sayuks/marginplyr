@@ -169,7 +169,6 @@ summaries <- list(
   glue = quote(paste(glue::glue("{max(v)}"))),
   case_match = quote(max(case_match(v, 1 ~ 2, .default = v)))
 )
-# dtplyr takes a quosure for a lambda, and evaluates one in a function literal.
 quosure <- function(expr) rlang::new_quosure(expr, rlang::env(home, k = 2))
 summaries <- c(summaries, list(
   across_quosure = rlang::expr(across(v, !!quosure(quote(sum(.x))))),

@@ -2242,8 +2242,6 @@ test_that("a share takes its source from the right side of a `~`", {
   }
 })
 
-# Expects a summary of `v` by `g`, written as `summarize_with_margins()` takes
-# it, to be `expected` under rlang's strictest deprecation setting.
 expect_quosure_values <- function(expected, ...) {
   data <- dtplyr_key_read_data()
   rlang::local_options(lifecycle_verbosity = "error")

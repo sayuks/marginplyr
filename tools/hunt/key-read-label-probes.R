@@ -1,12 +1,12 @@
 # Probes for `regression-sweep.R`: the `summary` that the refusal of a held key
 # read names, for a key whose name data.table locks beside the others (#2203).
-# A probe returns the condition's `summary`, or the call's value.
+# A probe returns the condition's `summary`, or the call's value. In `shapes`,
+# `K` stands for the key as a string and `B` for it as a name.
 suppressMessages(library(dplyr))
 d <- data.frame(g = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4),
                 u = 1:3)
 keys <- c("g", ".x", ".", ".SD", ".BY", ".N", ".I", ".GRP", ".NGRP", ".SDall",
           ".xSD", ".iSD", ".EACHI", ".data", "..g", "T")
-# `K` is the key as a string and `B` as a name.
 shapes <- list(
   lambda = quote(across(v, ~ paste0(.data[[K]], "!"))),
   bare = quote(across(v, ~ paste0(B, "!"))),
