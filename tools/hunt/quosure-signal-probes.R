@@ -5,7 +5,7 @@
 # translation reads some quosures in the same way.
 suppressMessages(library(dplyr))
 Sys.setenv(DUCKPLYR_FALLBACK_COLLECT = "0")
-`%$%` <- magrittr::`%$%` # nolint: object_name_linter.
+`%$%` <- magrittr::`%$%`
 
 home <- environment()
 d <- data.frame(
