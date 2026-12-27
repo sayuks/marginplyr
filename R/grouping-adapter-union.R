@@ -1752,15 +1752,9 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
         rlang::is_call(expr, c("across", "if_any", "if_all"))) {
     return(expr)
   }
-  binds <- rep(bound, length(expr))
-  if (rlang::is_call(expr, "function")) {
-    binds[] <- bound || "." %in% names(expr[[2L]])
-  } else if (rlang::is_call(expr, "~", n = 1L)) {
-    binds[] <- TRUE
-  } else if (!is.null(static_spelling_name(expr, "data_pipe"))) {
-    # One that starts at a bare `.` is a function.
-    binds[] <- bound | c(FALSE, rlang::is_symbol(expr[[2L]], "."), TRUE)
-  }
+  # `dot_binding_parts()` answers for the call inside a pair of parentheses.
+  binds <- if (is_redundant_parens(expr)) FALSE else dot_binding_parts(expr)
+  binds <- c(FALSE, binds) | bound
   for (i in seq_along(expr)[-1L]) {
     if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
       expr[[i]] <- hide_bound_dot(expr[[i]], dot, binds[[i]])

@@ -487,6 +487,73 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
   }
 })
 
+test_that("a forwarded `.` that a magrittr pipe binds stays bound on dtplyr", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  `%$%` <- magrittr::`%$%`
+  data <- data.frame(g = c("a", "a", "b"), v = c(1, 2, 4))
+  other <- data.frame(v = 1:4)
+  f <- function(z, k, n) n
+  value <- function(dot, ...) {
+    dplyr::collect(
+      summarize_with_margins(dtplyr::lazy_dt(data), !!dot, ...)
+    )$v
+  }
+  # The magrittr pipes bind the `.` this tests.
+  # nolint start: pipe_consistency_linter.
+  braces <- rlang::quo(
+    across(v, f, k = g, n = other %>% {
+      nrow(data.frame(.))
+    })
+  )
+  exposed <- rlang::quo(
+    across(v, f, k = g, n = other %$% nrow(data.frame(.)))
+  )
+  dots <- rlang::quos(
+    !!braces,
+    !!exposed,
+    across(v, f, k = g, n = (other %$% nrow(data.frame(.)))),
+    across(v, f, k = g, n = `%$%`(other, nrow(data.frame(.)))),
+    across(v, f, k = g, n = `%>%`(rhs = nrow(.), lhs = other)),
+    across(v, f, k = g, n = `%$%`(rhs = nrow(data.frame(.)), lhs = other)),
+    # A pipe that starts at a bare `.` is a function.
+    across(
+      v, f, k = g, n = sapply(list(other), . %$% nrow(data.frame(.)))
+    )
+  )
+  for (dot in dots) {
+    expect_identical(
+      value(dot, .by = g), c(4L, 4L), info = rlang::quo_text(dot)
+    )
+  }
+  chain <- rlang::quo(
+    across(v, f, k = g, n = other %>% head(3) %$% nrow(data.frame(.)))
+  )
+  expect_identical(value(chain, .by = g), c(3L, 3L))
+  # The `.` on the left is the group's data, of two rows and of one.
+  for (dot in rlang::quos(
+    across(
+      v, f, k = g,
+      n = data.frame(z = seq_len(nrow(.) + 4)) %$% nrow(data.frame(.))
+    ),
+    across(
+      v, f, k = g,
+      n = (`%>%`(rhs = nrow(.), lhs = data.frame(z = seq_len(nrow(.) + 4))))
+    )
+  )) {
+    expect_identical(
+      value(dot, .by = g), c(6L, 5L), info = rlang::quo_text(dot)
+    )
+  }
+  # nolint end
+  for (dot in list(braces, exposed)) {
+    expect_identical(
+      value(dot, .grouping = rollup(g)), c(4L, 4L, 3L),
+      info = rlang::quo_text(dot)
+    )
+  }
+})
+
 test_that("a forwarded `.` holds no grouping column on dtplyr", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")

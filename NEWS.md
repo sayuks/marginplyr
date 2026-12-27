@@ -203,11 +203,15 @@
   column `w`, write the literal in a `list()`, or a lambda such as
   `~ weighted.mean(.x, w)` (#2141).
 
-* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
-  `...` beside a grouping column no longer stands for the summarized column. As
-  in `dplyr::summarise()`, `.` is the group's data, so `n = length(.)` counts
-  its columns, and `.x` is your variable, or an error where you define none. A
-  `.` or `.x` that something in the argument binds keeps that meaning (#2129).
+* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
+  through `...` beside a grouping column no longer stands for the summarized
+  column. As in `dplyr::summarise()`, `.` is the group's data, so
+  `n = length(.)` counts its columns, and `.x` is your variable where you
+  define one, even inside a function or a `~` lambda that binds `.x`, or an
+  error where nothing defines it. In the rows grouped by that column, a `.`
+  that a function, a `~` lambda or a pipe such as `%>%` or `%$%` in the
+  argument binds keeps that meaning, unless what you pass of the column is
+  only `first()` or `last()` of it (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
