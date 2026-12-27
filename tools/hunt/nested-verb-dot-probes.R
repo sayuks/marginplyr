@@ -909,9 +909,12 @@ name_templates <- list(
   summarised = quote(sum(unlist(summarise(
     X, q = 1, across(v, list(a = function(x) sum(x + q)), .names = "{.col}")
   )))),
-  piped = quote(X %>% mutate(
-    q = 1, across(v, list(a = function(x) x + q), .names = "z")
-  ) %>% pull(z) %>% sum()),
+  piped = quote(
+    X %>%
+      mutate(q = 1, across(v, list(a = function(x) x + q), .names = "z")) %>%
+      pull(z) %>%
+      sum()
+  ),
   owned = quote(sum(pull(mutate(X, z = sum(pull(mutate(
     other, across(v, list(a = function(x) x + aa), .names = "y")
   ), y))), z))),
