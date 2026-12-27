@@ -545,13 +545,23 @@ test_that("a forwarded `.` that a magrittr pipe binds stays bound on dtplyr", {
       value(dot, .by = g), c(6L, 5L), info = rlang::quo_text(dot)
     )
   }
-  # nolint end
   for (dot in list(braces, exposed)) {
     expect_identical(
       value(dot, .grouping = rollup(g)), c(4L, 4L, 3L),
       info = rlang::quo_text(dot)
     )
   }
+  # The source of a share is computed in a lambda in every grouping set.
+  for (key in rlang::exprs(g, first(g), 1)) {
+    dot <- rlang::quo(
+      across(v, f, k = !!key, n = other %$% nrow(data.frame(.)))
+    )
+    expect_identical(
+      value(dot, p = share_of_total(v), .grouping = rollup(g)), rep(4L, 3L),
+      info = rlang::quo_text(dot)
+    )
+  }
+  # nolint end
 })
 
 test_that("a forwarded `.` holds no grouping column on dtplyr", {

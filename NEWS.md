@@ -211,7 +211,9 @@
   error where nothing defines it. In the rows grouped by that column, a `.`
   that a function, a `~` lambda or a pipe such as `%>%` or `%$%` in the
   argument binds keeps that meaning, unless what you pass of the column is
-  only `first()` or `last()` of it (#2129, #2201).
+  only `first()` or `last()` of it. In an `across()` that a share is taken
+  from, such a `.` keeps that meaning in every row, whether or not you pass a
+  grouping column (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -274,10 +276,10 @@
   use changed for the rest of the session (#1870, #1871).
 
 * On a dtplyr input, a share of an `across()` whose `.fns` is a two-sided
-  formula now takes its source from the right side, as the summary without the
-  share does. In `across(v, sum(.x) ~ max(.x))` beside `share_of_total(v)`,
-  `v` was `sum()` and is now `max()`. With `y ~ sum(.x)` the call failed, and
-  with `5 ~ sum(.x)` `v` was 5 (#2200).
+  formula, or a `list()` that holds one, now takes its source from the right
+  side, as the summary without the share does. It took it from the left side:
+  in `across(v, sum(.x) ~ max(.x))` beside `share_of_total(v)`, `v` was `sum()`
+  and is now `max()` (#2200).
 
 ## Fixed errors
 
@@ -387,11 +389,11 @@
   `.margin_label = NULL` no longer fails (#1768).
 
 * On a dtplyr input, `sum({{ x }})` in a function of yours, and `across()`
-  given a quosure as its `.fns`, with or without a share of it, no longer
-  signal the deprecation of `[[` on a quosure from rlang, so they no longer
-  fail under `options(lifecycle_verbosity = "error")`. Where the dtplyr
-  translation itself reads a quosure, as in a `~` lambda that holds one, the
-  signal stays (#2200).
+  given a quosure as its `.fns` or in a `list()` there, with or without a share
+  of it, no longer signal the deprecation of `[[` on a quosure from rlang, so
+  they no longer fail under `options(lifecycle_verbosity = "error")`. Where the
+  dtplyr translation itself reads a quosure, as in a `~` lambda that holds one,
+  the signal stays (#2200).
 
 * On a dtplyr input, the refusal of a summary that reads a grouping column named
   `.N`, `.I`, `.SD`, `.SDall`, `.GRP`, `.NGRP`, `.BY`, `.xSD` or `.iSD` now names

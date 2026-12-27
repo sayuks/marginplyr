@@ -49,8 +49,6 @@ if (context[["postgres"]]) {
   }
 }
 
-# `expr` as written, then every copy of it with one evaluated part of it
-# replaced by a quosure.
 injections <- function(expr) c(list(expr), inject_each(expr))
 inject_each <- function(expr) {
   if (rlang::is_quosure(expr)) return(list())

@@ -1297,8 +1297,8 @@ summary_key_alias_head <- function() {
   rlang::call2(":::", quote(marginplyr), quote(summary_key_alias))
 }
 
-# Retain caller environments and dtplyr's auto-name for each rewritten dot but
-# an `across()`, which names its own outputs.
+# Retain caller environments, and dtplyr's auto-name for each rewritten dot
+# that is no `across()`, which names its own outputs.
 rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   output_names <- rlang::names2(dots)
   for (i in seq_along(dots)) {
