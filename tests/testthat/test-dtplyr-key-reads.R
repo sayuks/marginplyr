@@ -2262,6 +2262,7 @@ test_that("a share reads a `~` lambda in parentheses as written without them", {
     as.data.frame(observed)[-1L]
   }
   v <- c(3, 4, 7)
+  # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
   for (fns in rlang::exprs(
     (~ sum(.data$.x)), ((~ sum(.data$.x))), (~ sum(.x)), (y ~ sum(.x))
   )) {
