@@ -544,3 +544,15 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   reads the names alike on every backend.
 - #2197 on dtplyr, `across(v, (~ sum(.x)))` returns with a share taken from it
   and fails with dtplyr's own error without one.
+
+## The triage of #2192, 2026-12-28
+
+- #2192 on dtplyr, a function of the caller's that looks `.BY` up in the frame it
+  is called from, as `f()` does with `get(".BY", envir = parent.frame())`, can
+  find the private names, and so can a read after a caller's own `median()` that
+  leaves the argument holding the first read unevaluated.
+- #2192 on dtplyr, `names(.BY)` follows the order in which the grouping set is
+  written: `grouping_sets(key, c(h, key))` gives `key, h` in its second set.
+- #2192 on dtplyr, `{ .BY <- 1; max(v) }` fails with data.table's
+  locked-binding error, natively too, and a summary that reads `.BY` in the
+  Grand total fails with "object '.BY' not found" or finds the caller's.

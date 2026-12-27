@@ -251,6 +251,15 @@
   not grouped by it, a grouping column named `.BY`, `.N`, `.I`, `.SDall`, `.GRP`,
   `.NGRP`, `.xSD` or `.iSD` has a private name in `.SD` (#2148).
 
+* On a dtplyr input, the elements of data.table's `.BY` in a summary now have the
+  names of the grouping columns, as in `dplyr::summarise()`. They had names of
+  the package's own, so with `.by = region`, `paste0(.BY$region, "!")` was `"!"`
+  in every row, `is.null(.BY$region)` was `TRUE`, and `x = .BY$region` failed.
+  `.BY` lists the columns of `.by` first, and in a subtotal only the columns the
+  row is grouped by. The Grand total has no `.BY`. A function of yours that looks
+  `.BY` up in the frame it is called from can still find the package's names
+  (#2192).
+
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads the rows of the group where its input is `.` or
   is made from it, as in `nrow(filter(., v > 1))` or

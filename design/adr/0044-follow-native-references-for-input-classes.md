@@ -449,6 +449,39 @@ call, so the package would repeat data.table's own rules for all of `j`.
 In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
 that key's values under a private name.
 
+## Amendment: `.BY` holds the grouping keys under their own names on dtplyr (#2192)
+
+In a summary on a dtplyr step, the elements of `.BY` are named after the keys the
+grouping set holds, as native `summarise()` grouped by them names them: the keys
+of `.by` first, then those of `.grouping`. A set written in another order keeps
+that one, so in `grouping_sets(key, c(h, key))` the second set gives `key`, `h`.
+The Grand total has no `.BY`, as native dtplyr has none in an ungrouped summary.
+
+data.table names the elements after the private copies of the keys each set is
+grouped by, and fills the one list again for each group, so the branch's `j`
+renames that list by reference before its first read. A read is the symbol
+`.BY`, the string `".BY"`, or `eval()`, `get()`, `get0()` or `mget()` where the
+call does not write out what it reads. A summary with none of them keeps its
+query and its cost.
+
+Refusing a summary that reads `.BY` was rejected for the reasons the #2148
+amendment gives for `.SD`: it would take away `.BY[[1]]` and `length(.BY)`, and
+no walk sees every read. Grouping by the caller's own names was rejected:
+data.table hides a column behind a `by` column of the same name, so
+`length(key)` would read the group's one value instead of its rows. Writing a
+renamed copy in place of each `.BY` was rejected: it misses `get(".BY")` and
+`eval(str2lang(".BY$key"))`.
+
+Two reads can still find the private names. A function of the caller's that looks
+`.BY` up in the frame it is called from is not seen: it finds them in every group
+where no other summary of the call reads `.BY`, and in the first group where only
+a later one does. A function of the caller's under a name data.table computes
+itself, such as `median()`, can leave unevaluated the argument that holds the
+first read, and the renaming with it.
+
+Accepted cost: a summary whose `eval()` or `get()` computes what it reads is
+charged for the renaming in every group although it may not read `.BY`.
+
 ## Amendment: a Margin verb's own steps run dplyr's methods while duckplyr is attached (#2152)
 
 `library(duckplyr)` calls `duckplyr::methods_overwrite()`, which registers
