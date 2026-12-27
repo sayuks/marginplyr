@@ -2260,7 +2260,7 @@ test_that("`.BY` holds the grouping keys under their own names", {
   )
 })
 
-test_that("the names of `.BY` are each grouping set's keys, in its order", {
+test_that("the names of `.BY` are each grouping set's keys, `.by` first", {
   skip_if_suggest_absent("dtplyr")
   step <- dtplyr::lazy_dt(dtplyr_by_name_data())
   names_of <- function(...) {
