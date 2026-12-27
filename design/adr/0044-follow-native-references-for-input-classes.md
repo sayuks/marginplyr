@@ -472,7 +472,7 @@ data.table hides a column behind a `by` column of the same name, so
 renamed copy in place of each `.BY` was rejected: it misses `get(".BY")` and
 `eval(str2lang(".BY$key"))`.
 
-Two reads can still find the private names. A function of the caller's that looks
+A read can still find the private names. A function of the caller's that looks
 `.BY` up in the frame it is called from is not seen: it finds them in every group
 where no other summary of the call reads `.BY`, and in the first group where only
 a later one does. A function of the caller's under a name data.table computes
