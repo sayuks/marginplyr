@@ -899,4 +899,55 @@ for (shape in names(helper_calls)) for (input in names(lambda_inputs)) {
     list(w = fill(helper_calls[[shape]], X = lambda_inputs[[input]]))
   )
 }
+name_templates <- list(
+  created = quote(sum(pull(mutate(
+    X, q = 1, across(v, list(a = function(x) x + q), .names = "z")
+  ), z))),
+  summarised = quote(sum(unlist(summarise(
+    X, q = 1, across(v, list(a = function(x) sum(x + q)), .names = "{.col}")
+  )))),
+  piped = quote(X %>% mutate(
+    q = 1, across(v, list(a = function(x) x + q), .names = "z")
+  ) %>% pull(z) %>% sum()),
+  owned = quote(sum(pull(mutate(X, z = sum(pull(mutate(
+    other, across(v, list(a = function(x) x + aa), .names = "y")
+  ), y))), z))),
+  bare = quote(sum(unlist(mutate(
+    X, across(v, function(x) x + 1, .names = "z")
+  )))),
+  lambda = quote(sum(pull(mutate(
+    X, across(v, list(a = ~ .x + 1), .names = "{.fn}_{.col}")
+  ), a_v))),
+  renamed = quote(sum(pull(mutate(
+    X, across(c(k = v), abs, .names = "{.col}_n")
+  ), k_n)))
+)
+for (shape in names(name_templates)) for (input in names(lambda_inputs)) {
+  pair(
+    paste("name_template", shape, input, sep = ":"),
+    list(w = fill(name_templates[[shape]], X = lambda_inputs[[input]]))
+  )
+}
+scoped_templates <- list(
+  shadowed = list(w = quote(sum(pull(mutate(
+    pick(v), across(v, list(a = function(x) x + k), .names = "z")
+  ), z)))),
+  forwarded = list(quote(across(
+    v, function(x, n) n, n = sum(unlist(mutate(
+      pick(v), across(v, function(x) x + 1, .names = "z")
+    )))
+  )))
+)
+for (shape in names(scoped_templates)) for (one in names(groupings)) local({
+  name <- paste("name_template", "scoped", shape, one, sep = ":")
+  dots <- scoped_templates[[shape]]
+  grouping <- one
+  step <- eval(quote(dtplyr::lazy_dt(d)), rlang::env(home, k = 0))
+  probes[[paste0("margins:", name)]] <<- function() {
+    margins(dots, grouping, elsewhere(), step)
+  }
+  probes[[paste0("native:", name)]] <<- function() {
+    native(dots, grouping, elsewhere(), step)
+  }
+})
 # nolint end

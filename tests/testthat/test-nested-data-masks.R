@@ -652,7 +652,13 @@ test_that("a nested verb that reads the group's data matches dtplyr (#2157)", {
       v, function(z) z > ncol(pick(everything()))
     ))),
     any_pick = nrow(filter(pick(v), if_any(everything(), ~ .x > 1))),
-    any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow()
+    any_piped = pick(v) %>% filter(if_any(everything(), ~ .x > 1)) %>% nrow(),
+    across_names = sum(pull(mutate(
+      pick(v), q = 1, across(v, list(a = function(x) x + q), .names = "z")
+    ), z)),
+    across_names_bare = ncol(mutate(
+      pick(v), across(v, function(x) x + 1, .names = "z")
+    ))
   )
   for (name in names(exprs)) {
     expected <- group_dot_native(exprs[[name]], envs$unbound)
@@ -778,7 +784,7 @@ test_that("a selection dtplyr leaves as written is not resolved (#2157)", {
     expect_identical(expected, c(2L, 2L))
     expect_identical(group_dot_value(expr, env), expected)
   }
-  # A lambda's body that is a helper itself. `bb` is no column of the step.
+  # `bb` is no column of the step.
   env$both <- data.frame(v = c(3, 0, 0), bb = c(0, 0, 5))
   bodies <- rlang::exprs(
     any = nrow(filter(

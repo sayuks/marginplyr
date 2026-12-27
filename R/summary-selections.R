@@ -2961,7 +2961,8 @@ finish_selection_rewrite <- function(expr,
       env,
       data_proxy,
       call_name = call_name,
-      across_backend = across_backend
+      # dtplyr leaves `.names` to the operation such an `across()` stands in.
+      across_backend = if (!state$translated) across_backend
     ))
   }
   if (identical(call_name, "pick")) {
@@ -3060,8 +3061,7 @@ is_unnamed_function <- function(head) {
   ))
 }
 
-# Whether `expr` is a lambda whose whole body is a helper call, which dtplyr
-# leaves as written.
+# Whether `expr` is a lambda whose whole body is a helper call.
 has_helper_body <- function(expr) {
   if (!rlang::is_call(expr, "~", n = 1L)) return(FALSE)
   body <- static_call_args(expr)[1L]

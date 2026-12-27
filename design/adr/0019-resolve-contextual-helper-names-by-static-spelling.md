@@ -759,12 +759,12 @@ dtplyr, since an `across()` fails under the shield. In an argument owned by a
 translated operation, what stands in one of these positions is left as written
 too, since dplyr resolves a selection in it against the operation it stands in,
 except the selection that a translated `across()`, `if_any()`, `if_all()` or
-`pick()` itself makes, which is rewritten. A helper that is the whole body of a
-`~` lambda given as a `.fns`, or whose head dtplyr does not read, as
-`(if_any)(v)`, is not translated: its own selection is left as written, and its
-arguments are translated. An operation whose input reads `.` or `pick()` and that
-the summary itself puts in one of these positions is not shielded either, and the
-selections in its own arguments stay as written.
+`pick()` itself makes, which is rewritten. In such an argument, a helper that is
+the whole body of a `~` lambda given as a `.fns`, or whose head dtplyr does not
+read, as `(if_any)(v)`, is not translated: its own selection is left as written,
+and its arguments are translated. An operation whose input reads `.` or `pick()`
+and that the summary itself puts in one of these positions is not shielded
+either, and the selections in its own arguments stay as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
