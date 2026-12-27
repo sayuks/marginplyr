@@ -214,6 +214,33 @@ test_that("a nested verb in an across() list() reads the caller's (#2197)", {
   }
 })
 
+test_that("a nested verb's across() refuses what dtplyr's does (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  k <- 3
+  step <- nested_caller_step(k = 1)
+  refused <- rlang::exprs(
+    list(a = (\(x) x + k)), list(b = max, a = (\(x) x + k)),
+    (list(a = \(x) x + k)), (list(a = ~ .x + k))
+  )
+  for (input in rlang::exprs(pick(v), .)) {
+    for (verb in list(summarize_with_margins, dplyr::summarise)) {
+      values <- function(fns) {
+        nested_caller_values(step, rlang::quos(
+          x = sum(unlist(mutate(!!input, across(v, !!fns))))
+        ), verb)
+      }
+      for (fns in refused) {
+        expect_error(
+          values(fns), "argument to dtplyr::across() must", fixed = TRUE,
+          info = deparse1(fns)
+        )
+      }
+      expect_identical(values(quote(list(a = ~ .x + k)))$x, c(23, 28))
+    }
+  }
+})
+
 test_that("a nested verb's own names come before the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.

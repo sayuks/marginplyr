@@ -2813,7 +2813,9 @@ summary_selection_rewrite_step <- function(expr,
   # dtplyr translates the arguments of a helper that is a lambda's body as it
   # does those of any call.
   reads_parts <- exempt_group_input && !state$lambda_body
-  written <- if (reads_parts) written_call_parts(expr, state$in_fns)
+  written <- if (reads_parts) {
+    written_call_parts(expr, state$in_fns, state$translated)
+  }
   binds_dot <- if (exempt_group_input) dot_binding_parts(expr)
   fns <- if (reads_parts) fns_index(expr, state$in_fns)
   helper_body <- state$in_fns && has_helper_body(expr)
@@ -3102,8 +3104,9 @@ reads_translated_input <- function(expr, dot_bound) {
 
 # The arguments of `expr` that dtplyr's translation leaves as the caller wrote
 # them (ADR 0019). `in_fns` says that `expr` is a `.fns`, or an entry of a
-# `list()` given as one.
-written_call_parts <- function(expr, in_fns) {
+# `list()` given as one, and `translated` that it is in an argument a translated
+# operation owns.
+written_call_parts <- function(expr, in_fns, translated = FALSE) {
   expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
   written <- rep(
@@ -3119,7 +3122,9 @@ written_call_parts <- function(expr, in_fns) {
   }
   fns <- fns_index(expr, in_fns)
   for (index in fns[fns > 0L]) {
-    written[[index]] <- if (rlang::is_call(expr, "list")) {
+    written[[index]] <- if (translated) {
+      !rlang::is_call(args[[index]], c("~", "list"))
+    } else if (rlang::is_call(expr, "list")) {
       rlang::is_call(args[[index]], "function")
     } else {
       !rlang::is_call(unparenthesized_value(args[[index]]), c("~", "list"))
