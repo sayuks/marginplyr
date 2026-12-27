@@ -1819,6 +1819,10 @@ expose_formal_defaults <- function(expr) {
 # columns and `share` whether the call is the source of a share.
 resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   head <- expr[[1L]]
+  # `expr` is also marginplyr's own `dtplyr_share_input_name()` call.
+  if (share && !is_generated_private_call(expr)) {
+    head <- evaluate_dtplyr_share_fn(head, env)
+  }
   if (rlang::is_call(head, "function")) {
     # `rewrite_across_selection()` marks a literal it takes out of a `list()`.
     unlisted <- !is.null(attr(head, "marginplyr_unlisted", exact = TRUE))
@@ -1866,6 +1870,37 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   }
   expr[[1L]] <- head
   expr
+}
+
+# What the head `fn` of a share's source is once a call that returns a function
+# is evaluated in `env`, the caller's frame. `fn` is not marginplyr's own
+# function. A function written in the call comes back as a literal, which reads
+# the columns, and any other as a function object. Other heads stay as written.
+evaluate_dtplyr_share_fn <- function(fn, env) {
+  if (!is.call(fn) || rlang::is_call(fn, c("function", "::", ":::")) ||
+        rlang::is_symbol(unparenthesized_value(fn))) {
+    return(fn)
+  }
+  # Only a function written in `fn` has the new environment as its own.
+  evaluated <- rlang::eval_tidy(
+    rlang::call2(base::list, fn, rlang::call2(base::environment)),
+    env = new.env(parent = env)
+  )
+  value <- evaluated[[1L]]
+  if (rlang::is_formula(value)) {
+    value <- rlang::as_function(value)
+  }
+  if (!is.function(value)) {
+    return(fn)
+  }
+  if (!identical(environment(value), evaluated[[2L]])) {
+    return(value)
+  }
+  # Without the trailing `NULL`, rlang fails to record the calls behind an error
+  # the literal raises.
+  literal <- call("function", as.pairlist(formals(value)), body(value), NULL)
+  attr(literal, "marginplyr_unlisted") <- TRUE
+  literal
 }
 
 # Rename the symbols `names` maps wherever `expr` holds them. Formals and

@@ -2296,6 +2296,78 @@ test_that("a share reads a `~` lambda in parentheses as written without them", {
   )
 })
 
+test_that("a call in a share's across() list() is made where its caller is", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(
+    g = c("a", "a", "b"), k = c(10, 20, 30), w = c(1, 3, 1), v = c(1, 2, 4)
+  )
+  k <- 2
+  w <- 5
+  times <- function(k) {
+    force(k)
+    function(x, n = 0) sum(x) * k[1] + n
+  }
+  steps <- list(
+    here = dtplyr::lazy_dt(data),
+    # Made where nothing of this frame is bound.
+    elsewhere = rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
+  )
+  summarize <- function(step, source, share) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!share), .grouping = rollup(g)
+    ))
+    as.data.frame(observed)[-1L]
+  }
+  cases <- list(
+    list(quote(across(v, list(a = times(k)))), c(6, 8, 14)),
+    list(quote(across(v, list(a = times(k)), .names = "{.col}_a")),
+         c(6, 8, 14)),
+    list(quote(across(v, list(a = times(k)), n = 1)), c(7, 9, 15)),
+    list(quote(across(v, list(a = times(k)), n = nchar(max(g)))), c(7, 9, 15)),
+    # In each grouping set, a Grouping helper has its own value.
+    list(quote(across(v, list(a = times(grouping_bit(g) + 1)))), c(3, 4, 14)),
+    # A function written in the entry reads the column `w`.
+    list(quote(across(v, list(a = identity(\(x) sum(x * w))))), c(7, 4, 11)),
+    list(quote(across(v, list(a = identity(~ sum(.x * w))))), c(7, 4, 11)),
+    # One that comes from elsewhere is called as it is.
+    list(quote(across(v, list(a = rlang::as_function(~ sum(.x))))), c(3, 4, 7)),
+    list(quote(across(v, list(a = base::sum))), c(3, 4, 7))
+  )
+  for (case in cases) {
+    for (made in names(steps)) {
+      expect_equal(
+        summarize(steps[[made]], case[[1L]], quote(v_a)),
+        data.frame(v_a = case[[2L]], p = case[[2L]] / case[[2L]][[3L]]),
+        info = paste(made, deparse1(case[[1L]]))
+      )
+    }
+  }
+  expect_error(
+    summarize(
+      steps$here, quote(across(v, list(a = identity(\(x) x)))), quote(v_a)
+    ),
+    class = "marginplyr_share_cardinality_error"
+  )
+})
+
+test_that("a share reads an across() function over a column named `.BY`", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(
+    data.frame(g = c("a", "a", "b"), w = c(1, 3, 1), .BY = c(1, 2, 4))
+  )
+  for (case in list(
+    list(quote(list(a = identity(\(x) sum(x * w)))), c(7, 4, 11)),
+    list(quote(list(a = (~ sum(.x)))), c(3, 4, 7))
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, across(.BY, !!case[[1L]]), p = share_of_total(.BY_a),
+      .grouping = rollup(g)
+    ))
+    expect_equal(observed$.BY_a, case[[2L]], info = deparse1(case[[1L]]))
+    expect_equal(observed$p, case[[2L]] / case[[2L]][[3L]])
+  }
+})
+
 test_that("a share of an across() given a quosure deprecates nothing", {
   skip_if_suggest_absent("dtplyr")
   step <- dtplyr::lazy_dt(dtplyr_key_read_data())
