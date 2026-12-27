@@ -212,10 +212,11 @@
   `times(nchar(region))`, is not found, although a function or `~` lambda
   written in the call, as in `identity(\(x) sum(x * w))`, still reads the
   columns. Neither is a variable the call sets for such a function, as in
-  `{ z <- 3; \(x) sum(x) * z }`, which works in `local()`. A call such as
-  `match.fun("sum")` is refused where the summarized column has a name
-  data.table gives its own meaning, such as `.BY` or `.SD`. Write `sum` there,
-  or rename the column (#2179).
+  `{ z <- 3; \(x) sum(x) * z }`, which works in `local()`. With a column that
+  has a name data.table gives its own meaning, such as `.BY` or `.SD`, two more
+  fail until you rename it: `times(.BY)` where it is a grouping column, even if
+  you have a variable `.BY`, and a call such as `match.fun("sum")` where it is
+  the summarized column, for which writing `sum` works too (#2179).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
   through `...` beside a grouping column no longer stands for the summarized
