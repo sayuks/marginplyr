@@ -1297,7 +1297,8 @@ summary_key_alias_head <- function() {
   rlang::call2(":::", quote(marginplyr), quote(summary_key_alias))
 }
 
-# Retain caller environments and dtplyr's auto-name for each rewritten dot.
+# Retain caller environments, and dtplyr's auto-name for each rewritten dot
+# that is no `across()`, which names its own outputs.
 rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   output_names <- rlang::names2(dots)
   for (i in seq_along(dots)) {
@@ -1307,7 +1308,7 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
       original, keys, rlang::quo_get_env(dot), index_only = index_only
     )
     if (!identical(expr, original)) {
-      if (!nzchar(output_names[[i]])) {
+      if (!nzchar(output_names[[i]]) && !is_across_call(original)) {
         output_names[[i]] <- rlang::as_label(dot)
       }
       dots[[i]] <- rlang::quo_set_expr(dot, expr)
@@ -1347,6 +1348,9 @@ reads_dtplyr_key <- function(expr, keys, env) {
     }
     if (!is.call(part)) {
       return(FALSE)
+    }
+    if (rlang::is_quosure(part)) {
+      return(reads(rlang::quo_get_expr(part)))
     }
     if (identical(part[[1L]], summary_key_alias_head())) {
       name <- part[[2L]]
@@ -1550,11 +1554,12 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
     }
     # A `.x` in a lambda written above is the caller's, not the column.
     judged <- if (inline) lambda else hide_dtplyr_fn_column(lambda, held)
+    # A lambda can be a quosure, on which rlang deprecates `[[`.
     if (!rlang::is_call(judged, "~", n = 1L) ||
-          !reads_dtplyr_key(judged[[2L]], held, env)) {
+          !reads_dtplyr_key(rlang::f_rhs(judged), held, env)) {
       return(if (inline) lambda)
     }
-    lambda[[2L]] <- check_call(lambda[[2L]])
+    rlang::f_rhs(lambda) <- check_call(rlang::f_rhs(lambda))
     lambda
   }
   wrapped <- inline
@@ -1747,15 +1752,9 @@ hide_bound_dot <- function(expr, dot, bound = FALSE) {
         rlang::is_call(expr, c("across", "if_any", "if_all"))) {
     return(expr)
   }
-  binds <- rep(bound, length(expr))
-  if (rlang::is_call(expr, "function")) {
-    binds[] <- bound || "." %in% names(expr[[2L]])
-  } else if (rlang::is_call(expr, "~", n = 1L)) {
-    binds[] <- TRUE
-  } else if (!is.null(static_spelling_name(expr, "data_pipe"))) {
-    # One that starts at a bare `.` is a function.
-    binds[] <- bound | c(FALSE, rlang::is_symbol(expr[[2L]], "."), TRUE)
-  }
+  # `dot_binding_parts()` answers for the call inside a pair of parentheses.
+  binds <- if (is_redundant_parens(expr)) FALSE else dot_binding_parts(expr)
+  binds <- c(FALSE, binds) | bound
   for (i in seq_along(expr)[-1L]) {
     if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
       expr[[i]] <- hide_bound_dot(expr[[i]], dot, binds[[i]])

@@ -487,6 +487,81 @@ test_that("a function given a key through `...` keeps its own `.x` and `.`", {
   }
 })
 
+test_that("a forwarded `.` that a magrittr pipe binds stays bound on dtplyr", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  `%$%` <- magrittr::`%$%`
+  input <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)))
+  other <- data.frame(v = 1:4)
+  f <- function(z, k, n) n
+  value <- function(dot, ...) {
+    dplyr::collect(summarize_with_margins(input, !!dot, ...))$v
+  }
+  # The magrittr pipes bind the `.` this tests.
+  # nolint start: pipe_consistency_linter.
+  braces <- rlang::quo(
+    across(v, f, k = g, n = other %>% {
+      nrow(data.frame(.))
+    })
+  )
+  exposed <- rlang::quo(
+    across(v, f, k = g, n = other %$% nrow(data.frame(.)))
+  )
+  dots <- rlang::quos(
+    !!braces,
+    !!exposed,
+    across(v, f, k = g, n = (other %$% nrow(data.frame(.)))),
+    across(v, f, k = g, n = `%$%`(other, nrow(data.frame(.)))),
+    across(v, f, k = g, n = `%>%`(rhs = nrow(.), lhs = other)),
+    across(v, f, k = g, n = `%$%`(rhs = nrow(data.frame(.)), lhs = other)),
+    # A pipe that starts at a bare `.` is a function.
+    across(
+      v, f, k = g, n = sapply(list(other), . %$% nrow(data.frame(.)))
+    )
+  )
+  for (dot in dots) {
+    expect_identical(
+      value(dot, .by = g), c(4L, 4L), info = rlang::quo_text(dot)
+    )
+  }
+  chain <- rlang::quo(
+    across(v, f, k = g, n = other %>% head(3) %$% nrow(data.frame(.)))
+  )
+  expect_identical(value(chain, .by = g), c(3L, 3L))
+  # The `.` on the left is the group's data, of two rows and of one.
+  for (dot in rlang::quos(
+    across(
+      v, f, k = g,
+      n = data.frame(z = seq_len(nrow(.) + 4)) %$% nrow(data.frame(.))
+    ),
+    across(
+      v, f, k = g,
+      n = (`%>%`(rhs = nrow(.), lhs = data.frame(z = seq_len(nrow(.) + 4))))
+    )
+  )) {
+    expect_identical(
+      value(dot, .by = g), c(6L, 5L), info = rlang::quo_text(dot)
+    )
+  }
+  for (dot in list(braces, exposed)) {
+    expect_identical(
+      value(dot, .grouping = rollup(g)), c(4L, 4L, 3L),
+      info = rlang::quo_text(dot)
+    )
+  }
+  # The source of a share is computed in a lambda in every grouping set.
+  for (key in rlang::exprs(g, first(g), 1)) {
+    dot <- rlang::quo(
+      across(v, f, k = !!key, n = other %$% nrow(data.frame(.)))
+    )
+    expect_identical(
+      value(dot, p = share_of_total(v), .grouping = rollup(g)), rep(4L, 3L),
+      info = rlang::quo_text(dot)
+    )
+  }
+  # nolint end
+})
+
 test_that("a forwarded `.` holds no grouping column on dtplyr", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
@@ -2141,5 +2216,69 @@ test_that("a caller's function reads its argument on `.SD` as written", {
   expect_identical(text(x = mean(.SD, "a")), rep(".SD, a", 2L))
   expect_identical(
     text(x = mean(.SD, na.rm = TRUE, trim = 0)), rep(".SD, TRUE, 0", 2L)
+  )
+})
+
+test_that("a share takes its source from the right side of a `~`", {
+  skip_if_suggest_absent("dtplyr")
+  input <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  summarize <- function(...) {
+    as.data.frame(dplyr::collect(
+      summarize_with_margins(input, ..., .grouping = rollup(g))
+    ))
+  }
+  cases <- list(
+    list(fns = quote(sum(.x) ~ max(.x)), column = "v"),
+    list(fns = quote(list(a = sum(.x) ~ max(.x))), column = "v_a"),
+    list(fns = quote(5 ~ sum(.x)), column = "v"),
+    list(fns = quote(n() ~ sum(.x)), column = "v"),
+    list(fns = quote(y ~ sum(.x)), column = "v"),
+    list(fns = quote(y ~ sum(.data$.x)), column = "v"),
+    list(fns = quote(. ~ sum(.x)), column = "v")
+  )
+  for (case in cases) {
+    info <- deparse1(case$fns)
+    source <- rlang::expr(across(v, !!case$fns))
+    plain <- summarize(!!source)
+    observed <- summarize(
+      !!source, p = share_of_total(!!rlang::sym(case$column))
+    )
+    expect_identical(observed[names(plain)], plain, info = info)
+    # The Grand total holds the largest value in each case.
+    value <- observed[[case$column]]
+    expect_equal(observed$p, value / max(value), info = info)
+  }
+})
+
+expect_quosure_values <- function(expected, ...) {
+  data <- dtplyr_key_read_data()
+  rlang::local_options(lifecycle_verbosity = "error")
+  observed <- dplyr::collect(
+    summarize_with_margins(dtplyr::lazy_dt(data), ..., .by = "g")
+  )
+  expect_equal(as.data.frame(observed)[-1L], expected)
+}
+
+test_that("dtplyr deprecates nothing in a summary with an injected quosure", {
+  skip_if_suggest_absent("dtplyr")
+  total <- function(x) {
+    expect_quosure_values(data.frame(w = c(3, 4)), w = sum({{ x }}))
+  }
+  total(v)
+})
+
+test_that("dtplyr deprecates nothing in an across() given a quosure", {
+  skip_if_suggest_absent("dtplyr")
+  expect_quosure_values(
+    data.frame(v = c(3, 4)), across(v, !!rlang::quo(sum(.x)))
+  )
+  expect_quosure_values(
+    data.frame(v = c(3, 4), p = c(1, 1)),
+    across(v, !!rlang::quo(sum(.x))), p = share_of_total(v)
+  )
+  # One that reads a held key is rewritten around its check.
+  expect_quosure_values(
+    data.frame(v = c("2a", "4b")),
+    across(v, !!rlang::quo(paste0(max(.x), max(g))))
   )
 })

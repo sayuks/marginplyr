@@ -203,11 +203,18 @@
   column `w`, write the literal in a `list()`, or a lambda such as
   `~ weighted.mean(.x, w)` (#2141).
 
-* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes through
-  `...` beside a grouping column no longer stands for the summarized column. As
-  in `dplyr::summarise()`, `.` is the group's data, so `n = length(.)` counts
-  its columns, and `.x` is your variable, or an error where you define none. A
-  `.` or `.x` that something in the argument binds keeps that meaning (#2129).
+* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
+  through `...` beside a grouping column no longer stands for the summarized
+  column. As in `dplyr::summarise()`, `.` is the group's data, so
+  `n = length(.)` counts its columns, and `.x` is your variable where you
+  define one, even inside a function or a `~` lambda that binds `.x`, or an
+  error where nothing defines it. In the rows grouped by that column, a `.`
+  that a function, a `~` lambda or a pipe such as `%>%` or `%$%` in the
+  argument binds keeps that meaning, unless what you pass of the column is
+  only `first()` or `last()` of it, or `.fns` is code that computes the
+  function, such as `identity(f)` or `fs$f`. In an `across()` that a share is
+  taken from, such a `.` keeps that meaning in every row, whether or not you
+  pass a grouping column (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -268,6 +275,12 @@
   let the call go on without a limit (#1782, #1790, #1796, #1797, #1805, #1872,
   #1873). An interrupt no longer leaves an option the package set for its own
   use changed for the rest of the session (#1870, #1871).
+
+* On a dtplyr input, a share of an `across()` whose `.fns` is a two-sided
+  formula, or a `list()` that holds one, now takes its source from the right
+  side, as the summary without the share does. It took it from the left side:
+  in `across(v, sum(.x) ~ max(.x))` beside `share_of_total(v)`, `v` was `sum()`
+  and is now `max()` (#2200).
 
 ## Fixed errors
 
@@ -375,6 +388,20 @@
   accepts dbplyr's deprecated `cte` argument (#1777). On a database other than
   those with their own support, a sorted summary with a share and
   `.margin_label = NULL` no longer fails (#1768).
+
+* On a dtplyr input, `sum({{ x }})` in a function of yours no longer signals the
+  deprecation of `[[` on a quosure from rlang, so it no longer fails under
+  `options(lifecycle_verbosity = "error")`. The same holds in an `across()` for
+  a quosure that is its `.fns`, stands in a `list()` there or is an argument
+  passed through `...`. The signal stays where the dtplyr translation itself
+  reads the quosure, as in a `~` lambda that holds one, or in a `function` in a
+  `list()` that takes a grouping column through `...` or that a share is taken
+  from (#2200).
+
+* On a dtplyr input, the refusal of a summary that reads a grouping column named
+  `.N`, `.I`, `.SD`, `.SDall`, `.GRP`, `.NGRP`, `.BY`, `.xSD` or `.iSD` now names
+  an unnamed `across()` as you wrote it, such as `across(v, ~paste0(.SD, "!"))`.
+  It named the call the package had made of it (#2203).
 
 ## Minor improvements
 

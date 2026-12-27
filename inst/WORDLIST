@@ -8,6 +8,8 @@ HANA
 ODBC
 PSOCK
 Pre
+quosure
+rlang
 ROLLUP
 RPostgres
 Rollups
