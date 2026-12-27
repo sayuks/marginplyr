@@ -2348,6 +2348,11 @@ test_that("a call in a share's across() list() is made where its caller is", {
     ),
     class = "marginplyr_share_cardinality_error"
   )
+  # A call that returns no function, which the local data frame refuses too.
+  expect_error(
+    summarize(steps$here, quote(across(v, list(a = quote(sum)))), quote(v_a)),
+    "attempt to apply non-function", fixed = TRUE
+  )
 })
 
 test_that("a share reads an across() function over a column named `.BY`", {
