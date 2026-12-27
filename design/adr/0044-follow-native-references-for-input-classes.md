@@ -348,7 +348,11 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   a check would take out of GForce; `first(list(g))` is checked. In a top-level
   `across()` the walk is asked of a `~` lambda body, of a `function` literal in `list()`, and
   of a function given the key through `...`, such as `across(v, paste0, g)`,
-  that `wrap_dtplyr_across_key_reads()` inlines into a lambda. In a lambda
+  that `wrap_dtplyr_across_key_reads()` inlines into a lambda. It is also asked
+  of the one-sided `~` lambda, or of the function given the key, that any other
+  call written as `.fns` returns, as in `across(v, (~ .data$g))` or
+  `across(v, identity(paste0), g)`. `check_dtplyr_evaluated_fns()` evaluates that
+  call where dtplyr would (#2178). In a lambda
   marginplyr writes, but not in an argument owned by a data-mask verb nested in
   one that dtplyr does not translate (ADR 0019),
   the caller's `.x` and `.` mean what native dtplyr makes of them in the
@@ -359,7 +363,8 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   call is checked and not its body, so a body that ends in `return()` is
   covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
   lambda written as the `.fns` of `across()`, `if_any()` or `if_all()`, or as an
-  entry of its `list()`, the walk does not read as a key of that name the `.x`
+  entry of its `list()`, or returned by a call written as the `.fns` of a
+  top-level `across()`, the walk does not read as a key of that name the `.x`
   and `.` symbols dtplyr writes the column over, `.data$.x` included;
   `.data[[".x"]]`, which dtplyr looks up by the string, is still read.
   So is, outside such a lambda, `.x` in the `~` of any other call, such as
@@ -381,7 +386,14 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
 Reads of a held key the walk does not see (#1652) are not checked and can
 return extra rows on dtplyr or a missing value on Arrow: a read made by a
 function held as a value, `get("g")`, `with(.data, paste0(g, "!"))`, or on
-dtplyr a formal's default or a `.data[[name]]` spliced with `!!`.
+dtplyr a formal's default or a `.data[[name]]` spliced with `!!`, or in a `~`
+lambda not written in the summary, as `across(v, (f))` takes from a variable and
+`across(v, make_lambda())` from a function. Outside a top-level `across()`, as in
+`unlist(across(v, (f)))`, no read in such a lambda is checked. In a top-level
+`across()`, two shapes of `.fns` are not checked on dtplyr either: a call that
+returns a name or a call other than a `~` lambda, as in
+`across(v, quote(paste0), g)`, and a two-sided formula, as in
+`across(v, y ~ paste0(g, .x))`.
 
 Computing the group's value was rejected: R cannot tell an aggregate from a
 scalar call, so one name cannot be the group's rows inside `sum()` and one
@@ -390,6 +402,9 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 For a literal outside `list()`, reading a column where the caller binds no such
 name was rejected (#2141): a share would still decide whether the summary
 returns, and defining an unrelated variable of that name would change its value.
+
+Reading a `.fns` call through its parentheses instead of evaluating it was
+rejected (#2178): it leaves `identity()` and every other call unchecked.
 
 Accepted cost: both backends refuse calls their own `summarise()` computes. On
 dtplyr the check takes a key-reading summary out of GForce, so
@@ -425,3 +440,36 @@ call, so the package would repeat data.table's own rules for all of `j`.
 
 In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
 that key's values under a private name.
+
+## Amendment: a Margin verb's own steps run dplyr's methods while duckplyr is attached (#2152)
+
+`library(duckplyr)` calls `duckplyr::methods_overwrite()`, which registers
+duckplyr's methods for every data frame. The #1880 and #1888 amendments hold in
+that session too, and on every local input: the steps a Margin verb or
+`inspect_grouping()` takes run dplyr's own data-frame methods, so R evaluates
+every summary. A dplyr verb the caller writes, in `.data` or in another
+argument, runs under the session's methods, as the rest of the caller's code
+does.
+
+R looks for a method in the namespace a generic is called from before it looks
+among the registered ones (`?UseMethod`), and `NextMethod()` does the same.
+`.onLoad()` therefore binds dplyr's data-frame methods in marginplyr's own
+namespace, and nothing outside it changes.
+
+Leaving the attached session unsupported was rejected. Attaching is the usual
+way to use duckplyr, so the two amendments would not reach most callers who
+hold a duckplyr frame, and duckplyr's methods also change the steps the package
+adds: a factor dimension came back as character, and one with an `NA` level
+stopped a summary on an internal error.
+
+Exchanging the registered methods for the length of a call was rejected. It
+also reaches the verbs a caller writes in an argument, but it writes in dplyr's
+and generics' namespaces, and CRAN's policy says "Altering the namespace of
+another package should only be done with the agreement of the maintainer of that
+package". `DUCKPLYR_FALLBACK_FORCE` is undocumented and refuses a stingy frame a
+summary filters.
+
+Accepted cost: with duckplyr attached, a Margin verb's value on a plain data
+frame can differ from `dplyr::summarise()` in the same session. A dplyr generic
+that another package calls for a Margin verb, as sf's `summarise()` method calls
+`group_indices()`, still finds the registered method.
