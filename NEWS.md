@@ -216,8 +216,10 @@
   `local()`, as in `local(\(x) sum(x * w))`. Some other calls that returned now
   fail. A name that only a column has, as in `times(nchar(region))`, is not
   found, and neither is one that only data.table gives a meaning, as in
-  `times(.N)` or `purrr::compose(\(x) sum(x) * .N, abs)`. Nor is a variable the
-  call sets for a function it returns, as in `{ z <- 3; \(x) sum(x) * z }`,
+  `times(.N)` or `purrr::compose(\(x) sum(x) * .N, abs)`. Where only the place
+  you called `lazy_dt()` could see `times()` or a variable `z`, `times(2)` and
+  `purrr::compose(\(x) sum(x) * z, abs)` fail too. So does a call that sets a
+  variable for a function it returns, as in `{ z <- 3; \(x) sum(x) * z }`,
   which works in `local()`. With a column that has a name data.table gives its
   own meaning, such as `.BY` or `.SD`, two more fail until you rename it:
   `times(.BY)` where it is a grouping column, even if you have a variable `.BY`,
