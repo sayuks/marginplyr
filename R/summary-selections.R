@@ -2967,6 +2967,7 @@ is_dtplyr_global <- function(env) {
     (identical(names(env), ".") && identical(parent.env(env), globalenv()))
 }
 
+# `from` or a parent binds each of `names`.
 bind_variables <- function(env, names, from) {
   # A list of symbols names itself with backticks.
   rlang::env_bind_lazy(
