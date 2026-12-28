@@ -751,20 +751,22 @@ the package's private columns. A read in a computed head does not count, nor a
 dtplyr leaves some positions as the caller wrote them: a computed head, the
 operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
 `str_glue()`, `pick()` and an injected function object it has no name for, the
-`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns`, or an
-entry of a `list()` given as one, that is no `~` lambda, and the defaults of a
-function literal. A `.` there is not the group's data. One in an entry of such a
-`list()` in the input of a nested operation still leaves that operation to
-dtplyr, since an `across()` fails under the shield. In an argument owned by a
-translated operation, what stands in one of these positions is left as written
-too, since dplyr resolves a selection in it against the operation it stands in,
-except the selection that a translated `across()`, `if_any()`, `if_all()` or
-`pick()` itself makes, which is rewritten. In such an argument, a helper that is
-the whole body of a `~` lambda given as a `.fns`, or whose head dtplyr does not
-read, as `(if_any)(v)`, is not translated: its own selection is left as written,
-and its arguments are translated. An operation whose input reads `.` or `pick()`
-and that the summary itself puts in one of these positions is not shielded
-either, and the selections in its own arguments stay as written.
+`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns` that is
+no `~` lambda or `list()`, a `function` literal that is an entry of a `list()`
+given as one, and the defaults of a function literal. A `.` there is not the
+group's data. One in an entry of such a `list()` in the input of a nested
+operation still leaves that operation to dtplyr, since an `across()` fails under
+the shield. In an argument owned by a translated operation, what stands in one
+of these positions, or in any other `.fns` or entry that is no `~` lambda or
+`list()` without parentheses, is left as written too, since dplyr resolves a
+selection in it against the operation it stands in, except the selection that a
+translated `across()`, `if_any()`, `if_all()` or `pick()` itself makes, which is
+rewritten. In such an argument, a helper that is the whole body of a `~` lambda
+given as a `.fns`, or whose head dtplyr does not read, as `(if_any)(v)`, is not
+translated: its own selection is left as written, and its arguments are
+translated. An operation whose input reads `.` or `pick()` and that the summary
+itself puts in one of these positions is not shielded either, and the selections
+in its own arguments stay as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
@@ -786,18 +788,21 @@ by a translated one, including one whose own arguments read the group's data.
 
 dtplyr writes a caller's variable into the call it builds, because data.table
 evaluates that call where `lazy_dt()` was called, and the shield hides the
-variable from it. So a shielded operation on a dtplyr input is given the
-variables dtplyr would have written into it (#2196): every symbol in its
-arguments that the summary's environment binds, or that of the injected quosure
-it stands in. Not among them are a call's head; an operand of `$` or `[[`,
-except the index of `.data[[nm]]`; an argument of `n_distinct()`, `glue()`,
-`str_glue()` or an injected function object dtplyr has no name for; a default of
-a function literal; what a quosure injected into the operation holds, which
-carries its own environment; and `T`, `F`, `.`, `...` and data.table's `.SD`,
-`.BY`, `.N`, `.I`, `.GRP` and `.NGRP`. An operation that the summary itself puts
-in a position dtplyr leaves as written is given none, and neither is one whose
-environment is the global one or magrittr's frame directly above it, whose
-variables dtplyr leaves to data.table.
+variable from it. So a shielded operation on a dtplyr input is given the caller's
+variables (#2196): every symbol in its arguments that the summary's environment
+binds, or that of the injected quosure it stands in. Not among them are a call's
+head; an operand of `$` or `[[`, except the index of `.data[[nm]]`; an argument
+of `n_distinct()`, `glue()`, `str_glue()` or an injected function object dtplyr
+has no name for; a default of a function literal; what a quosure injected into
+the operation holds, which carries its own environment; and `T`, `F`, `.`, `...`
+and data.table's `.SD`, `.BY`, `.N`, `.I`, `.GRP` and `.NGRP`. Among them are
+the name of a function given to an `across()`, `if_any()` or `if_all()` in the
+operation, and what a `function` literal in its `list()` reads, although dtplyr
+leaves both as written: the variables are given to the whole operation, and
+leaving out that position would apply the step's `k` to the caller's data. An
+operation that the summary itself puts in a position dtplyr leaves as written is
+given none, and neither is one whose environment is the global one or magrittr's
+frame directly above it, whose variables dtplyr leaves to data.table.
 
 The variables are read when the Margin verb is called, as dtplyr reads them. One
 whose read fails, such as a missing argument, is read again by the operation

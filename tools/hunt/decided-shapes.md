@@ -564,7 +564,7 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 
 ## The triage of #2196, 2026-12-28
 
-- #2196 on dtplyr, a nested verb leaves what dtplyr leaves as written outside
+- #2196 on dtplyr, a nested verb leaves these as written, as dtplyr does outside
   one: a function only the caller's frame defines, called as `above(v)`;
   `cfg$min`; `.env$k`; `n_distinct(k)`; `get("k")`; a `{nm}` in the `.names` of
   `across()`; and `...`. Each fails or reads the environment `lazy_dt()` was
@@ -577,6 +577,10 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `above` in both places, and native dtplyr the step's in the first. A verb that
   reads a variable only the step's environment holds, by a name the caller's
   environment finds as a function, such as `eval(call)`, fails, natively too.
+- #2196 on dtplyr, a function given to a nested verb's `across()` by name, as in
+  `across(v, f)`, or as a literal in a `list()`, as in
+  `across(v, list(a = function(x) x * k))`, takes the caller's `f` and `k`, where
+  native dtplyr takes the step's.
 - #2196 leaves as they are, on dtplyr: a caller's variable named `print`; a pipe
   that is a function, such as `(. %>% filter(aa > k))(lookup)`; and an injected
   quosure whose own environment lacks the variable.
