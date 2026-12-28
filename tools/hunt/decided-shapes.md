@@ -577,9 +577,9 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `above` in both places, and native dtplyr the step's in the first. A verb that
   reads a variable only the step's environment holds, by a name the caller's
   environment finds as a function, such as `eval(call)`, fails, natively too.
-- #2196 on dtplyr, the arguments of a nested verb's `across()`, `if_any()` or
-  `if_all()`, except one that is an operand of `$` or `[[`, take the caller's
-  `f` in `across(v, f)`, `up` in `across(v, ~ up(.x))`, `cfg` in
+- #2196 on dtplyr, where ADR 0019 gives every name in the arguments of a nested
+  verb's `across()`, `if_any()` or `if_all()`, they take the caller's `f` in
+  `across(v, f)`, `up` in `across(v, ~ up(.x))`, `cfg` in
   `across(v, ~ .x * cfg$min)` and `k` in
   `across(v, list(a = function(x) x * k))`, where native dtplyr takes the
   step's.
