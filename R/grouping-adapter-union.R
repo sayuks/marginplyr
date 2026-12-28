@@ -1708,7 +1708,6 @@ name_j_keys <- function(expr, vars, keys) {
   )
 }
 
-# A column in `vars` can have the name of a function that reads by name.
 may_read_dtplyr_by <- function(expr, vars) {
   readers <- c("eval", "get", "get0", "mget")
   names <- c(".BY", setdiff(readers, vars))
@@ -1726,8 +1725,6 @@ may_read_dtplyr_by <- function(expr, vars) {
       return(NULL)
     }
     parts <- as.list(node)
-    # A generated call evaluates the summary it is given first, and its other
-    # arguments only to describe one.
     if (is.call(node) && is_generated_private_call(node)) {
       return(list(parts = parts[2L]))
     }
@@ -1940,7 +1937,7 @@ resolve_dtplyr_lambda_head <- function(expr, env, in_list, vars, share) {
   expr
 }
 
-# `env` is the caller's frame, and `fn` is not marginplyr's own function.
+# `fn` is not marginplyr's own function.
 evaluate_dtplyr_share_fn <- function(fn, env) {
   if (!is.call(fn) || rlang::is_call(fn, c("function", "::", ":::")) ||
         rlang::is_symbol(unparenthesized_value(fn))) {

@@ -2247,7 +2247,6 @@ test_that("`.BY` holds the grouping keys under their own names", {
   )
   expect_identical(summaries(step, .by = key), held)
   expect_identical(summaries(dplyr::group_by(step, key)), held)
-  # Three rows of `key` and `h`, then two of `key`.
   expect_identical(
     summaries(step, .by = key, .grouping = rollup(h)),
     list(
@@ -2349,7 +2348,6 @@ test_that("a summary beside a read of `.BY` keeps its value", {
     list(x = c(1.5, 4))
   )
   expect_identical(.BY, list(mine = 1))
-  # A function of the caller's can have the name of one that reads by name.
   get0 <- function() 5
   expect_equal(summaries(x = get0()), list(x = c(5, 5)))
   # rlang signals on `[` of a quosure, which stays one in a literal.
@@ -2367,8 +2365,6 @@ test_that("a summary that reads no `.BY` keeps its query", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_by_name_data()
   step <- dtplyr::lazy_dt(data)
-  # Read from the query, because a needless statement changes no value: it
-  # costs time in every group.
   names_by <- function(input, ...) {
     query <- summarize_with_margins(input, ..., .grouping = rollup(key))
     text <- paste(deparse(dplyr::show_query(query)), collapse = "")
@@ -2412,7 +2408,6 @@ test_that("`.BY` holds the keys' names beside a share", {
     summaries(s = sum(v), p = share_of_parent(s), x = .BY$h)$x,
     c("p", "p", "q", "p", "q")
   )
-  # The checks of a share hold its source's name, which reads nothing.
   expect_equal(
     summaries(
       `.BY` = sum(v), x = toString(names(get(".BY"))),
@@ -2420,7 +2415,6 @@ test_that("`.BY` holds the keys' names beside a share", {
     ),
     list(`.BY` = v, x = names, p = parent)
   )
-  # The formals of a literal are no call.
   expect_equal(
     summaries(
       s = sum(v), p = share_of_parent(s),
@@ -2466,7 +2460,6 @@ test_that("a share takes its source from the right side of a `~`", {
 test_that("a share reads a `~` lambda in parentheses as written without them", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_key_read_data()
-  # Made where nothing of this frame is bound.
   step <- rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
   summarize <- function(source, share) {
     observed <- dplyr::collect(summarize_with_margins(
@@ -2489,7 +2482,6 @@ test_that("a share reads a `~` lambda in parentheses as written without them", {
     summarize(quote(across(v, list(a = (~ sum(.x))))), quote(v_a)),
     data.frame(v_a = v, p = v / 7)
   )
-  # A held key read, which a check follows, and a Grouping helper.
   v <- c(13, 14, 17)
   expect_equal(
     summarize(
@@ -2504,7 +2496,6 @@ test_that("a share reads a `~` lambda in parentheses as written without them", {
     ),
     data.frame(v = v, p = v / 107)
   )
-  # dtplyr's own refusal of `...` beside a lambda, as without the parentheses.
   expect_error(
     summarize(quote(across(v, (~ sum(.x)), na.rm = TRUE)), quote(v)),
     "does not support `...` when a purrr-style lambda is used", fixed = TRUE
@@ -2532,7 +2523,6 @@ test_that("a call in a share's across() list() is made where its caller is", {
   }
   steps <- list(
     here = dtplyr::lazy_dt(data),
-    # Made where nothing of this frame is bound.
     elsewhere = rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
   )
   summarize <- function(step, source, share) {
@@ -2547,7 +2537,6 @@ test_that("a call in a share's across() list() is made where its caller is", {
          c(6, 8, 14)),
     list(quote(across(v, list(a = times(k)), n = 1)), c(7, 9, 15)),
     list(quote(across(v, list(a = times(k)), n = nchar(max(g)))), c(7, 9, 15)),
-    # In each grouping set, a Grouping helper has its own value.
     list(quote(across(v, list(a = times(grouping_bit(g) + 1)))), c(3, 4, 14)),
     list(quote(across(v, list(a = identity(\(x) sum(x * w))))), c(7, 4, 11)),
     list(quote(across(v, list(a = identity(~ sum(.x * w))))), c(7, 4, 11)),
@@ -2589,13 +2578,11 @@ test_that("a call in a share's across() list() is made where its caller is", {
     ),
     class = "marginplyr_share_cardinality_error"
   )
-  # A function made in the frame of the call is not one written in the entry.
   observed <- dplyr::collect(summarize_with_margins(
     steps$here, across(v, list(a = identity(total))), p = share_of_total(v_a),
     .grouping = rollup(g)
   ))
   expect_equal(observed$v_a, c(15, 20, 35))
-  # A name only the step's frame binds is found there.
   step <- local({
     step_total <- function(x) sum(x) * 10
     dtplyr::lazy_dt(data)
@@ -2608,7 +2595,6 @@ test_that("a call in a share's across() list() is made where its caller is", {
     summarize(steps$here, quote(across(v, list(a = times(v)))), quote(v_a)),
     "object 'v' not found", fixed = TRUE
   )
-  # A call that returns no function, which the local data frame refuses too.
   expect_error(
     summarize(steps$here, quote(across(v, list(a = quote(sum)))), quote(v_a)),
     "attempt to apply non-function", fixed = TRUE
@@ -2633,7 +2619,6 @@ test_that("a share reads an across() function over a column named `.BY`", {
   for (case in list(
     list(quote(list(a = identity(\(x) sum(x * w)))), c(7, 4, 11)),
     list(quote(list(a = (~ sum(.x)))), c(3, 4, 7)),
-    # A function object is refused over such a column, so this stays a name.
     list(quote(list(a = base::sum)), c(3, 4, 7)),
     list(str2lang("list(a = base:::sum)"), c(3, 4, 7))
   )) {

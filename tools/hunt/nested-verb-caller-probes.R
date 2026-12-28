@@ -17,7 +17,6 @@ d <- data.frame(
 
 groupings <- list(by = list("g"), rollup = list(c("g", "h"), "g", NULL))
 
-# The caller's variables, and others of the same names where the step is made.
 callers <- list(
   k = 3, lookup = data.frame(aa = 1:4, v = c(1, 2, 3, 9)), cols = "aa",
   above = function(x) x > 3, cfg = list(min = 3), w0 = 2, nm = "v",
@@ -51,7 +50,6 @@ makers <- list(
   kit = list(f = function(x) x * 100, cols = "i", names = "{.col}_maker"),
   column = function() "i"
 )
-# `caller` holds the summary and `maker` the step.
 modes <- list(
   same = function() {
     env <- rlang::env(home, !!!callers)
@@ -413,7 +411,6 @@ for (place in names(places)) for (verb in names(verbs)) {
          mode = c("same", "both", "caller"))
 }
 
-# `native` drops the outputs dtplyr has no counterpart for.
 for (verb in names(verbs)) {
   expr <- verbs[[verb]]
   beside <- list(
@@ -441,7 +438,6 @@ for (verb in names(verbs)) {
   })
 }
 
-# When the caller's variable is read. `env` holds the summary.
 timing <- function(summarize) {
   force(summarize)
   function(change) {

@@ -2960,7 +2960,6 @@ visit_caller_variable <- function(expr, state) {
   if (rlang::is_call(expr, "[[") && rlang::is_symbol(expr[[2L]], ".data")) {
     return(list(parts = as.list(expr)[-(1:2)]))
   }
-  # dtplyr leaves the arguments of these as written.
   if (is_unnamed_function(expr[[1L]]) ||
         rlang::is_call(expr, c("$", "[[", "n_distinct", "glue", "str_glue"))) {
     return(NULL)
@@ -2986,7 +2985,6 @@ finish_selection_rewrite <- function(expr,
   env <- state$env
   defer_local <- state$defer_local
   top_level_unnamed <- state$top_level_unnamed
-  # dtplyr leaves a call in such a position as written, its variables included.
   shielded <- shield_independent_operation(
     expr, shield_independent_masks,
     caller = if (bind_caller && !state$as_written) env
@@ -3274,10 +3272,8 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# `values`, an environment or `NULL`, holds the caller's variables the call
-# reads. data.table evaluates the call in a frame that holds its own names and
-# the step's columns, beneath the environment `lazy_dt()` was called in, and the
-# variables stand between the two while the call runs.
+# `values` is an environment that holds the caller's variables, or `NULL`
+# (ADR 0019).
 nested_mask_thunk <- function(value, values = NULL) {
   scope <- parent.frame()
   function(...) {
@@ -3287,8 +3283,7 @@ nested_mask_thunk <- function(value, values = NULL) {
       on.exit({
         parent.env(frame) <- outer
       }, add = TRUE)
-      # A new environment each time, since the call can run inside itself. A
-      # variable whose first read failed fails again where the call reads it.
+      # A new environment each time, since the call can run inside itself.
       bound <- new.env(parent = outer)
       bind_variables(bound, names(values), values)
       parent.env(frame) <- bound

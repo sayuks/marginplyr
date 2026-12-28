@@ -4,12 +4,10 @@
 # A `share:` probe is a Margin call on a dtplyr step. The probes of the same
 # name are its twins: `margins:` without the share, `native:` dtplyr's own
 # `summarise()` at each grouping set's keys, bound, and `local:` the same call
-# on the data frame. Every one returns the source summaries alone.
+# on the data frame.
 suppressMessages(library(dplyr))
 options(lifecycle_verbosity = "quiet")
 
-# In the `special` place the summarized column has a name data.table gives its
-# own meaning.
 frame <- data.frame(
   g = c("a", "a", "b"), h = c("p", "q", "p"), k = c(10, 20, 30),
   w = c(1, 3, 1), v = c(1, 2, 4)
@@ -111,7 +109,6 @@ places <- c(
   other = "across(v, list(b = max, a = %f)%a)",
   special = "across(.BY, list(a = %f)%a)"
 )
-# The summary the share is taken from.
 sources <- c(
   bare = "v", list = "v_a", unlisted = "v_a", paren_list = "v_a",
   twice = "v_a", other = "v_b",

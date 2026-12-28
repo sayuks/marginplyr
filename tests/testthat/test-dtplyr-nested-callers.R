@@ -403,7 +403,6 @@ test_that("a nested verb's own names come before the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.
   withr::local_package("dplyr")
-  # The summaries read these, unless a name of their own comes first.
   k <- 3
   v <- 100
   g <- "caller"
@@ -562,7 +561,6 @@ test_that("a nested filter() leaves a global variable to data.table (#2196)", {
   rlang::local_bindings(marginplyr_test_k = 3, .env = globalenv())
   step <- nested_caller_step(marginplyr_test_k = 1)
   expr <- quote(nrow(dplyr::filter(.SD, v > marginplyr_test_k)))
-  # The second is the frame a magrittr pipe evaluates a call in.
   envs <- list(globalenv(), rlang::env(globalenv(), . = 1))
   for (env in envs) {
     summary <- list(w = rlang::new_quosure(expr, env))
@@ -602,7 +600,6 @@ test_that("a nested verb needs only the variables it reads (#2196)", {
   step <- nested_caller_step(k = 1)
   expect_identical(unread(step), list(w = c(2L, 2L)))
   expect_identical(unread(step, stop("no value")), list(w = c(2L, 2L)))
-  # `k` where the step was made is another variable.
   cnd <- expect_error(read(step))
   expect_match(conditionMessage(cnd$parent), "missing", fixed = TRUE)
   cnd <- expect_error(suppressWarnings(read(step, stop("no value"))))
@@ -645,11 +642,9 @@ test_that("a nested verb leaves no variable behind (#2196)", {
         nrow(dplyr::filter(.SD, stop(only_here))),
         error = function(cnd) exists("only_here")
       ),
-      # The inner verb returns before the outer one reads `only_here`.
       nested = nrow(dplyr::filter(
         dplyr::filter(lookup, aa > one), aa < only_here
       )),
-      # The verb runs inside itself.
       recursive = {
         above <- function(depth) {
           if (depth == 0) return(0L)

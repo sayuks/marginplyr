@@ -146,8 +146,6 @@ f_frame <- function(frame = parent.frame()) {
   paste(names(get(".BY", envir = frame)), collapse = " ")
 }
 
-# The held keys of each set a specification expands to, in the order the plan
-# gives them.
 groupings <- list(
   by = list(".by = K", list("K")),
   by_two = list(".by = c(K, h)", list(c("K", "h"))),
@@ -315,7 +313,6 @@ for (read in few) {
   }
 }
 
-# The second element drops the outputs native dtplyr has no counterpart for.
 beside <- list(
   total = c("s = sum(v), p = share_of_total(s), ", "s = sum(v), "),
   total_plain = c(
