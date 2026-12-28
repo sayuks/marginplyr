@@ -973,10 +973,11 @@ refused_entries <- list(
     a = function(x) x + k
   ))))))
 )
-for (shape in names(refused_entries)) for (input in c("pick", "sd")) {
+entry_inputs <- list(pick = inputs$pick, sd = quote(select(.SD, v)))
+for (shape in names(refused_entries)) for (input in names(entry_inputs)) {
   for (one in names(groupings)) local({
     name <- paste("refused_entry", shape, input, one, sep = ":")
-    dots <- list(w = fill(refused_entries[[shape]], X = inputs[[input]]))
+    dots <- list(w = fill(refused_entries[[shape]], X = entry_inputs[[input]]))
     grouping <- one
     step <- eval(quote(dtplyr::lazy_dt(d)), rlang::env(home, k = 0))
     probes[[paste0("margins:", name)]] <<- function() {

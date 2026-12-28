@@ -159,6 +159,27 @@ shapes <- alist(
   across_named = ncol(mutate(lookup, across(aa, f, .names = "{.col}_{nm}"))),
   across_fn = sum(unlist(summarise(lookup, across(everything(), f)))),
   pick = ncol(mutate(lookup, z = ncol(pick(all_of(cols))))),
+  list_literal = sum(pull(
+    mutate(.SD, across(v, list(a = function(x) x * k))), v_a
+  )),
+  list_literal_second = sum(pull(
+    mutate(.SD, across(v, list(b = ~ .x, a = function(x) x * k))), v_a
+  )),
+  list_literal_summarise = pull(
+    summarise(.SD, across(v, list(a = function(x) sum(x) * k))), v_a
+  ),
+  list_literal_any = nrow(filter(.SD, if_any(v, list(function(x) x > k)))),
+  list_literal_select = sum(pull(
+    mutate(select(.SD, v), across(v, list(a = function(x) x * k))), v_a
+  )),
+  list_name = sum(pull(mutate(.SD, across(v, list(a = f))), v_a)),
+  name = sum(pull(mutate(.SD, across(v, f)), v)),
+  name_pick = sum(pull(mutate(pick(v), across(v, f)), v)),
+  list_literal_pick = sum(pull(
+    mutate(pick(v), across(v, list(a = function(x) x * k))), v_a
+  )),
+  list_lambda = sum(pull(mutate(.SD, across(v, list(a = ~ .x * k))), v_a)),
+  bare_literal = sum(pull(mutate(.SD, across(v, function(x) x * k)), v)),
   n_mask = nrow(filter(lookup, n() > k)),
   n_sd = nrow(filter(lookup, aa > .N)),
   table_column = data.table::as.data.table(lookup)[
