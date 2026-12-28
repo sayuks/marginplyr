@@ -551,7 +551,7 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `x = median(v, na.rm = is.null(.BY)), y = names(.BY)`; and `names(.BY)` in the
   second set of `grouping_sets(key, c(h, key))`.
 - #2192, on dtplyr: `{ .BY <- 1; max(v) }` with `.by = g`; and a summary that
-  reads `.BY`, as `length(.BY)` does, in the Grand total of a call without fixed
+  reads `.BY`, as `length(.BY)` does, in the grand total of a call without fixed
   keys, also where the place `lazy_dt()` was called in has a `.BY`.
 
 ## The triage of #2196, 2026-12-28

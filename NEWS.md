@@ -264,7 +264,7 @@
   the package's own, so with `.by = region`, `paste0(.BY$region, "!")` was `"!"`
   in every row, `is.null(.BY$region)` was `TRUE`, and `x = .BY$region` failed.
   `.BY` lists the columns of `.by` first, and in a subtotal only the columns the
-  row is grouped by. The Grand total has no `.BY` unless the call has a `.by`
+  row is grouped by. The grand total has no `.BY` unless the call has a `.by`
   column or the input is grouped. A function of yours that looks `.BY` up in the
   frame it is called from can still find the package's names (#2192).
 
