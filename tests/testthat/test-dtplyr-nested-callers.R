@@ -650,12 +650,12 @@ test_that("a nested verb that assigns its own variable reads `k` (#2196)", {
 
 test_that("a nested verb's `<<-` is read by what it assigns (#2196)", {
   skip_if_suggest_absent("dtplyr")
-  bound <- rlang::env(globalenv(), k = 3, n = 0, `odd name` = 0)
+  bound <- rlang::env(rlang::env(globalenv(), k = 3, n = 0, `odd name` = 0))
   unreached <- function(assignment) {
     rlang::new_quosure(rlang::expr(nrow(dplyr::filter(.SD, {
       if (FALSE) !!assignment
       v > k
-    }))), rlang::env(bound))
+    }))), bound)
   }
   step <- nested_caller_step(k = 1)
   own <- lapply(c(
