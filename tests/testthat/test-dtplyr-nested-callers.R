@@ -581,7 +581,7 @@ test_that("a nested verb reads a variable when the verb is called (#2196)", {
   )
 })
 
-test_that("a nested verb with a `<<-` is given no variable (#2196)", {
+test_that("a nested verb that assigns your variable is given none (#2196)", {
   skip_if_suggest_absent("dtplyr")
   step <- dtplyr::lazy_dt(
     data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
@@ -622,6 +622,54 @@ test_that("a nested verb with a `<<-` is given no variable (#2196)", {
     }))
   ))
   expect_identical(list(apart$w, n), list(c(2L, 2L), 0))
+})
+
+test_that("a nested verb that assigns its own variable reads `k` (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  k <- 3
+  step <- nested_caller_step(k = 1)
+  summaries <- rlang::quos(
+    w = nrow(dplyr::filter(.SD, {
+      total <- 0
+      lapply(1:2, function(j) {
+        total <<- total + j
+      })
+      v > total - 3 + k
+    }))
+  )
+  expect_identical(nested_caller_values(step, summaries), list(w = c(1L, 1L)))
+})
+
+test_that("a nested verb's `<<-` is read by what it assigns (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  bound <- rlang::env(globalenv(), k = 3, n = 0, `odd name` = 0)
+  unreached <- function(assignment) {
+    rlang::new_quosure(rlang::expr(nrow(dplyr::filter(.SD, {
+      if (FALSE) !!assignment
+      v > k
+    }))), rlang::env(bound))
+  }
+  step <- nested_caller_step(k = 1)
+  own <- lapply(c(
+    call = "f() <<- 1", empty = "f(, 1) <<- 1", none = "`<<-`()",
+    empty_target = "`<<-`(, 1)"
+  ), str2lang)
+  own$object <- rlang::call2("<<-", rlang::expr((!!new.env())$a), 1)
+  caller <- lapply(c(
+    part = "names(n)$a <<- 1", string = "'n' <<- 1", quoted = "`odd name` <<- 1"
+  ), str2lang)
+  expect_identical(
+    nested_caller_values(step, lapply(c(own, caller), unreached)),
+    c(
+      lapply(own, function(assignment) c(1L, 1L)),
+      lapply(caller, function(assignment) c(2L, 2L))
+    )
+  )
+  query <- summarize_with_margins(
+    step, w = nrow(dplyr::filter(.SD, !!own$call)), .by = "g"
+  )
+  cnd <- expect_error(dplyr::collect(query))
+  expect_match(conditionMessage(cnd$parent), "assignment", fixed = TRUE)
 })
 
 test_that("a nested verb needs only the variables it reads (#2196)", {

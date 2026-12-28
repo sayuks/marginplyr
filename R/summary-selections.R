@@ -2904,7 +2904,7 @@ shielded_call <- function(expr, caller) {
 }
 
 caller_values <- function(expr, env) {
-  if (is_dtplyr_global(env) || assigns_outside(expr)) {
+  if (is_dtplyr_global(env) || assigns_caller_variable(expr, env)) {
     return(NULL)
   }
   names <- as.character(unlist(search_language(expr, visit_caller_variable)))
@@ -2929,16 +2929,28 @@ caller_values <- function(expr, env) {
   list(values)
 }
 
-assigns_outside <- function(expr) {
-  isTRUE(search_language(expr, visit_outer_assignment, first = TRUE))
+assigns_caller_variable <- function(expr, env) {
+  names <- as.character(unlist(search_language(expr, visit_outer_assignment)))
+  any(rlang::env_has(env, setdiff(names, ""), inherit = TRUE))
 }
 
 visit_outer_assignment <- function(expr, state) {
-  if (rlang::is_symbol(expr, "<<-")) {
-    return(list(value = TRUE))
+  if (!is.pairlist(expr) && !rlang::is_call(expr)) {
+    return(NULL)
   }
-  if (is.pairlist(expr) || rlang::is_call(expr)) {
-    list(parts = unclass(as.list(expr)))
+  list(
+    value = if (rlang::is_call(expr, "<<-")) assigned_name(expr),
+    parts = unclass(as.list(expr))
+  )
+}
+
+assigned_name <- function(call) {
+  target <- as.list(call)[2L]
+  while (is.call(target[[1L]])) {
+    target <- as.list(target[[1L]])[2L]
+  }
+  if (rlang::is_symbol(target[[1L]]) || rlang::is_string(target[[1L]])) {
+    as.character(target[[1L]])
   }
 }
 

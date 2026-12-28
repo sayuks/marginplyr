@@ -570,8 +570,8 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 - #2196, on dtplyr: `filter(.SD, above(v), is.function(above))`; and
   `filter(.SD, eval(call))` where only the step's environment holds a variable
   `call`.
-- #2196 (ADR 0019), on dtplyr: a `<<-` in a nested verb, as in
-  `filter(.SD, { n <<- n + 1; v > n })`.
+- #2196 (ADR 0019), on dtplyr: a `<<-` in a nested verb on a variable the
+  caller has, as in `filter(.SD, { n <<- n + 1; v > n })`.
 - #2196 (ADR 0019), on dtplyr, in the `across()`, `if_any()` or `if_all()` of a
   nested verb, where the caller and the step's environment each bind the name:
   `f` in `across(v, f)`, `up` in `across(v, ~ up(.x))`, `cfg` in

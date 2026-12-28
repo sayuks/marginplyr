@@ -301,9 +301,9 @@
   of the input still comes before your variable `k`. Some variables are still
   looked for where `lazy_dt()` was called: the `k` of `filter(.SD, v > k)` in a
   summary you write in the global environment, and, in one you write in a
-  function, the `k` of `filter(.SD, v > k)$v`, the `n` and the `k` of
-  `filter(.SD, { n <<- n + 1; v > k })` and the `cfg` of
-  `filter(.SD, v > cfg$min)`, but not that of
+  function, the `k` of `filter(.SD, v > k)$v`, where you have a `total` the
+  `total` and the `k` of `filter(.SD, { total <<- total + 1; v > k })`, and the
+  `cfg` of `filter(.SD, v > cfg$min)`, but not that of
   `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a

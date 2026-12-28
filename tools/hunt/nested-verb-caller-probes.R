@@ -645,8 +645,54 @@ outside <- alist(
   round_argument = nrow(filter(.SD, v > nrow(filter(lookup, aa > k)), {
     k <<- k + 1
     TRUE
-  }))
+  })),
+  local = nrow(filter(.SD, vapply(v, function(z) {
+    total <- 0
+    lapply(1:2, function(j) {
+      total <<- total + j
+    })
+    z > total - 3 + k
+  }, NA))),
+  local_frame = nrow(filter(lookup, {
+    caught <- FALSE
+    tryCatch(stop("x"), error = function(cnd) {
+      caught <<- TRUE
+    })
+    caught & aa >= k
+  })),
+  local_part = nrow(filter(lookup, {
+    kept <- list()
+    lapply(1:2, function(j) {
+      kept[[j]] <<- j
+    })
+    aa > length(kept) - 2 + k
+  })),
+  local_formal = nrow(filter(lookup, vapply(aa, function(total) {
+    lapply(1, function(j) {
+      total <<- total + j
+    })
+    total > k + 1
+  }, NA))),
+  local_input = sum(pull(mutate(filter(lookup, {
+    caught <- FALSE
+    lapply(1, function(j) {
+      caught <<- TRUE
+    })
+    caught
+  }), z = aa * k), z))
 )
+outside <- c(outside, list(
+  local_quosure = function(env) {
+    one <- rlang::new_quosure(quote({
+      caught <- FALSE
+      lapply(1, function(j) {
+        caught <<- TRUE
+      })
+      caught
+    }), env)
+    rlang::expr(nrow(filter(lookup, !!one, aa >= k)))
+  }
+))
 for (shape in names(outside)) {
   triple(paste0("outside:", shape), list(w = outside[[shape]]),
          mode = c("same", "both", "caller"))
