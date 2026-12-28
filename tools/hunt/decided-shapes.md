@@ -520,3 +520,67 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   native dtplyr, and so does one inside a `function` literal in a `list()`
   that takes a held key through `...` or computes the source of a share,
   which marginplyr writes into a lambda.
+
+## The triage of #2179, #2181 and #2197, 2026-12-28
+
+- #2179 (ADR 0044), on dtplyr, in the `list()` of an `across()` that a share is
+  taken from: a call that reads a name the caller does not bind, a column's
+  included, as in `times(nchar(g))`; `purrr::compose(\(x) sum(x * w), abs)`,
+  where the caller has a `w` and where it has none;
+  `{ z <- 3; \(x) sum(x) * z }`, and the same in `local()`; `match.fun("sum")`
+  over a summarized column named `.BY`; and `times(.BY)` with a grouping key
+  named `.BY`, also where the caller has a `.BY` (#2207).
+- #2179, on dtplyr: `list(a = times(k), b = times(k))` with a share of one
+  entry; `.data$k` in `identity(\(x) sum(x * .data$k))`;
+  `identity(\(x) sum(x * w))` under `.names`, with a share and without one
+  (#2116); a quosure as the whole entry, as in `list(a = !!quo(times(k)))`; a
+  lambda held in a variable `f`, written `(f)`; and
+  `identity(\(x) sum(x) * m)` where only the caller binds `m` and the step was
+  made elsewhere.
+- #2181 (ADR 0010), on dtplyr: a share's source that names an earlier summary,
+  as in `w = sum(v), across(v, \(x) sum(x) + w)`.
+- #2197 (ADR 0044), on dtplyr: `across(v, (~ sum(.x)))`, with a share taken from
+  it and without one.
+
+## The triage of #2192, 2026-12-28
+
+- #2192 (ADR 0044), on dtplyr: a function of the caller's that looks `.BY` up in
+  the frame it is called from, as `f()` does with
+  `get(".BY", envir = parent.frame())`; a read of `.BY` after a caller's own
+  `median()` that leaves the argument holding the first read unevaluated, as in
+  `x = median(v, na.rm = is.null(.BY)), y = names(.BY)`; and `names(.BY)` in the
+  second set of `grouping_sets(key, c(h, key))`.
+- #2192, on dtplyr: `{ .BY <- 1; max(v) }` with `.by = g`; and a summary that
+  reads `.BY`, as `length(.BY)` does, in the grand total of a call without fixed
+  keys, also where the place `lazy_dt()` was called in has a `.BY`.
+
+## The triage of #2196, 2026-12-28
+
+- #2196 (ADR 0019), on dtplyr, in a nested verb: `filter(.SD, v > get("k"))`; a
+  `{nm}` in the `.names` of `across()`, as in
+  `mutate(.SD, across(v, abs, .names = "{.col}_{nm}"))`; `filter(.SD, ...)`;
+  and, outside the arguments of its `across()`, `if_any()` or `if_all()`, a
+  function only the caller's frame defines, as in `filter(.SD, above(v))`, and
+  `filter(.SD, v > cfg$min)`, `filter(.SD, v > .env$k)` and
+  `filter(.SD, v > n_distinct(k))`.
+- #2196 (ADR 0019), on dtplyr: `filter(lookup, aa > k)` where the caller has a
+  `k` and `lookup` a column `k`; a function literal's formal `k` in such a verb,
+  as in `filter(lookup, sapply(aa, function(k) k > 1))`;
+  `filter(lookup, aa <= n())`; and `lookup %>% filter(aa > nrow(.) - 1)`.
+- #2196, on dtplyr: `filter(.SD, above(v), is.function(above))`; and
+  `filter(.SD, eval(call))` where only the step's environment holds a variable
+  `call`.
+- #2196 (ADR 0019), on dtplyr: a `<<-` in a nested verb on a variable the
+  caller has, as in `filter(.SD, { n <<- n + 1; v > n })`.
+- #2196 (ADR 0019), on dtplyr, in the `across()`, `if_any()` or `if_all()` of a
+  nested verb, where the caller and the step's environment each bind the name:
+  `f` in `across(v, f)`, `up` in `across(v, ~ up(.x))`, `cfg` in
+  `across(v, ~ .x * cfg$min)` and `k` in
+  `across(v, list(a = function(x) x * k))`.
+- #2196 (ADR 0019), on dtplyr: `mutate(.SD, across(v, times(k)))` where the
+  caller's nearest `times` holds no function and a frame around it binds the
+  function `times()`.
+- #2196, on dtplyr: a caller's variable named `print`, as in
+  `filter(lookup, aa > print)`; a pipe that is a function, as in
+  `(. %>% filter(aa > k))(lookup)`; and an injected quosure whose own
+  environment lacks the variable, as in `filter(.SD, !!q)`.

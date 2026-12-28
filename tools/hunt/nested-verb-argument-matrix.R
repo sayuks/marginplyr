@@ -1,6 +1,7 @@
 #!/usr/bin/env Rscript
 # Does an argument of a dplyr verb whose input is made from `.` or `pick()`
-# mean on a dtplyr step what it means to native dtplyr (#2157)?
+# mean on a dtplyr step what it means to native dtplyr (#2157), and is a
+# variable in it the caller's (#2196)?
 # `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
 # run it.
 #
@@ -8,13 +9,15 @@
 #
 # Each library holds one build. Every cell is one `summarize_with_margins()`
 # call grouped by `g`, run on both builds. On a dtplyr step its oracle is native
-# `summarise()`; on any other input it is BASE. The frame `lazy_dt()` was called
-# in and the caller's bind `k` and `f` to different values.
+# `summarise()`, and a second reference is BASE's value where `lazy_dt()` is
+# called in the caller's frame; on any other input the oracle is BASE. The frame
+# `lazy_dt()` was called in otherwise and the caller's bind `k` and `f` to
+# different values.
 #
-# A violation is a cell that returned on BASE and fails on HEAD, one whose value
-# on HEAD is neither BASE's nor the oracle's, or one that failed on BASE and
-# returns something else than the oracle on HEAD. Violations print by input,
-# verb and outcome, with their count and their first cell.
+# A violation is a cell that returned on BASE and fails on HEAD where the oracle
+# does not fail with the same class, one whose value on HEAD is neither BASE's,
+# the oracle's nor the second reference's, or one that failed on BASE and
+# returns something else than those two on HEAD.
 
 frames <- c(
   pick = "pick(v, w)", dot = "select(as.data.frame(.), v, w)",
@@ -77,7 +80,8 @@ verbs_value <- c(
   pull = "data.frame(y = pull(mutate(X, y = E), y))",
   after = "mutate(X, k = 3, y = E)", with = "with(X, data.frame(y = E))",
   transform = "transform(X, y = E)", add_count = "add_count(X, wt = E)",
-  join = "left_join(mutate(X, v = v + 0), mutate(other, y = max(E)), by = 'v')"
+  join = "left_join(mutate(X, v = v + 0), mutate(other, y = max(E)), by = 'v')",
+  table = "data.table::as.data.table(X)[TRUE, mutate(.SD, y = E)]"
 )
 values <- c(
   "n()", "row_number()", "row_number(v)", "cur_group_id()", "nrow(cur_group())",
@@ -167,7 +171,9 @@ attempt <- function(expr) {
   )
 }
 
-run_cells <- function(cells) {
+# `pass` is `base`, `head`, which also runs the oracle, or `beside`, which calls
+# `lazy_dt()` in the caller's frame and leaves the cells on other inputs `NULL`.
+run_cells <- function(cells, pass) {
   suppressMessages(library(dplyr))
   options(
     lifecycle_verbosity = "quiet", duckdb.home = file.path(tempdir(), "duckdb")
@@ -181,7 +187,12 @@ run_cells <- function(cells) {
     list(k = 0, f = function(x, ...) x + 10, cell_rows = rows),
     parent = globalenv()
   )
-  step <- eval(quote(dtplyr::lazy_dt(cell_rows)), made_in)
+  step <- if (pass == "beside") {
+    # The caller's frame gets no variable that the other passes' lacks.
+    eval(rlang::expr(dtplyr::lazy_dt(!!rows)), caller)
+  } else {
+    eval(quote(dtplyr::lazy_dt(cell_rows)), made_in)
+  }
   run_one <- function(index) {
     cell <- cells[index, ]
     text <- gsub("\\bX\\b", frames[[cell$frame]], cell$template)
@@ -203,7 +214,10 @@ run_cells <- function(cells) {
     if (cell$input != "dtplyr") {
       return(list(margin = run(margin_verb, remote[[cell$input]]())))
     }
-    list(margin = run(margin_verb, step), oracle = run(dplyr::summarise, step))
+    list(
+      margin = run(margin_verb, step),
+      oracle = if (pass == "head") run(dplyr::summarise, step)
+    )
   }
   # A forked child cannot use the parent's connections or Arrow's threads.
   is_dtplyr <- cells$input == "dtplyr"
@@ -213,7 +227,9 @@ run_cells <- function(cells) {
       Sys.getenv("MARGINPLYR_SWEEP_WORKERS", "8")
     )
   )
-  results[!is_dtplyr] <- lapply(which(!is_dtplyr), run_one)
+  if (pass != "beside") {
+    results[!is_dtplyr] <- lapply(which(!is_dtplyr), run_one)
+  }
   results
 }
 
@@ -256,17 +272,17 @@ args <- commandArgs(trailingOnly = TRUE)
 cells <- cell_table()
 if (identical(args[[1L]], "--worker")) {
   .libPaths(c(args[[2L]], .libPaths()))
-  saveRDS(run_cells(cells), args[[3L]])
+  saveRDS(run_cells(cells, args[[4L]]), args[[3L]])
   quit(save = "no")
 }
 
 script <- sub("^--file=", "", grep(
   "^--file=", commandArgs(trailingOnly = FALSE), value = TRUE
 ))
-run_build <- function(library) {
+run_build <- function(library, pass) {
   out <- tempfile(fileext = ".rds")
   status <- system2(file.path(R.home("bin"), "Rscript"), shQuote(c(
-    script, "--worker", normalizePath(library), out
+    script, "--worker", normalizePath(library), out, pass
   )))
   if (status != 0L) stop("A worker failed for ", library, ".")
   readRDS(out)
@@ -275,8 +291,9 @@ if (!all(file.exists(file.path(args[1:2], "marginplyr", "DESCRIPTION")))) {
   stop("BASE_LIBRARY and HEAD_LIBRARY must each hold marginplyr.",
        call. = FALSE)
 }
-base <- run_build(args[[1L]])
-head <- run_build(args[[2L]])
+base <- run_build(args[[1L]], "base")
+head <- run_build(args[[2L]], "head")
+beside <- run_build(args[[1L]], "beside")
 
 outcomes <- vapply(seq_len(nrow(cells)), function(i) {
   before <- base[[i]]$margin
@@ -288,9 +305,12 @@ outcomes <- vapply(seq_len(nrow(cells)), function(i) {
     return("same, not the oracle's")
   }
   if (native) return("now the oracle's")
+  second <- !is.null(beside[[i]]) && same_result(after, beside[[i]]$margin)
   if (failed(after)) {
-    return(if (failed(before)) "another error" else "VIOLATION: fails")
+    if (!failed(before)) return("VIOLATION: fails")
+    return(paste0("another error", if (second) ", the second reference's"))
   }
+  if (second) return("now the second reference's")
   if (failed(before)) return("VIOLATION: returned, not the oracle's")
   "VIOLATION: another value"
 }, "")
@@ -326,6 +346,6 @@ cat(sprintf(
 returned <- vapply(head, function(x) !failed(x$margin), NA)
 print(table(input = cells$input, returned = returned))
 if (length(args) > 2L) {
-  saveRDS(list(cells = cells, base = base, head = head, outcomes = outcomes),
-          args[[3L]])
+  saveRDS(list(cells = cells, base = base, head = head, beside = beside,
+               outcomes = outcomes), args[[3L]])
 }

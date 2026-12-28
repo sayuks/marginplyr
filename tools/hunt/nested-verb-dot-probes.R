@@ -956,4 +956,36 @@ for (shape in names(scoped_templates)) for (one in names(groupings)) local({
     native(dots, grouping, elsewhere(), step)
   }
 })
+refused_entries <- list(
+  literal = quote(sum(unlist(mutate(X, across(v, list(
+    a = (function(x) x + k)
+  )))))),
+  literal_second = quote(sum(unlist(mutate(X, across(v, list(
+    b = max, a = (function(x) x + k)
+  )))))),
+  list_literal = quote(sum(unlist(mutate(X, across(v, (list(
+    a = function(x) x + k
+  ))))))),
+  list_lambda = quote(sum(unlist(mutate(X, across(v, (list(
+    a = ~ .x + k
+  ))))))),
+  unparenthesized = quote(sum(unlist(mutate(X, across(v, list(
+    a = function(x) x + k
+  ))))))
+)
+entry_inputs <- list(pick = inputs$pick, sd = quote(select(.SD, v)))
+for (shape in names(refused_entries)) for (input in names(entry_inputs)) {
+  for (one in names(groupings)) local({
+    name <- paste("refused_entry", shape, input, one, sep = ":")
+    dots <- list(w = fill(refused_entries[[shape]], X = entry_inputs[[input]]))
+    grouping <- one
+    step <- eval(quote(dtplyr::lazy_dt(d)), rlang::env(home, k = 0))
+    probes[[paste0("margins:", name)]] <<- function() {
+      margins(dots, grouping, elsewhere(), step)
+    }
+    probes[[paste0("native:", name)]] <<- function() {
+      native(dots, grouping, elsewhere(), step)
+    }
+  })
+}
 # nolint end

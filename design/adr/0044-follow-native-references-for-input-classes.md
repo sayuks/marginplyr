@@ -376,6 +376,15 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   or is given a key through `...` (#2141). Its body reads the caller's
   variables and no column, and a name the caller does not bind is R's own
   error.
+- On dtplyr, a call in the `list()` of an `across()` that computes the source of
+  a share is evaluated in the caller's frame, as the local data frame evaluates
+  it, so `list(a = times(k))` takes the caller's `k`. Of the functions the call
+  makes, only one it returns whose environment is the one the call is evaluated
+  in reads the columns, such as a `function` literal or a `~` lambda written in
+  it as its result. A function written in the call that it does not return, as in
+  `list(a = purrr::compose(\(x) sum(x * w), abs))`, reads the caller's variables,
+  and fails where the caller binds no `w` (#2179). A `~` lambda in parentheses
+  that computes the source of a share is read as the lambda without them (#2197).
 - On Arrow, a data pronoun `rewrite_key_read()` redirects, such as
   `.data[["k"]]` or `.data[[nm]]`, gets what the bare `k` gets on the same
   input outside an aggregate: the Package refusal on a Table, a RecordBatch or
@@ -402,6 +411,9 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 For a literal outside `list()`, reading a column where the caller binds no such
 name was rejected (#2141): a share would still decide whether the summary
 returns, and defining an unrelated variable of that name would change its value.
+This does not reach a `~` lambda in parentheses (#2197): in dtplyr's reading and
+in the local data frame's, a column comes before the caller's variable of its
+name there.
 
 Reading a `.fns` call through its parentheses instead of evaluating it was
 rejected (#2178): it leaves `identity()` and every other call unchecked.
@@ -440,6 +452,38 @@ call, so the package would repeat data.table's own rules for all of `j`.
 
 In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
 that key's values under a private name.
+
+## Amendment: `.BY` holds the grouping keys under their own names on dtplyr (#2192)
+
+In a summary on a dtplyr step, the elements of `.BY` are named after the keys the
+grouping set holds, as native `summarise()` grouped by them names them: the keys
+of `.by` first, then those of `.grouping` in the order in which the dimensions
+first appear in it, so in `grouping_sets(key, c(h, key))` the second set gives
+`key`, `h`.
+The grand total of a call without fixed keys has no `.BY`, as native dtplyr has
+none in an ungrouped summary.
+
+data.table names the elements after the private copies of the keys each set is
+grouped by, and fills the one list again for each group, so the branch's `j`
+renames that list by reference before its first read.
+
+Refusing a summary that reads `.BY` was rejected for the reasons the #2148
+amendment gives for `.SD`: it would take away `.BY[[1]]` and `length(.BY)`, and
+no walk sees every read. Grouping by the caller's own names was rejected:
+data.table hides a column behind a `by` column of the same name, so
+`length(key)` would read the group's one value instead of its rows. Writing a
+renamed copy in place of each `.BY` was rejected: it misses `get(".BY")` and
+`eval(str2lang(".BY$key"))`.
+
+A read can still find the private names. A function `f()` of the caller's that
+looks `.BY` up in the frame it is called from is not seen: `x = f()` finds them
+in every group, and beside a later `y = length(.BY)` in the first group of each
+grouping set. A function of the caller's under a name data.table computes
+itself, such as `median()`, can leave unevaluated the argument that holds the
+first read, and the renaming with it.
+
+Accepted cost: a summary whose `eval()` or `get()` computes what it reads is
+charged for the renaming in every group although it may not read `.BY`.
 
 ## Amendment: a Margin verb's own steps run dplyr's methods while duckplyr is attached (#2152)
 

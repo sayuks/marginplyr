@@ -203,6 +203,29 @@
   column `w`, write the literal in a `list()`, or a lambda such as
   `~ weighted.mean(.x, w)` (#2141).
 
+* On a dtplyr input, a call that returns a function, given in the `list()` of an
+  `across()` that a share is taken from, as in `across(v, list(a = times(k)))`,
+  is now evaluated where you make the summary, as on a local data frame. It read
+  a column `k` before your variable `k`, which could return a wrong value, and
+  failed where the place you called `lazy_dt()` could not see `times()`. A
+  function that the call returns as you wrote it, as in
+  `identity(\(x) sum(x * w))`, still reads the columns. Any other function
+  written in the call now reads your variable `w` and not the column `w`, and
+  fails if you have none: one the call does not return, as in
+  `purrr::compose(\(x) sum(x * w), abs)`, and one made inside a function or
+  `local()`, as in `local(\(x) sum(x * w))`. Some other calls that returned now
+  fail: `times(nchar(region))` where you have no variable `region`, and
+  `times(.N)` and `purrr::compose(\(x) sum(x) * .N, abs)` where you have no
+  variable `.N`. Where only the place you called `lazy_dt()` could see `times()`
+  or a variable `z`, `times(2)` and `purrr::compose(\(x) sum(x) * z, abs)` fail
+  too. `{ z <- 3; \(x) sum(x) * z }` no longer reads the `z` it sets: it fails, or
+  reads a column or another variable `z`. In `local()` it still reads its own.
+  With a grouping column named `.BY`, `.SD`, `.N`, `.I`, `.GRP`, `.NGRP`,
+  `.SDall`, `.xSD` or `.iSD`, `times()` of that column, as in `times(.BY)`, fails
+  until you rename it, even if you have a variable of its name. With a summarized
+  column named `.BY`, `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
+  `match.fun("sum")` fails until you rename it; writing `sum` works (#2179).
+
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
   through `...` beside a grouping column no longer stands for the summarized
   column. As in `dplyr::summarise()`, `.` is the group's data, so
@@ -236,6 +259,15 @@
   not grouped by it, a grouping column named `.BY`, `.N`, `.I`, `.SDall`, `.GRP`,
   `.NGRP`, `.xSD` or `.iSD` has a private name in `.SD` (#2148).
 
+* On a dtplyr input, the elements of data.table's `.BY` in a summary now have the
+  names of the grouping columns, as in `dplyr::summarise()`. They had names of
+  the package's own, so with `.by = region`, `paste0(.BY$region, "!")` was `"!"`
+  in every row, `is.null(.BY$region)` was `TRUE`, and `x = .BY$region` failed.
+  `.BY` lists the columns of `.by` first, and in a subtotal only the columns the
+  row is grouped by. The grand total has no `.BY` unless the call has a `.by`
+  column or the input is grouped. A function of yours that looks `.BY` up in the
+  frame it is called from can still find the package's names (#2192).
+
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads the rows of the group where its input is `.` or
   is made from it, as in `nrow(filter(., v > 1))` or
@@ -254,6 +286,26 @@
   subtotal or Grand total, columns of the package's own:
   `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
   (#2157).
+
+* On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
+  nested in a summary now reads your variables where you write the summary, as
+  they are when you call the Margin verb. It looked for them where `lazy_dt()`
+  was called, when the result was collected. So in a function that takes the
+  step and a `k`, `nrow(filter(.SD, v > k))` failed or used another `k`, and a
+  data frame made in the function was not found by
+  `nrow(filter(lookup, aa > 2))`. In a function that calls `lazy_dt()` itself,
+  queries built in a `for` loop over `k` and collected after it all used the
+  last `k`. Where the `k` of your function is missing or fails,
+  `nrow(filter(.SD, v > k))` now fails too, also where `lazy_dt()` was called
+  beside another `k`. In `filter(lookup, aa > k)`, a column `k` of `lookup` or
+  of the input still comes before your variable `k`. Some variables are still
+  looked for where `lazy_dt()` was called: the `k` of `filter(.SD, v > k)` in a
+  summary you write in the global environment, and, in one you write in a
+  function, the `k` of `filter(.SD, v > k)$v`, where you have an unlocked
+  `total` the `total` and the `k` of
+  `filter(.SD, { total <<- total + 1; v > k })`, and the `cfg` of
+  `filter(.SD, v > cfg$min)`, but not that of
+  `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
@@ -346,6 +398,11 @@
   fails with "use of NULL environment is defunct" beside a summary such as
   `with(list(a = 1), exists("z", envir = w) && TRUE)`, where `w` is an
   environment of yours (@M-Colley, #2165).
+
+* On a dtplyr input, a share can now be taken from an `across()` whose `~` lambda
+  is in parentheses, as in `across(v, (~ sum(.x)))` or
+  `across(v, list(a = (~ sum(.x))))`, or is returned by a call in the `list()`,
+  as in `list(a = identity(~ sum(.x)))`. Such a call failed (#2179, #2197).
 
 * On a dtplyr input, a summary such as `max(.BY)` or `length(.BY)` no longer
   fails when `.BY` is a grouping column, and neither does one that reads a

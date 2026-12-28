@@ -749,22 +749,24 @@ the package's private columns. A read in a computed head does not count, nor a
 `pick()` in a function body.
 
 dtplyr leaves some positions as the caller wrote them: a computed head, the
-operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
-`str_glue()`, `pick()` and an injected function object it has no name for, the
-`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns`, or an
-entry of a `list()` given as one, that is no `~` lambda, and the defaults of a
-function literal. A `.` there is not the group's data. One in an entry of such a
-`list()` in the input of a nested operation still leaves that operation to
-dtplyr, since an `across()` fails under the shield. In an argument owned by a
-translated operation, what stands in one of these positions is left as written
-too, since dplyr resolves a selection in it against the operation it stands in,
-except the selection that a translated `across()`, `if_any()`, `if_all()` or
-`pick()` itself makes, which is rewritten. In such an argument, a helper that is
-the whole body of a `~` lambda given as a `.fns`, or whose head dtplyr does not
-read, as `(if_any)(v)`, is not translated: its own selection is left as written,
-and its arguments are translated. An operation whose input reads `.` or `pick()`
-and that the summary itself puts in one of these positions is not shielded
-either, and the selections in its own arguments stay as written.
+operands of `$` and `[[` but those of `.data` and `.env`, the arguments of
+`n_distinct()`, `glue()`, `str_glue()`, `pick()` and an injected function object
+it has no name for, the `.cols` and `.names` of `across()`, `if_any()` and
+`if_all()`, a `function` literal that is their `.fns` or an entry of a `list()`
+given as one, and the defaults of a function literal. A `.` there is not the
+group's data. One in an entry of such a `list()` in the input of a nested
+operation still leaves that operation to dtplyr, since an `across()` fails under
+the shield. In an argument owned by a translated operation, what stands in one
+of these positions, or in any other `.fns` or entry that is no `~` lambda or
+`list()` without parentheses, is left as written too, since dplyr resolves a
+selection in it against the operation it stands in, except the selection that a
+translated `across()`, `if_any()`, `if_all()` or `pick()` itself makes, which is
+rewritten. In such an argument, a helper that is the whole body of a `~` lambda
+given as a `.fns`, or whose head dtplyr does not read, as `(if_any)(v)`, is not
+translated: its own selection is left as written, and its arguments are
+translated. An operation whose input reads `.` or `pick()` and that the summary
+itself puts in one of these positions is not shielded either, and the selections
+in its own arguments stay as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`
@@ -784,9 +786,44 @@ the group's data and its right side writes `.` itself, as in
 So does every other nested operation on dtplyr that is not in an argument owned
 by a translated one, including one whose own arguments read the group's data.
 
-Writing `.SD` for the `.` under the shield was rejected: a shielded operation
-does not see the caller's variables (#2196), so `filter(., v > k)` would fail or
-read another `k`.
+data.table evaluates the call dtplyr builds where `lazy_dt()` was called, so a
+shielded operation on a dtplyr input is given the caller's variables (#2196):
+every symbol in its arguments that the summary's environment binds, or that of
+the injected quosure it stands in. Not among them are what a quosure injected
+into the operation holds, which carries its own environment; `T`, `F`, `.`,
+`...` and data.table's `.SD`, `.BY`, `.N`, `.I`, `.GRP` and `.NGRP`; and, except
+in the arguments of an `across()`, `if_any()` or `if_all()` whose head dtplyr
+reads and that stands in none of these places itself, a call's head, an operand
+of `$` or `[[` other than the index of `.data[[nm]]`, an argument of
+`n_distinct()`, `glue()`, `str_glue()` or an injected function object dtplyr has
+no name for, and a default of a function literal. In the arguments of such a
+helper every other name is given, although dtplyr leaves some as written: it
+evaluates a computed `.fns`, `.cols` or `.names` where the summary is written,
+and the variables are given to the whole operation, so a name left out would
+apply the step's `times()` to the caller's `k`, or the step's `k` to the
+caller's data; the variable given is the nearest of its name, and a call skips
+one that holds no function. An operation that the summary itself puts in a
+position dtplyr leaves as written is given none, and neither is one whose
+environment is the global one or magrittr's frame directly above it, nor one
+that holds a `<<-` on a variable whose nearest binding, in its environment or a
+parent, is not locked, also where a quosure or an operation in it holds that.
+
+The variables are read when the Margin verb is called, as dtplyr reads them. One
+whose read fails, such as a missing argument, is read again by the operation
+that needs it. While the operation runs they stand between the frame data.table
+evaluates the summary in and the environment `lazy_dt()` was called in. So in
+`filter(lookup, aa > k)` a column `k` of `lookup` comes first, then a function
+literal's formal or assignment, the step's columns and data.table's names, then
+the caller's variable, and last that of the step's environment.
+
+Writing the values into the shielded call, as dtplyr does, was rejected: it puts
+a caller's `aa` over the column `aa` of `filter(lookup, aa > 2)`, and the nested
+data's columns are not known before the operation runs. Evaluating the operation
+in a copy of data.table's frame was rejected because it loses an assignment in
+the operation's input. For `mutate(.SD, z = { n <<- n + 1; n * 100 + k })`,
+leaving out only the `n` was rejected because it adds the caller's `k` to an `n`
+of the step's environment, and binding `n` to the caller's own because it reads
+that `n` when the result is collected and `k` when the Margin verb is called.
 
 ## Amendment: preserve parenthesized across evaluation
 

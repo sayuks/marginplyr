@@ -2219,6 +2219,213 @@ test_that("a caller's function reads its argument on `.SD` as written", {
   )
 })
 
+dtplyr_by_name_data <- function() {
+  data.frame(
+    key = c("a", "a", "b"), h = c("p", "q", "p"), v = c(1, 2, 4),
+    i = c(1L, 2L, 4L)
+  )
+}
+
+test_that("`.BY` holds the grouping keys under their own names", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  written <- rlang::exprs(
+    paste = paste0(.BY$key, "!"), null = is.null(.BY$key),
+    max = max(.BY$key), names = toString(names(.BY)), field = .BY$key,
+    index = .BY[["key"]], position = .BY[[1L]], length = length(.BY)
+  )
+  # One call each, so that no summary finds the names another needed.
+  summaries <- function(data, ...) {
+    lapply(written, function(summary) {
+      dplyr::collect(summarize_with_margins(data, x = !!summary, ...))$x
+    })
+  }
+  held <- list(
+    paste = c("a!", "b!"), null = c(FALSE, FALSE), max = c("a", "b"),
+    names = c("key", "key"), field = c("a", "b"), index = c("a", "b"),
+    position = c("a", "b"), length = c(1L, 1L)
+  )
+  expect_identical(summaries(step, .by = key), held)
+  expect_identical(summaries(dplyr::group_by(step, key)), held)
+  expect_identical(
+    summaries(step, .by = key, .grouping = rollup(h)),
+    list(
+      paste = c("a!", "a!", "b!", "a!", "b!"), null = rep(FALSE, 5L),
+      max = c("a", "a", "b", "a", "b"),
+      names = rep(c("key, h", "key"), 3:2), field = c("a", "a", "b", "a", "b"),
+      index = c("a", "a", "b", "a", "b"),
+      position = c("a", "a", "b", "a", "b"), length = rep(2:1, 3:2)
+    )
+  )
+})
+
+test_that("the names of `.BY` are each grouping set's keys, `.by` first", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  names_of <- function(...) {
+    query <- summarize_with_margins(step, x = toString(names(.BY)), ...)
+    dplyr::collect(query)$x
+  }
+  expect_identical(
+    names_of(.by = h, .grouping = rollup(key)), rep(c("h, key", "h"), 3:2)
+  )
+  expect_identical(
+    names_of(.grouping = grouping_sets(key, c(h, key))),
+    rep(c("key", "key, h"), 2:3)
+  )
+  expect_identical(names_of(.by = c(key, key)), c("key", "key"))
+  expect_error(names_of(.grouping = rollup(key)), "'.BY'", fixed = TRUE)
+  .BY <- list(mine = 1) # nolint: object_name_linter. data.table's name.
+  expect_identical(names_of(.grouping = rollup(key)), c("key", "key", "mine"))
+})
+
+test_that("a read that hides its name finds the names of `.BY`", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  name <- ".BY"
+  code <- quote(names(.BY))
+  # One call each, so that no summary finds the names another needed.
+  reads <- rlang::exprs(
+    get(".BY")$key, base::get(".BY")$key, get(name)$key,
+    get(paste0(".", "BY"))$key, (get)(paste0(".", "BY"))$key,
+    do.call(get, list(paste0(".", "BY")))$key,
+    get0(".BY")$key, get0(paste0(".", "BY"))$key, mget(".BY")[[1L]]$key,
+    mget(c("v", ".BY"))[[2L]]$key, mget(!!c("v", ".BY"))[[2L]]$key,
+    mget(paste0(".", "BY"))[[1L]]$key,
+    mget(c("v", paste0(".", "BY")))[[2L]]$key,
+    eval(quote(.BY$key)), eval(quote(get(paste0(".", "BY"))))$key,
+    eval(str2lang(".BY$key")), eval(expression(.BY$key)),
+    evalq(.BY$key), !!rlang::quo(.BY$key),
+    local({
+      held <- .BY
+      held$key
+    }), (function() .BY$key)(), (function(held = .BY) held$key)(),
+    (function() data.frame(a = .BY$key)[, "a"])(),
+    dplyr::summarise(.SD, z = .BY$key)$z
+  )
+  for (read in reads) {
+    query <- summarize_with_margins(step, x = !!read, .by = key)
+    expect_identical(
+      dplyr::collect(query)$x, c("a", "b"), info = rlang::expr_text(read)
+    )
+  }
+  query <- summarize_with_margins(step, x = eval(code), .by = key)
+  expect_identical(dplyr::collect(query)$x, c("key", "key"))
+  across_reads <- rlang::exprs(
+    across(v, ~ paste0(.BY$key, sum(.x))),
+    across(v, function(x, held) paste0(held$key, sum(x)), held = .BY),
+    across(v, function(x, held) paste0(held, sum(x)), .BY$key),
+    across(v, list(function(x) paste0(.BY$key, sum(x))))
+  )
+  for (read in across_reads) {
+    query <- summarize_with_margins(step, !!read, .by = key)
+    expect_identical(
+      dplyr::collect(query)[[2L]], c("a3", "b4"), info = rlang::expr_text(read)
+    )
+  }
+})
+
+test_that("a summary beside a read of `.BY` keeps its value", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_by_name_data()
+  data$eval <- 1:3
+  data$get <- 4:6
+  step <- dtplyr::lazy_dt(data)
+  summaries <- function(...) {
+    query <- summarize_with_margins(step, ..., .by = key)
+    as.list(dplyr::collect(query))[-1L]
+  }
+  # data.table computes an integer `median()` of groups of odd and even size
+  # itself, or fails.
+  expect_equal(
+    summaries(x = median(i), y = sum(eval), z = sum(get)),
+    list(x = c(1.5, 4), y = c(3L, 3L), z = c(9L, 6L))
+  )
+  # It evaluates the setting where there is no `.BY` of its own.
+  .BY <- list(mine = 1) # nolint: object_name_linter. data.table's name.
+  expect_equal(
+    summaries(x = median(i, na.rm = eval(str2lang("TRUE")))),
+    list(x = c(1.5, 4))
+  )
+  expect_identical(.BY, list(mine = 1))
+  get0 <- function() 5
+  expect_equal(summaries(x = get0()), list(x = c(5, 5)))
+  # rlang signals on `[` of a quosure, which stays one in a literal.
+  rlang::local_options(lifecycle_verbosity = "error")
+  held <- 7
+  expect_identical(
+    summaries(across(v, list(a = function(x) {
+      paste(sum(x), rlang::eval_tidy(!!rlang::quo(held)))
+    }))),
+    list(v_a = c("3 7", "4 7"))
+  )
+})
+
+test_that("a summary that reads no `.BY` keeps its query", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_by_name_data()
+  step <- dtplyr::lazy_dt(data)
+  names_by <- function(input, ...) {
+    query <- summarize_with_margins(input, ..., .grouping = rollup(key))
+    text <- paste(deparse(dplyr::show_query(query)), collapse = "")
+    grepl("name_dtplyr_by", text, fixed = TRUE)
+  }
+  expect_true(names_by(step, x = length(.BY[[1L]])))
+  columns <- c("v", "i")
+  name <- "v"
+  unread <- rlang::exprs(
+    sum(v), median(i), sum(get("v")), sum(get0("v")), sum(get(name)),
+    sum(eval(quote(v))), sum(unlist(mget(columns))),
+    sum(unlist(mget(c("v", "i")))), median(i, na.rm = eval(TRUE)), ncol(.SD)
+  )
+  for (summary in unread) {
+    expect_false(names_by(step, x = !!summary), info = deparse(summary))
+  }
+  expect_false(names_by(step, `.BY` = sum(v), p = share_of_total(`.BY`)))
+  # A column of that name is read in place of data.table's list.
+  data$.BY <- c(1, 2, 4)
+  step <- dtplyr::lazy_dt(data)
+  expect_false(names_by(step, s = sum(.BY), p = share_of_total(s)))
+})
+
+test_that("`.BY` holds the keys' names beside a share", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_by_name_data())
+  summaries <- function(...) {
+    query <- expect_no_warning(summarize_with_margins(
+      step, ..., .by = h, .grouping = rollup(key)
+    ))
+    as.list(expect_no_warning(dplyr::collect(query)))[-(1:2)]
+  }
+  v <- c(1, 4, 2, 5, 2)
+  names <- rep(c("h, key", "h"), 3:2)
+  parent <- c(0.2, 0.8, 1, 1, 1)
+  expect_equal(
+    summaries(s = sum(v) * nchar(.BY$h), p = share_of_parent(s)),
+    list(s = v, p = parent)
+  )
+  expect_identical(
+    summaries(s = sum(v), p = share_of_parent(s), x = .BY$h)$x,
+    c("p", "p", "q", "p", "q")
+  )
+  expect_equal(
+    summaries(
+      `.BY` = sum(v), x = toString(names(get(".BY"))),
+      p = share_of_parent(`.BY`)
+    ),
+    list(`.BY` = v, x = names, p = parent)
+  )
+  expect_equal(
+    summaries(
+      s = sum(v), p = share_of_parent(s),
+      across(v, function(x, f) f(x), f = list(function(x, held = .BY) {
+        toString(names(held))
+      })[[1L]])
+    ),
+    list(s = v, p = parent, v = names)
+  )
+})
+
 test_that("a share takes its source from the right side of a `~`", {
   skip_if_suggest_absent("dtplyr")
   input <- dtplyr::lazy_dt(dtplyr_key_read_data())
@@ -2247,6 +2454,198 @@ test_that("a share takes its source from the right side of a `~`", {
     # The Grand total holds the largest value in each case.
     value <- observed[[case$column]]
     expect_equal(observed$p, value / max(value), info = info)
+  }
+})
+
+test_that("a share reads a `~` lambda in parentheses as written without them", {
+  skip_if_suggest_absent("dtplyr")
+  data <- dtplyr_key_read_data()
+  step <- rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
+  summarize <- function(source, share) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!share), .grouping = rollup(g)
+    ))
+    as.data.frame(observed)[-1L]
+  }
+  v <- c(3, 4, 7)
+  expected <- data.frame(v = v, p = v / 7)
+  # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
+  for (fns in rlang::exprs(
+    (~ sum(.data$.x)), ((~ sum(.data$.x))), (~ sum(.x)), (y ~ sum(.x))
+  )) {
+    expect_equal(
+      summarize(rlang::expr(across(v, !!fns)), quote(v)),
+      expected, info = deparse1(fns)
+    )
+  }
+  expect_equal(
+    summarize(quote(across(v, list(a = (~ sum(.x))))), quote(v_a)),
+    data.frame(v_a = v, p = v / 7)
+  )
+  v <- c(13, 14, 17)
+  expect_equal(
+    summarize(
+      quote(across(v, (~ sum(.data$.x) + 10 * nchar(max(.data$g))))), quote(v)
+    ),
+    data.frame(v = v, p = v / 17)
+  )
+  v <- c(3, 4, 107)
+  expect_equal(
+    summarize(
+      quote(across(v, (~ sum(.data$.x) + 100 * grouping_bit(g)))), quote(v)
+    ),
+    data.frame(v = v, p = v / 107)
+  )
+  expect_error(
+    summarize(quote(across(v, (~ sum(.x)), na.rm = TRUE)), quote(v)),
+    "does not support `...` when a purrr-style lambda is used", fixed = TRUE
+  )
+})
+
+test_that("a call in a share's across() list() is made where its caller is", {
+  skip_if_suggest_absent("dtplyr")
+  data <- data.frame(
+    g = c("a", "a", "b"), k = c(10, 20, 30), w = c(1, 3, 1), v = c(1, 2, 4)
+  )
+  k <- 2
+  w <- 5
+  times <- function(k) {
+    force(k)
+    function(x, n = 0) sum(x) * k[1] + n
+  }
+  total <- function(x) sum(x) * w
+  compose <- function(outer, inner) function(x) outer(inner(x))
+  weighted <- function() function(x) sum(x * w)
+  scaled <- function(k, f) {
+    force(k)
+    f <- rlang::as_function(f)
+    function(x) f(x) * k[1]
+  }
+  steps <- list(
+    here = dtplyr::lazy_dt(data),
+    elsewhere = rlang::inject(dtplyr::lazy_dt(!!data), globalenv())
+  )
+  summarize <- function(step, source, share) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!share), .grouping = rollup(g)
+    ))
+    as.data.frame(observed)[-1L]
+  }
+  cases <- list(
+    list(quote(across(v, list(a = times(k)))), c(6, 8, 14)),
+    list(quote(across(v, list(a = times(k)), .names = "{.col}_a")),
+         c(6, 8, 14)),
+    list(quote(across(v, list(a = times(k)), n = 1)), c(7, 9, 15)),
+    list(quote(across(v, list(a = times(k)), n = nchar(max(g)))), c(7, 9, 15)),
+    list(quote(across(v, list(a = times(grouping_bit(g) + 1)))), c(3, 4, 14)),
+    list(quote(across(v, list(a = identity(\(x) sum(x * w))))), c(7, 4, 11)),
+    list(quote(across(v, list(a = identity(~ sum(.x * w))))), c(7, 4, 11)),
+    list(
+      quote(across(
+        v, list(a = identity(\(x) sum(x * w))), .names = "{.col}_a"
+      )),
+      c(7, 4, 11)
+    ),
+    list(quote(across(v, list(a = rlang::as_function(~ sum(.x))))), c(3, 4, 7)),
+    list(quote(across(v, list(a = base::sum))), c(3, 4, 7)),
+    list(quote(across(v, list(a = compose(\(x) sum(x * w), abs)))),
+         c(15, 20, 35)),
+    list(quote(across(v, list(a = (\(n) {
+      force(n)
+      \(x) sum(x * w) * n
+    })(k)))), c(30, 40, 70)),
+    list(quote(across(v, list(a = weighted()))), c(15, 20, 35)),
+    list(quote(across(v, list(a = scaled(k, \(x) sum(x))))), c(6, 8, 14)),
+    list(
+      quote(across(v, list(
+        a = scaled(k, \(x) sum(subset(data.frame(v = x), v > 1)$v))
+      ))),
+      c(4, 8, 12)
+    )
+  )
+  for (case in cases) {
+    expected <- data.frame(v_a = case[[2L]], p = case[[2L]] / case[[2L]][[3L]])
+    for (made in names(steps)) {
+      expect_equal(
+        summarize(steps[[made]], case[[1L]], quote(v_a)), expected,
+        info = paste(made, deparse1(case[[1L]]))
+      )
+    }
+  }
+  expect_error(
+    summarize(
+      steps$here, quote(across(v, list(a = identity(\(x) x)))), quote(v_a)
+    ),
+    class = "marginplyr_share_cardinality_error"
+  )
+  observed <- dplyr::collect(summarize_with_margins(
+    steps$here, across(v, list(a = identity(total))), p = share_of_total(v_a),
+    .grouping = rollup(g)
+  ))
+  expect_equal(observed$v_a, c(15, 20, 35))
+  step <- local({
+    step_total <- function(x) sum(x) * 10
+    dtplyr::lazy_dt(data)
+  })
+  expect_equal(
+    summarize(step, quote(across(v, list(a = (step_total)))), quote(v_a))$v_a,
+    c(30, 40, 70)
+  )
+  expect_error(
+    summarize(steps$here, quote(across(v, list(a = times(v)))), quote(v_a)),
+    "object 'v' not found", fixed = TRUE
+  )
+  expect_error(
+    summarize(steps$here, quote(across(v, list(a = quote(sum)))), quote(v_a)),
+    "attempt to apply non-function", fixed = TRUE
+  )
+  rm(w)
+  for (step in steps) {
+    expect_error(
+      summarize(
+        step, quote(across(v, list(a = compose(\(x) sum(x * w), abs)))),
+        quote(v_a)
+      ),
+      "object 'w' not found", fixed = TRUE
+    )
+  }
+})
+
+test_that("a share reads an across() function over a column named `.BY`", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(
+    data.frame(g = c("a", "a", "b"), w = c(1, 3, 1), .BY = c(1, 2, 4))
+  )
+  for (case in list(
+    list(quote(list(a = identity(\(x) sum(x * w)))), c(7, 4, 11)),
+    list(quote(list(a = (~ sum(.x)))), c(3, 4, 7)),
+    list(quote(list(a = base::sum)), c(3, 4, 7)),
+    list(str2lang("list(a = base:::sum)"), c(3, 4, 7))
+  )) {
+    observed <- dplyr::collect(summarize_with_margins(
+      step, across(.BY, !!case[[1L]]), p = share_of_total(.BY_a),
+      .grouping = rollup(g)
+    ))
+    expect_equal(observed$.BY_a, case[[2L]], info = deparse1(case[[1L]]))
+    expect_equal(observed$p, case[[2L]] / case[[2L]][[3L]])
+  }
+})
+
+test_that("a share of an across() given a quosure deprecates nothing", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(dtplyr_key_read_data())
+  rlang::local_options(lifecycle_verbosity = "error")
+  fn <- rlang::quo(~ sum(.data$.x))
+  for (source in rlang::exprs(
+    across(v, !!fn), across(v, (!!fn)),
+    across(v, list(a = !!fn)), across(v, list(a = (!!fn)))
+  )) {
+    share <- if (grepl("list(", deparse1(source), fixed = TRUE)) "v_a" else "v"
+    error <- expect_error(dplyr::collect(summarize_with_margins(
+      step, !!source, p = share_of_total(!!rlang::sym(share)),
+      .grouping = rollup(g)
+    )))
+    expect_no_match(conditionMessage(error), "deprecated")
   }
 })
 

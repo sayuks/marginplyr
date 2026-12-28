@@ -12,6 +12,7 @@
       inspect_grouping: suspendInterrupts
       nest_by_with_margins: suspendInterrupts
       nest_with_margins: suspendInterrupts
+      nested_mask_thunk: on.exit
       observe_sent_query_resumption: base::on.exit
       plan_first_local_across: on.exit
       plan_summary_expressions: on.exit
