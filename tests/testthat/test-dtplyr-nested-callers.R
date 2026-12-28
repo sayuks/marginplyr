@@ -680,6 +680,49 @@ test_that("a nested verb's `<<-` is read by what it assigns (#2196)", {
   expect_match(conditionMessage(cnd$parent), "assignment", fixed = TRUE)
 })
 
+test_that("a nested verb's `<<-` does not assign a locked binding (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  unlocked <- rlang::env(globalenv(), k = 3, count = 1)
+  locked <- rlang::env(unlocked, count = 1)
+  lockBinding("count", locked)
+  step <- nested_caller_step(k = 1)
+  own <- rlang::expr(nrow(dplyr::filter(.SD, {
+    count <- 0
+    n <- 0
+    lapply(1:2, function(j) {
+      count <<- count + j
+      n <<- j
+    })
+    v > count - 3 + k
+  })))
+  expect_identical(
+    nested_caller_values(step, list(
+      nearest = rlang::new_quosure(own, locked),
+      behind = rlang::new_quosure(own, rlang::env(locked, count = 1)),
+      other = rlang::new_quosure(own, rlang::env(locked, n = 1)),
+      unseen = rlang::new_quosure(rlang::expr(nrow(dplyr::filter(.SD, {
+        assign("count", 3, inherits = TRUE)
+        v > count
+      }))), unlocked)
+    )),
+    list(
+      nearest = c(1L, 1L), behind = c(2L, 2L), other = c(2L, 2L),
+      unseen = c(1L, 1L)
+    )
+  )
+  beside <- eval(
+    quote(dtplyr::lazy_dt(data.frame(g = c("a", "b"), v = c(4, 1)))), locked
+  )
+  query <- summarize_with_margins(beside, w = !!rlang::new_quosure(
+    rlang::expr(nrow(dplyr::filter(.SD, {
+      count <<- 5
+      v > k
+    }))), locked
+  ), .by = "g")
+  cnd <- expect_error(dplyr::collect(query))
+  expect_match(conditionMessage(cnd$parent), "locked", fixed = TRUE)
+})
+
 test_that("a nested verb needs only the variables it reads (#2196)", {
   skip_if_suggest_absent("dtplyr")
   unread <- function(step, k) {

@@ -671,7 +671,18 @@ outside <- alist(
       caught <<- TRUE
     })
     caught
-  }), z = aa * k), z))
+  }), z = aa * k), z)),
+  local_count = nrow(filter(.SD, {
+    count <- 0
+    lapply(1:2, function(j) {
+      count <<- count + j
+    })
+    v > count - 3 + k
+  })),
+  locked = nrow(filter(.SD, {
+    count <<- 5
+    v > k
+  }))
 )
 outside <- c(outside, list(
   quosure = function(env) {
@@ -703,4 +714,9 @@ for (shape in names(outside)) {
   triple(paste0("outside:", shape), list(w = outside[[shape]]),
          mode = c("same", "both", "caller"))
 }
+modes$counted <- function() {
+  list(caller = rlang::env(home, !!!callers, count = 0),
+       maker = rlang::env(home, !!!makers))
+}
+triple("outside:local_count", list(w = outside$local_count), mode = "counted")
 # nolint end

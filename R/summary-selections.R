@@ -2931,7 +2931,14 @@ caller_values <- function(expr, env) {
 
 assigns_caller_variable <- function(expr, env) {
   names <- as.character(unlist(search_language(expr, visit_outer_assignment)))
-  any(rlang::env_has(env, setdiff(names, ""), inherit = TRUE))
+  names <- setdiff(names, "")
+  names <- names[rlang::env_has(env, names, inherit = TRUE)]
+  !all(vapply(names, is_locked_binding, logical(1), env = env))
+}
+
+# `env` or a parent binds `name`.
+is_locked_binding <- function(name, env) {
+  bindingIsLocked(name, selection_binding_env(env, name))
 }
 
 visit_outer_assignment <- function(expr, state) {
@@ -2965,6 +2972,9 @@ bind_variables <- function(env, names, from) {
   rlang::env_bind_lazy(
     env, !!!rlang::set_names(rlang::syms(names), names), .eval_env = from
   )
+  for (name in names) {
+    if (is_locked_binding(name, from)) lockBinding(name, env)
+  }
 }
 
 visit_caller_variable <- function(expr, state) {
