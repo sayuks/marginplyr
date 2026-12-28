@@ -538,7 +538,6 @@ for (side in c("margins", "native")) local({
     step <- dtplyr::lazy_dt(d)
     sorted(collect(summarize(step, quo(nrow(filter(up(.SD), v > k))))))
   }
-  # dtplyr leaves a global variable to data.table.
   probes[[paste0(side, ":time:global")]] <<- function() {
     assign("k_probe", 3, envir = globalenv())
     on.exit(rm("k_probe", envir = globalenv()))
