@@ -698,6 +698,7 @@ test_that("a nested verb's `<<-` does not assign a locked binding (#2196)", {
   expect_identical(
     nested_caller_values(step, list(
       nearest = rlang::new_quosure(own, locked),
+      parent = rlang::new_quosure(own, rlang::env(locked)),
       behind = rlang::new_quosure(own, rlang::env(locked, count = 1)),
       other = rlang::new_quosure(own, rlang::env(locked, n = 1)),
       unseen = rlang::new_quosure(rlang::expr(nrow(dplyr::filter(.SD, {
@@ -706,8 +707,8 @@ test_that("a nested verb's `<<-` does not assign a locked binding (#2196)", {
       }))), unlocked)
     )),
     list(
-      nearest = c(1L, 1L), behind = c(2L, 2L), other = c(2L, 2L),
-      unseen = c(1L, 1L)
+      nearest = c(1L, 1L), parent = c(1L, 1L), behind = c(2L, 2L),
+      other = c(2L, 2L), unseen = c(1L, 1L)
     )
   )
   beside <- eval(
@@ -717,7 +718,7 @@ test_that("a nested verb's `<<-` does not assign a locked binding (#2196)", {
     rlang::expr(nrow(dplyr::filter(.SD, {
       count <<- 5
       v > k
-    }))), locked
+    }))), rlang::env(locked)
   ), .by = "g")
   cnd <- expect_error(dplyr::collect(query))
   expect_match(conditionMessage(cnd$parent), "locked", fixed = TRUE)
