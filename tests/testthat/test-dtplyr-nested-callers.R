@@ -583,6 +583,7 @@ test_that("a nested verb reads a variable when the verb is called (#2196)", {
 
 test_that("a nested verb that assigns your variable is given none (#2196)", {
   skip_if_suggest_absent("dtplyr")
+  rlang::local_options(lifecycle_verbosity = "error")
   step <- dtplyr::lazy_dt(
     data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
   )
@@ -622,6 +623,13 @@ test_that("a nested verb that assigns your variable is given none (#2196)", {
     }))
   ))
   expect_identical(list(apart$w, n), list(c(2L, 2L), 0))
+  inner <- nested_caller_values(nested_caller_step(k = 1, n = 0), rlang::quos(
+    w = nrow(dplyr::filter(dplyr::filter(.SD, {
+      n <<- n + 1
+      TRUE
+    }), v > k))
+  ))
+  expect_identical(list(inner$w, n), list(c(2L, 2L), 0))
 })
 
 test_that("a nested verb that assigns its own variable reads `k` (#2196)", {
