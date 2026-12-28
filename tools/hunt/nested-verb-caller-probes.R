@@ -376,6 +376,17 @@ places <- list(
   across_list = quote(across(v, list(a = ~ X, b = max))),
   across_literal = quote(across(v, function(z) X)),
   across_list_literal = quote(across(v, list(a = function(z) X))),
+  across_call = quote(across(v, identity(~ X))),
+  across_braces = quote(across(v, {
+    ~ X
+  })),
+  across_condition = quote(across(
+    v,
+    # jarl-ignore if_always_true: The literal condition is the input.
+    if (TRUE) ~ X
+  )),
+  across_paren = quote(across(v, (~ X))),
+  across_call_literal = quote(across(v, identity(function(z) X))),
   across_forwarded = quote(across(v, function(z, n) n, n = X)),
   across_forwarded_key = quote(
     across(v, function(z, k, n) paste(n, k[1]), k = g, n = X)

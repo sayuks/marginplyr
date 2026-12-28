@@ -179,6 +179,21 @@ test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
   }
 })
 
+test_that("a nested verb in a computed lambda reads the caller's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  nested_lookup_values <- nested_lookup_reader()
+  lambda <- quote(~ sum(.data$.x) * nrow(dplyr::filter(lookup, aa > k)))
+  for (source in rlang::exprs(
+    across(v, identity(!!lambda)), across(v, {
+      !!lambda
+    }), across(v, if (k > 0) !!lambda)
+  )) {
+    expect_identical(
+      nested_lookup_values(source)$v, c(7, 11), info = deparse1(source)
+    )
+  }
+})
+
 test_that("a nested verb in an across() list() reads the caller's (#2197)", {
   skip_if_suggest_absent("dtplyr")
   nested_lookup_values <- nested_lookup_reader()

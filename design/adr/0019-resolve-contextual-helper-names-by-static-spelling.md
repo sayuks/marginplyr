@@ -751,22 +751,22 @@ the package's private columns. A read in a computed head does not count, nor a
 dtplyr leaves some positions as the caller wrote them: a computed head, the
 operands of `$` and `[[`, the arguments of `n_distinct()`, `glue()`,
 `str_glue()`, `pick()` and an injected function object it has no name for, the
-`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `.fns` that is
-no `~` lambda or `list()`, a `function` literal that is an entry of a `list()`
-given as one, and the defaults of a function literal. A `.` there is not the
-group's data. One in an entry of such a `list()` in the input of a nested
-operation still leaves that operation to dtplyr, since an `across()` fails under
-the shield. In an argument owned by a translated operation, what stands in one
-of these positions, or in any other `.fns` or entry that is no `~` lambda or
-`list()` without parentheses, is left as written too, since dplyr resolves a
-selection in it against the operation it stands in, except the selection that a
-translated `across()`, `if_any()`, `if_all()` or `pick()` itself makes, which is
-rewritten. In such an argument, a helper that is the whole body of a `~` lambda
-given as a `.fns`, or whose head dtplyr does not read, as `(if_any)(v)`, is not
-translated: its own selection is left as written, and its arguments are
-translated. An operation whose input reads `.` or `pick()` and that the summary
-itself puts in one of these positions is not shielded either, and the selections
-in its own arguments stay as written.
+`.cols` and `.names` of `across()`, `if_any()` and `if_all()`, a `function`
+literal that is their `.fns` or an entry of a `list()` given as one, and the
+defaults of a function literal. A `.` there is not the group's data. One in an
+entry of such a `list()` in the input of a nested operation still leaves that
+operation to dtplyr, since an `across()` fails under the shield. In an argument
+owned by a translated operation, what stands in one of these positions, or in
+any other `.fns` or entry that is no `~` lambda or `list()` without parentheses,
+is left as written too, since dplyr resolves a selection in it against the
+operation it stands in, except the selection that a translated `across()`,
+`if_any()`, `if_all()` or `pick()` itself makes, which is rewritten. In such an
+argument, a helper that is the whole body of a `~` lambda given as a `.fns`, or
+whose head dtplyr does not read, as `(if_any)(v)`, is not translated: its own
+selection is left as written, and its arguments are translated. An operation
+whose input reads `.` or `pick()` and that the summary itself puts in one of
+these positions is not shielded either, and the selections in its own arguments
+stay as written.
 
 A `.` that the summary binds is not the group's data: that of a function with a
 formal `.`, of a one-sided `~`, and of the right side of a magrittr pipe, `%$%`

@@ -3131,10 +3131,8 @@ written_call_parts <- function(expr, in_fns, translated = FALSE) {
   for (index in fns[fns > 0L]) {
     written[[index]] <- if (translated) {
       !rlang::is_call(args[[index]], c("~", "list"))
-    } else if (rlang::is_call(expr, "list")) {
-      rlang::is_call(args[[index]], "function")
     } else {
-      !rlang::is_call(unparenthesized_value(args[[index]]), c("~", "list"))
+      rlang::is_call(args[[index]], "function")
     }
   }
   written
