@@ -10,10 +10,12 @@ nested_caller_values <- function(step, summaries,
   as.list(out[order(out$g), names(out) != "g"])
 }
 
-nested_lookup_values <- function(source, ...) {
+nested_lookup_reader <- function() {
   caller <- rlang::env(globalenv(), k = 3, lookup = data.frame(aa = 1:4))
   step <- nested_caller_step(k = 1, lookup = data.frame(aa = 1:9))
-  nested_caller_values(step, list(rlang::new_quosure(source, caller), ...))
+  function(source, ...) {
+    nested_caller_values(step, list(rlang::new_quosure(source, caller), ...))
+  }
 }
 
 test_that("a nested verb reads the variables of the summary's caller (#2196)", {
@@ -163,6 +165,7 @@ test_that("a nested verb in a share's source reads the caller's (#2196)", {
 
 test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
   skip_if_suggest_absent("dtplyr")
+  nested_lookup_values <- nested_lookup_reader()
   # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
   for (source in rlang::exprs(
     across(v, (~ sum(.data$.x) * nrow(dplyr::filter(lookup, aa > k)))),
@@ -178,6 +181,7 @@ test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
 
 test_that("a nested verb in an across() list() reads the caller's (#2197)", {
   skip_if_suggest_absent("dtplyr")
+  nested_lookup_values <- nested_lookup_reader()
   share <- rlang::quo(share_of_total(v_a))
   lambda <- quote(~ sum(.x) * nrow(dplyr::filter(lookup, aa > k)))
   literal <- quote(\(x) sum(x) * nrow(dplyr::filter(lookup, aa > k)))
@@ -238,6 +242,43 @@ test_that("a nested verb's across() refuses what dtplyr's does (#2196)", {
       expect_identical(values(quote(list(a = ~ .x + k)))$x, c(23, 28))
     }
   }
+})
+
+test_that("a nested verb's across() functions read the caller's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  k <- 3
+  f <- function(x) x * 3
+  lookup <- data.frame(aa = 1:4)
+  step <- nested_caller_step(
+    k = 1, f = function(x) x * 100, lookup = data.frame(aa = 1:9)
+  )
+  expect_identical(
+    nested_caller_values(step, rlang::quos(
+      literal = sum(pull(mutate(.SD, across(v, list(a = \(x) x * k))), v_a)),
+      beside = sum(pull(
+        mutate(.SD, across(v, list(a = \(x) x * k)), z = k), v_a
+      )),
+      any = nrow(filter(.SD, if_any(v, list(\(x) x > k)))),
+      all = nrow(filter(.SD, if_all(v, list(\(x) x > k)))),
+      name = sum(pull(mutate(.SD, across(v, f)), v)),
+      name_entry = sum(pull(mutate(.SD, across(v, list(a = f))), v_a)),
+      frame = sum(pull(
+        mutate(lookup, across(aa, list(a = \(x) x * k))), aa_a
+      )),
+      frame_beside = sum(pull(
+        mutate(lookup, across(aa, list(a = \(x) x * k)), z = k), aa_a
+      )),
+      frame_any = nrow(filter(lookup, if_any(aa, list(\(x) x > k)))),
+      frame_name = sum(pull(mutate(lookup, across(aa, f)), aa))
+    )),
+    list(
+      literal = c(21, 33), beside = c(21, 33), any = c(1L, 1L),
+      all = c(1L, 1L), name = c(21, 33), name_entry = c(21, 33),
+      frame = c(30, 30), frame_beside = c(30, 30), frame_any = c(1L, 1L),
+      frame_name = c(30, 30)
+    )
+  )
 })
 
 test_that("a nested verb's own names come before the caller's (#2196)", {
