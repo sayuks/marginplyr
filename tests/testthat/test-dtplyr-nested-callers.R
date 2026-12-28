@@ -173,6 +173,7 @@ test_that("a nested verb in a share's source reads the caller's (#2196)", {
 test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
   skip_if_suggest_absent("dtplyr")
   nested_lookup_values <- nested_lookup_reader()
+  share <- rlang::quo(share_of_total(v))
   # jarl-ignore unnecessary_parentheses: Redundant pairs are the input.
   for (source in rlang::exprs(
     across(v, (~ sum(.data$.x) * nrow(dplyr::filter(lookup, aa > k)))),
@@ -180,8 +181,7 @@ test_that("a nested verb in a `(~ )` lambda reads the caller's (#2197)", {
   )) {
     expect_identical(nested_lookup_values(source)$v, c(7, 11))
     expect_identical(
-      nested_lookup_values(source, p = rlang::quo(share_of_total(v)))$v,
-      c(7, 11)
+      nested_lookup_values(source, p = share)$v, c(7, 11)
     )
   }
 })
