@@ -411,8 +411,9 @@ value outside it, and on Arrow it would need a `collapse()` #1875 restricted.
 For a literal outside `list()`, reading a column where the caller binds no such
 name was rejected (#2141): a share would still decide whether the summary
 returns, and defining an unrelated variable of that name would change its value.
-This does not reach a `~` lambda in parentheses (#2197): dtplyr's reading and
-the local data frame's give no such lambda two values.
+This does not reach a `~` lambda in parentheses (#2197): in dtplyr's reading and
+in the local data frame's, a column comes before the caller's variable of its
+name there.
 
 Reading a `.fns` call through its parentheses instead of evaluating it was
 rejected (#2178): it leaves `identity()` and every other call unchecked.
@@ -464,10 +465,7 @@ none in an ungrouped summary.
 
 data.table names the elements after the private copies of the keys each set is
 grouped by, and fills the one list again for each group, so the branch's `j`
-renames that list by reference before its first read. A read is the symbol
-`.BY`, the string `".BY"`, or `eval()`, `get()`, `get0()` or `mget()` where the
-call does not write out what it reads. A summary with none of them keeps its
-query and its cost.
+renames that list by reference before its first read.
 
 Refusing a summary that reads `.BY` was rejected for the reasons the #2148
 amendment gives for `.SD`: it would take away `.BY[[1]]` and `length(.BY)`, and
@@ -477,10 +475,10 @@ data.table hides a column behind a `by` column of the same name, so
 renamed copy in place of each `.BY` was rejected: it misses `get(".BY")` and
 `eval(str2lang(".BY$key"))`.
 
-A read can still find the private names. A function of the caller's that looks
-`.BY` up in the frame it is called from is not seen: it finds them in every group
-where no other summary of the call reads `.BY`, and in the first group where only
-a later one does. A function of the caller's under a name data.table computes
+A read can still find the private names. A function `f()` of the caller's that
+looks `.BY` up in the frame it is called from is not seen: `x = f()` finds them
+in every group, and beside a later `y = length(.BY)` in the first group of each
+grouping set. A function of the caller's under a name data.table computes
 itself, such as `median()`, can leave unevaluated the argument that holds the
 first read, and the renaming with it.
 
