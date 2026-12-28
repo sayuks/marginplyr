@@ -2903,7 +2903,6 @@ shielded_call <- function(expr, caller) {
   rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values))
 }
 
-# `env` is the environment of the summary `expr` stands in.
 caller_values <- function(expr, env) {
   if (is_dtplyr_global(env)) {
     return(NULL)
