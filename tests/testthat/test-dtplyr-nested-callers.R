@@ -585,6 +585,49 @@ test_that("a nested verb reads a variable when the verb is called (#2196)", {
   )
 })
 
+test_that("a nested verb with a `<<-` is given no variable (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(
+    data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
+  )
+  n <- 0
+  body <- nested_caller_values(step, rlang::quos(
+    w = nrow(dplyr::filter(.SD, vapply(v, function(z) {
+      n <<- n + 1
+      z > n
+    }, NA)))
+  ))
+  expect_identical(list(body$w, n), list(c(1L, 1L), 5))
+  n <- 0
+  default <- nested_caller_values(step, rlang::quos(
+    w = nrow(dplyr::filter(.SD, vapply(v, function(z, m = {
+      n <<- n + 1
+      n
+    }) {
+      z > m && z > n
+    }, NA)))
+  ))
+  expect_identical(list(default$w, n), list(c(1L, 1L), 5))
+  n <- 0
+  counted <- rlang::quo({
+    n <<- n + 1
+    TRUE
+  })
+  injected <- nested_caller_values(step, rlang::quos(
+    w = nrow(dplyr::filter(.SD, !!counted, v > n))
+  ))
+  expect_identical(list(injected$w, n), list(c(2L, 2L), 2))
+  k <- 3
+  n <- 0
+  apart <- nested_caller_values(nested_caller_step(k = 1, n = 0), rlang::quos(
+    w = nrow(dplyr::filter(.SD, {
+      n <<- n + 1
+      v > k
+    }))
+  ))
+  expect_identical(list(apart$w, n), list(c(2L, 2L), 0))
+})
+
 test_that("a nested verb needs only the variables it reads (#2196)", {
   skip_if_suggest_absent("dtplyr")
   unread <- function(step, k) {

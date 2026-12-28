@@ -804,7 +804,8 @@ apply the step's `times()` to the caller's `k`, or the step's `k` to the
 caller's data; the variable given is the nearest of its name, and a call skips
 one that holds no function. An operation that the summary itself puts in a
 position dtplyr leaves as written is given none, and neither is one whose
-environment is the global one or magrittr's frame directly above it.
+environment is the global one or magrittr's frame directly above it, nor one
+that holds a `<<-`, also where a quosure or an operation in it holds that.
 
 The variables are read when the Margin verb is called, as dtplyr reads them. One
 whose read fails, such as a missing argument, is read again by the operation

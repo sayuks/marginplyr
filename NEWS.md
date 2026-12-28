@@ -301,7 +301,8 @@
   of the input still comes before your variable `k`. Some variables are still
   looked for where `lazy_dt()` was called: the `k` of `filter(.SD, v > k)` in a
   summary you write in the global environment, and, in one you write in a
-  function, the `k` of `filter(.SD, v > k)$v` and the `cfg` of
+  function, the `k` of `filter(.SD, v > k)$v`, the `n` and the `k` of
+  `filter(.SD, { n <<- n + 1; v > k })` and the `cfg` of
   `filter(.SD, v > cfg$min)`, but not that of
   `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
 

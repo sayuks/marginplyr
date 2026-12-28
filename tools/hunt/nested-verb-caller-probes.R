@@ -534,6 +534,15 @@ for (side in c("margins", "native")) local({
     step <- dtplyr::lazy_dt(d)
     sorted(collect(summarize(step, quo(nrow(filter(up(.SD), v > k))))))
   }
+  probes[[paste0(side, ":time:assigned_outside")]] <<- function() {
+    k <- 1
+    step <- dtplyr::lazy_dt(d)
+    collect(summarize(step, quo(nrow(filter(.SD, {
+      k <<- k + 1
+      v > k
+    })))))
+    k
+  }
   probes[[paste0(side, ":time:global")]] <<- function() {
     assign("k_probe", 3, envir = globalenv())
     on.exit(rm("k_probe", envir = globalenv()))
@@ -571,5 +580,75 @@ hidden <- alist(
 for (shape in names(hidden)) {
   triple(paste0("hidden:", shape), list(w = hidden[[shape]]),
          mode = c("hidden", "hidden_caller"))
+}
+
+outside <- alist(
+  count = nrow(filter(.SD, {
+    k <<- k + 1
+    v < k
+  })),
+  literal = nrow(filter(.SD, vapply(v, function(z) {
+    k <<- k + 1
+    z < k
+  }, NA))),
+  input = nrow(filter({
+    w0 <<- w0 + 1
+    lookup
+  }, aa > w0 - 2)),
+  frame = nrow(filter(lookup, {
+    k <<- k + length(v)
+    aa < k - 4
+  })),
+  part = nrow(filter(.SD, {
+    w0[[1]] <<- length(v) + max(w0)
+    v < w0
+  })),
+  uncount = nrow(tidyr::uncount(lookup, {
+    w0 <<- w0 + 1
+    rep(w0, n())
+  })),
+  field = length(filter(.SD, {
+    k <<- k + 1
+    v < k
+  })$v),
+  formal = nrow(filter(lookup, vapply(aa, function(k) {
+    # The assignment is the case.
+    (function() k <<- k + 1)() # nolint: assignment_linter.
+    k > 3
+  }, NA))),
+  default = nrow(filter(.SD, vapply(v, function(z, m = {
+    k <<- k + 1
+    k
+  }) {
+    z > m && z > k
+  }, NA))),
+  quosure = nrow(filter(.SD, !!quo({
+    k <<- k + 1
+    TRUE
+  }), v > k)),
+  quosure_apart = nrow(filter(.SD, !!quo({
+    w0 <<- w0 + 1
+    TRUE
+  }), v > k)),
+  in_input = nrow(filter(filter(.SD, {
+    k <<- k + 1
+    TRUE
+  }), v > k)),
+  round_input = nrow(filter(filter(.SD, v > k), {
+    k <<- k + 1
+    TRUE
+  })),
+  in_argument = nrow(filter(.SD, v > nrow(filter(lookup, {
+    k <<- k + 1
+    aa > k
+  })))),
+  round_argument = nrow(filter(.SD, v > nrow(filter(lookup, aa > k)), {
+    k <<- k + 1
+    TRUE
+  }))
+)
+for (shape in names(outside)) {
+  triple(paste0("outside:", shape), list(w = outside[[shape]]),
+         mode = c("same", "both", "caller"))
 }
 # nolint end

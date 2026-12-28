@@ -2904,7 +2904,7 @@ shielded_call <- function(expr, caller) {
 }
 
 caller_values <- function(expr, env) {
-  if (is_dtplyr_global(env)) {
+  if (is_dtplyr_global(env) || assigns_outside(expr)) {
     return(NULL)
   }
   names <- as.character(unlist(search_language(expr, visit_caller_variable)))
@@ -2927,6 +2927,19 @@ caller_values <- function(expr, env) {
     )
   }
   list(values)
+}
+
+assigns_outside <- function(expr) {
+  isTRUE(search_language(expr, visit_outer_assignment, first = TRUE))
+}
+
+visit_outer_assignment <- function(expr, state) {
+  if (rlang::is_symbol(expr, "<<-")) {
+    return(list(value = TRUE))
+  }
+  if (is.pairlist(expr) || rlang::is_call(expr)) {
+    list(parts = unclass(as.list(expr)))
+  }
 }
 
 is_dtplyr_global <- function(env) {
