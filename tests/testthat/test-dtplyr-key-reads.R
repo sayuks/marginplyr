@@ -2275,7 +2275,6 @@ test_that("the names of `.BY` are each grouping set's keys, `.by` first", {
     rep(c("key", "key, h"), 2:3)
   )
   expect_identical(names_of(.by = c(key, key)), c("key", "key"))
-  # The Grand total has no `.BY`, so there a summary finds the caller's.
   expect_error(names_of(.grouping = rollup(key)), "'.BY'", fixed = TRUE)
   .BY <- list(mine = 1) # nolint: object_name_linter. data.table's name.
   expect_identical(names_of(.grouping = rollup(key)), c("key", "key", "mine"))

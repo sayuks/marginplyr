@@ -264,9 +264,9 @@
   the package's own, so with `.by = region`, `paste0(.BY$region, "!")` was `"!"`
   in every row, `is.null(.BY$region)` was `TRUE`, and `x = .BY$region` failed.
   `.BY` lists the columns of `.by` first, and in a subtotal only the columns the
-  row is grouped by. The Grand total has no `.BY`. A function of yours that looks
-  `.BY` up in the frame it is called from can still find the package's names
-  (#2192).
+  row is grouped by. The Grand total has no `.BY` unless the call has a `.by`
+  column or the input is grouped. A function of yours that looks `.BY` up in the
+  frame it is called from can still find the package's names (#2192).
 
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads the rows of the group where its input is `.` or

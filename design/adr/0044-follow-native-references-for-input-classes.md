@@ -459,7 +459,8 @@ grouping set holds, as native `summarise()` grouped by them names them: the keys
 of `.by` first, then those of `.grouping` in the order in which the dimensions
 first appear in it, so in `grouping_sets(key, c(h, key))` the second set gives
 `key`, `h`.
-The Grand total has no `.BY`, as native dtplyr has none in an ungrouped summary.
+The Grand total of a call without fixed keys has no `.BY`, as native dtplyr has
+none in an ungrouped summary.
 
 data.table names the elements after the private copies of the keys each set is
 grouped by, and fills the one list again for each group, so the branch's `j`

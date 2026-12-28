@@ -533,7 +533,6 @@ test_that("a nested verb takes `...` from where the step was made (#2196)", {
 
 test_that("a nested verb leaves data.table's own names to it (#2196)", {
   skip_if_suggest_absent("dtplyr")
-  # The Grand total has no `.BY` (#2192).
   .BY <- 3 # nolint: object_name_linter. data.table fixes the name.
   expect_error(
     dplyr::collect(summarize_with_margins(

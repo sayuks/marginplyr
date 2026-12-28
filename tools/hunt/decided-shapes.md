@@ -558,9 +558,10 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 - #2192 on dtplyr, `names(.BY)` follows the order in which the dimensions first
   appear in `.grouping`: `grouping_sets(key, c(h, key))` gives `key, h` in its
   second set.
-- #2192 on dtplyr, `{ .BY <- 1; max(v) }` fails with data.table's
-  locked-binding error, natively too, and a summary that reads `.BY` in the
-  Grand total fails with "object '.BY' not found" or finds the caller's.
+- #2192 on dtplyr, `{ .BY <- 1; max(v) }` with `.by = g` fails with data.table's
+  locked-binding error, natively too. A summary that reads `.BY` in the Grand
+  total of a call without fixed keys finds the `.BY` of the place `lazy_dt()` was
+  called in, or fails with "object '.BY' not found".
 
 ## The triage of #2196, 2026-12-28
 
