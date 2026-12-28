@@ -622,14 +622,6 @@ outside <- alist(
   }) {
     z > m && z > k
   }, NA))),
-  quosure = nrow(filter(.SD, !!quo({
-    k <<- k + 1
-    TRUE
-  }), v > k)),
-  quosure_apart = nrow(filter(.SD, !!quo({
-    w0 <<- w0 + 1
-    TRUE
-  }), v > k)),
   in_input = nrow(filter(filter(.SD, {
     k <<- k + 1
     TRUE
@@ -682,6 +674,20 @@ outside <- alist(
   }), z = aa * k), z))
 )
 outside <- c(outside, list(
+  quosure = function(env) {
+    one <- rlang::new_quosure(quote({
+      k <<- k + 1
+      TRUE
+    }), env)
+    rlang::expr(nrow(filter(.SD, !!one, v > k)))
+  },
+  quosure_apart = function(env) {
+    one <- rlang::new_quosure(quote({
+      w0 <<- w0 + 1
+      TRUE
+    }), env)
+    rlang::expr(nrow(filter(.SD, !!one, v > k)))
+  },
   local_quosure = function(env) {
     one <- rlang::new_quosure(quote({
       caught <- FALSE
