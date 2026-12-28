@@ -218,13 +218,13 @@
   `times(.N)` and `purrr::compose(\(x) sum(x) * .N, abs)` where you have no
   variable `.N`. Where only the place you called `lazy_dt()` could see `times()`
   or a variable `z`, `times(2)` and `purrr::compose(\(x) sum(x) * z, abs)` fail
-  too. So does `{ z <- 3; \(x) sum(x) * z }`, unless that place could see a `z`,
-  which the call then reads; in `local()` it works. With a grouping column named
-  `.BY`, `.SD`, `.N`, `.I`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
-  `times()` of that column, as in `times(.BY)`, fails until you rename it, even
-  if you have a variable of its name. With a summarized column named `.BY`,
-  `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`, `match.fun("sum")` fails
-  until you rename it; writing `sum` works (#2179).
+  too. `{ z <- 3; \(x) sum(x) * z }` no longer reads the `z` it sets: it fails, or
+  reads a column or another variable `z`. In `local()` it still reads its own.
+  With a grouping column named `.BY`, `.SD`, `.N`, `.I`, `.GRP`, `.NGRP`,
+  `.SDall`, `.xSD` or `.iSD`, `times()` of that column, as in `times(.BY)`, fails
+  until you rename it, even if you have a variable of its name. With a summarized
+  column named `.BY`, `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
+  `match.fun("sum")` fails until you rename it; writing `sum` works (#2179).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
   through `...` beside a grouping column no longer stands for the summarized
