@@ -2367,16 +2367,15 @@ test_that("a summary beside a read of `.BY` keeps its value", {
 test_that("a summary that reads no `.BY` keeps its query", {
   skip_if_suggest_absent("dtplyr")
   data <- dtplyr_by_name_data()
+  step <- dtplyr::lazy_dt(data)
   # Read from the query, because a needless statement changes no value: it
   # costs time in every group.
-  names_by <- function(data, ...) {
-    query <- summarize_with_margins(
-      dtplyr::lazy_dt(data), ..., .grouping = rollup(key)
-    )
+  names_by <- function(input, ...) {
+    query <- summarize_with_margins(input, ..., .grouping = rollup(key))
     text <- paste(deparse(dplyr::show_query(query)), collapse = "")
     grepl("name_dtplyr_by", text, fixed = TRUE)
   }
-  expect_true(names_by(data, x = length(.BY[[1L]])))
+  expect_true(names_by(step, x = length(.BY[[1L]])))
   columns <- c("v", "i")
   name <- "v"
   unread <- rlang::exprs(
@@ -2385,12 +2384,13 @@ test_that("a summary that reads no `.BY` keeps its query", {
     sum(unlist(mget(c("v", "i")))), median(i, na.rm = eval(TRUE)), ncol(.SD)
   )
   for (summary in unread) {
-    expect_false(names_by(data, x = !!summary), info = deparse(summary))
+    expect_false(names_by(step, x = !!summary), info = deparse(summary))
   }
-  expect_false(names_by(data, `.BY` = sum(v), p = share_of_total(`.BY`)))
+  expect_false(names_by(step, `.BY` = sum(v), p = share_of_total(`.BY`)))
   # A column of that name is read in place of data.table's list.
   data$.BY <- c(1, 2, 4)
-  expect_false(names_by(data, s = sum(.BY), p = share_of_total(s)))
+  step <- dtplyr::lazy_dt(data)
+  expect_false(names_by(step, s = sum(.BY), p = share_of_total(s)))
 })
 
 test_that("`.BY` holds the keys' names beside a share", {
