@@ -664,7 +664,8 @@ test_that("a nested verb's `<<-` is read by what it assigns (#2196)", {
   ), str2lang)
   own$object <- rlang::call2("<<-", rlang::expr((!!new.env())$a), 1)
   caller <- lapply(c(
-    part = "names(n)$a <<- 1", string = "'n' <<- 1", quoted = "`odd name` <<- 1"
+    part = "names(n)$a <<- 1", string = "'n' <<- 1",
+    quoted = "`odd name` <<- 1", within = "own <<- n <<- 1"
   ), str2lang)
   expect_identical(
     nested_caller_values(step, lapply(c(own, caller), unreached)),
