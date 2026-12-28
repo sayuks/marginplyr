@@ -346,6 +346,64 @@ test_that("a nested verb's across() computes from the caller's (#2196)", {
   )
 })
 
+test_that("an across() in a nested verb's `$` reads the step's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  k <- 3
+  f <- function(x) x * 3
+  step <- nested_caller_step(k = 1, f = function(x) x * 100)
+  expect_identical(
+    nested_caller_values(step, rlang::quos(
+      dollar = sum(pull(mutate(.SD, z = across(v, f)$v), z)),
+      bracket = sum(pull(mutate(.SD, z = across(v, f)[["v"]]), z)),
+      distinct = sum(pull(
+        mutate(.SD, z = n_distinct(across(v, function(x) x > k * 2))), z
+      ))
+    )),
+    list(dollar = c(700, 1100), bracket = c(700, 1100), distinct = c(6L, 2L))
+  )
+})
+
+test_that("a nested `(across)()` leaves a call's head to the step (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  times_by <- function(by) {
+    function(k) {
+      force(k)
+      function(x) x * k * by
+    }
+  }
+  k <- 3
+  times <- times_by(1)
+  step <- nested_caller_step(k = 1, times = times_by(100))
+  expect_identical(
+    nested_caller_values(step, rlang::quos(
+      w = sum(pull(mutate(.SD, (across)(v, times(k))), v))
+    )),
+    list(w = c(2100, 3300))
+  )
+})
+
+test_that("a quosure in a nested across() keeps its own names (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  cfg <- list(min = 3)
+  own <- rlang::new_quosure(quote(times(cfg$min)), rlang::env(
+    globalenv(), cfg = list(min = 2),
+    times = function(k) {
+      force(k)
+      function(x) x * k
+    }
+  ))
+  step <- nested_caller_step(cfg = list(min = 1))
+  expect_identical(
+    nested_caller_values(step, rlang::quos(
+      w = sum(pull(mutate(.SD, across(v, !!own), z = cfg$min), z))
+    )),
+    list(w = c(3, 2))
+  )
+})
+
 test_that("a nested verb's own names come before the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.
