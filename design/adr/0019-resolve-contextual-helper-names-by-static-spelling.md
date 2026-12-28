@@ -820,7 +820,10 @@ Writing the values into the shielded call, as dtplyr does, was rejected: it puts
 a caller's `aa` over the column `aa` of `filter(lookup, aa > 2)`, and the nested
 data's columns are not known before the operation runs. Evaluating the operation
 in a copy of data.table's frame was rejected because it loses an assignment in
-the operation's input.
+the operation's input. For `mutate(.SD, z = { n <<- n + 1; n * 100 + k })`,
+leaving out only the `n` was rejected because it adds the caller's `k` to an `n`
+of the step's environment, and binding `n` to the caller's own because it reads
+that `n` when the result is collected and `k` when the Margin verb is called.
 
 ## Amendment: preserve parenthesized across evaluation
 
