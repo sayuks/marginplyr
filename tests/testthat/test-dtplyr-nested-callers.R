@@ -10,7 +10,6 @@ nested_caller_values <- function(step, summaries,
   as.list(out[order(out$g), names(out) != "g"])
 }
 
-# `source` is an expression, and `...` are quosures.
 nested_lookup_values <- function(source, ...) {
   caller <- rlang::env(globalenv(), k = 3, lookup = data.frame(aa = 1:4))
   step <- nested_caller_step(k = 1, lookup = data.frame(aa = 1:9))

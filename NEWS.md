@@ -208,7 +208,7 @@
   is now evaluated where you make the summary, as on a local data frame. It
   read a column `k` before your variable `k`, which could return a wrong value,
   and failed where the place you called `lazy_dt()` could not see `times()`.
-  A function or `~` lambda that the call returns as you wrote it, as in
+  A function that the call returns as you wrote it, as in
   `identity(\(x) sum(x * w))`, still reads the columns. Any other function
   written in the call now reads your variable `w` and not the column `w`, and
   fails if you have none: one the call does not return, as in
@@ -217,12 +217,12 @@
   fail. A name that only a column has, as in `times(nchar(region))`, is not
   found, and neither is one that only data.table gives a meaning, as in
   `times(.N)` or `purrr::compose(\(x) sum(x) * .N, abs)`. Nor is a variable the
-  call sets for a function it returns, as in
-  `{ z <- 3; \(x) sum(x) * z }`, which works in `local()`. With a column that
-  has a name data.table gives its own meaning, such as `.BY` or `.SD`, two more
-  fail until you rename it: `times(.BY)` where it is a grouping column, even if
-  you have a variable `.BY`, and a call such as `match.fun("sum")` where it is
-  the summarized column, for which writing `sum` works too (#2179).
+  call sets for a function it returns, as in `{ z <- 3; \(x) sum(x) * z }`,
+  which works in `local()`. With a column that has a name data.table gives its
+  own meaning, such as `.BY` or `.SD`, two more fail until you rename it:
+  `times(.BY)` where it is a grouping column, even if you have a variable `.BY`,
+  and a call such as `match.fun("sum")` where it is the summarized column, for
+  which writing `sum` works too (#2179).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
   through `...` beside a grouping column no longer stands for the summarized
