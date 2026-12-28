@@ -549,4 +549,32 @@ for (side in c("margins", "native")) local({
     sorted(collect(out))
   }
 })
+
+modes$hidden <- function() {
+  outer <- rlang::env(home, !!!callers, up = function(x, k) x * k)
+  list(caller = rlang::env(outer, times = 5, over = 5, up = 5),
+       maker = rlang::env(home, !!!makers, up = function(x, k) x * k * 100))
+}
+modes$hidden_caller <- function() {
+  list(caller = modes$hidden()$caller, maker = rlang::env(home))
+}
+hidden <- alist(
+  factory = sum(pull(mutate(.SD, across(v, times(k))), v)),
+  factory_entry = sum(pull(mutate(.SD, across(v, list(a = times(k)))), v_a)),
+  factory_any = nrow(filter(.SD, if_any(v, over(k)))),
+  factory_all = nrow(filter(.SD, if_all(v, over(k)))),
+  lambda = sum(pull(mutate(.SD, across(v, ~ up(.x, k))), v)),
+  literal = sum(pull(mutate(.SD, across(v, function(x) up(x, k))), v)),
+  literal_entry = sum(pull(
+    mutate(.SD, across(v, list(a = function(x) up(x, k)))), v_a
+  )),
+  frame = sum(pull(mutate(lookup, across(aa, ~ up(.x, k))), aa)),
+  both_uses = sum(pull(mutate(lookup, across(aa, ~ up(.x, up))), aa)),
+  outside = sum(pull(mutate(.SD, z = up(v, k)), z)),
+  value = nrow(filter(.SD, v < up))
+)
+for (shape in names(hidden)) {
+  triple(paste0("hidden:", shape), list(w = hidden[[shape]]),
+         mode = c("hidden", "hidden_caller"))
+}
 # nolint end

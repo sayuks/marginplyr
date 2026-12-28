@@ -583,6 +583,9 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `across(v, ~ .x * cfg$min)` and `k` in
   `across(v, list(a = function(x) x * k))`, where native dtplyr takes the
   step's.
+- #2196 on dtplyr, `mutate(.SD, across(v, times(k)))` calls the step's `times()`,
+  or fails where the step has none, when the caller's nearest `times` holds no
+  function and a frame around it binds the function `times()`.
 - #2196 leaves as they are, on dtplyr: a caller's variable named `print`; a pipe
   that is a function, such as `(. %>% filter(aa > k))(lookup)`; and an injected
   quosure whose own environment lacks the variable.
