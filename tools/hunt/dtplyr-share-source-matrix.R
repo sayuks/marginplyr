@@ -5,7 +5,8 @@
 # `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
 # run it.
 #
-#   Rscript tools/hunt/dtplyr-share-source-matrix.R BASE_LIBRARY HEAD_LIBRARY
+#   Rscript tools/hunt/dtplyr-share-source-matrix.R \
+#     BASE_LIBRARY HEAD_LIBRARY [RDS]
 #
 # Each library holds one build. Every cell is one `summarize_with_margins()`
 # call, run on both builds. On a dtplyr step its references are the same call on
