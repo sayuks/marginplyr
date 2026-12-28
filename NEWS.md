@@ -297,11 +297,11 @@
   last `k`. Where the verb needs an argument of your function that is missing or
   fails, the summary now fails too, also where `lazy_dt()` was called beside
   another `k`. A column of the nested data or of the input still comes before
-  your variable of its name. Some variables, such as the `cfg` of
-  `filter(.SD, v > cfg$min)` but not that of
-  `mutate(.SD, across(v, ~ .x * cfg$min))`, are still looked for where
-  `lazy_dt()` was called, and so is every variable of a summary you write in the
-  global environment (#2196).
+  your variable of its name. Every variable of a summary you write in the global
+  environment is still looked for where `lazy_dt()` was called, and so are some
+  others, such as the `k` of `filter(.SD, v > k)$v` and the `cfg` of
+  `filter(.SD, v > cfg$min)`, but not that of
+  `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
