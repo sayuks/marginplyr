@@ -564,12 +564,12 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 
 ## The triage of #2196, 2026-12-28
 
-- #2196 on dtplyr, a nested verb leaves these as written, as dtplyr does outside
-  one: a function only the caller's frame defines, called as `above(v)`;
-  `cfg$min`; `.env$k`; `n_distinct(k)`; `get("k")`; a `{nm}` in the `.names` of
-  `across()`; and `...`. Each fails or reads the environment `lazy_dt()` was
-  called in, and so does every variable of a summary written in the global
-  environment.
+- #2196 on dtplyr, a nested verb leaves these as written: `get("k")`; a `{nm}`
+  in the `.names` of `across()`; `...`; and, outside the arguments of its
+  `across()`, `if_any()` or `if_all()`, a function only the caller's frame
+  defines, called as `above(v)`, `cfg$min`, `.env$k` and `n_distinct(k)`. Each
+  fails or reads the environment `lazy_dt()` was called in, and so does every
+  variable of a summary written in the global environment.
 - #2196 on dtplyr, a name the nested verb supplies, such as a column of its
   data, a formal, its `n()` or a pipe's `.`, comes before the caller's variable or the
   step's value, where native dtplyr writes that over it.
@@ -577,10 +577,12 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `above` in both places, and native dtplyr the step's in the first. A verb that
   reads a variable only the step's environment holds, by a name the caller's
   environment finds as a function, such as `eval(call)`, fails, natively too.
-- #2196 on dtplyr, a function given to a nested verb's `across()` by name, as in
-  `across(v, f)`, or as a literal in a `list()`, as in
-  `across(v, list(a = function(x) x * k))`, takes the caller's `f` and `k`, where
-  native dtplyr takes the step's.
+- #2196 on dtplyr, the arguments of a nested verb's `across()`, `if_any()` or
+  `if_all()`, except one that is an operand of `$` or `[[`, take the caller's
+  `f` in `across(v, f)`, `up` in `across(v, ~ up(.x))`, `cfg` in
+  `across(v, ~ .x * cfg$min)` and `k` in
+  `across(v, list(a = function(x) x * k))`, where native dtplyr takes the
+  step's.
 - #2196 leaves as they are, on dtplyr: a caller's variable named `print`; a pipe
   that is a function, such as `(. %>% filter(aa > k))(lookup)`; and an injected
   quosure whose own environment lacks the variable.

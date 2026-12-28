@@ -788,21 +788,24 @@ by a translated one, including one whose own arguments read the group's data.
 
 dtplyr writes a caller's variable into the call it builds, because data.table
 evaluates that call where `lazy_dt()` was called, and the shield hides the
-variable from it. So a shielded operation on a dtplyr input is given the caller's
-variables (#2196): every symbol in its arguments that the summary's environment
-binds, or that of the injected quosure it stands in. Not among them are a call's
-head; an operand of `$` or `[[`, except the index of `.data[[nm]]`; an argument
-of `n_distinct()`, `glue()`, `str_glue()` or an injected function object dtplyr
-has no name for; a default of a function literal; what a quosure injected into
-the operation holds, which carries its own environment; and `T`, `F`, `.`, `...`
-and data.table's `.SD`, `.BY`, `.N`, `.I`, `.GRP` and `.NGRP`. Among them are
-the name of a function given to an `across()`, `if_any()` or `if_all()` in the
-operation, and what a `function` literal in its `list()` reads, although dtplyr
-leaves both as written: the variables are given to the whole operation, and
-leaving out that position would apply the step's `k` to the caller's data. An
-operation that the summary itself puts in a position dtplyr leaves as written is
-given none, and neither is one whose environment is the global one or magrittr's
-frame directly above it, whose variables dtplyr leaves to data.table.
+variable from it. So a shielded operation on a dtplyr input is given the
+caller's variables (#2196): every symbol in its arguments that the summary's
+environment binds, or that of the injected quosure it stands in. Not among them
+are what a quosure injected into the operation holds, which carries its own
+environment; `T`, `F`, `.`, `...` and data.table's `.SD`, `.BY`, `.N`, `.I`,
+`.GRP` and `.NGRP`; and, except in the arguments of an `across()`, `if_any()` or
+`if_all()` whose head dtplyr reads and that stands in none of these places
+itself, a call's head, an operand of `$` or `[[` other than the index of
+`.data[[nm]]`, an argument of `n_distinct()`, `glue()`, `str_glue()` or an
+injected function object dtplyr has no name for, and a default of a function
+literal. In the arguments of such a helper every other name is given, although
+dtplyr leaves some as written: it evaluates a computed `.fns`, `.cols` or
+`.names` where the summary is written, and the variables are given to the whole
+operation, so a name left out would apply the step's `times()` to the caller's
+`k`, or the step's `k` to the caller's data. An operation that the summary
+itself puts in a position dtplyr leaves as written is given none, and neither is
+one whose environment is the global one or magrittr's frame directly above it,
+whose variables dtplyr leaves to data.table.
 
 The variables are read when the Margin verb is called, as dtplyr reads them. One
 whose read fails, such as a missing argument, is read again by the operation

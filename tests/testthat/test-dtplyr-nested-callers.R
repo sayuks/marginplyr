@@ -281,6 +281,56 @@ test_that("a nested verb's across() functions read the caller's (#2196)", {
   )
 })
 
+test_that("a nested verb's across() computes from the caller's (#2196)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  k <- 3
+  times_by <- function(by) {
+    function(k) {
+      force(k)
+      function(x) x * k * by
+    }
+  }
+  times <- times_by(1)
+  up <- function(x, k) x * k
+  kit <- list(f = \(x) x * 3, k = 3, cols = "v", names = "{.col}_caller")
+  column <- function() "v"
+  lookup <- data.frame(aa = 1:4)
+  own <- rlang::new_quosure(quote(times(k)), rlang::env(
+    globalenv(), k = 2, times = times
+  ))
+  step <- nested_caller_step(
+    k = 1, times = times_by(100),
+    up = function(x, k) x * k * 100,
+    kit = list(f = \(x) x * 100, k = 1, cols = "g", names = "{.col}_step"),
+    column = function() "g", lookup = data.frame(aa = 1:9)
+  )
+  expect_identical(
+    nested_caller_values(step, rlang::quos(
+      call = sum(pull(mutate(.SD, across(v, times(k))), v)),
+      entry = sum(pull(mutate(.SD, across(v, list(a = times(k)))), v_a)),
+      field = sum(pull(mutate(.SD, across(v, kit$f)), v)),
+      lambda = sum(pull(mutate(.SD, across(v, ~ up(.x, kit$k))), v)),
+      literal = sum(pull(
+        mutate(.SD, across(v, list(a = \(x) up(x, kit[["k"]])))), v_a
+      )),
+      default = sum(pull(mutate(lookup, across(aa, \(x, y = k) x * y)), aa)),
+      quosure = sum(pull(mutate(.SD, across(v, !!own)), v)),
+      cols = nrow(filter(.SD, if_any(all_of(column()), \(x) x > 3))),
+      cols_field = nrow(filter(.SD, if_all(all_of(kit$cols), \(x) x > 3))),
+      names = toString(names(
+        mutate(.SD, across(v, sum, .names = kit$names))
+      ))
+    )),
+    list(
+      call = c(21, 33), entry = c(21, 33), field = c(21, 33),
+      lambda = c(21, 33), literal = c(21, 33), default = c(30, 30),
+      quosure = c(14, 22), cols = c(1L, 1L), cols_field = c(1L, 1L),
+      names = c("v, v_caller", "v, v_caller")
+    )
+  )
+})
+
 test_that("a nested verb's own names come before the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr reads a function literal only with dplyr attached.

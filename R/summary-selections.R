@@ -2950,7 +2950,14 @@ visit_caller_variable <- function(expr, state) {
     return(list(value = as.character(expr)))
   }
   # A quosure carries its own environment.
-  if (!rlang::is_call(expr) || rlang::is_quosure(expr)) {
+  if (rlang::is_quosure(expr)) {
+    return(NULL)
+  }
+  in_helper <- isTRUE(state)
+  if (in_helper && (is.pairlist(expr) || rlang::is_call(expr))) {
+    return(list(parts = as.list(expr)))
+  }
+  if (!rlang::is_call(expr)) {
     return(NULL)
   }
   if (rlang::is_call(expr, "[[") && rlang::is_symbol(expr[[2L]], ".data")) {
@@ -2961,7 +2968,7 @@ visit_caller_variable <- function(expr, state) {
         rlang::is_call(expr, c("$", "[[", "n_distinct", "glue", "str_glue"))) {
     return(NULL)
   }
-  list(parts = as.list(expr)[-1L])
+  list(parts = as.list(expr)[-1L], state = takes_fns(expr))
 }
 
 # A call whose parts `rewrite_summary_selections()` has rewritten, rewritten

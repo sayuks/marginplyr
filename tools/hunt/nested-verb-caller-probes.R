@@ -23,13 +23,33 @@ callers <- list(
   above = function(x) x > 3, cfg = list(min = 3), w0 = 2, nm = "v",
   nmk = "aa", rhs = data.frame(aa = c(2L, 3L), z = 5:6), i = 50, h = "zz",
   g = "b", .N = 77, .SD = 5, T = 0, shift = 3, print = 2, f = mean,
-  `odd name` = 3, nothing = NULL, call = quote(v > 3), .x = 9, .y = 2
+  `odd name` = 3, nothing = NULL, call = quote(v > 3), .x = 9, .y = 2,
+  times = function(k) {
+    force(k)
+    function(x) x * k
+  },
+  over = function(k) {
+    force(k)
+    function(x) x > k
+  },
+  kit = list(f = function(x) x * 3, cols = "v", names = "{.col}_caller"),
+  column = function() "v"
 )
 makers <- list(
   k = 1, lookup = data.frame(aa = c(4L, 4L, 4L), v = 7), cols = "v",
   above = function(x) x > 1, cfg = list(min = 1), w0 = 1, nm = "i",
   nmk = "v", rhs = data.frame(aa = 4L, z = 1L), shift = 1, print = 1, f = max,
-  `odd name` = 1, nothing = 1, call = quote(v > 1), .x = 0, .y = 1
+  `odd name` = 1, nothing = 1, call = quote(v > 1), .x = 0, .y = 1,
+  times = function(k) {
+    force(k)
+    function(x) x * k * 100
+  },
+  over = function(k) {
+    force(k)
+    function(x) x < k
+  },
+  kit = list(f = function(x) x * 100, cols = "i", names = "{.col}_maker"),
+  column = function() "i"
 )
 # `caller` holds the summary and `maker` the step.
 modes <- list(
@@ -179,6 +199,23 @@ shapes <- alist(
     mutate(pick(v), across(v, list(a = function(x) x * k))), v_a
   )),
   list_lambda = sum(pull(mutate(.SD, across(v, list(a = ~ .x * k))), v_a)),
+  factory = sum(pull(mutate(.SD, across(v, times(k))), v)),
+  factory_any = nrow(filter(.SD, if_any(v, over(k)))),
+  factory_all = nrow(filter(.SD, if_all(v, over(k)))),
+  factory_field = sum(pull(mutate(.SD, across(v, kit$f)), v)),
+  factory_partial = sum(pull(
+    mutate(.SD, across(v, purrr::partial(`*`, k))), v
+  )),
+  cols_field = nrow(filter(
+    .SD, if_any(all_of(kit$cols), function(x) x > 2)
+  )),
+  cols_call = nrow(filter(
+    .SD, if_any(all_of(column()), function(x) x > 2)
+  )),
+  cols_name = nrow(filter(.SD, if_any(all_of(nm), function(x) x > 2))),
+  names_field = toString(names(
+    mutate(.SD, across(v, sum, .names = kit$names))
+  )),
   bare_literal = sum(pull(mutate(.SD, across(v, function(x) x * k)), v)),
   n_mask = nrow(filter(lookup, n() > k)),
   n_sd = nrow(filter(lookup, aa > .N)),
