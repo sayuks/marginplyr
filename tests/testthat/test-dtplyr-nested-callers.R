@@ -18,6 +18,13 @@ nested_lookup_reader <- function() {
   }
 }
 
+times_by <- function(by) {
+  function(k) {
+    force(k)
+    function(x) x * k * by
+  }
+}
+
 test_that("a nested verb reads the variables of the summary's caller (#2196)", {
   skip_if_suggest_absent("dtplyr")
   k <- 3
@@ -300,12 +307,6 @@ test_that("a nested verb's across() computes from the caller's (#2196)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
   k <- 3
-  times_by <- function(by) {
-    function(k) {
-      force(k)
-      function(x) x * k * by
-    }
-  }
   times <- times_by(1)
   up <- function(x, k) x * k
   kit <- list(f = \(x) x * 3, k = 3, cols = "v", names = "{.col}_caller")
@@ -367,12 +368,6 @@ test_that("an across() in a nested verb's `$` reads the step's (#2196)", {
 test_that("a nested `(across)()` leaves a call's head to the step (#2196)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
-  times_by <- function(by) {
-    function(k) {
-      force(k)
-      function(x) x * k * by
-    }
-  }
   k <- 3
   times <- times_by(1)
   step <- nested_caller_step(k = 1, times = times_by(100))
