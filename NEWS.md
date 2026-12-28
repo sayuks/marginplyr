@@ -205,26 +205,26 @@
 
 * On a dtplyr input, a call that returns a function, given in the `list()` of an
   `across()` that a share is taken from, as in `across(v, list(a = times(k)))`,
-  is now evaluated where you make the summary, as on a local data frame. It
-  read a column `k` before your variable `k`, which could return a wrong value,
-  and failed where the place you called `lazy_dt()` could not see `times()`.
-  A function that the call returns as you wrote it, as in
+  is now evaluated where you make the summary, as on a local data frame. It read
+  a column `k` before your variable `k`, which could return a wrong value, and
+  failed where the place you called `lazy_dt()` could not see `times()`. A
+  function that the call returns as you wrote it, as in
   `identity(\(x) sum(x * w))`, still reads the columns. Any other function
   written in the call now reads your variable `w` and not the column `w`, and
   fails if you have none: one the call does not return, as in
   `purrr::compose(\(x) sum(x * w), abs)`, and one made inside a function or
   `local()`, as in `local(\(x) sum(x * w))`. Some other calls that returned now
-  fail. A name that only a column has, as in `times(nchar(region))`, is not
-  found, and neither is one that only data.table gives a meaning, as in
-  `times(.N)` or `purrr::compose(\(x) sum(x) * .N, abs)`. Where only the place
-  you called `lazy_dt()` could see `times()` or a variable `z`, `times(2)` and
-  `purrr::compose(\(x) sum(x) * z, abs)` fail too. So does a call that sets a
-  variable for a function it returns, as in `{ z <- 3; \(x) sum(x) * z }`,
-  which works in `local()`. With a column that has a name data.table gives its
-  own meaning, such as `.BY` or `.SD`, two more fail until you rename it:
-  `times(.BY)` where it is a grouping column, even if you have a variable `.BY`,
-  and a call such as `match.fun("sum")` where it is the summarized column, for
-  which writing `sum` works too (#2179).
+  fail: `times(nchar(region))` where you have no variable `region`, and
+  `times(.N)` and `purrr::compose(\(x) sum(x) * .N, abs)` where you have no
+  variable `.N`. Where only the place you called `lazy_dt()` could see `times()`
+  or a variable `z`, `times(2)` and `purrr::compose(\(x) sum(x) * z, abs)` fail
+  too. So does `{ z <- 3; \(x) sum(x) * z }`, unless that place could see a `z`,
+  which the call then reads; in `local()` it works. With a grouping column named
+  `.BY`, `.SD`, `.N`, `.I`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
+  `times()` of that column, as in `times(.BY)`, fails until you rename it, even
+  if you have a variable of its name. With a summarized column named `.BY`,
+  `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`, `match.fun("sum")` fails
+  until you rename it; writing `sum` works (#2179).
 
 * On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
   through `...` beside a grouping column no longer stands for the summarized
@@ -291,17 +291,19 @@
   nested in a summary now reads your variables where you write the summary, as
   they are when you call the Margin verb. It looked for them where `lazy_dt()`
   was called, when the result was collected. So in a function that takes the
-  step and a `k`, `nrow(filter(.SD, v > k))` failed or used another `k`, a data
-  frame made in the function was not found by `nrow(filter(lookup, aa > 2))`,
-  and queries built in a `for` loop over `k` and collected after it all used the
-  last `k`. Where the verb needs an argument of your function that is missing or
-  fails, the summary now fails too, also where `lazy_dt()` was called beside
-  another `k`. A column of the nested data or of the input still comes before
-  your variable of its name. Some variables are still looked for where
-  `lazy_dt()` was called: the `k` of `filter(.SD, v > k)` in a summary you write
-  in the global environment, and, in one you write in a function, the `k` of
-  `filter(.SD, v > k)$v` and the `cfg` of `filter(.SD, v > cfg$min)`, but not
-  that of `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
+  step and a `k`, `nrow(filter(.SD, v > k))` failed or used another `k`, and a
+  data frame made in the function was not found by
+  `nrow(filter(lookup, aa > 2))`. In a function that calls `lazy_dt()` itself,
+  queries built in a `for` loop over `k` and collected after it all used the
+  last `k`. Where the `k` of your function is missing or fails,
+  `nrow(filter(.SD, v > k))` now fails too, also where `lazy_dt()` was called
+  beside another `k`. In `filter(lookup, aa > k)`, a column `k` of `lookup` or
+  of the input still comes before your variable `k`. Some variables are still
+  looked for where `lazy_dt()` was called: the `k` of `filter(.SD, v > k)` in a
+  summary you write in the global environment, and, in one you write in a
+  function, the `k` of `filter(.SD, v > k)$v` and the `cfg` of
+  `filter(.SD, v > cfg$min)`, but not that of
+  `mutate(.SD, across(v, ~ .x * cfg$min))` (#2196).
 
 * On a dtplyr input, a dimension now keeps the variable label it gets from a
   calculation, such as `v * 2`, on a labeled column (#1890, #1906).
