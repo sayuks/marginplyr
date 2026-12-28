@@ -384,11 +384,7 @@ test_that("a quosure in a nested across() keeps its own names (#2196)", {
   withr::local_package("dplyr")
   cfg <- list(min = 3)
   own <- rlang::new_quosure(quote(times(cfg$min)), rlang::env(
-    globalenv(), cfg = list(min = 2),
-    times = function(k) {
-      force(k)
-      function(x) x * k
-    }
+    globalenv(), cfg = list(min = 2), times = times_by(1)
   ))
   step <- nested_caller_step(cfg = list(min = 1))
   expect_identical(
