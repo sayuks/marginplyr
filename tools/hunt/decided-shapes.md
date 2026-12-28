@@ -531,9 +531,9 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   without one. `{ z <- 3; \(x) sum(x) * z }` reads the `z` of the place
   `lazy_dt()` was called in, or fails without one, and in `local()` it reads its
   own. `match.fun("sum")` over a summarized column named `.BY` is refused.
-  `times(.BY)` with a grouping key `.BY` fails with "object
-  '..marginplyr_read_key_1' not found", also where the caller has a `.BY`
-  (#2207).
+  `times(.BY)` with a grouping key `.BY` fails with
+  "object '..marginplyr_read_key_1' not found", also where the caller has a
+  `.BY` (#2207).
 - #2179 leaves as they are, on dtplyr: `list(a = times(k), b = times(k))` with a
   share of one entry, which dtplyr refuses for the other; `.data$k` in
   `identity(\(x) sum(x * .data$k))`; `identity(\(x) sum(x * w))` under `.names`,

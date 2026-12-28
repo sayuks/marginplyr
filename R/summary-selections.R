@@ -3272,8 +3272,8 @@ visit_expanded_pick <- function(expr, state) {
   list(parts = evaluated_call_args(expr))
 }
 
-# `values` is an environment that holds the caller's variables, or `NULL`
-# (ADR 0019).
+# `values`, an environment or `NULL`, holds the caller's variables the call
+# reads.
 nested_mask_thunk <- function(value, values = NULL) {
   scope <- parent.frame()
   function(...) {
