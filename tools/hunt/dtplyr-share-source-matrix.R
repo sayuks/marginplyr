@@ -18,8 +18,7 @@
 #
 # A violation is a cell that returned on BASE and fails on HEAD, one whose value
 # on HEAD is neither BASE's nor a reference's, or one that failed on BASE and
-# returns something else than a reference on HEAD. Violations print by function,
-# binding and outcome, with their count and their first cell.
+# returns something else than a reference on HEAD.
 
 lambdas <- c(
   plain = "sum(%c)", column = "sum(%c * w)", key = "sum(%c) + nchar(max(g))",
@@ -246,13 +245,15 @@ run_cells <- function(cells, pass) {
     frames <- cell_frames(cell)
     data <- if (cell$kind == "call") rows else rows[names(rows) != "k"]
     margins <- function(input, text = cell$text) {
-      frames$caller$input <- input
-      attempt(eval(parse(text = paste0(
-        "marginplyr::summarize_with_margins(input, ",
-        sub("%f", text, places[[cell$place]], fixed = TRUE),
-        if (cell$share) ", p = marginplyr::share_of_total(v)",
-        ", ", grouping$tail, ", .margin_label = 'margin')"
-      )), frames$caller))
+      attempt({
+        frames$caller$input <- input
+        eval(parse(text = paste0(
+          "marginplyr::summarize_with_margins(input, ",
+          sub("%f", text, places[[cell$place]], fixed = TRUE),
+          if (cell$share) ", p = marginplyr::share_of_total(v)",
+          ", ", grouping$tail, ", .margin_label = 'margin')"
+        )), frames$caller)
+      })
     }
     if (cell$input != "dtplyr") {
       return(list(margin = margins(remote[[cell$input]](data))))

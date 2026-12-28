@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
-# Whose variables does a function given to the `across()`, `if_any()` or
-# `if_all()` of a nested dplyr verb read on a dtplyr step (#2196)?
+# Whose variables do the arguments of the `across()`, `if_any()` or `if_all()`
+# of a nested dplyr verb read on a dtplyr step (#2196)?
 # `design/agents/implement-spec.md` and `design/agents/triage.md` say when to
 # run it.
 #
@@ -12,11 +12,10 @@
 # is BASE's value where `lazy_dt()` is called in the caller's frame; on any
 # other input the oracle is BASE.
 #
-# A violation is a cell that returned on BASE and fails on HEAD, one whose value
-# on HEAD is neither BASE's, the oracle's nor the second reference's, or one
-# that failed on BASE and returns something else than those two on HEAD.
-# Violations print by input, function and outcome, with their count and their
-# first cell.
+# A violation is a cell that returned on BASE and fails on HEAD where the oracle
+# does not fail with the same class, one whose value on HEAD is neither BASE's,
+# the oracle's nor the second reference's, or one that failed on BASE and
+# returns something else than those two on HEAD.
 
 functions <- c(
   entry = "list(a = LITERAL)", first = "list(a = LITERAL, b = ~ .x > 0)",
@@ -26,22 +25,42 @@ functions <- c(
   entry_call = "list(a = identity(LITERAL))", alone = "LITERAL",
   alone_paren = "(LITERAL)", lambda = "LAMBDA",
   entry_lambda = "list(a = LAMBDA)", name = "NAME",
-  entry_name = "list(a = NAME)", string = "STRING",
-  entry_string = "list(a = STRING)",
+  entry_name = "list(a = NAME)", entry_string = "list(a = STRING)",
   body = "~ HELPER(COLUMN, list(LITERAL))",
   entry_body = "list(~ HELPER(COLUMN, list(LITERAL)))",
-  body_part = "~ .x > 0 & HELPER(COLUMN, list(LITERAL))"
+  body_part = "~ .x > 0 & HELPER(COLUMN, list(LITERAL))",
+  factory = "FACTORY", entry_factory = "list(a = FACTORY)",
+  braces = "{ FACTORY }", field = "FIELD", entry_field = "list(a = FIELD)",
+  index = "INDEX", compose = "purrr::compose(LITERAL, identity)",
+  headed = "function(x) HEADED", entry_headed = "list(a = function(x) HEADED)",
+  headed_lambda = "~ HEADED", entry_headed_lambda = "list(a = ~ HEADED)",
+  field_lambda = "~ READS", entry_field_literal = "list(a = function(x) READS)",
+  default = "DEFAULT", entry_default = "list(a = DEFAULT)"
+)
+naming <- c(
+  names_field = "~ .x, .names = kit$names",
+  names_call = "~ .x, .names = paste0(kit$names, k)"
+)
+predicate <- c(
+  LITERAL = "function(x) x > k", LAMBDA = "~ .x > k", NAME = "p",
+  FACTORY = "over(k)", FIELD = "kit$p", INDEX = "kit[['p']]",
+  HEADED = "up(ITEM, k) > 9", READS = "(ITEM * k > kit$m)",
+  DEFAULT = "function(x, y = k) x > y", STRING = "'is.finite'"
 )
 helpers <- list(
-  across = c(LITERAL = "function(x) x * k", LAMBDA = "~ .x * k", NAME = "f",
-             STRING = "'abs'", HELPER = "across"),
-  if_any = c(LITERAL = "function(x) x > k", LAMBDA = "~ .x > k", NAME = "p",
-             STRING = "'is.finite'", HELPER = "if_any"),
-  if_all = c(LITERAL = "function(x) x > k", LAMBDA = "~ .x > k", NAME = "p",
-             STRING = "'is.finite'", HELPER = "if_all")
+  across = c(
+    LITERAL = "function(x) x * k", LAMBDA = "~ .x * k", NAME = "f",
+    FACTORY = "times(k)", FIELD = "kit$f", INDEX = "kit[['f']]",
+    HEADED = "up(ITEM, k)", READS = "(ITEM * k * kit$m)",
+    DEFAULT = "function(x, y = k) x * y", STRING = "'abs'", HELPER = "across"
+  ),
+  if_any = c(predicate, HELPER = "if_any"),
+  if_all = c(predicate, HELPER = "if_all")
 )
 forms <- c(
   positional = "HELPER(COLUMN, FNS)", held = "HELPER(all_of(HELD), FNS)",
+  held_field = "HELPER(all_of(kit$HELD), FNS)",
+  held_call = "HELPER(all_of(column(HELD, k)), FNS)",
   named = "HELPER(.fns = FNS, .cols = COLUMN)",
   namespaced = "dplyr::HELPER(COLUMN, FNS)"
 )
@@ -51,11 +70,14 @@ frames <- c(
 )
 verbs <- list(
   call = c(across = "sum(unlist(transmute(FRAME, CALL)))",
-           filter = "nrow(filter(FRAME, CALL))"),
+           filter = "nrow(filter(FRAME, CALL))",
+           names = "toString(names(transmute(FRAME, CALL)))"),
   pipe = c(across = "(FRAME %>% transmute(CALL) %>% unlist() %>% sum())",
-           filter = "(FRAME %>% filter(CALL) %>% nrow())"),
+           filter = "(FRAME %>% filter(CALL) %>% nrow())",
+           names = "(FRAME %>% transmute(CALL) %>% names() %>% toString())"),
   input = c(across = "sum(unlist(mutate(transmute(FRAME, CALL), z = 1)))",
-            filter = "nrow(mutate(filter(FRAME, CALL), z = 1))")
+            filter = "nrow(mutate(filter(FRAME, CALL), z = 1))",
+            names = "toString(names(mutate(transmute(FRAME, CALL), z = 1)))")
 )
 places <- list(
   alone = c("call", "w = VERB"), lambda = c("call", "across(v, ~ VERB)"),
@@ -85,13 +107,22 @@ fill <- function(text, values) {
 cell_text <- function(cell) {
   values <- helpers[[cell$helper]]
   own <- cell$frame == "own"
-  call <- fill(forms[[cell$form]], c(FNS = functions[[cell$fns]]))
+  written <- c(functions, naming)[[cell$fns]]
+  item <- if (grepl("function(x)", written, fixed = TRUE)) "x" else ".x"
+  call <- fill(forms[[cell$form]], c(FNS = written))
   call <- fill(call, c(
-    values, COLUMN = if (own) "aa" else "v", HELD = if (own) "nm_own" else "nm"
+    values, ITEM = item, COLUMN = if (own) "aa" else "v",
+    HELD = if (own) "nm_own" else "nm"
   ))
   place <- places[[cell$place]]
   verb <- verbs[[place[[1L]]]][[
-    if (cell$helper == "across") "across" else "filter"
+    if (cell$fns %in% names(naming)) {
+      "names"
+    } else if (cell$helper == "across") {
+      "across"
+    } else {
+      "filter"
+    }
   ]]
   verb <- fill(verb, c(FRAME = frames[[cell$frame]], CALL = call))
   fill(place[[2L]], c(VERB = verb))
@@ -101,7 +132,7 @@ cell_table <- function() {
                     place = names(places), step = "other", grouping = "by",
                     input = "dtplyr") {
     expand.grid(
-      fns = names(functions), helper = names(helpers), form = form,
+      fns = names(c(functions, naming)), helper = names(helpers), form = form,
       frame = frame, place = place, step = step, grouping = grouping,
       input = input, stringsAsFactors = FALSE
     )
@@ -119,6 +150,11 @@ cell_table <- function() {
       )
     )
   )
+  numeric_places <- c("owned", "share", "share_lambda")
+  cells <- cells[
+    !cells$fns %in% names(naming) |
+      cells$helper == "across" & !cells$place %in% numeric_places,
+  ]
   cells$text <- vapply(
     split(cells, seq_len(nrow(cells))), cell_text, "", USE.NAMES = FALSE
   )
@@ -126,16 +162,40 @@ cell_table <- function() {
 }
 
 rows <- data.frame(g = c("a", "a", "a", "b", "b"), v = c(1, 2, 4, 8, 3))
+times_by <- function(by) {
+  function(k) {
+    force(k)
+    function(x) x * k * by
+  }
+}
+over_by <- function(compare) {
+  function(k) {
+    force(k)
+    function(x) compare(x, k)
+  }
+}
 bindings <- list(
   caller = list(
     k = 3, f = function(x) x * 3, p = function(x) x > 3, nm = "v",
     nm_own = "aa", lookup = data.frame(v = c(1, 2, 5)),
-    other = data.frame(aa = 1:4)
+    other = data.frame(aa = 1:4), times = times_by(1), over = over_by(`>`),
+    up = function(x, k) x * k + 1,
+    column = function(name, k) if (k == 3) name else "none",
+    kit = list(
+      f = function(x) x * 3, p = function(x) x > 3, m = 5, nm = "v",
+      nm_own = "aa", names = "{.col}_caller"
+    )
   ),
   other = list(
     k = 1, f = function(x) x * 100, p = function(x) x > 1, nm = "v",
     nm_own = "aa", lookup = data.frame(v = c(1, 2, 5, 6)),
-    other = data.frame(aa = 1:9)
+    other = data.frame(aa = 1:9), times = times_by(100), over = over_by(`<`),
+    up = function(x, k) x * k + 1000,
+    column = function(name, k) if (k == 1) name else "none",
+    kit = list(
+      f = function(x) x * 100, p = function(x) x < 2, m = 7, nm = "none",
+      nm_own = "none", names = "{.col}_step"
+    )
   )
 )
 
@@ -175,11 +235,13 @@ run_cells <- function(cells, pass) {
     grouping <- groupings[[cell$grouping]]
     caller <- list2env(bindings$caller, parent = globalenv())
     margins <- function(input) {
-      caller$input <- input
-      attempt(eval(str2lang(sprintf(
-        "marginplyr::summarize_with_margins(input, %s, %s)", cell$text,
-        grouping$tail
-      )), caller))
+      attempt({
+        caller$input <- input
+        eval(str2lang(sprintf(
+          "marginplyr::summarize_with_margins(input, %s, %s)", cell$text,
+          grouping$tail
+        )), caller)
+      })
     }
     if (cell$input != "dtplyr") {
       return(list(margin = margins(remote[[cell$input]]())))

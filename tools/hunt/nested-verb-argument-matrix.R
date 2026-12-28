@@ -14,11 +14,10 @@
 # `lazy_dt()` was called in otherwise and the caller's bind `k` and `f` to
 # different values.
 #
-# A violation is a cell that returned on BASE and fails on HEAD, one whose value
-# on HEAD is neither BASE's, the oracle's nor the second reference's, or one
-# that failed on BASE and returns something else than those two on HEAD.
-# Violations print by input, verb and outcome, with their count and their first
-# cell.
+# A violation is a cell that returned on BASE and fails on HEAD where the oracle
+# does not fail with the same class, one whose value on HEAD is neither BASE's,
+# the oracle's nor the second reference's, or one that failed on BASE and
+# returns something else than those two on HEAD.
 
 frames <- c(
   pick = "pick(v, w)", dot = "select(as.data.frame(.), v, w)",
