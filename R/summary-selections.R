@@ -2909,7 +2909,7 @@ caller_values <- function(expr, env) {
     return(NULL)
   }
   names <- as.character(unlist(search_language(expr, visit_caller_variable)))
-  # dtplyr reads these itself, and an omitted argument has no name.
+  # An omitted argument has no name.
   names <- setdiff(names, c(
     "T", "F", ".", "...", ".SD", ".BY", ".N", ".I", ".GRP", ".NGRP", ""
   ))
