@@ -2930,10 +2930,8 @@ caller_values <- function(expr, env) {
   list(values)
 }
 
-# Whether dtplyr leaves the variables of `env` to data.table, which reads them
-# where `lazy_dt()` was called: the global environment, or magrittr's frame
-# directly above it.
 is_dtplyr_global <- function(env) {
+  # `%>%` evaluates a call in a frame that binds `.` alone.
   identical(env, globalenv()) ||
     (identical(names(env), ".") && identical(parent.env(env), globalenv()))
 }

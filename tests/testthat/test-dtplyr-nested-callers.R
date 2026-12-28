@@ -558,7 +558,7 @@ test_that("a nested verb in an injected quosure reads its variables (#2196)", {
   )
 })
 
-test_that("a nested verb leaves global variables to data.table (#2196)", {
+test_that("a nested filter() leaves a global variable to data.table (#2196)", {
   skip_if_suggest_absent("dtplyr")
   rlang::local_bindings(marginplyr_test_k = 3, .env = globalenv())
   step <- nested_caller_step(marginplyr_test_k = 1)

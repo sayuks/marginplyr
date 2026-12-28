@@ -567,9 +567,7 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
 - #2196 on dtplyr, a nested verb leaves these as written: `get("k")`; a `{nm}`
   in the `.names` of `across()`; `...`; and, outside the arguments of its
   `across()`, `if_any()` or `if_all()`, a function only the caller's frame
-  defines, called as `above(v)`, `cfg$min`, `.env$k` and `n_distinct(k)`. Every
-  variable of a summary written in the global environment is looked for in the
-  environment `lazy_dt()` was called in.
+  defines, called as `above(v)`, `cfg$min`, `.env$k` and `n_distinct(k)`.
 - #2196 on dtplyr, a name the nested verb supplies, such as a column of its
   data, a formal, its `n()` or a pipe's `.`, comes before the caller's variable or the
   step's value, where native dtplyr writes that over it.
