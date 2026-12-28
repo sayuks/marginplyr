@@ -1097,7 +1097,7 @@ summarize_margin_branch <- function(.data,
       written_names <- names(result$parent$j)[-1L]
       result <- remove_j_outputs(result, after_names)
     }
-    result <- limit_dtplyr_sd_columns(result, sd_columns, held_keys)
+    result <- prepare_dtplyr_j(result, sd_columns, held_keys)
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
     if (length(after_names) > 0L) {
@@ -1667,12 +1667,12 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
-limit_dtplyr_sd_columns <- function(step, columns, keys) {
+prepare_dtplyr_j <- function(step, columns, keys) {
   if (is.null(columns)) {
     return(step)
   }
   if (inherits(step, "dtplyr_step_group")) {
-    step$parent <- limit_dtplyr_sd_columns(step$parent, columns, keys)
+    step$parent <- prepare_dtplyr_j(step$parent, columns, keys)
     return(step)
   }
   if (!inherits(step, "dtplyr_step_subset")) {
