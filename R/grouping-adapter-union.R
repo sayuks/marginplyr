@@ -1301,7 +1301,7 @@ summary_key_alias_head <- function() {
 # `rewrite_key_read()` on dtplyr, without the `.fns` that dtplyr evaluates in
 # the caller's frame, where a key's name is the caller's variable (#2207).
 rewrite_dtplyr_key_read <- function(expr, keys, env) {
-  held <- list()
+  caller_fns <- list()
   hide <- function(node) {
     if (rlang::is_quosure(node)) {
       return(rlang::quo_set_expr(node, hide(rlang::quo_get_expr(node))))
@@ -1313,10 +1313,10 @@ rewrite_dtplyr_key_read <- function(expr, keys, env) {
       parsed <- parse_across_arguments(node)
       if (is_dtplyr_caller_fns(parsed$fns)) {
         name <- new_margin_internal_names(
-          1L, c(all.names(expr), names(held), keys),
+          1L, c(all.names(expr), names(caller_fns), keys),
           prefix = "..marginplyr_fns_"
         )
-        held[[name]] <<- alias_dtplyr_lambda_call(parsed$fns, keys)
+        caller_fns[[name]] <<- alias_dtplyr_lambda_call(parsed$fns, keys)
         node[[parsed$fns_index + 1L]] <- rlang::sym(name)
       }
     }
@@ -1332,8 +1332,9 @@ rewrite_dtplyr_key_read <- function(expr, keys, env) {
       return(rlang::quo_set_expr(node, restore(rlang::quo_get_expr(node))))
     }
     for (i in seq_along(node)) {
-      if (is_name_part(node[[i]]) && as.character(node[[i]]) %in% names(held)) {
-        node[[i]] <- held[[as.character(node[[i]])]]
+      if (is_name_part(node[[i]]) &&
+            as.character(node[[i]]) %in% names(caller_fns)) {
+        node[[i]] <- caller_fns[[as.character(node[[i]])]]
       } else if (is.call(node[[i]])) {
         node[[i]] <- restore(node[[i]])
       }
@@ -1342,14 +1343,17 @@ rewrite_dtplyr_key_read <- function(expr, keys, env) {
   }
   hidden <- hide(expr)
   rewritten <- rewrite_key_read(hidden, keys, env)
-  if (length(held) == 0L) rewritten else restore(rewritten)
+  if (length(caller_fns) == 0L) rewritten else restore(rewritten)
 }
 
 # dtplyr reads a `~` lambda, a quosure and the entries of a `list()` beside the
-# columns, but evaluates each of them in parentheses. A quosure is a `~` call.
+# columns. A quosure is a `~` call.
 is_dtplyr_caller_fns <- function(fns) {
-  is_name_part(fns) ||
-    (is.call(fns) && !rlang::is_call(fns, c("list", "~")))
+  is_name_part(fns) || is_dtplyr_evaluated_fns(fns)
+}
+
+is_dtplyr_evaluated_fns <- function(fns) {
+  is.call(fns) && !rlang::is_call(fns, c("list", "~"))
 }
 
 # Only its value shows whether a call returns a lambda. The call stays unquoted,
@@ -1362,8 +1366,8 @@ alias_dtplyr_lambda_call <- function(fns, keys) {
 }
 
 # `fns` is written as a call that dtplyr would evaluate where this one is made.
-# dtplyr translates a lambda the call returns without the input, so only a
-# `.data$` read of a column is found there.
+# dtplyr translates a lambda the call returns without the input, so a bare name
+# finds no column there.
 alias_dtplyr_lambda <- function(fns, keys) {
   funs <- substitute(fns)
   env <- parent.frame()
@@ -1520,8 +1524,8 @@ hide_dtplyr_fn_column <- function(fn, keys) {
 }
 
 # `held` spells each key as the branch's summaries read it, so a special key is
-# its read alias. `labels` holds the caller's spelling of each dot. dtplyr
-# expands only an unwrapped top-level `across()`, so there
+# both its read alias and its own name. `labels` holds the caller's spelling of
+# each dot. dtplyr expands only an unwrapped top-level `across()`, so there
 # `wrap_dtplyr_across_key_reads()` wraps what its `.fns` compute instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
@@ -1604,8 +1608,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
-  if (!inline && is.call(parsed$fns) &&
-        !rlang::is_call(parsed$fns, c("list", "~"))) {
+  if (!inline && is_dtplyr_evaluated_fns(parsed$fns)) {
     args <- static_call_args(expr)
     args[[parsed$fns_index]] <- rlang::call2(
       marginplyr_private_call("check_dtplyr_evaluated_fns"),
@@ -2732,7 +2735,6 @@ summarize_margin_union <- function(.data,
           held_specials <- intersect(grouping_set, names(read_keys))
           branch_dots <- wrap_dtplyr_key_reads(
             branch_dots,
-            # A `.fns` left as written spells a key by its own name.
             held = c(grouping_set, unname(read_keys[held_specials])),
             call_text = key_read_call_text,
             labels = summaries$labels

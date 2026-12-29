@@ -411,14 +411,15 @@
   `.GRP` or `.NGRP` (#2147).
 
 * On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP` or
-  `.NGRP`, a function given to `across()`, `if_any()` or `if_all()` can now read
-  a variable of yours of that name, unless a share is taken from that
-  `across()`: `across(v, function(x) paste(sum(x), .N))`,
-  `across(v, times(.N))`, where `times()` returns a function, or
-  `across(v, list(a = times(.N)), .names = "{.col}_a")`. Such a call
-  failed. With a grouping column of any of those names, or named `.SDall`,
-  `.BY`, `.xSD` or `.iSD`, a function that reads your variable can now also be
-  given the column through `...`, as in
+  `.NGRP`, a function given to `across()`, `if_any()` or `if_all()` outside a
+  `list()`, or as the one entry of a `list()` with `.names`, can now read a
+  variable of yours of that name, unless a share is taken from that `across()`:
+  `across(v, function(x) paste(sum(x), .N))`, `across(v, times(.N))`, where
+  `times()` returns a function, or
+  `across(v, list(a = times(.N)), .names = "{.col}_a")`. Such a call failed.
+  With a grouping column of any of those names, or named `.SDall`, `.BY`, `.xSD`
+  or `.iSD`, a function that reads your variable can now also be given the
+  column through `...`, as in
   `across(v, function(x, k) paste(sum(x), k, .BY), max(.BY))` (#2207).
 
 * On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP` or
