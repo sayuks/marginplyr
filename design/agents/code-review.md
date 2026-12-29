@@ -64,7 +64,7 @@ A round whose Important findings are all false sentences, each answered by delet
 
 Rounds stop at the first that raises no Important finding, unless [*Reference tickets*](implement-spec.md#reference-tickets) calls for another. From the third on, a round that raises one has it answered as in any round, and the record says the review did not converge and lists each fix no round has reviewed. The coordinator then takes the first of these that applies, without asking the maintainer, and the record gives the choice and its reason:
 
-1. **Revisit the approach**, when a finding of wrong behaviour is on what an earlier round's fix changed: rebuild the mechanism, narrow the change, or split the pull request. What is rebuilt or narrowed gets another round. An Acceptance item given up stays open in a ticket, and the pull request does not close it.
+1. **Revisit the approach**, when a finding of wrong behaviour is on what an earlier round's fix changed, or *Reference tickets* calls for it: rebuild the mechanism, narrow the change, or split the pull request. What is rebuilt or narrowed gets another round, and what a split leaves goes on to be marked ready. An Acceptance item given up stays open in a ticket, and the pull request does not close it.
 2. **Another round**, when a fix no round has reviewed changes behaviour beyond the case its finding measured.
 3. **Stop as it stands**, otherwise. The pull request goes on to be marked ready as a converged one does, and merging it still takes the maintainer's approval.
 

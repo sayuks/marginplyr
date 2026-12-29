@@ -119,9 +119,9 @@ of the resolution.
 
 Before merging, repeat the current-base assessment above and ensure the
 resulting revision has the applicable verification and review evidence. Under
-the exemption below, the applicable review evidence is the earlier review's
-last record, which stays tied to its own SHA, together with the exemption
-record.
+the exemption below, the applicable review evidence is the record of the round
+that stopped the earlier review, which stays tied to its own SHA, together with
+the exemption record.
 Merging into `main` still requires normal maintainer approval and required CI;
 authorization to resolve a conflict does not bypass either gate.
 
