@@ -1128,7 +1128,8 @@ test_that("a lambda a call returns to across() reads the locked key", {
 test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
   skip_if_suggest_absent("dtplyr")
   widest <- function(x, n) nchar(max(x)) * n
-  # dtplyr translates the arguments of the inlined `max()` and of no other.
+  # Each has a part that dtplyr leaves as written, or an inlined `max()`, whose
+  # arguments it translates.
   dots <- list(
     quote(across(v, (~ dplyr::n_distinct(.data$key) + 1L))),
     quote(across(v, (~ dplyr::n_distinct(paste(.data[[column]])) + 1L))),
