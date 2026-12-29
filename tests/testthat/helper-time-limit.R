@@ -17,12 +17,11 @@ expire_time_limit <- function() {
   for (i in seq_len(1e4)) NULL
 }
 
-# Evaluates `code`, in which `expire_time_limit()` is reached, and returns
-# what it raised, or `NULL` when it returned. R's byte compiler catches every
-# error raised while it compiles a closure, a time limit among them, and
-# `load_all()` leaves the package's closures for it to compile on first use,
-# so it is switched off here: the package's own handlers are then the only
-# ones the limit can reach.
+# Evaluates `code` and returns what it raised, or `NULL` when it returned. R's
+# byte compiler catches every error raised while it compiles a closure, a time
+# limit among them, and `load_all()` leaves the package's closures for it to
+# compile on first use, so it is switched off here: the package's own handlers
+# are then the only ones the limit can reach.
 catch_time_limited <- function(code) {
   inner <- function() {
     jit <- compiler::enableJIT(0)

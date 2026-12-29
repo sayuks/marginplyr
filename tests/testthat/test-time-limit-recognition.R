@@ -104,3 +104,19 @@ test_that("a time limit the caught code ends within is cleared", {
   expect_identical(conditionMessage(error), "ended first")
   expect_null(delivered)
 })
+
+test_that("an interrupt pending as the code ends does not skip the restore", {
+  withr::defer(options("rlang:::marginplyr_new" = NULL))
+
+  caught <- tryCatch({
+    with_rlang_options_restored({
+      options("rlang:::marginplyr_new" = TRUE)
+      suspendInterrupts(rlang::interrupt())
+    })
+    # R may defer delivery until the next interrupt check.
+    Sys.sleep(0.001)
+  }, interrupt = identity)
+
+  expect_s3_class(caught, "interrupt")
+  expect_null(getOption("rlang:::marginplyr_new"))
+})
