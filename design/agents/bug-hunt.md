@@ -1,7 +1,7 @@
 # Bug hunt
 
 A hunt looks for defects nobody has reported, at one pinned commit, and ends
-with each finding filed and decided. One session coordinates it. The
+with each finding decided. One session coordinates it. The
 coordinator plans, replays and decides; it does not search for candidates.
 
 The package, its tests and generated files stay unchanged throughout. A repair
@@ -67,8 +67,12 @@ observation comes from the installed build. Measure and write down the R and
 dependency versions, and which of [the optional engines](#engines-and-sandbox)
 answer.
 
+Print the library of the last CRAN release's build with
+`Rscript tools/hunt/regression-sweep.R library <tag>`, for both briefs to name.
+
 Done when `library(marginplyr, lib.loc = <private library>)` loads the build
-of the pinned SHA and the versions and engine list are written.
+of the pinned SHA, and the versions, the engine list and the release's library
+are written.
 
 ### 2. Sweep before searching
 
@@ -98,8 +102,9 @@ open issue.
 
 Read the *Not covered* and *Covered without a finding* sections of the three
 latest hunt notes under `investigation/`, and `tools/hunt/decided-shapes.md`.
-Give each lane a starting point none of those notes used, and state for each
-the oracle its expectations come from. Count the things a lane brief names
+Plan lanes in the areas [not yet finished](#when-an-area-is-finished). Give each
+lane a starting point none of those notes used, and state for each the oracle
+its expectations come from. Count the things a lane brief names
 (handlers, call sites, exports) with a script before writing the count down.
 
 Size the hunt by [the budget](#budget), and split it so that each phase fits
@@ -172,7 +177,9 @@ a scratch copy, on the claim and on every test file that pins the code it
 changes. The spec's `replayed` section names the files run and what each returned, and a
 remedy that was not replayed says so there. Then decide:
 
-- a defect becomes `bug` with `ready-for-agent`;
+- a defect is decided by [*Which defects are fixed*](triage.md#which-defects-are-fixed):
+  one it fixes becomes `bug` with `ready-for-agent`, one it closes becomes `bug`
+  with `wontfix`, and a security defect goes to the maintainer and is not filed;
 - a question of specification is decided here, with the decision and what it
   costs written in the body, and becomes `ready-for-agent`, `documentation`
   with `ready-for-agent`, or `wontfix` closed as not planned;
@@ -189,9 +196,9 @@ Rscript tools/hunt/issue-body.R <scratch> <spec.md>
 [Issue tracker](issue-tracker.md) owns the commands. File each issue as soon as
 it is decided.
 
-Done when every candidate is one of: filed, folded into a named issue, or
-rejected with its reason, in the ledger, and every spec whose decision rests
-on a remedy has its `replayed` section.
+Done when every candidate is one of: filed, folded into a named issue, told to
+the maintainer as a security defect, or rejected with its reason, in the ledger,
+and every spec whose decision rests on a remedy has its `replayed` section.
 
 ### 8. Second round
 
@@ -210,6 +217,8 @@ each count, model name and lookup result the note states from
 `Rscript tools/hunt/hunt-records.R <scratch>` as you write it. Write each
 *Not covered* line from a `not_covered` line that command prints under a lane,
 or from something the coordinator itself left unrun.
+Name in the note each area whose documented calls the hunt compared with an
+independent answer, and what it found in them.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. A line for an
 issue still open names the shape and the issue, and leaves what the repair does
 to the issue: the pull requests that closed the 2026-12-20 hunt's issues
@@ -225,6 +234,17 @@ the agents run against the plan, the lanes not run, and each decision that
 traded one behaviour for another.
 
 Done when the pull request is open and the report names every candidate.
+
+## When an area is finished
+
+An area is a kind of input, such as dtplyr or DuckDB. It is finished when two
+hunts on different days, each comparing *documented calls*
+([*Which defects are fixed*](triage.md#which-defects-are-fixed)) with an
+independent answer, find no defect in one. A hunt that looked elsewhere does not
+count.
+
+It reopens on a new verb, argument or input kind, on an upstream minor release,
+or on one report of a defect in a documented call.
 
 ## Budget
 

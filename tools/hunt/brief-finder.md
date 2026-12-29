@@ -138,6 +138,13 @@ kind. Before a difference counts:
   `group_by()` on a list column fails identically); Arrow typing `int64` as
   integer in the schema proxy (arrow's own `select(where(is.integer))` agrees).
 
+## What is worth reporting
+
+Read *Which defects are fixed* in `design/agents/triage.md`. A shape it closes as
+`wontfix` is not a finding: record it in one line under `lane_notes`. Its
+regression step compares with the last CRAN release, whose build is in
+`<RELEASE-LIB>`.
+
 ## Decided shapes
 
 Read `tools/hunt/decided-shapes.md` in the checkout before you start. A shape

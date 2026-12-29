@@ -65,7 +65,11 @@ a real defect or intended.
 6. Probe the boundary: which neighbouring inputs behave correctly, and whether
    the candidate is narrower or wider than stated. Say which backends you
    **executed** and which you only read or rendered.
-7. If it survives, say what a repair would have to trade: would it refuse
+7. Apply *Which defects are fixed* in `design/agents/triage.md`. A shape it
+   closes as `wontfix` is not a finding, and its verdict is `refuted`. Its
+   regression step compares with the last CRAN release, whose build is in
+   `<RELEASE-LIB>`.
+8. If it survives, say what a repair would have to trade: would it refuse
    calls that work today, change a documented behaviour, or cost a query?
    Name each option and what the contract texts say for it. Where you can,
    replay the most plausible remedy with `tools/hunt/replay.R` and report what
@@ -76,7 +80,8 @@ a real defect or intended.
 Keep each field under 1,500 characters; a script's output carries the rest.
 
 - `verdict`: `refuted` (not a defect: say which of dependency behaviour,
-  intended and documented, wrong expectation, or does not reproduce),
+  intended and documented, wrong expectation, does not reproduce, or closed as
+  `wontfix` by the rule of step 7, naming its cell of the table),
   `narrowed` (a defect remains but smaller or different from the claim — state
   the surviving claim exactly), or `stands`.
 - `reproduced`: true or false, with what you ran.

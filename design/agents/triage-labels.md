@@ -22,3 +22,9 @@ The skills speak in terms of two category roles and five state roles. Every tria
 When a skill mentions a role, use the corresponding label string from these tables.
 
 Edit the right-hand column to match whatever vocabulary the repository actually uses.
+
+## Beside `wontfix`
+
+`known-silent` marks a call that returns a wrong value, or reads data unasked,
+with no error or warning. [*Which defects are fixed*](triage.md#which-defects-are-fixed)
+says when it is given.

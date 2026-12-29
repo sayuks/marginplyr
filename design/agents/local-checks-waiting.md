@@ -80,8 +80,11 @@ For a confirmed defect outside the required submission fix, collect:
 - a duplicate search across open and closed issues and relevant pull requests,
   with the queries and matching links recorded.
 
-Follow [the issue tracker guide](issue-tracker.md) and publish an English GitHub
-issue when the defect remains valid on current main and is nonduplicate. Link an
+Decide it by [*Which defects are fixed*](triage.md#which-defects-are-fixed),
+which keeps a security defect from being published. Follow
+[the issue tracker guide](issue-tracker.md) and publish an English GitHub
+issue for any other defect that remains valid on current main and is
+nonduplicate, closed at once where the decision is `wontfix`. Link an
 existing report for a duplicate; record a main-fixed defect without opening a
 new one. Keep unconfirmed hypotheses, unavailable main/duplicate checks, and
 failed publications as pending notes with the evidence and next action outside
