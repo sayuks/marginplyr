@@ -95,20 +95,19 @@ mechanism several backends share. Every other ticket is local.
   Important behaviour finding confined to one value of one axis (one input
   kind, one pipe, one reader position), and the earlier round's matrix, as
   *Around the implementers* defines it, did not hold the later finding's cells,
-  the coordinator returns the scope to the maintainer before starting another
-  fixer. This holds whatever the request chose in advance under *Rounds*,
-  another round until one raises no Important finding included. It puts the
-  options *Rounds* puts and recommends one, and they include keeping that axis
-  value on the merge-base's path, with the repairs and misses the sweep
-  measures it gives up. On #2032, rounds 4 and 5 each raised a new dtplyr
-  behaviour family, and the narrowing that converged the review came after
-  round 9.
+  the coordinator revisits the approach, as *Rounds* describes, before starting
+  another fixer. This holds whatever the request chose in advance under
+  *Rounds*, another round until one raises no Important finding included. One
+  way to narrow the change is to keep that axis value on the merge-base's path,
+  and the record then gives the repairs and misses the sweep measures it gives
+  up. On #2032, rounds 4 and 5 each raised a new dtplyr behaviour family, and
+  the narrowing that converged the review came after round 9.
 - A reference lane runs on the strongest implementer model the run has.
 - When the local pull request's third round raises an Important finding,
   revisiting the approach, among the options *Rounds* in
-  [`code-review.md`](code-review.md#rounds) puts to the maintainer, is moving
-  the tickets the finding falls on to a pull request of their own as
-  reference tickets and marking the rest ready.
+  [`code-review.md`](code-review.md#rounds) gives, is moving the tickets the
+  finding falls on to a pull request of their own as reference tickets and
+  marking the rest ready.
 
 ## Waves
 
@@ -202,12 +201,9 @@ has the fixer do. On #2130 the coordinator's fix for round 4 left it out, and
 round 5 raised that.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
-*Rounds* stops it; step 8 waits for that stop, and when the review did not
-converge, for the maintainer to choose merging as it stands or, on the local
-pull request, the split *Reference tickets* describes. Before each
-round hands its findings to the fixer, disposition each as *Answering a
-review* in `design/architecture.md` requires, and hand on the dispositioned
-findings.
+*Rounds* stops it; step 8 waits for that stop. Before each round hands its
+findings to the fixer, disposition each as *Answering a review* in
+`design/architecture.md` requires, and hand on the dispositioned findings.
 
 Briefs: each reviewer of a round starts from
 [`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
