@@ -375,7 +375,11 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   as native dtplyr evaluates it, also where it computes the source of a share
   or is given a key through `...` (#2141). Its body reads the caller's
   variables and no column, and a name the caller does not bind is R's own
-  error.
+  error. Where no share is taken from the `across()`, this also holds for a
+  grouping key whose name data.table locks, such as `.BY`, and for any other
+  call written there, such as `times(.BY)`, except that a `~` lambda the call
+  returns, as `(f)` does, reads the key. With a share, such a key's name in the
+  function still fails (#2207).
 - On dtplyr, a call in the `list()` of an `across()` that computes the source of
   a share is evaluated in the caller's frame, as the local data frame evaluates
   it, so `list(a = times(k))` takes the caller's `k`. Of the functions the call
