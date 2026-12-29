@@ -158,13 +158,13 @@ On 2026-12-29 the comparison with 0.1.0 found five kinds of regression that
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
 missing prerequisites or none; for an update, also the groups of misses, each
-with its entry and record of intent, or with the issue that decides it. Block on unexplained dirty state, an invalid
-publication field, an unresolved current CRAN ERROR/WARNING/NOTE, a regression
-from a CRAN release that is neither fixed nor given up, or a missing required
-tool. Recovery: install/fix prerequisites or move work into a clean
-disposable worktree; rerun the inspection, and after a regression is repaired,
-the comparison. A human fallback is to run and read
-the same commands and CRAN page.
+with its entry and record of intent, or with what was decided for it. Block on
+unexplained dirty state, an invalid publication field, an unresolved current
+CRAN ERROR/WARNING/NOTE, a regression from a CRAN release that is neither fixed
+nor given up, or a missing required tool. Recovery: install/fix prerequisites or
+move work into a clean disposable worktree; rerun the inspection, and after a
+regression is repaired, the comparison. A human fallback is to run and read the
+same commands and CRAN page.
 
 ### 2. Create the release checklist issue
 
