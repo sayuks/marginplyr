@@ -51,6 +51,64 @@ brief is posted, and the brief's *Out of scope* names the issue filed or
 linked there. #2147 was filed after the brief on #2133, which excludes that
 defect and names no issue for it.
 
+## Which defects are fixed
+
+Decide each confirmed defect here before replaying a change for it or writing
+its probe file or brief, whether a triage, an implementation, a review or a
+hunt found it. Severity `P1` to `P4` chooses a hunt's refuter and decides
+nothing here. Defects of documentation, tests, tools and CI are outside this
+section, except a private defect.
+
+Three kinds are fixed however the call is written, in this order:
+
+1. **Security.** A name, label or data value changes the structure of the
+   generated SQL or runs as R code, or a workflow or release weakness exposes
+   secrets or runs untrusted code. Refusing the call is a sufficient fix.
+2. **Damage outside the result.** The call changes the caller's object, table,
+   transaction, connection or options, or writes to a backend unasked.
+3. **A regression from the CRAN release.** The call returned the right value
+   there, and on `main` it returns a wrong one or fails, and `NEWS.md` does not
+   record the change. Fix it, or revert the change that broke it, before the
+   next release. `Rscript tools/hunt/regression-sweep.R library <tag>` prints
+   the library holding the release's build.
+
+A **private defect** is one the *Scope* of
+[`SECURITY.md`](../../.github/SECURITY.md) lists as in scope, except a read of
+data the call did not ask for. Tell the maintainer in the session, and keep it
+out of issues, pull requests, notes and commits until they say how to proceed.
+
+Every defect that is none of the three goes by this table:
+
+| | A documented call | A rare form |
+|---|---|---|
+| **A silently wrong value, or data read without the call asking** | Fix, before the errors | Fix or refuse where that is simple; where it is complex, `wontfix` and `known-silent` |
+| **An error, a crash, or a wrong message or output** | Fix | `wontfix` |
+
+- **A documented call** is one reached from a call that the README, a help page
+  or a vignette runs and gets a result from, by changing only:
+  - the data, to any kind of input the documents name, with column classes they
+    use;
+  - the names and the number of its columns, but not to a word that marginplyr,
+    dplyr, data.table or SQL gives a meaning of its own (`.N`, `.data`, `TRUE`);
+  - which function or operator stands in a place where the example has one;
+  - the other summaries in the call, and the steps before and after it, to ones
+    other examples have.
+
+  The decision names the example it started from.
+- **A rare form** is every other call, one the documents only mention or show
+  refused included. A refusal the documentation states is not a defect.
+- **Simple** means that the wrong case is known from a column's name or class,
+  or from the value returned, and that the check refuses no call that returns
+  the right value. Anything else is **complex**, a check that reads the caller's
+  expression or SQL text included.
+- **`wontfix`** closes the issue as not planned, with the reason, a workaround
+  that was run, and the sentence that it is reopened when somebody meets it in
+  their own work.
+
+This section gains no list of functions or forms, and the repair of a defect
+adds no example that would have made it a documented call. Either would widen
+what is fixed one defect at a time.
+
 ## Replaying a decision
 
 A decision that changes behaviour is replayed with the adopted change applied
