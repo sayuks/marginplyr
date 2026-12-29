@@ -1176,6 +1176,14 @@ test_that("across() reads a locked key elsewhere than in its function", {
     expect_identical(read(paste(ncol(!!dot), max(.BY))), c("1 a", "1 b"),
                      info = deparse1(dot))
   }
+  # Beside a quosure that holds one name.
+  expect_equal(
+    read(across(v, weighted.mean, !!rlang::quo(v))), c(5 / 3, 4)
+  )
+  expect_identical(
+    read(paste(unlist(across(v, times(.BY))), max(!!rlang::quo(.BY)))),
+    c("12 a", "16 b")
+  )
   # In a quosure of its own, and beside another function of the caller's.
   expect_identical(
     read(paste(!!rlang::quo(unlist(across(v, times(.BY)))), max(.BY))),

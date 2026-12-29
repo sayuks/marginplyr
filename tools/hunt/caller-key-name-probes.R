@@ -112,6 +112,20 @@ shapes <- c(
   nested_paren_rows = "z = unlist(across(v, (~ paste(.data$.x, .data$K))))",
   nested_rows =
     "z = unlist(across(v, function(x) x))[1] + sum(across(v, over(K)))",
+  quosure_beside =
+    "z = paste(unlist(across(v, function(x) sum(x))), max(!!rlang::quo(K)))",
+  quosure_other = paste0(
+    "z = paste(unlist(across(v, function(x) sum(x))), max(!!rlang::quo(i)), ",
+    "max(K))"
+  ),
+  quosure_forward =
+    "across(v, function(x, k) paste(sum(x), max(k)), !!rlang::quo(K))",
+  quosure_forward_other = "across(v, weighted.mean, !!rlang::quo(i))",
+  quosure_call = paste0(
+    "z = paste(unlist(across(v, function(x) sum(x))), ",
+    "!!rlang::quo(max(K)))"
+  ),
+  quosure_columns = "across(!!rlang::quo(v), function(x) sum(x))",
   verb_literal =
     "z = nrow(filter(., if_any(v, function(x) x > nchar(max(K)))))",
   verb_call = "z = nrow(filter(., if_any(v, over(K))))",

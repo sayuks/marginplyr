@@ -1331,6 +1331,9 @@ rewrite_dtplyr_key_read <- function(expr, keys, env) {
     if (rlang::is_quosure(node)) {
       return(rlang::quo_set_expr(node, restore(rlang::quo_get_expr(node))))
     }
+    if (!is.call(node)) {
+      return(node)
+    }
     for (i in seq_along(node)) {
       if (is_name_part(node[[i]]) &&
             as.character(node[[i]]) %in% names(caller_fns)) {
