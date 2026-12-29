@@ -1134,6 +1134,7 @@ test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
     quote(across(v, (~ dplyr::n_distinct(paste(.data[[column]])) + 1L))),
     quote(across(v, (~ c(a = 2L, b = 2L)[[max(.data$key)]]))),
     quote(across(v, (~ list(n = 2L * nchar(max(.data$key)))$n))),
+    quote(across(v, (~ (function(z) nchar(max(.data$key)) * z)(2L)))),
     rlang::expr(across(v, (~ (!!widest)(.data$key, 2L)))),
     rlang::expr(across(v, (~ (!!max)(nchar(.data$key), 2L)))),
     rlang::expr(across(v, (~ (!!max)(dplyr::n(), 2L) * nchar(max(.data$key)))))

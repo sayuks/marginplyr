@@ -1391,10 +1391,11 @@ alias_dtplyr_lambda <- function(fns, keys) {
       name <- eval(part[[3L]], environment(fns))
       return(as_pronoun(rlang::sym(name), translated))
     }
-    translated_parts <- translated && !is_dtplyr_untranslated_call(part)
+    translated_args <- translated && !is_dtplyr_untranslated_call(part)
     for (i in seq_along(part)) {
       if (is_name_part(part[[i]]) || is.call(part[[i]])) {
-        part[[i]] <- as_pronoun(part[[i]], translated_parts)
+        # dtplyr leaves the head of every call as written.
+        part[[i]] <- as_pronoun(part[[i]], translated_args && i > 1L)
       }
     }
     # dtplyr translates nothing inside this `[[`, whichever function it is.

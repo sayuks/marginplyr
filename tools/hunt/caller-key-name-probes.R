@@ -69,20 +69,33 @@ shapes <- c(
     "across(v, identity(y ~ paste(sum(.data$.x), max(.data$K))))",
   returned_return =
     "across(v, { return(~ paste(sum(.data$.x), max(.data$K))) })",
-  # dtplyr passes the arguments of these to data.table as they are written.
-  returned_distinct = "across(v, identity(~ dplyr::n_distinct(K)))",
-  returned_distinct_pronoun = "across(v, (~ dplyr::n_distinct(.data$K)))",
-  returned_subset = "across(v, (~ c(a = 1, b = 2)[[max(K)]]))",
-  returned_subset_pronoun = "across(v, (~ c(a = 1, b = 2)[[max(.data$K)]]))",
-  returned_field = "across(v, (~ list(a = max(K))$a))",
-  returned_inlined = "across(v, (~ (!!function(x) max(x))(K)))",
-  returned_inlined_pronoun = "across(v, (~ (!!function(x) max(x))(.data$K)))",
-  returned_inlined_known = "across(v, (~ (!!max)(.data$K)))",
   returned_variable = "across(v, (reads_key))",
   returned_rows = "across(v, (reads_rows))",
   returned_function = "across(v, make_lambda())",
   returned_nested = "z = unlist(across(v, (reads_key)))",
   returned_forward = "across(v, (helpers$join), max(K))",
+  # dtplyr passes the parts of these that read the key to data.table as written.
+  untranslated_index = "across(v, (~ c(a = 5, b = 6)[[max(K)]]))",
+  untranslated_index_data = "across(v, (~ c(a = 5, b = 6)[[max(.data$K)]]))",
+  untranslated_index_call =
+    "across(v, identity(~ c(a = 5, b = 6)[[max(K)]]))",
+  untranslated_index_nested =
+    "z = unlist(across(v, (~ c(a = 5, b = 6)[[max(K)]])))",
+  untranslated_dollar = "across(v, (~ list(q = max(K))$q))",
+  untranslated_distinct = "across(v, (~ n_distinct(K)))",
+  untranslated_distinct_data = "across(v, (~ n_distinct(.data$K)))",
+  untranslated_distinct_call = "across(v, identity(~ n_distinct(K)))",
+  untranslated_function = paste0(
+    "across(v, (~ (function(z) paste(z, max(K)))(sum(.data$.x))))"
+  ),
+  untranslated_function_data = paste0(
+    "across(v, (~ (function(z) paste(z, max(.data$K)))(sum(.data$.x))))"
+  ),
+  untranslated_beside =
+    "across(v, (~ paste(max(.data$K), c(a = 5, b = 6)[[max(K)]])))",
+  untranslated_inlined = "across(v, (~ (!!function(x) max(x))(K)))",
+  untranslated_inlined_pronoun = "across(v, (~ (!!function(x) max(x))(.data$K)))",
+  untranslated_inlined_known = "across(v, (~ (!!max)(.data$K)))",
   lambda = "across(v, ~ paste(sum(.x), max(K)))",
   lambda_paren = "across(v, (~ paste(sum(.data$.x), max(.data[[key_name]]))))",
   lambda_literal = "across(v, ~ sapply(sum(.x), function(z) paste(z, max(K))))",
