@@ -89,9 +89,10 @@ for a Nit a review sends here, at the reviewed SHA. Close it at once where the
 decision is `wontfix`. Link an existing report for a duplicate; record a
 main-fixed defect without opening a new one. Keep unconfirmed hypotheses,
 unavailable main/duplicate checks, and failed publications as pending notes
-with the evidence and next action outside the submitting worktree. Keep repairs as separate tasks. If the original check
-finishes during this preparation, checkpoint it and prioritize that outcome;
-resume publication separately without holding up that step.
+with the evidence and next action outside the submitting worktree. Keep
+repairs as separate tasks. If the original check finishes during this
+preparation, checkpoint it and prioritize that outcome; resume publication
+separately without holding up that step.
 
 ## Focused-test recipe
 
