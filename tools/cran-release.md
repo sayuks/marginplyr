@@ -141,7 +141,7 @@ comparison=$(mktemp -d)
 Rscript tools/hunt/regression-sweep.R run <last-tag> tools/hunt "$comparison/release"
 Rscript tools/hunt/regression-sweep.R run "$(git rev-parse HEAD)" tools/hunt "$comparison/head"
 Rscript tools/hunt/regression-sweep.R compare "$comparison/release" "$comparison/head" \
-  > "$comparison/compare.txt"
+  > "$comparison/misses"
 gh issue list --state open --label bug
 ```
 
