@@ -69,8 +69,6 @@ Filed earlier and closed (fixed unless marked): #1618–#1624, #1640–#1654,
 elsewhere: `investigation/second-eight-lane-workflow-hunt-2026-11-26.md`
 (all of it), `investigation/eight-lane-workflow-hunt-2026-11-13.md` and the
 *Revisions* of `investigation/margin-verbs-record-fourth-pass-hunt-2026-11-12.md`.
-A repaired issue that reproduces again at the pinned commit **is** a finding
-(a regression or an unmet acceptance criterion); say which.
 
 ## The hunt of 2026-11-27
 

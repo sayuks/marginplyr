@@ -67,7 +67,7 @@ What was measured:
 - Severity is *Rounds* in `design/agents/code-review.md`.
 - A "not covered" claim needs a mutant and its measured result, which
   `tools/hunt/mutants.R` runs with the unedited copy as its control.
-- A behaviour finding needs a remedy you ran on a copy, with its measured
+- An Important behaviour finding needs a remedy you ran on a copy, with its measured
   result. On a reference pull request it also needs its probes, as
   *Reference tickets* in `design/agents/implement-spec.md` gives them. Report
   the diff's path and that comparison's counts; the path does not count

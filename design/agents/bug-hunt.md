@@ -96,16 +96,17 @@ exists: a list copied from a dependency's vocabulary is the usual sign. A
 family with a sweep gets no finder lane and no second round.
 
 Done when every miss of every sweep is a candidate file or is matched to an
-open issue.
+open issue or to one closed as `wontfix`.
 
 ### 3. Plan the lanes
 
 Read the *Not covered* and *Covered without a finding* sections of the three
 latest hunt notes under `investigation/`, and `tools/hunt/decided-shapes.md`.
-Plan lanes in the areas [not yet finished](#when-an-area-is-finished). Give each
-lane a starting point none of those notes used, and state for each the oracle
-its expectations come from. Count the things a lane brief names
-(handlers, call sites, exports) with a script before writing the count down.
+Plan lanes in the areas [not yet finished](#when-an-area-is-finished), which the
+*Areas* sections of all the notes decide. Give each lane a starting point none
+of the three latest notes used, and state for each the oracle its expectations
+come from. Count the things a lane brief names (handlers, call sites,
+exports) with a script before writing the count down.
 
 Size the hunt by [the budget](#budget), and split it so that each phase fits
 one usage window: finders, then verification, then a second round. A request
@@ -174,12 +175,12 @@ For each surviving claim, replay it once more and read the cause code. Decide a
 defect by [*Which defects are fixed*](triage.md#which-defects-are-fixed) before
 replaying a remedy for it:
 
-- one the section fixes goes on below;
+- a private defect goes to the maintainer, and stays out of the note, its
+  scripts and the pull request as well;
+- any other the section fixes goes on below;
 - one it closes as `known-silent` is filed with `bug`, `wontfix` and
   `known-silent`, and closed as not planned;
-- any other it closes is rejected in the ledger, with its cell of the table;
-- a private defect goes to the maintainer, and stays out of the note, its
-  scripts and the pull request as well.
+- any other it closes is rejected in the ledger, with its cell of the table.
 
 Where the decision rests on a remedy, replay that remedy in memory, with
 `Rscript tools/hunt/replay.R <private library> --patch PATCH.R FILE...`, or in
@@ -225,8 +226,8 @@ each count, model name and lookup result the note states from
 `Rscript tools/hunt/hunt-records.R <scratch>` as you write it. Write each
 *Not covered* line from a `not_covered` line that command prints under a lane,
 or from something the coordinator itself left unrun.
-Name in the note each area whose documented calls the hunt compared with an
-independent answer, and what it found in them.
+Name under an *Areas* heading of the note each area whose documented calls the
+hunt compared with an independent answer, and what it found in them.
 Append the hunt's decisions to `tools/hunt/decided-shapes.md`. A line for an
 issue still open names the shape and the issue, and leaves what the repair does
 to the issue: the pull requests that closed the 2026-12-20 hunt's issues

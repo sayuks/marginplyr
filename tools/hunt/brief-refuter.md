@@ -79,9 +79,9 @@ a real defect or intended.
 
 Keep each field under 1,500 characters; a script's output carries the rest.
 
-- `verdict`: `refuted` (not a defect: say which of dependency behaviour,
-  intended and documented, wrong expectation, does not reproduce, or closed as
-  `wontfix` by the rule of step 7, naming its cell of the table),
+- `verdict`: `refuted` (closed by step 7: name its cell of the table; or not a
+  defect: say which of dependency behaviour, intended and documented, wrong
+  expectation, or does not reproduce),
   `narrowed` (a defect remains but smaller or different from the claim — state
   the surviving claim exactly), or `stands`.
 - `reproduced`: true or false, with what you ran.
