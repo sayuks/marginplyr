@@ -97,6 +97,22 @@ shapes <- c(
   untranslated_inlined_pronoun =
     "across(v, (~ (!!function(x) max(x))(.data$K)))",
   untranslated_inlined_known = "across(v, (~ (!!max)(.data$K)))",
+  untranslated_inlined_rows = "across(v, (~ (!!max)(n_distinct(K), n())))",
+  untranslated_inlined_column =
+    "across(v, (~ (!!sum)(.data$.x, n_distinct(K))))",
+  untranslated_inlined_other = "across(v, (~ (!!sum)(.data$i, n_distinct(K))))",
+  untranslated_inlined_index =
+    "across(v, (~ (!!sum)(.data$.x, c(a = 5, b = 6)[[max(K)]])))",
+  untranslated_inlined_call =
+    "across(v, identity(~ (!!sum)(.data$.x, n_distinct(K))))",
+  untranslated_inlined_data =
+    "across(v, (~ (!!sum)(.data$.x, n_distinct(.data$K))))",
+  untranslated_inlined_nested =
+    "z = unlist(across(v, (~ (!!sum)(.data$.x, n_distinct(K)))))",
+  untranslated_inlined_alone = "across(v, (~ (!!max)(n_distinct(K))))",
+  untranslated_named = "across(v, (~ sum(.data$.x, n_distinct(K))))",
+  inlined_rows = "across(v, (~ (!!max)(nchar(.data$K), n())))",
+  inlined_column = "across(v, (~ (!!max)(nchar(.data$K), .data$.x)))",
   lambda = "across(v, ~ paste(sum(.x), max(K)))",
   lambda_paren = "across(v, (~ paste(sum(.data$.x), max(.data[[key_name]]))))",
   lambda_literal = "across(v, ~ sapply(sum(.x), function(z) paste(z, max(K))))",

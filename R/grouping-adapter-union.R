@@ -1379,9 +1379,13 @@ alias_dtplyr_lambda <- function(fns, keys) {
   if (!rlang::is_call(fns, "~")) {
     return(fns)
   }
-  as_pronoun <- function(part, translated = TRUE) {
+  read_key <- function(part, translated = TRUE) {
     if (rlang::is_symbol(part, unname(keys))) {
-      return(if (translated) call("$", quote(.data), part) else part)
+      return(if (translated) {
+        call("$", quote(.data), part)
+      } else {
+        call("[[", call("list", part), 1L)
+      })
     }
     if (!is.call(part)) {
       return(part)
@@ -1389,31 +1393,26 @@ alias_dtplyr_lambda <- function(fns, keys) {
     if (rlang::is_call(part, "[[", n = 2L) && is.call(part[[3L]]) &&
           identical(part[[3L]][[1L]], summary_key_alias_head())) {
       name <- eval(part[[3L]], environment(fns))
-      return(as_pronoun(rlang::sym(name), translated))
+      return(read_key(rlang::sym(name), translated))
     }
     translated_args <- translated && !is_dtplyr_untranslated_call(part)
     for (i in seq_along(part)) {
       if (is_name_part(part[[i]]) || is.call(part[[i]])) {
-        # dtplyr leaves the head of every call as written.
-        part[[i]] <- as_pronoun(part[[i]], translated_args && i > 1L)
+        # dtplyr translates nothing in the head of a call.
+        part[[i]] <- read_key(part[[i]], translated_args && i > 1L)
       }
-    }
-    # dtplyr translates nothing inside this `[[`, whichever function it is.
-    if (is.function(part[[1L]]) &&
-          any(unname(keys) %in% all.names(part))) {
-      return(call("[[", call("list", part), 1L))
     }
     part
   }
-  rlang::f_rhs(fns) <- as_pronoun(
+  rlang::f_rhs(fns) <- read_key(
     rewrite_key_read(rlang::f_rhs(fns), keys, environment(fns))
   )
   fns
 }
 
 # dtplyr passes the arguments of these calls to data.table as they are written,
-# where a column is a bare name and there is no `.data`. It does so for an
-# inlined function that it does not know.
+# where a column is a bare name and there is no `.data`. It translates those of
+# an inlined function that it knows, so a read there has to be right either way.
 is_dtplyr_untranslated_call <- function(expr) {
   is.function(expr[[1L]]) ||
     rlang::is_call(expr, c("n_distinct", "$", "[["))

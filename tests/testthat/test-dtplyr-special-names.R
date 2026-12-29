@@ -1127,6 +1127,8 @@ test_that("a lambda a call returns to across() reads the locked key", {
 
 test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
   skip_if_suggest_absent("dtplyr")
+  # dtplyr looks an inlined function up in the attached dplyr.
+  withr::local_package("dplyr")
   widest <- function(x, n) nchar(max(x)) * n
   # Each has a part that dtplyr leaves as written, or an inlined `max()`, whose
   # arguments it translates.
@@ -1137,7 +1139,9 @@ test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
     quote(across(v, (~ list(n = 2L * nchar(max(.data$key)))$n))),
     quote(across(v, (~ (function(z) nchar(max(.data$key)) * z)(2L)))),
     rlang::expr(across(v, (~ (!!widest)(.data$key, 2L)))),
-    rlang::expr(across(v, (~ (!!max)(nchar(.data$key), 2L)))),
+    rlang::expr(across(v, (
+      ~ (!!max)(0 * .data$.x, 2L * dplyr::n_distinct(.data$key))
+    ))),
     rlang::expr(across(v, (~ (!!max)(dplyr::n(), 2L) * nchar(max(.data$key)))))
   )
   for (name in c(".BY", ".N")) {
