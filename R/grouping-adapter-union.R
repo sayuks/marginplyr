@@ -1369,45 +1369,89 @@ alias_dtplyr_lambda_call <- function(fns, keys) {
 }
 
 # `fns` is written as a call that dtplyr would evaluate where this one is made.
-# dtplyr translates a lambda the call returns without the input, so a bare name
-# finds no column there.
 alias_dtplyr_lambda <- function(fns, keys) {
   funs <- substitute(fns)
   env <- parent.frame()
   # As in `check_dtplyr_evaluated_fns()`, a `return()` in `funs` ends here.
   fns <- eval(funs, env)
-  if (!rlang::is_call(fns, "~")) {
+  if (rlang::is_call(fns, "list")) {
+    for (i in seq_along(fns)[-1L]) {
+      if (rlang::is_call(fns[[i]], "~")) {
+        fns[[i]] <- alias_dtplyr_lambda_reads(fns[[i]], keys)
+      }
+    }
     return(fns)
   }
-  read_key <- function(part, translated = TRUE) {
-    if (rlang::is_symbol(part, unname(keys))) {
+  if (rlang::is_call(fns, "~")) alias_dtplyr_lambda_reads(fns, keys) else fns
+}
+
+# dtplyr translates a lambda a call returns without the input, so a bare name
+# finds no column there.
+alias_dtplyr_lambda_reads <- function(lambda, keys) {
+  quosures <- list()
+  hide_quosures <- function(part) {
+    if (!is.call(part)) {
+      return(part)
+    }
+    if (rlang::is_quosure(part)) {
+      name <- new_margin_internal_names(
+        1L, c(all.names(lambda), names(quosures), keys),
+        prefix = "..marginplyr_lambda_quosure_"
+      )
+      quosures[[name]] <<- part
+      return(rlang::sym(name))
+    }
+    for (i in seq_along(part)) {
+      if (is.call(part[[i]])) {
+        part[[i]] <- hide_quosures(part[[i]])
+      }
+    }
+    part
+  }
+  read_column <- function(name, translated) {
+    if (translated) {
+      call("$", quote(.data), name)
+    } else {
+      call("[[", call("list", name), 1L)
+    }
+  }
+  rename <- function(part, env, translated) {
+    if (rlang::is_symbol(part, rlang::names2(quosures))) {
+      quosure <- quosures[[as.character(part)]]
+      # data.table evaluates an untranslated quosure in its own environment,
+      # where the key's name is the caller's.
       return(if (translated) {
-        call("$", quote(.data), part)
+        rlang::quo_set_expr(quosure, rewrite(
+          rlang::quo_get_expr(quosure), rlang::quo_get_env(quosure)
+        ))
       } else {
-        call("[[", call("list", part), 1L)
+        quosure
       })
+    }
+    if (rlang::is_symbol(part, unname(keys))) {
+      return(read_column(part, translated))
     }
     if (!is.call(part)) {
       return(part)
     }
     if (rlang::is_call(part, "[[", n = 2L) && is.call(part[[3L]]) &&
           identical(part[[3L]][[1L]], summary_key_alias_head())) {
-      name <- eval(part[[3L]], environment(fns))
-      return(read_key(rlang::sym(name), translated))
+      return(read_column(rlang::sym(eval(part[[3L]], env)), translated))
     }
     translated_args <- translated && !is_dtplyr_untranslated_call(part)
     for (i in seq_along(part)) {
       if (is_name_part(part[[i]]) || is.call(part[[i]])) {
         # dtplyr translates nothing in the head of a call.
-        part[[i]] <- read_key(part[[i]], translated_args && i > 1L)
+        part[[i]] <- rename(part[[i]], env, translated_args && i > 1L)
       }
     }
     part
   }
-  rlang::f_rhs(fns) <- read_key(
-    rewrite_key_read(rlang::f_rhs(fns), keys, environment(fns))
-  )
-  fns
+  rewrite <- function(expr, env) {
+    rename(rewrite_key_read(hide_quosures(expr), keys, env), env, TRUE)
+  }
+  rlang::f_rhs(lambda) <- rewrite(rlang::f_rhs(lambda), environment(lambda))
+  lambda
 }
 
 # dtplyr passes the arguments of these calls to data.table as they are written,

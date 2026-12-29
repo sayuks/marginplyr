@@ -74,6 +74,20 @@ shapes <- c(
   returned_function = "across(v, make_lambda())",
   returned_nested = "z = unlist(across(v, (reads_key)))",
   returned_forward = "across(v, (helpers$join), max(K))",
+  returned_other = "across(v, (reads_other))",
+  returned_other_key = "across(v, (reads_both))",
+  returned_other_nested = "z = unlist(across(v, (reads_other)))",
+  returned_other_call = "across(v, identity(reads_other))",
+  returned_other_literal =
+    "across(v, (~ sum(.data$.x) * max(.data[[letters[9]]])))",
+  returned_other_string = "across(v, (~ sum(.data$.x) * max(.data[['i']])))",
+  returned_quosure = "across(v, (~ max(!!rlang::quo(K))))",
+  returned_quosure_untranslated =
+    "across(v, (~ dplyr::n_distinct(!!rlang::quo(K))))",
+  quoted_list = "across(v, quote(list(a = ~ max(.data$K))))",
+  quoted_list_literal =
+    "across(v, quote(list(a = function(x) paste(sum(x), max(K)))))",
+  quoted_lambda = "across(v, quote(~ max(.data$K)))",
   # dtplyr passes the parts of these that read the key to data.table as written.
   untranslated_index = "across(v, (~ c(a = 5, b = 6)[[max(K)]]))",
   untranslated_index_data = "across(v, (~ c(a = 5, b = 6)[[max(.data$K)]]))",
@@ -246,6 +260,12 @@ probe <- function(key, shape, binding, tail) {
     ), env)
     env$reads_rows <- eval(bquote(~ paste(.data$.x, .data[[.(key)]])), env)
     env$make_lambda <- function() env$reads_key
+    env$reads_other <- eval(quote(
+      ~ sum(.data$.x) * max(.data[[letters[9]]])
+    ), env)
+    env$reads_both <- eval(bquote(
+      ~ paste(max(.data[[letters[9]]]), max(.data[[.(key)]]))
+    ), env)
     if (binding == "function") {
       env[[key]] <- function(x) sum(x) * 100
     } else if (binding != "unbound") {

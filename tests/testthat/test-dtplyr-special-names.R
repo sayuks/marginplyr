@@ -1111,16 +1111,17 @@ test_that("a lambda a call returns to across() reads the locked key", {
     }),
     across(v, (~ paste(sum(.data$.x), max(.data$key)))),
     across(v, (reads_key)),
-    across(v, make_lambda())
+    across(v, make_lambda()),
+    across(v, quote(list(a = ~ paste(sum(.data$.x), max(.data$key)))))
   )
   for (name in c(".BY", ".N")) {
     summarized <- locked_key_summarizer(name)
     for (dot in dots) {
       info <- paste(name, deparse1(dot))
       fixed <- summarized(dot, .by = dplyr::all_of(name))
-      expect_identical(fixed$v, c("3 a", "4 b"), info = info)
+      expect_identical(fixed[[2L]], c("3 a", "4 b"), info = info)
       rolled <- summarized(dot, .grouping = rollup(dplyr::all_of(name)))
-      expect_identical(rolled$v, c("3 a", "4 b", "7 b"), info = info)
+      expect_identical(rolled[[2L]], c("3 a", "4 b", "7 b"), info = info)
     }
   }
 })
@@ -1164,6 +1165,39 @@ test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
       expect_equal(fixed$v, c(2, 2), info = info)
     }
   }
+})
+
+test_that("a returned lambda reads a column other than the locked key", {
+  skip_if_suggest_absent("dtplyr")
+  dots <- alist(
+    across(v, (~ max(.data[[letters[[22L]]]]))),
+    across(v, (~ list(a = max(.data[[letters[[22L]]]]))$a))
+  )
+  for (name in c(".BY", ".N")) {
+    for (dot in dots) {
+      fixed <- locked_key_summarizer(name)(dot, .by = dplyr::all_of(name))
+      expect_identical(fixed$v, c(2, 4), info = paste(name, deparse1(dot)))
+    }
+  }
+})
+
+test_that("a quosure in a returned lambda reads what data.table reads there", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b"), v = c(1, 2, 4)))
+  env <- rlang::env(.BY = c("p", "q", "r"), name = ".BY")
+  read <- function(...) {
+    dplyr::collect(summarize_with_margins(step, ..., .by = .BY))$v
+  }
+  bare <- rlang::new_quosure(quote(.BY), env)
+  index <- rlang::new_quosure(quote(.data[[name]]), env)
+  # Read outside the expectation, which would expand `!!` first.
+  value <- read(across(v, (~ max(!!bare))))
+  expect_identical(value, c("a", "b"))
+  value <- read(across(v, (~ max(!!index))))
+  expect_identical(value, c("a", "b"))
+  # The caller's three values, not the column.
+  value <- read(across(v, (~ dplyr::n_distinct(!!bare))))
+  expect_equal(value, c(3, 3))
 })
 
 test_that("dtplyr refuses a nested across() with a value per row", {
