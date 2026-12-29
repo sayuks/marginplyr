@@ -88,11 +88,11 @@
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
 
-* On a DuckDB input, a summary that calls DuckDB's `unnest()` with a second
-  argument, such as `unnest(list(v), sql("max_depth := 1"))`, now fails, because
-  the call is read as `tidyr::unnest()`. Write the whole call in `sql()`:
-  `sql("unnest(list(v), max_depth := 1)")`. `unnest(list(v))` still works
-  (#1965, #2222).
+* On a SQL input, a summary that calls a SQL function named `unnest` with a
+  second argument, such as `unnest(list(v), sql("max_depth := 1"))` on DuckDB,
+  now fails, because the call is read as `tidyr::unnest()`. Write the whole call
+  in `sql()`: `sql("unnest(list(v), max_depth := 1)")`. `unnest(list(v))` still
+  works (#1965, #2222).
 
 * On a SQL input, a summary that calls a function or macro of your own database
   with more than one argument now fails when it is named `distinct_prepare`,
