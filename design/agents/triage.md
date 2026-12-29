@@ -66,11 +66,25 @@ Three kinds are fixed however the call is written, in this order:
    secrets or runs untrusted code. Refusing the call is a sufficient fix.
 2. **Damage outside the result.** The call changes the caller's object, table,
    transaction, connection or options, or writes to a backend unasked.
-3. **A regression from the CRAN release.** The call returned the right value
-   there, and on `main` it returns a wrong one or fails, and `NEWS.md` does not
-   record the change. Fix it, or revert the change that broke it, before the
-   next release. `Rscript tools/hunt/regression-sweep.R library <tag>` prints
-   the library holding the release's build.
+3. **A regression from a CRAN release.** With the same installed dependencies,
+   the call returned the right value in any CRAN release, and on `main` it
+   returns a wrong one, fails, or reads data without the call asking where the
+   release did not. Fix it, or revert the change that broke it, before the next
+   release. `Rscript tools/hunt/regression-sweep.R library <tag>` prints the
+   library holding a release's build. Compare with the last release, and with an
+   earlier one where a report or the code points to it.
+
+   Two things take a call out of this kind:
+
+   - The change was intended: an issue, a pull request or an ADR from when it
+     was made says that such a call changes. `NEWS.md` then names the call or a
+     condition it meets, and an entry that is missing or too wide to tell is
+     corrected. An entry alone, or one written after the break was found, does
+     not show intent.
+   - The call is a rare form, and the maintainer gives it up because its repair
+     costs too much. It is then closed as the table below closes a rare form,
+     and `NEWS.md` names it with the call to write instead, or says that there is
+     none.
 
 A **private defect** is one the *Scope* of
 [`SECURITY.md`](../../.github/SECURITY.md) lists as in scope, except a read of
