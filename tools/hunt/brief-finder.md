@@ -141,15 +141,15 @@ kind. Before a difference counts:
 ## What is worth reporting
 
 Read *Which defects are fixed* in `design/agents/triage.md`. A shape it closes as
-`wontfix` is not a finding: record it in one line under `lane_notes`. Its
-regression step compares with the last CRAN release, whose build is in
-`<RELEASE-LIB>`.
+`wontfix` without `known-silent` is not a finding: record it in one line under
+`lane_notes`. Its regression step compares with the last CRAN release, whose
+build is in `<RELEASE-LIB>`.
 
 ## Decided shapes
 
 Read `tools/hunt/decided-shapes.md` in the checkout before you start. A shape
 it lists is not a finding; its neighbour is fair game. A repaired issue that
-reproduces again at the pinned commit **is** a finding: say which.
+reproduces again at the pinned commit is judged as a new shape: say which.
 
 <NOTES: the hunt notes under `investigation/` this lane must read so that it
 starts elsewhere.>
@@ -204,4 +204,4 @@ script prints.
 Also return `not_reproduced` (one line per hypothesis that held up — say what
 was run), `covered` (what you examined without a finding, with rough counts),
 `not_covered`, and `lane_notes` (anything about your lane's brief that did not
-match the code).
+match the code, and the shapes *What is worth reporting* sends there).

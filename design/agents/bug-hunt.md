@@ -170,16 +170,24 @@ Done when every cause group has a verdict from the model assigned to it.
 
 ### 7. Decide and file
 
-For each surviving claim, replay it once more and read the cause code. Where
-the decision rests on a remedy, replay that remedy in memory, with
+For each surviving claim, replay it once more and read the cause code. Decide a
+defect by [*Which defects are fixed*](triage.md#which-defects-are-fixed) before
+replaying a remedy for it:
+
+- one the section fixes goes on below;
+- one it closes as `known-silent` is filed with `bug`, `wontfix` and
+  `known-silent`, and closed as not planned;
+- any other it closes is rejected in the ledger, with its cell of the table;
+- a private defect goes to the maintainer, and stays out of the note, its
+  scripts and the pull request as well.
+
+Where the decision rests on a remedy, replay that remedy in memory, with
 `Rscript tools/hunt/replay.R <private library> --patch PATCH.R FILE...`, or in
 a scratch copy, on the claim and on every test file that pins the code it
 changes. The spec's `replayed` section names the files run and what each returned, and a
-remedy that was not replayed says so there. Then decide:
+remedy that was not replayed says so there. Then file:
 
-- a defect is decided by [*Which defects are fixed*](triage.md#which-defects-are-fixed):
-  one it fixes becomes `bug` with `ready-for-agent`, one it closes becomes `bug`
-  with `wontfix`, and a security defect goes to the maintainer and is not filed;
+- a defect to fix becomes `bug` with `ready-for-agent`;
 - a question of specification is decided here, with the decision and what it
   costs written in the body, and becomes `ready-for-agent`, `documentation`
   with `ready-for-agent`, or `wontfix` closed as not planned;
@@ -197,7 +205,7 @@ Rscript tools/hunt/issue-body.R <scratch> <spec.md>
 it is decided.
 
 Done when every candidate is one of: filed, folded into a named issue, told to
-the maintainer as a security defect, or rejected with its reason, in the ledger,
+the maintainer as a private defect, or rejected with its reason, in the ledger,
 and every spec whose decision rests on a remedy has its `replayed` section.
 
 ### 8. Second round

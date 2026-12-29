@@ -53,20 +53,17 @@ defect and names no issue for it.
 
 ## Which defects are fixed
 
-Decide each confirmed defect here before any replay, probe file or brief,
-whether a triage, an implementation, a review or a hunt found it. Defects of
-documentation, tests, tools and CI are outside this section, except a security
-defect.
+Decide each confirmed defect here before replaying a change for it or writing
+its probe file or brief, whether a triage, an implementation, a review or a
+hunt found it. Severity `P1` to `P4` chooses a hunt's refuter and decides
+nothing here. Defects of documentation, tests, tools and CI are outside this
+section, except a private defect.
 
 Three kinds are fixed however the call is written, in this order:
 
 1. **Security.** A name, label or data value changes the structure of the
    generated SQL or runs as R code, or a workflow or release weakness exposes
-   secrets or runs untrusted code.
-   [`SECURITY.md`](../../.github/SECURITY.md) lists these; the unasked reads it
-   also lists go by the table below. Refusing the call is a sufficient fix. Tell
-   the maintainer in the session, and keep the defect out of issues, pull
-   requests, notes and commits until they say how to proceed.
+   secrets or runs untrusted code. Refusing the call is a sufficient fix.
 2. **Damage outside the result.** The call changes the caller's object, table,
    transaction, connection or options, or writes to a backend unasked.
 3. **A regression from the CRAN release.** The call returned the right value
@@ -75,7 +72,12 @@ Three kinds are fixed however the call is written, in this order:
    next release. `Rscript tools/hunt/regression-sweep.R library <tag>` prints
    the library holding the release's build.
 
-Every other defect goes by this table:
+A **private defect** is one the *Scope* of
+[`SECURITY.md`](../../.github/SECURITY.md) lists as in scope, except a read of
+data the call did not ask for. Tell the maintainer in the session, and keep it
+out of issues, pull requests, notes and commits until they say how to proceed.
+
+Every defect that is none of the three goes by this table:
 
 | | A documented call | A rare form |
 |---|---|---|
