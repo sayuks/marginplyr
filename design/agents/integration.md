@@ -111,16 +111,17 @@ found after a review record was published, preserve that history, add the
 resolution in follow-up commits, and review the resulting SHA under
 [Rounds](code-review.md#rounds): the whole diff from the fixed point, with
 the findings already settled handed over. While the review is running this
-is its next round; once it has converged, a new review starts at round 1, and
-one that did not converge waits for the maintainer, as *Rounds* says. Keep
-the earlier record's revision explicit. Neither review is owed when
+is its next round; once *Rounds* has stopped it, converged or not, a new
+review starts at round 1. Keep the earlier record's revision explicit. Neither
+review is owed when
 [a `start-first` append conflict](#a-start-first-append-conflict) is the whole
 of the resolution.
 
 Before merging, repeat the current-base assessment above and ensure the
 resulting revision has the applicable verification and review evidence. Under
-the exemption below, the applicable review evidence is the earlier converged
-record, which stays tied to its own SHA, together with the exemption record.
+the exemption below, the applicable review evidence is the earlier review's
+last record, which stays tied to its own SHA, together with the exemption
+record.
 Merging into `main` still requires normal maintainer approval and required CI;
 authorization to resolve a conflict does not bypass either gate.
 
