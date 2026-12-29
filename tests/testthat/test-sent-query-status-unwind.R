@@ -65,13 +65,13 @@ test_that("terminal publication finishes before delivering cancellation", {
   # shield. A synthetic stop(interrupt) would bypass that machinery entirely.
   with_status_publication("terminal", rlang::interrupt, function(check) {
     observed <- list()
-    caught <- tryCatch(withCallingHandlers({
+    caught <- with_rlang_options_restored(tryCatch(withCallingHandlers({
       check()
       # Drain a deferred interrupt before inspecting the completed call.
       Sys.sleep(0)
     }, interrupt = function(cnd) {
       observed[[length(observed) + 1L]] <<- cnd
-    }), interrupt = identity)
+    }), interrupt = identity))
     expect_s3_class(caught, "interrupt")
     expect_identical(observed, list(caught))
     rows <- last_sent_queries(FALSE, TRUE)

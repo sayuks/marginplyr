@@ -2363,7 +2363,9 @@ test_that("a time limit during the dialect question ends the call", {
   )
   on.exit(untrace_question(), add = TRUE)
   expect_s3_class(
-    tryCatch(numeric_share(), interrupt = identity),
+    with_rlang_options_restored(
+      tryCatch(numeric_share(), interrupt = identity)
+    ),
     "interrupt"
   )
   expect_identical(ls(share_dialect_verdicts, all.names = TRUE), character())

@@ -302,11 +302,11 @@ test_that("SQLite cleanup interruption retains the earlier execution error", {
         }
         state <- sqlite_interrupt_hook("before_cleanup_release")
         on.exit(sqlite_interrupt_unhook(state), add = TRUE)
-        outcome <- tryCatch(
+        outcome <- with_rlang_options_restored(tryCatch(
           dplyr::compute(fixture$query, name = "report", temporary = FALSE,
                          overwrite = TRUE, in_transaction = flag),
           interrupt = identity, error = identity
-        )
+        ))
         expect_s3_class(outcome, "interrupt")
         expect_false(inherits(outcome, "error"))
         expect_s3_class(outcome$parent, "error")
@@ -341,11 +341,11 @@ test_that("further cleanup interrupts finish once and retain causes", {
           deliver_repeat = function() sqlite_checkpoint_interrupt(second)
         )
         on.exit(sqlite_interrupt_unhook(state), add = TRUE)
-        outcome <- tryCatch(
+        outcome <- with_rlang_options_restored(tryCatch(
           dplyr::compute(fixture$query, name = "report", temporary = FALSE,
                          overwrite = TRUE),
           interrupt = identity, error = identity
-        )
+        ))
         expect_s3_class(outcome, "interrupt")
         if (trigger == "rollback") {
           expect_identical(outcome$interrupt, first)
@@ -403,11 +403,11 @@ test_that("cleanup failure retains interrupts before and after failure", {
           }
         )
         on.exit(sqlite_interrupt_unhook(state), add = TRUE)
-        outcome <- tryCatch(
+        outcome <- with_rlang_options_restored(tryCatch(
           dplyr::compute(fixture$query, name = "report", temporary = FALSE,
                          overwrite = TRUE),
           interrupt = identity, error = identity
-        )
+        ))
         expect_s3_class(outcome, "error")
         expect_false(inherits(outcome, "marginplyr_error"))
         expect_match(outcome$message, paste("savepoint", step, "failed"))

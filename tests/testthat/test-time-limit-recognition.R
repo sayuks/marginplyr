@@ -66,3 +66,57 @@ test_that("a wrapper's `$` method is not run reading its chain", {
 
   expect_true(is_time_limit_error(wrapper))
 })
+
+# Options under the prefix that rlang does not read, so a failure of this test
+# leaves nothing set that fails a later one (#2198).
+test_that("a caught time limit puts rlang's options back", {
+  clear <- list(
+    "rlang:::marginplyr_kept" = NULL, "rlang:::marginplyr_new" = NULL
+  )
+  withr::defer(options(clear))
+  options("rlang:::marginplyr_kept" = "before")
+
+  error <- catch_time_limited({
+    options(
+      "rlang:::marginplyr_kept" = "changed", "rlang:::marginplyr_new" = TRUE
+    )
+    expire_time_limit()
+  })
+
+  expect_true(is_time_limit_error(error))
+  expect_identical(getOption("rlang:::marginplyr_kept"), "before")
+  expect_null(getOption("rlang:::marginplyr_new"))
+})
+
+# The limit has not expired when the code ends, because one that has can be
+# delivered before the error is raised.
+test_that("a time limit the caught code ends within is cleared", {
+  error <- catch_time_limited({
+    setTimeLimit(elapsed = 0.5, transient = TRUE)
+    stop("ended first")
+  })
+  deadline <- proc.time()[["elapsed"]] + 0.7
+  delivered <- tryCatch({
+    while (proc.time()[["elapsed"]] < deadline) NULL
+    for (i in seq_len(1e4)) NULL
+  }, error = identity)
+
+  expect_identical(conditionMessage(error), "ended first")
+  expect_null(delivered)
+})
+
+test_that("an interrupt pending as the code ends does not skip the restore", {
+  withr::defer(options("rlang:::marginplyr_new" = NULL))
+
+  caught <- tryCatch({
+    with_rlang_options_restored({
+      options("rlang:::marginplyr_new" = TRUE)
+      suspendInterrupts(rlang::interrupt())
+    })
+    # R may defer delivery until the next interrupt check.
+    Sys.sleep(0.001)
+  }, interrupt = identity)
+
+  expect_s3_class(caught, "interrupt")
+  expect_null(getOption("rlang:::marginplyr_new"))
+})
