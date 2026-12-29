@@ -61,6 +61,7 @@ genuinely different work:
 | Preparation version | Already at the first release version | Advance the `.9000` development version to the chosen release version |
 | CRAN comments | Explain `New submission` | Give the update rationale and all current NOTE dispositions |
 | External evidence | No existing CRAN results or reverse dependencies | Inspect current CRAN flavors; run reverse-dependency checks when applicable and record downstream communication |
+| Comparison with the last release | Nothing to compare | Compare every probe with it at stage 1 |
 | Publication-only edit | Change status to `published`; add CRAN install text and badge | Preserve the already-published status and CRAN text |
 
 The publication-only initial edits never run merely because CRAN accepted an
@@ -69,8 +70,9 @@ version.
 
 The stages below write each release's own values as placeholders: `<version>`
 is the version this release publishes, `<dev-version>` is the development
-version that follows it (`<version>.9000`), and `<issue-number>` is the release
-issue's number from stage 2. Substitute them before running a command.
+version that follows it (`<version>.9000`), `<last-tag>` is the tag of the last
+CRAN release, and `<issue-number>` is the release issue's number from stage 2.
+Substitute them before running a command.
 
 ## Helper interface
 
@@ -132,11 +134,31 @@ For an update, also open the package's current CRAN check page and inspect every
 flavor before choosing the version. Determine whether reverse dependencies now
 exist and record the required check/communication plan.
 
+For an update, then compare the default branch with the last release's tag:
+
+```sh
+comparison=$(mktemp -d)
+Rscript tools/hunt/regression-sweep.R run <last-tag> tools/hunt "$comparison/release"
+Rscript tools/hunt/regression-sweep.R run "$(git rev-parse HEAD)" tools/hunt "$comparison/head"
+Rscript tools/hunt/regression-sweep.R compare "$comparison/release" "$comparison/head" \
+  > "$comparison/compare.txt"
+gh issue list --state open --label bug
+```
+
+Group the misses by probe file and by message or kind of difference, and match
+each group to a `NEWS.md` entry. Run one call of every group that no entry
+names in both builds and natively, and decide it by
+[*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed).
+On 2026-12-29 the comparison with 0.1.0 found five kinds of regression that
+`NEWS.md` did not name (#2218 to #2222).
+
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
-missing prerequisites or none. Block on unexplained dirty state, an invalid
-publication field, an unresolved current CRAN ERROR/WARNING/NOTE, or a missing
-required tool. Recovery: install/fix prerequisites or move work into a clean
+missing prerequisites or none; for an update, also the groups of misses with the
+entry or issue of each. Block on unexplained dirty state, an invalid
+publication field, an unresolved current CRAN ERROR/WARNING/NOTE, a regression
+from a CRAN release that is neither fixed nor given up, or a missing required
+tool. Recovery: install/fix prerequisites or move work into a clean
 disposable worktree; rerun the inspection. A human fallback is to run and read
 the same commands and CRAN page.
 
@@ -999,8 +1021,9 @@ before freezing the Candidate SHA.”
 - [ ] Local formal-bundle cleanup approved and recorded
 ```
 
-For an update, add current CRAN result URLs, reverse-dependency evidence (or a
-reason it is not applicable), downstream communication, and update rationale.
+For an update, add current CRAN result URLs, the comparison with the last
+release, reverse-dependency evidence (or a reason it is not applicable),
+downstream communication, and update rationale.
 For an initial release, add the `New submission` explanation and confirmation
 that the unpublished installation policy held until stage 12.
 
