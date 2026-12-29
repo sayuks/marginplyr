@@ -1038,3 +1038,285 @@ test_that("dtplyr Grouping helpers take a key data.table locks", {
     }
   }
 })
+
+# Returns a function that summarizes a step whose grouping column has the locked
+# name `name`, which `key` stands for in `dot`. The caller's variable of that
+# name is "mine".
+locked_key_summarizer <- function(name) {
+  data <- data.frame(key = c("a", "a", "b"), v = c(1, 2, 4))
+  names(data)[[1L]] <- name
+  step <- dtplyr::lazy_dt(data)
+  env <- rlang::env(
+    column = name,
+    times = function(k) {
+      force(k)
+      function(x) sum(x) * nchar(k)
+    },
+    over = function(k) {
+      force(k)
+      function(x) x > nchar(k)
+    },
+    make_lambda = function(own = name) {
+      ~ paste(sum(.data$.x), max(.data[[own]]))
+    }
+  )
+  env$reads_key <- env$make_lambda()
+  env[[name]] <- "mine"
+  function(dot, ...) {
+    dot <- do.call(substitute, list(dot, list(key = as.name(name))))
+    dplyr::collect(summarize_with_margins(
+      step, !!rlang::new_quosure(dot, env), ...
+    ))
+  }
+}
+
+test_that("a function across() takes reads its caller's locked name", {
+  skip_if_suggest_absent("dtplyr")
+  # The rows for "a", for "b" and for the Grand total.
+  cases <- list(
+    list(quote(across(v, function(x) paste(sum(x), key))),
+         c("3 mine", "4 mine", "7 mine")),
+    list(quote(across(v, times(key))), c(12, 16, 28)),
+    list(quote(across(v, list(a = times(key)), .names = "{.col}_a")),
+         c(12, 16, 28)),
+    list(quote(across(v, function(x, k) paste(sum(x), k, key), max(key))),
+         c("3 a mine", "4 b mine", "7 b mine")),
+    list(quote(paste(unlist(across(v, times(key))), max(key))),
+         c("12 a", "16 b", "28 b")),
+    list(quote(across(v, times(paste0(key, grouping_bit(key))))),
+         c(15, 20, 35))
+  )
+  for (name in c(".BY", ".N")) {
+    summarized <- locked_key_summarizer(name)
+    for (case in cases) {
+      info <- paste(name, deparse1(case[[1L]]))
+      fixed <- summarized(case[[1L]], .by = dplyr::all_of(name))
+      expect_identical(fixed[[2L]], case[[2L]][1:2], info = info)
+      rolled <- summarized(
+        case[[1L]], .grouping = rollup(dplyr::all_of(name))
+      )
+      expect_identical(rolled[[2L]], case[[2L]], info = info)
+    }
+  }
+})
+
+test_that("a lambda a call returns to across() reads the locked key", {
+  skip_if_suggest_absent("dtplyr")
+  dots <- alist(
+    across(v, identity(~ paste(sum(.data$.x), max(.data$key)))),
+    across(v, identity(~ paste(sum(.data$.x), max(.data[[column]])))),
+    across(v, identity(y ~ paste(sum(.data$.x), max(.data$key)))),
+    across(v, {
+      return(~ paste(sum(.data$.x), max(.data$key)))
+    }),
+    across(v, (~ paste(sum(.data$.x), max(.data$key)))),
+    across(v, (reads_key)),
+    across(v, make_lambda()),
+    across(v, quote(list(a = ~ paste(sum(.data$.x), max(.data$key)))))
+  )
+  for (name in c(".BY", ".N")) {
+    summarized <- locked_key_summarizer(name)
+    for (dot in dots) {
+      info <- paste(name, deparse1(dot))
+      fixed <- summarized(dot, .by = dplyr::all_of(name))
+      expect_identical(fixed[[2L]], c("3 a", "4 b"), info = info)
+      rolled <- summarized(dot, .grouping = rollup(dplyr::all_of(name)))
+      expect_identical(rolled[[2L]], c("3 a", "4 b", "7 b"), info = info)
+    }
+  }
+})
+
+test_that("data.table finds first() of a locked key in a returned lambda", {
+  skip_if_suggest_absent("dtplyr")
+  # GForce computes it without a `first` on the search path.
+  for (name in c(".BY", ".N")) {
+    fixed <- locked_key_summarizer(name)(
+      quote(across(v, (~ first(.data$key)))), .by = dplyr::all_of(name)
+    )
+    expect_identical(fixed$v, c("a", "b"), info = name)
+  }
+})
+
+test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
+  skip_if_suggest_absent("dtplyr")
+  # dtplyr looks an inlined function up in the attached dplyr.
+  withr::local_package("dplyr")
+  widest <- function(x, n) nchar(max(x)) * n
+  # Each has a part that dtplyr leaves as written, or an inlined `max()`, whose
+  # arguments it translates.
+  dots <- list(
+    quote(across(v, (~ dplyr::n_distinct(.data$key) + 1L))),
+    quote(across(v, (~ dplyr::n_distinct(paste(.data[[column]])) + 1L))),
+    quote(across(v, (~ c(a = 2L, b = 2L)[[max(.data$key)]]))),
+    quote(across(v, (~ list(n = 2L * nchar(max(.data$key)))$n))),
+    quote(across(v, (~ (function(z) nchar(max(.data$key)) * z)(2L)))),
+    rlang::expr(across(v, (~ (!!widest)(.data$key, 2L)))),
+    rlang::expr(across(v, (~ (!!max)(nchar(.data$key), 2L)))),
+    rlang::expr(across(v, (
+      ~ (!!max)(0 * .data$.x, 2L * dplyr::n_distinct(.data$key))
+    ))),
+    rlang::expr(across(v, (~ (!!max)(dplyr::n(), 2L) * nchar(max(.data$key)))))
+  )
+  for (name in c(".BY", ".N")) {
+    summarized <- locked_key_summarizer(name)
+    for (dot in dots) {
+      info <- paste(name, deparse1(dot))
+      fixed <- summarized(dot, .by = dplyr::all_of(name))
+      expect_equal(fixed$v, c(2, 2), info = info)
+    }
+  }
+})
+
+test_that("a returned lambda reads a column other than the locked key", {
+  skip_if_suggest_absent("dtplyr")
+  dots <- alist(
+    across(v, (~ max(.data[[letters[[22L]]]]))),
+    across(v, (~ list(a = max(.data[[letters[[22L]]]]))$a))
+  )
+  for (name in c(".BY", ".N")) {
+    for (dot in dots) {
+      fixed <- locked_key_summarizer(name)(dot, .by = dplyr::all_of(name))
+      expect_identical(fixed$v, c(2, 4), info = paste(name, deparse1(dot)))
+    }
+  }
+})
+
+test_that("a quosure in a returned lambda reads what data.table reads there", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b"), v = c(1, 2, 4)))
+  env <- rlang::env(.BY = c("p", "q", "r"), name = ".BY")
+  read <- function(...) {
+    dplyr::collect(summarize_with_margins(step, ..., .by = .BY))$v
+  }
+  bare <- rlang::new_quosure(quote(.BY), env)
+  index <- rlang::new_quosure(quote(.data[[name]]), env)
+  # Read outside the expectation, which would expand `!!` first.
+  value <- read(across(v, (~ max(!!bare))))
+  expect_identical(value, c("a", "b"))
+  value <- read(across(v, (~ max(!!index))))
+  expect_identical(value, c("a", "b"))
+  # The caller's three values, not the column.
+  value <- read(across(v, (~ dplyr::n_distinct(!!bare))))
+  expect_equal(value, c(3, 3))
+})
+
+test_that("dtplyr refuses a nested across() with a value per row", {
+  skip_if_suggest_absent("dtplyr")
+  dots <- list(
+    quote(unlist(across(v, function(x) paste(x, key)))),
+    quote(unlist(across(v, over(key))))
+  )
+  for (name in c(".BY", ".N")) {
+    alone <- locked_key_summarizer(name)
+    beside <- function(...) alone(..., y = max(.data[[!!name]]))
+    for (dot in dots) {
+      for (summarized in list(alone, beside)) {
+        expect_error(
+          summarized(dot, .by = dplyr::all_of(name)),
+          class = "marginplyr_key_read_cardinality_error",
+          info = paste(name, deparse1(dot))
+        )
+      }
+    }
+  }
+})
+
+test_that("a function across() takes finds no locked key", {
+  skip_if_suggest_absent("dtplyr")
+  dot <- quote(across(v, function(x) paste(sum(x), .BY)))
+  expect_error(
+    dplyr::collect(summarize_with_margins(
+      dtplyr::lazy_dt(data.frame(.BY = "a", v = 1)), !!dot, .by = .BY
+    )),
+    "object '.BY' not found", fixed = TRUE
+  )
+})
+
+test_that("across() reads a locked key elsewhere than in its function", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b"), v = c(1, 2, 4)))
+  # The name under test.
+  .BY <- "mine" # nolint: object_name_linter.
+  times <- function(k) {
+    force(k)
+    function(x) sum(x) * nchar(k)
+  }
+  read <- function(...) {
+    dplyr::collect(summarize_with_margins(step, ..., .by = .BY))[[2L]]
+  }
+  expect_identical(read(across(v, ~ max(.BY))), c("a", "b"))
+  expect_identical(read(across(v, list(function(x) max(.BY)))), c("a", "b"))
+  expect_identical(read(across(v, !!rlang::quo(max(.BY)))), c("a", "b"))
+  for (dot in rlang::exprs(across(v), across(v, NULL))) {
+    expect_identical(read(paste(ncol(!!dot), max(.BY))), c("1 a", "1 b"),
+                     info = deparse1(dot))
+  }
+  # Beside a quosure that holds one name.
+  expect_equal(
+    read(across(v, weighted.mean, !!rlang::quo(v))), c(5 / 3, 4)
+  )
+  expect_identical(
+    read(paste(unlist(across(v, times(.BY))), max(!!rlang::quo(.BY)))),
+    c("12 a", "16 b")
+  )
+  # In a quosure of its own, and beside another function of the caller's.
+  expect_identical(
+    read(paste(!!rlang::quo(unlist(across(v, times(.BY)))), max(.BY))),
+    c("12 a", "16 b")
+  )
+  expect_identical(
+    read(paste(
+      unlist(across(v, times(.BY))),
+      if_any(v, function(x) sum(x) > nchar(.BY) - 1),
+      if_all(v, function(x) sum(x) < nchar(.BY)), max(.BY)
+    )),
+    c("12 FALSE TRUE a", "16 TRUE FALSE b")
+  )
+})
+
+test_that("a `.fns` call is evaluated once, as written, for a locked key", {
+  skip_if_suggest_absent("dtplyr")
+  step <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b"), v = c(1, 2, 4)))
+  evaluate <- function(summarize) {
+    count <- 0L
+    warned <- expect_warning(
+      query <- summarize(step, across(v, {
+        count <- count + 1L
+        warning("from `.fns`")
+        ~ sum(.data$.x) + c(5, 6, 7)[[pi]]
+      }), .by = .BY),
+      "from `.fns`"
+    )
+    expect_identical(dplyr::collect(query)$v, c(10, 11))
+    list(count = count, call = conditionCall(warned))
+  }
+  native <- evaluate(dplyr::summarise)
+  expect_identical(native$count, 1L)
+  expect_identical(evaluate(summarize_with_margins), native)
+  # dtplyr calls a name, and a lambda is no function.
+  lambda <- ~ max(.data$.BY)
+  expect_error(
+    dplyr::collect(summarize_with_margins(step, across(v, lambda), .by = .BY)),
+    "could not find function \"lambda\"", fixed = TRUE
+  )
+  # The name under test.
+  .BY <- function(x) sum(x) * 100 # nolint: object_name_linter.
+  observed <- summarize_with_margins(step, across(v, .BY), .by = .BY)
+  expect_identical(dplyr::collect(observed)$v, c(300, 400))
+})
+
+test_that("a literal that reads no locked key adds no copy of it", {
+  skip_if_suggest_absent("dtplyr")
+  # Read from the query, because the copy changes no value.
+  step <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b"), v = c(1, 2, 4)))
+  query <- function(...) {
+    deparse1(dplyr::show_query(summarize_with_margins(step, ..., .by = .BY)))
+  }
+  copied <- "..marginplyr_read_key_"
+  expect_match(query(x = max(.BY)), copied, fixed = TRUE)
+  expect_no_match(query(across(v, function(x) sum(x))), copied, fixed = TRUE)
+  expect_no_match(
+    query(z = nrow(filter(., if_any(v, (function(x) x > 1))))), copied,
+    fixed = TRUE
+  )
+})

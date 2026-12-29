@@ -1298,6 +1298,170 @@ summary_key_alias_head <- function() {
   rlang::call2(":::", quote(marginplyr), quote(summary_key_alias))
 }
 
+# `rewrite_key_read()` on dtplyr, without the `.fns` that dtplyr evaluates in
+# the caller's frame, where a key's name is the caller's variable (#2207).
+rewrite_dtplyr_key_read <- function(expr, keys, env) {
+  caller_fns <- list()
+  hide <- function(node) {
+    if (rlang::is_quosure(node)) {
+      return(rlang::quo_set_expr(node, hide(rlang::quo_get_expr(node))))
+    }
+    if (!is.call(node)) {
+      return(node)
+    }
+    if (rlang::is_call(node, c("across", "if_any", "if_all"))) {
+      parsed <- parse_across_arguments(node)
+      if (is_dtplyr_caller_fns(parsed$fns)) {
+        name <- new_margin_internal_names(
+          1L, c(all.names(expr), names(caller_fns), keys),
+          prefix = "..marginplyr_fns_"
+        )
+        caller_fns[[name]] <<- alias_dtplyr_lambda_call(parsed$fns, keys)
+        node[[parsed$fns_index + 1L]] <- rlang::sym(name)
+      }
+    }
+    for (i in seq_along(node)) {
+      if (is.call(node[[i]])) {
+        node[[i]] <- hide(node[[i]])
+      }
+    }
+    node
+  }
+  restore <- function(node) {
+    if (rlang::is_quosure(node)) {
+      return(rlang::quo_set_expr(node, restore(rlang::quo_get_expr(node))))
+    }
+    if (!is.call(node)) {
+      return(node)
+    }
+    for (i in seq_along(node)) {
+      if (is_name_part(node[[i]]) &&
+            as.character(node[[i]]) %in% names(caller_fns)) {
+        node[[i]] <- caller_fns[[as.character(node[[i]])]]
+      } else if (is.call(node[[i]])) {
+        node[[i]] <- restore(node[[i]])
+      }
+    }
+    node
+  }
+  hidden <- hide(expr)
+  rewritten <- rewrite_key_read(hidden, keys, env)
+  if (length(caller_fns) == 0L) rewritten else restore(rewritten)
+}
+
+# dtplyr reads a `~` lambda, a quosure and the entries of a `list()` beside the
+# columns. A quosure is a `~` call.
+is_dtplyr_caller_fns <- function(fns) {
+  is_name_part(fns) || is_dtplyr_evaluated_fns(fns)
+}
+
+is_dtplyr_evaluated_fns <- function(fns) {
+  is.call(fns) && !rlang::is_call(fns, c("list", "~"))
+}
+
+# Only its value shows whether a call returns a lambda. The call stays unquoted,
+# so that the later rewrites and the key-read check still see into it.
+alias_dtplyr_lambda_call <- function(fns, keys) {
+  if (!is.call(fns) || rlang::is_call(unparenthesized_value(fns), "function")) {
+    return(fns)
+  }
+  rlang::call2(marginplyr_private_call("alias_dtplyr_lambda"), fns, keys)
+}
+
+# `fns` is written as a call that dtplyr would evaluate where this one is made.
+alias_dtplyr_lambda <- function(fns, keys) {
+  funs <- substitute(fns)
+  env <- parent.frame()
+  # As in `check_dtplyr_evaluated_fns()`, a `return()` in `funs` ends here.
+  fns <- eval(funs, env)
+  if (rlang::is_call(fns, "list")) {
+    for (i in seq_along(fns)[-1L]) {
+      if (rlang::is_call(fns[[i]], "~")) {
+        fns[[i]] <- alias_dtplyr_lambda_reads(fns[[i]], keys)
+      }
+    }
+    return(fns)
+  }
+  if (rlang::is_call(fns, "~")) alias_dtplyr_lambda_reads(fns, keys) else fns
+}
+
+# dtplyr translates a lambda a call returns without the input, so a bare name
+# finds no column there.
+alias_dtplyr_lambda_reads <- function(lambda, keys) {
+  quosures <- list()
+  hide_quosures <- function(part) {
+    if (!is.call(part)) {
+      return(part)
+    }
+    if (rlang::is_quosure(part)) {
+      name <- new_margin_internal_names(
+        1L, c(all.names(lambda), names(quosures), keys),
+        prefix = "..marginplyr_lambda_quosure_"
+      )
+      quosures[[name]] <<- part
+      return(rlang::sym(name))
+    }
+    for (i in seq_along(part)) {
+      if (is.call(part[[i]])) {
+        part[[i]] <- hide_quosures(part[[i]])
+      }
+    }
+    part
+  }
+  read_column <- function(name, translated) {
+    if (translated) {
+      call("$", quote(.data), name)
+    } else {
+      call("[[", call("list", name), 1L)
+    }
+  }
+  rename <- function(part, env, translated) {
+    if (rlang::is_symbol(part, rlang::names2(quosures))) {
+      quosure <- quosures[[as.character(part)]]
+      # data.table evaluates an untranslated quosure in its own environment,
+      # where the key's name is the caller's.
+      return(if (translated) {
+        rlang::quo_set_expr(quosure, rewrite(
+          rlang::quo_get_expr(quosure), rlang::quo_get_env(quosure)
+        ))
+      } else {
+        quosure
+      })
+    }
+    if (rlang::is_symbol(part, unname(keys))) {
+      return(read_column(part, translated))
+    }
+    if (!is.call(part)) {
+      return(part)
+    }
+    if (rlang::is_call(part, "[[", n = 2L) && is.call(part[[3L]]) &&
+          identical(part[[3L]][[1L]], summary_key_alias_head())) {
+      return(read_column(rlang::sym(eval(part[[3L]], env)), translated))
+    }
+    translated_args <- translated && !is_dtplyr_untranslated_call(part)
+    for (i in seq_along(part)) {
+      if (is_name_part(part[[i]]) || is.call(part[[i]])) {
+        # dtplyr translates nothing in the head of a call.
+        part[[i]] <- rename(part[[i]], env, translated_args && i > 1L)
+      }
+    }
+    part
+  }
+  rewrite <- function(expr, env) {
+    rename(rewrite_key_read(hide_quosures(expr), keys, env), env, TRUE)
+  }
+  rlang::f_rhs(lambda) <- rewrite(rlang::f_rhs(lambda), environment(lambda))
+  lambda
+}
+
+# dtplyr passes the arguments of these calls to data.table as they are written,
+# where a column is a bare name and there is no `.data`. It translates those of
+# an inlined function that it knows, so a read there has to be right either way.
+is_dtplyr_untranslated_call <- function(expr) {
+  is.function(expr[[1L]]) ||
+    rlang::is_call(expr, c("n_distinct", "$", "[["))
+}
+
 # Retain caller environments, and dtplyr's auto-name for each rewritten dot
 # that is no `across()`, which names its own outputs.
 rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
@@ -1305,9 +1469,12 @@ rewrite_key_dots <- function(dots, keys, index_only = FALSE) {
   for (i in seq_along(dots)) {
     dot <- dots[[i]]
     original <- rlang::quo_get_expr(dot)
-    expr <- rewrite_key_read(
-      original, keys, rlang::quo_get_env(dot), index_only = index_only
-    )
+    env <- rlang::quo_get_env(dot)
+    expr <- if (index_only) {
+      rewrite_key_read(original, keys, env, index_only = TRUE)
+    } else {
+      rewrite_dtplyr_key_read(original, keys, env)
+    }
     if (!identical(expr, original)) {
       if (!nzchar(output_names[[i]]) && !is_across_call(original)) {
         output_names[[i]] <- rlang::as_label(dot)
@@ -1418,8 +1585,8 @@ hide_dtplyr_fn_column <- function(fn, keys) {
 }
 
 # `held` spells each key as the branch's summaries read it, so a special key is
-# its read alias. `labels` holds the caller's spelling of each dot. dtplyr
-# expands only an unwrapped top-level `across()`, so there
+# both its read alias and its own name. `labels` holds the caller's spelling of
+# each dot. dtplyr expands only an unwrapped top-level `across()`, so there
 # `wrap_dtplyr_across_key_reads()` wraps what its `.fns` compute instead.
 wrap_dtplyr_key_reads <- function(dots, held, call_text, labels) {
   validators <- lapply(
@@ -1502,8 +1669,7 @@ wrap_dtplyr_across_key_reads <- function(expr, held, env, summary, call_text) {
   as_native <- all(vapply(
     forwarded[reading], rlang::is_call, logical(1), c("first", "last"), n = 1L
   ))
-  if (!inline && is.call(parsed$fns) &&
-        !rlang::is_call(parsed$fns, c("list", "~"))) {
+  if (!inline && is_dtplyr_evaluated_fns(parsed$fns)) {
     args <- static_call_args(expr)
     args[[parsed$fns_index]] <- rlang::call2(
       marginplyr_private_call("check_dtplyr_evaluated_fns"),
@@ -2630,8 +2796,7 @@ summarize_margin_union <- function(.data,
           held_specials <- intersect(grouping_set, names(read_keys))
           branch_dots <- wrap_dtplyr_key_reads(
             branch_dots,
-            held = c(setdiff(grouping_set, held_specials),
-                     unname(read_keys[held_specials])),
+            held = c(grouping_set, unname(read_keys[held_specials])),
             call_text = key_read_call_text,
             labels = summaries$labels
           )

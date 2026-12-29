@@ -582,3 +582,18 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   `filter(lookup, aa > print)`; a pipe that is a function, as in
   `(. %>% filter(aa > k))(lookup)`; and an injected quosure whose own
   environment lacks the variable, as in `filter(.SD, !!q)`.
+
+## The triage of #2207, 2026-12-29
+
+- #2207 (#2215), on dtplyr with a grouping key named `.BY`, `.N` or another name
+  data.table locks, in a top-level `across()` that a share is taken from: a
+  function that names the key, as in `function(x) sum(x) * nchar(.BY)` and
+  `list(a = times(.BY))`, fails.
+- #2207 (ADR 0044), on dtplyr with such a key: the refusal of
+  `unlist(across(v, function(x) paste(x, .BY)))`, which returned extra rows in
+  0.1.0.
+- #2214, on dtplyr with such a key: a dplyr verb nested in the summary that
+  reads it, as in `nrow(filter(., sum(nchar(.xSD)) == 2))`, reads data.table's
+  object.
+- #2215, on dtplyr with such a key: a caller's function named as the key in a
+  `list()`, as in `across(v, list(a = .BY))`, fails.

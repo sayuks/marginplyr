@@ -410,6 +410,27 @@
   and `grouping_id()` now accept a grouping column named `.N`, `.I`, `.SD`,
   `.GRP` or `.NGRP` (#2147).
 
+* On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP` or
+  `.NGRP`, a function given to `across()`, `if_any()` or `if_all()` outside a
+  `list()`, or as the one entry of a `list()` with `.names`, can now read a
+  variable of yours of that name, unless a share is taken from that `across()`:
+  `across(v, function(x) paste(sum(x), .N))`, `across(v, times(.N))`, where
+  `times()` returns a function, or
+  `across(v, list(a = times(.N)), .names = "{.col}_a")`. Such a call failed.
+  With a grouping column of any of those names, or named `.SDall`, `.BY`, `.xSD`
+  or `.iSD`, a function that reads your variable can now also be given the
+  column through `...`, as in
+  `across(v, function(x, k) paste(sum(x), k, .BY), max(.BY))` (#2207).
+
+* On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP`,
+  `.NGRP`, `.SDall`, `.BY`, `.xSD` or `.iSD`, a `~` lambda in parentheses or
+  returned by a call can now read that column in `across()` as it reads another
+  column: `across(v, (~ max(.data$.N)))` or
+  `across(v, identity(~ paste(sum(.data$.x), max(.data$.BY))))`. Such a lambda
+  failed, except in some calls, such as `across(v, (~ n_distinct(.data$.N)))`
+  and `across(v, (~ max(.data$.BY)))`. In `across(v, (f))`, where `f` is such a
+  lambda, it could also return a wrong value (#2207).
+
 * A `NULL` written in a call no longer makes these fail: on a dtplyr input with
   a grouping column named `.N`, a summary `{ for (z in max(.N)) NULL; max(v) }`;
   on an Arrow input with a grouping column `g`, a summary
