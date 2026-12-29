@@ -68,8 +68,8 @@ test_that("a wrapper's `$` method is not run reading its chain", {
 })
 
 # rlang sets options under this prefix while it captures a backtrace, and one
-# left set fails the tests after it in the same process. The option set here is
-# one rlang does not read, so a failure of these tests does not do that.
+# left set can fail later tests in the same process. The option set here is one
+# rlang does not read, so a failure of these tests does not do that.
 leave_rlang_option_set <- function() options("rlang:::marginplyr_test" = TRUE)
 
 test_that("a caught time limit leaves no rlang option set", {
