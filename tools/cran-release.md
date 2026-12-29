@@ -142,24 +142,28 @@ Rscript tools/hunt/regression-sweep.R run <last-tag> tools/hunt "$comparison/rel
 Rscript tools/hunt/regression-sweep.R run "$(git rev-parse HEAD)" tools/hunt "$comparison/head"
 Rscript tools/hunt/regression-sweep.R compare "$comparison/release" "$comparison/head" \
   > "$comparison/misses"
-gh issue list --state open --label bug
+gh issue list --state open --label bug --limit 200
 ```
 
-Group the misses by probe file and by message or kind of difference, and match
-each group to a `NEWS.md` entry. Run one call of every group that no entry
-names in both builds and natively, and decide it by
+Group the misses by the kind of call and what changed for it. Calls of different
+kinds that fail with one message, or that `compare` lists as `values differ`,
+are different groups. For each group, find the `NEWS.md` entry that names the
+call or a condition it meets, and the issue, pull request or ADR that says the
+change was intended. Run one call of every group that lacks either in both
+builds and natively, and decide it by
 [*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed).
 On 2026-12-29 the comparison with 0.1.0 found five kinds of regression that
 `NEWS.md` did not name (#2218 to #2222).
 
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
-missing prerequisites or none; for an update, also the groups of misses with the
-entry or issue of each. Block on unexplained dirty state, an invalid
+missing prerequisites or none; for an update, also the groups of misses, each
+with its entry and record of intent, or with the issue that decides it. Block on unexplained dirty state, an invalid
 publication field, an unresolved current CRAN ERROR/WARNING/NOTE, a regression
 from a CRAN release that is neither fixed nor given up, or a missing required
 tool. Recovery: install/fix prerequisites or move work into a clean
-disposable worktree; rerun the inspection. A human fallback is to run and read
+disposable worktree; rerun the inspection, and after a regression is repaired,
+the comparison. A human fallback is to run and read
 the same commands and CRAN page.
 
 ### 2. Create the release checklist issue

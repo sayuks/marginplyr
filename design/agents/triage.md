@@ -83,7 +83,8 @@ Three kinds are fixed however the call is written, in this order:
      not show intent.
    - The call is a rare form, and the maintainer gives it up because its repair
      costs too much. It is then closed as the table below closes a rare form,
-     and `NEWS.md` names it.
+     and `NEWS.md` names it with the call to write instead, or says that there is
+     none.
 
 A **private defect** is one the *Scope* of
 [`SECURITY.md`](../../.github/SECURITY.md) lists as in scope, except a read of
