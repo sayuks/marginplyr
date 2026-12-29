@@ -94,7 +94,8 @@ shapes <- c(
   untranslated_beside =
     "across(v, (~ paste(max(.data$K), c(a = 5, b = 6)[[max(K)]])))",
   untranslated_inlined = "across(v, (~ (!!function(x) max(x))(K)))",
-  untranslated_inlined_pronoun = "across(v, (~ (!!function(x) max(x))(.data$K)))",
+  untranslated_inlined_pronoun =
+    "across(v, (~ (!!function(x) max(x))(.data$K)))",
   untranslated_inlined_known = "across(v, (~ (!!max)(.data$K)))",
   lambda = "across(v, ~ paste(sum(.x), max(K)))",
   lambda_paren = "across(v, (~ paste(sum(.data$.x), max(.data[[key_name]]))))",
