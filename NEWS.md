@@ -95,12 +95,12 @@
   (#1965, #2222).
 
 * On a SQL input, a summary that calls a function or macro of your own database
-  with more than one argument now fails when it is named `filter_out`,
-  `group_nest`, `group_split`, `nest_by`, `pull`, `sample_frac`, `sample_n`,
-  `top_frac`, `top_n`, `uncount` or `ungroup`, or as a dplyr verb that ends in
-  `_all`, `_at` or `_if`, such as `mutate_at`, because the call is read as that
-  verb. Write the whole call in `sql()`, as in `sql("top_n(max(v), 1)")`
-  (#1819, #2225).
+  with more than one argument now fails when it is named `distinct_prepare`,
+  `filter_out`, `group_by_prepare`, `group_nest`, `group_split`, `nest_by`,
+  `pull`, `sample_frac`, `sample_n`, `top_frac`, `top_n`, `uncount`, `ungroup`
+  or `unnest_legacy`, or as one of dplyr's scoped verbs (`?dplyr::scoped`), such
+  as `mutate_at`, because the call is read as that verb. Write the whole call in
+  `sql()`, as in `sql("top_n(max(v), 1)")` (#1819, #1965, #2225).
 
 ## Changed results
 
