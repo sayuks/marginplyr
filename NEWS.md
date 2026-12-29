@@ -88,6 +88,20 @@
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
 
+* On a DuckDB input, a summary that calls DuckDB's `unnest()` with a second
+  argument, such as `unnest(list(v), sql("max_depth := 1"))`, now fails, because
+  the call is read as `tidyr::unnest()`. Write the whole call in `sql()`:
+  `sql("unnest(list(v), max_depth := 1)")`. `unnest(list(v))` still works
+  (#1965, #2222).
+
+* On a SQL input, a summary that calls a function or macro of your own database
+  with more than one argument now fails when it is named `filter_out`,
+  `group_nest`, `group_split`, `nest_by`, `pull`, `sample_frac`, `sample_n`,
+  `top_frac`, `top_n`, `uncount` or `ungroup`, or as a dplyr verb that ends in
+  `_all`, `_at` or `_if`, such as `mutate_at`, because the call is read as that
+  verb. Write the whole call in `sql()`, as in `sql("top_n(max(v), 1)")`
+  (#1819, #2225).
+
 ## Changed results
 
 * A summary now leaves the selections written inside more nested verbs to those
