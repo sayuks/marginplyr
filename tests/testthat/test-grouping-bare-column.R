@@ -232,16 +232,10 @@ test_that("a time limit while a bound .grouping evaluates ends the call", {
     inspect_grouping(data, .grouping = store)
   }
   slow <- function() {
-    deadline <- Sys.time() + 2
-    while (Sys.time() < deadline) NULL
+    expire_time_limit()
     rollup(region)
   }
-  withr::defer(setTimeLimit(elapsed = Inf))
-  error <- expect_error({
-    setTimeLimit(elapsed = 0.2, transient = TRUE)
-    report(data, slow())
-  })
-  setTimeLimit(elapsed = Inf)
+  error <- catch_time_limited(report(data, slow()))
   expect_false(inherits(error, "marginplyr_error"))
-  expect_match(conditionMessage(error), "time limit")
+  expect_true(is_time_limit_error(error))
 })

@@ -391,10 +391,10 @@ test_that("an interrupt arriving during an audited render is delivered once", {
     count <- function(cnd) {
       delivered <<- delivered + 1L
     }
-    caught <- tryCatch(
+    caught <- with_rlang_options_restored(tryCatch(
       withCallingHandlers(detail_label_check(remote), interrupt = count),
       interrupt = identity
-    )
+    ))
     expect_s3_class(caught, "interrupt")
     expect_identical(delivered, 1L)
   })

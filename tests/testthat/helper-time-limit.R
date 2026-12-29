@@ -24,13 +24,41 @@ expire_time_limit <- function() {
 # so it is switched off here: the package's own handlers are then the only
 # ones the limit can reach.
 catch_time_limited <- function(code) {
-  jit <- compiler::enableJIT(0)
-  on.exit(compiler::enableJIT(jit), add = TRUE)
-  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
-  tryCatch({
-    code
-    NULL
-  }, error = identity)
+  inner <- function() {
+    jit <- compiler::enableJIT(0)
+    on.exit({
+      setTimeLimit(elapsed = Inf)
+      compiler::enableJIT(jit)
+    })
+    tryCatch({
+      allowInterrupts(code)
+      NULL
+    }, error = identity)
+  }
+  with_rlang_options_restored(suspendInterrupts(inner()))
+}
+
+# Evaluates `code`, then puts back the options rlang sets for its own calls. A
+# time limit or an interrupt landing inside `rlang::abort()` can leave them
+# set, and a later backtrace in the same process then fails (#2198). The
+# restore runs suspended for the reason `design/architecture.md`'s *Exit
+# actions and interrupt suspension* gives. Options outside the prefix are not
+# put back, because dbplyr counts the names it generates in some of them.
+with_rlang_options_restored <- function(code) {
+  rlang_options <- function() {
+    all <- options()
+    all[startsWith(names(all), "rlang:::")]
+  }
+  inner <- function() {
+    old <- rlang_options()
+    on.exit({
+      set <- names(rlang_options())
+      options(stats::setNames(vector("list", length(set)), set))
+      options(old)
+    })
+    allowInterrupts(code)
+  }
+  suspendInterrupts(inner())
 }
 
 # R's own message for an expired elapsed limit, in the session's language. A

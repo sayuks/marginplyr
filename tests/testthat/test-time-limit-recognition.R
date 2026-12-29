@@ -66,3 +66,37 @@ test_that("a wrapper's `$` method is not run reading its chain", {
 
   expect_true(is_time_limit_error(wrapper))
 })
+
+# rlang sets options under this prefix while it captures a backtrace, and one
+# left set fails the tests after it in the same process. The option set here is
+# one rlang does not read, so a failure of these tests does not do that.
+leave_rlang_option_set <- function() options("rlang:::marginplyr_test" = TRUE)
+
+test_that("a caught time limit leaves no rlang option set", {
+  withr::defer(options("rlang:::marginplyr_test" = NULL))
+
+  error <- catch_time_limited({
+    leave_rlang_option_set()
+    expire_time_limit()
+  })
+
+  expect_true(is_time_limit_error(error))
+  expect_null(getOption("rlang:::marginplyr_test"))
+})
+
+test_that("a time limit still pending when the caught code ends is cleared", {
+  withr::defer(options("rlang:::marginplyr_test" = NULL))
+
+  error <- catch_time_limited({
+    suspendInterrupts(expire_time_limit())
+    leave_rlang_option_set()
+    stop("ended first")
+  })
+  delivered <- tryCatch({
+    for (i in seq_len(1e5)) NULL
+  }, error = identity)
+
+  expect_identical(conditionMessage(error), "ended first")
+  expect_null(getOption("rlang:::marginplyr_test"))
+  expect_null(delivered)
+})

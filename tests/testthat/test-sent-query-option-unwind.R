@@ -49,12 +49,12 @@ test_that("cancelled option transitions restore subsequent warnings", {
   for (transition in c("quiet", "restore")) {
     with_render_option_interrupt(transition, settings, function(check) {
       delivered <- list()
-      caught <- tryCatch(withCallingHandlers({
+      caught <- with_rlang_options_restored(tryCatch(withCallingHandlers({
         check()
         Sys.sleep(0)
       }, interrupt = function(cnd) {
         delivered[[length(delivered) + 1L]] <<- cnd
-      }), interrupt = identity)
+      }), interrupt = identity))
       expect_s3_class(caught, "interrupt")
       expect_identical(delivered, list(caught))
       expect_identical(lapply(names(settings), getOption), unname(settings))
@@ -96,13 +96,13 @@ test_that("cancellation during option restoration finishes cleanup", {
     for (transition in c("quiet", "restore")) {
       with_render_option_interrupt(transition, settings, function(check) {
         delivered <- list()
-        caught <- tryCatch(withCallingHandlers({
+        caught <- with_rlang_options_restored(tryCatch(withCallingHandlers({
           check()
           # R may defer delivery until the next interrupt check.
           Sys.sleep(0)
         }, interrupt = function(cnd) {
           delivered[[length(delivered) + 1L]] <<- cnd
-        }), interrupt = identity)
+        }), interrupt = identity))
         expect_s3_class(caught, "interrupt")
         expect_identical(delivered, list(caught))
         expect_identical(lapply(names(settings), getOption), unname(settings))
