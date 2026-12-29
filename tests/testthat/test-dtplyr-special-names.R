@@ -1125,6 +1125,17 @@ test_that("a lambda a call returns to across() reads the locked key", {
   }
 })
 
+test_that("data.table finds first() of a locked key in a returned lambda", {
+  skip_if_suggest_absent("dtplyr")
+  # GForce computes it without a `first` on the search path.
+  for (name in c(".BY", ".N")) {
+    fixed <- locked_key_summarizer(name)(
+      quote(across(v, (~ first(.data$key)))), .by = dplyr::all_of(name)
+    )
+    expect_identical(fixed$v, c("a", "b"), info = name)
+  }
+})
+
 test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
   skip_if_suggest_absent("dtplyr")
   # dtplyr looks an inlined function up in the attached dplyr.
@@ -1139,6 +1150,7 @@ test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
     quote(across(v, (~ list(n = 2L * nchar(max(.data$key)))$n))),
     quote(across(v, (~ (function(z) nchar(max(.data$key)) * z)(2L)))),
     rlang::expr(across(v, (~ (!!widest)(.data$key, 2L)))),
+    rlang::expr(across(v, (~ (!!max)(nchar(.data$key), 2L)))),
     rlang::expr(across(v, (
       ~ (!!max)(0 * .data$.x, 2L * dplyr::n_distinct(.data$key))
     ))),
