@@ -1125,6 +1125,29 @@ test_that("a lambda a call returns to across() reads the locked key", {
   }
 })
 
+test_that("a returned lambda reads a locked key where dtplyr leaves it be", {
+  skip_if_suggest_absent("dtplyr")
+  widest <- function(x, n) nchar(max(x)) * n
+  # dtplyr translates the arguments of the inlined `max()` and of no other.
+  dots <- list(
+    quote(across(v, (~ dplyr::n_distinct(.data$key) + 1L))),
+    quote(across(v, (~ dplyr::n_distinct(paste(.data[[column]])) + 1L))),
+    quote(across(v, (~ c(a = 2L, b = 2L)[[max(.data$key)]]))),
+    quote(across(v, (~ list(n = 2L * nchar(max(.data$key)))$n))),
+    rlang::expr(across(v, (~ (!!widest)(.data$key, 2L)))),
+    rlang::expr(across(v, (~ (!!max)(nchar(.data$key), 2L)))),
+    rlang::expr(across(v, (~ (!!max)(dplyr::n(), 2L) * nchar(max(.data$key)))))
+  )
+  for (name in c(".BY", ".N")) {
+    summarized <- locked_key_summarizer(name)
+    for (dot in dots) {
+      info <- paste(name, deparse1(dot))
+      fixed <- summarized(dot, .by = dplyr::all_of(name))
+      expect_equal(fixed$v, c(2, 2), info = info)
+    }
+  }
+})
+
 test_that("dtplyr refuses a nested across() with a value per row", {
   skip_if_suggest_absent("dtplyr")
   dots <- list(
@@ -1240,4 +1263,8 @@ test_that("a literal that reads no locked key adds no copy of it", {
   copied <- "..marginplyr_read_key_"
   expect_match(query(x = max(.BY)), copied, fixed = TRUE)
   expect_no_match(query(across(v, function(x) sum(x))), copied, fixed = TRUE)
+  expect_no_match(
+    query(z = nrow(filter(., if_any(v, (function(x) x > 1))))), copied,
+    fixed = TRUE
+  )
 })

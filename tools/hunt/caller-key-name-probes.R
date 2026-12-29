@@ -69,6 +69,15 @@ shapes <- c(
     "across(v, identity(y ~ paste(sum(.data$.x), max(.data$K))))",
   returned_return =
     "across(v, { return(~ paste(sum(.data$.x), max(.data$K))) })",
+  # dtplyr passes the arguments of these to data.table as they are written.
+  returned_distinct = "across(v, identity(~ dplyr::n_distinct(K)))",
+  returned_distinct_pronoun = "across(v, (~ dplyr::n_distinct(.data$K)))",
+  returned_subset = "across(v, (~ c(a = 1, b = 2)[[max(K)]]))",
+  returned_subset_pronoun = "across(v, (~ c(a = 1, b = 2)[[max(.data$K)]]))",
+  returned_field = "across(v, (~ list(a = max(K))$a))",
+  returned_inlined = "across(v, (~ (!!function(x) max(x))(K)))",
+  returned_inlined_pronoun = "across(v, (~ (!!function(x) max(x))(.data$K)))",
+  returned_inlined_known = "across(v, (~ (!!max)(.data$K)))",
   returned_variable = "across(v, (reads_key))",
   returned_rows = "across(v, (reads_rows))",
   returned_function = "across(v, make_lambda())",

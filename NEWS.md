@@ -422,14 +422,14 @@
   column through `...`, as in
   `across(v, function(x, k) paste(sum(x), k, .BY), max(.BY))` (#2207).
 
-* On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP` or
-  `.NGRP`, a `~` lambda in parentheses or returned by a call can now read that
-  column in `across()`, as in `across(v, (~ max(.data$.N)))` and
-  `across(v, identity(~ max(.data$.N)))`, which failed, and in `across(v, (f))`,
-  where `f` is such a lambda, which could return a wrong value. With a grouping
-  column named `.SDall`, `.BY`, `.xSD` or `.iSD`, such a lambda can now combine
-  the column with others, as in
-  `across(v, (~ paste(sum(.data$.x), max(.data$.BY))))`, which failed (#2207).
+* On a dtplyr input with a grouping column named `.N`, `.I`, `.SD`, `.GRP`,
+  `.NGRP`, `.SDall`, `.BY`, `.xSD` or `.iSD`, a `~` lambda in parentheses or
+  returned by a call can now read that column in `across()` as it reads another
+  column: `across(v, (~ max(.data$.N)))` or
+  `across(v, identity(~ paste(sum(.data$.x), max(.data$.BY))))`. Such a lambda
+  failed, except in some calls, such as `across(v, (~ n_distinct(.data$.N)))`
+  and `across(v, (~ max(.data$.BY)))`. In `across(v, (f))`, where `f` is such a
+  lambda, it could also return a wrong value (#2207).
 
 * A `NULL` written in a call no longer makes these fail: on a dtplyr input with
   a grouping column named `.N`, a summary `{ for (z in max(.N)) NULL; max(v) }`;

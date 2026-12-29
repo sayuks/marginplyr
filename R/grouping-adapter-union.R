@@ -1379,9 +1379,9 @@ alias_dtplyr_lambda <- function(fns, keys) {
   if (!rlang::is_call(fns, "~")) {
     return(fns)
   }
-  as_pronoun <- function(part) {
+  as_pronoun <- function(part, translated = TRUE) {
     if (rlang::is_symbol(part, unname(keys))) {
-      return(call("$", quote(.data), part))
+      return(if (translated) call("$", quote(.data), part) else part)
     }
     if (!is.call(part)) {
       return(part)
@@ -1389,12 +1389,18 @@ alias_dtplyr_lambda <- function(fns, keys) {
     if (rlang::is_call(part, "[[", n = 2L) && is.call(part[[3L]]) &&
           identical(part[[3L]][[1L]], summary_key_alias_head())) {
       name <- eval(part[[3L]], environment(fns))
-      return(call("$", quote(.data), rlang::sym(name)))
+      return(as_pronoun(rlang::sym(name), translated))
     }
+    translated_parts <- translated && !is_dtplyr_untranslated_call(part)
     for (i in seq_along(part)) {
       if (is_name_part(part[[i]]) || is.call(part[[i]])) {
-        part[[i]] <- as_pronoun(part[[i]])
+        part[[i]] <- as_pronoun(part[[i]], translated_parts)
       }
+    }
+    # dtplyr translates nothing inside this `[[`, whichever function it is.
+    if (is.function(part[[1L]]) &&
+          any(unname(keys) %in% all.names(part))) {
+      return(call("[[", call("list", part), 1L))
     }
     part
   }
@@ -1402,6 +1408,14 @@ alias_dtplyr_lambda <- function(fns, keys) {
     rewrite_key_read(rlang::f_rhs(fns), keys, environment(fns))
   )
   fns
+}
+
+# dtplyr passes the arguments of these calls to data.table as they are written,
+# where a column is a bare name and there is no `.data`. It does so for an
+# inlined function that it does not know.
+is_dtplyr_untranslated_call <- function(expr) {
+  is.function(expr[[1L]]) ||
+    rlang::is_call(expr, c("n_distinct", "$", "[["))
 }
 
 # Retain caller environments, and dtplyr's auto-name for each rewritten dot
