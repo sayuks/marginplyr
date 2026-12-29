@@ -201,10 +201,9 @@ has the fixer do. On #2130 the coordinator's fix for round 4 left it out, and
 round 5 raised that.
 
 Step 7 is one round of [Rounds](code-review.md#rounds) and repeats until
-*Rounds* stops it; step 8 waits for that stop or for a split *Rounds* describes.
-Before each round hands its findings to the fixer, disposition each as
-*Answering a review* in `design/architecture.md` requires, and hand on the
-dispositioned findings.
+*Rounds* stops it; step 8 waits for that stop. Before each round hands its
+findings to the fixer, disposition each as *Answering a review* in
+`design/architecture.md` requires, and hand on the dispositioned findings.
 
 Briefs: each reviewer of a round starts from
 [`reviewer-brief.md`](reviewer-brief.md) and the round's fixer from
