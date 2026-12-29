@@ -147,18 +147,18 @@ gh issue list --state open --label bug --limit 200
 
 Group the misses by the kind of call and what changed for it. Calls of different
 kinds that fail with one message, or that `compare` lists as `values differ`,
-are different groups. For each group, find the `NEWS.md` entry that names the
-call or a condition it meets, and the issue, pull request or ADR that says the
-change was intended. Run one call of every group that lacks either in both
-builds and natively, and decide it by
-[*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed).
+are different groups. Decide every group by
+[*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed),
+which says when a `NEWS.md` entry and a record of the change excuse a call. Run
+one call of each group they do not excuse in both builds and natively first. The
+issue list shows the regressions already filed.
 On 2026-12-29 the comparison with 0.1.0 found five kinds of regression that
 `NEWS.md` did not name (#2218 to #2222).
 
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
 missing prerequisites or none; for an update, also the groups of misses, each
-with its entry and record of intent, or with what was decided for it. Block on
+with what was decided for it and why. Block on
 unexplained dirty state, an invalid publication field, an unresolved current
 CRAN ERROR/WARNING/NOTE, a regression from a CRAN release that is neither fixed
 nor given up, or a missing required tool. Recovery: install/fix prerequisites or
