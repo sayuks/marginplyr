@@ -55,7 +55,9 @@ mechanism several backends share. Every other ticket is local.
   file and probe totals `compare` prints. When the second lists a difference no
   Acceptance item asks for, in a documented call or of an always-fixed
   kind ([*Which defects are fixed*](triage.md#which-defects-are-fixed)), its fix
-  gets a review round and the file joins those each round sweeps. Without the
+  gets a review round and the file joins those each round sweeps. A
+  difference in any other call no Acceptance item asks for goes through
+  [*Separate defects*](local-checks-waiting.md#separate-defects). Without the
   second, the pull request is not marked ready.
 - A change that skips a call of a generic to save time takes the short way for
   the classes it names and calls the generic for every other class. Testing

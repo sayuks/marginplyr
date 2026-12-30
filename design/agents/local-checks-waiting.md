@@ -84,8 +84,9 @@ Decide a defect of the package by
 [*Which defects are fixed*](triage.md#which-defects-are-fixed), and handle a
 private defect as that section says. Follow
 [the issue tracker guide](issue-tracker.md) and publish an English GitHub issue
-for any other defect that is nonduplicate and remains valid on current main, or,
-for a Nit a review sends here, at the reviewed SHA. Close it at once where the
+for any other defect that is nonduplicate and remains valid on current main, or
+at the reviewed SHA for a Nit a review sends here, or at the measured head for a
+rare form a sweep or a crossed matrix lists. Close it at once where the
 decision is `wontfix`. Link an existing report for a duplicate; record a
 main-fixed defect without opening a new one. Keep unconfirmed hypotheses,
 unavailable main/duplicate checks, and failed publications as pending notes

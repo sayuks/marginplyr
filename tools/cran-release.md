@@ -143,6 +143,7 @@ Rscript tools/hunt/regression-sweep.R run "$(git rev-parse HEAD)" tools/hunt "$c
 Rscript tools/hunt/regression-sweep.R compare "$comparison/release" "$comparison/head" \
   > "$comparison/misses"
 gh issue list --state open --label bug --limit 200
+gh issue list --state closed --label known-silent --limit 200
 ```
 
 Group the misses by the kind of call and what changed for it. Calls of different
@@ -154,7 +155,7 @@ issue, a pull request or an ADR decided when it was made: it is not a defect, an
 `NEWS.md` names it where it reaches a documented call. A rare form that fails, or
 whose message or output is wrong, needs no issue unless it is of an always-fixed
 kind. Run one call of each group left in both builds and natively first. The
-issue list shows the defects already filed.
+two issue lists show the open defects and the ones closed as `known-silent`.
 
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
@@ -628,7 +629,8 @@ Each finding cites a candidate file/location and an authority, or says
 “heuristic.” Before updating the issue, show the proposed finding table and get
 approval. Success evidence is a disposition of `fix`, `accept`, or `not
 applicable` for every item. Concrete policy conflicts, missing required content,
-and reproducible defects block. Heuristics remain advisory but cannot be left
+and reproducible defects block, a defect of the package only in a documented
+call or of an always-fixed kind. Heuristics remain advisory but cannot be left
 undispositioned. Recovery: fix through a PR/new candidate or record the approved
 reason for acceptance. Human fallback: open the pinned rubric and perform the
 same file-by-file review.
