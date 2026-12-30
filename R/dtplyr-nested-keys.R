@@ -90,9 +90,9 @@ is_computed_pronoun_read <- function(node) {
 # `state`, `beside` says that a call the pass rewrites evaluates `node` beside
 # its data, `bound` that this call is a data-mask verb, `captured` that rlang
 # captures `node` there, and `env` is the environment of the quosure `node`
-# stands in. `scopes` collects, for the
-# nearest such call, the environment given to each quosure in it. `used$names`
-# holds the names a generated one must differ from.
+# stands in. `scopes` collects, for the nearest such call, the environment given
+# to each quosure in it. `used$names` holds the names a generated one must
+# differ from.
 nested_key_rewrite_step <- function(node, state, keys, used) {
   if (!rlang::is_call(node)) {
     return(list(value = node))
@@ -295,11 +295,10 @@ nested_pipe_step <- function(node, state, keys) {
   right <- 3L - left
   exposes <- identical(static_call_name(node), "%$%")
   assigns <- identical(static_call_name(node), "%<>%")
-  rhs <- args[[right]]
-  inserts <- !exposes && rlang::is_call(rhs) && !is_parenthesized(rhs) &&
-    !rlang::is_quosure(rhs)
-  if (inserts && !writes_dot_argument(rhs)) {
-    rhs <- rebuild_static_call(rhs, c(list(quote(.)), static_call_args(rhs)))
+  inserts <- !exposes && rlang::is_call(args[[right]]) &&
+    !is_parenthesized(args[[right]]) && !rlang::is_quosure(args[[right]])
+  if (inserts) {
+    rhs <- piped_step_call(args[[right]])
   }
   input <- if (inserts) nested_data_input(rhs) else 0L
   binds <- !state$bound && if (exposes) {
@@ -338,6 +337,14 @@ nested_pipe_step <- function(node, state, keys) {
       node
     }
   )
+}
+
+# The call that a magrittr pipe evaluates for `step`, a call on its right.
+piped_step_call <- function(step) {
+  if (writes_dot_argument(step)) {
+    return(step)
+  }
+  rebuild_static_call(step, c(list(quote(.)), static_call_args(step)))
 }
 
 # `node` is a call `call_dtplyr_literal()` makes of a `function` literal, which
