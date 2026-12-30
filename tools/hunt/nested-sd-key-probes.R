@@ -1,9 +1,12 @@
 # Probes for `regression-sweep.R`: a call nested in a summary on a dtplyr step
 # that evaluates its arguments beside a data frame made from `.SD`, and reads a
 # grouping key there (#2219). A `margins` probe is the Margin verb's result; its
-# `native` twin binds native dtplyr's `summarise()` of each grouping set.
+# `native` twin binds native dtplyr's `summarise()` of each grouping set. In a
+# summary, `D` stands for the data the call reads and `K` for the key's first
+# value.
 suppressMessages(library(dplyr))
 `%$%` <- magrittr::`%$%`
+`%<>%` <- magrittr::`%<>%`
 
 quo <- rlang::quo
 home <- environment()
@@ -62,49 +65,50 @@ label_keys <- function(x, keys, held) {
   }
   x[c(keys, setdiff(names(x), keys))]
 }
-summary_of <- function(text) {
+summary_of <- function(text, env = home) {
   # `!!` in `text` is injected here, as a caller's own would be.
-  rlang::eval_bare(call("quo", str2lang(text)), home)
+  rlang::eval_bare(call("quo", str2lang(text)), env)
 }
-margins <- function(step, text, grouping) {
+margins <- function(step, text, grouping, env = home) {
   # `g` is a column of `step`.
   # nolint next: object_usage_linter.
   if (grouping == "grouped") step <- group_by(step, g)
   keys <- unique(unlist(groupings[[grouping]][[2L]]))
   out <- collect(rlang::inject(marginplyr::summarize_with_margins(
-    step, w = !!summary_of(text),
+    step, w = !!summary_of(text, env),
     !!!as.list(groupings[[grouping]][[1L]])[-1L]
   )))
   sorted(label_keys(ungroup(out), keys, keys))
 }
-native <- function(step, text, grouping) {
+native <- function(step, text, grouping, env = home) {
   sets <- groupings[[grouping]][[2L]]
   keys <- unique(unlist(sets))
   sorted(do.call(rbind, lapply(sets, function(held) {
     grouped <- if (length(held)) group_by(step, across(all_of(held))) else step
-    out <- collect(ungroup(summarise(grouped, w = !!summary_of(text))))
+    out <- collect(ungroup(summarise(grouped, w = !!summary_of(text, env))))
     label_keys(out, keys, held)
   })))
 }
 
 probes <- list()
-pair <- function(name, text, grouping, input = "lazy", type = "character") {
+pair <- function(name, text, grouping, input = "lazy", type = "character",
+                 env = home) {
   force(text)
   force(grouping)
   force(input)
   force(type)
+  force(env)
   # `regression-sweep.R` reads the file's own `probes`.
   # nolint start: assignment_linter.
   probes[[paste0("margins:", name)]] <<- function() {
-    margins(inputs[[input]](frame(type)), text, grouping)
+    margins(inputs[[input]](frame(type)), text, grouping, env)
   }
   probes[[paste0("native:", name)]] <<- function() {
-    native(inputs[[input]](frame(type)), text, grouping)
+    native(inputs[[input]](frame(type)), text, grouping, env)
   }
   # nolint end
 }
 
-# `D` is the data the call reads. `K` is the key's first value.
 data <- c(
   whole = ".SD", filter = "filter(.SD, v > 1)", none = "filter(.SD, v > 100)",
   dot = "filter(., v > 1)", bracket = ".SD[v > 1]",
@@ -139,6 +143,11 @@ verbs <- c(
   slice = "nrow(slice(D, which(g == K)))",
   slice_max = "nrow(slice_max(D, paste(g, v)))",
   uncount = "nrow(tidyr::uncount(D, nchar(as.character(g))))",
+  expand = "nrow(tidyr::expand(D, z = v[g == K]))",
+  expand_piped = "nrow(D %>% tidyr::expand(z = v[g == K]))",
+  expand_nesting = "nrow(tidyr::expand(D, tidyr::nesting(v, g)))",
+  expand_text = "nrow(tidyr::expand(D, z = paste(g, v)))",
+  complete = "nrow(tidyr::complete(D, v = v[g == K]))",
   count = "nrow(count(D, z = paste(g, v)))",
   subset_base = "nrow(subset(D, g == K))",
   bracket = "nrow(D[g == K])",
@@ -188,8 +197,68 @@ for (verb in c("filter", "filter_pronoun", "mutate", "with", "bracket")) {
   }
 }
 
-# A share or a Grouping helper beside such a summary, where the outputs dtplyr
-# has no counterpart for are dropped.
+nearer <- c(
+  env = "nrow(filter(D, .data$g == .env$g))",
+  quosure_env = "nrow(filter(D, !!rlang::quo(.data$g == .env$g)))",
+  env_index = "nrow(filter(D, .data$g == .env[['g']]))",
+  env_name = "nrow(filter(D, .data$g == .env[[nm]]))",
+  env_alone = "nrow(filter(D, .env$g == 'a'))",
+  env_element = "sum(filter(D, .env$g == 'a')$v)",
+  env_element_both = "sum(filter(D, .data$g == .env$g)$v)",
+  env_literal = "(function(x) nrow(filter(D, .env$g == x)))('a')",
+  env_argument = paste0(
+    "sum(sapply('b', function(g) nrow(filter(D, .data$g == .env$g))))"
+  ),
+  env_input = "nrow(filter(filter(D, .env$g == 'a'), v > 1))",
+  env_label = "names(mutate(D, .env$g == 'a'))[2]",
+  quosure_env_alone = "nrow(filter(D, !!rlang::quo(.env$g == 'a')))",
+  quosure_formal = paste0(
+    "(function(g) nrow(filter(D, !!rlang::quo(.data$g == 'b'))))('a')"
+  ),
+  formal = "(function(g) nrow(filter(D, .data$g == 'b')))('a')",
+  formal_env = "(function(g) nrow(filter(D, .data$g == .env$g)))('a')",
+  formal_other = "(function(x) nrow(filter(D, .data$g == x)))('a')",
+  local_env = "local({ g <- 'a'; nrow(filter(D, .data$g == .env$g)) })",
+  assigned = "{ g <- 'b'; nrow(filter(D, .data$g == 'b')) }",
+  assigned_literal = paste0(
+    "(function(x) { g <- 'b'; nrow(filter(D, .data$g == 'b')) })(1)"
+  ),
+  written = "{ kept <- D; kept[g == 'a', 'v'] <- 0; sum(kept$v) }",
+  written_outer = paste0(
+    "{ kept <- D; lapply(1, function(i) kept[g == 'a', 'v'] <<- 0); ",
+    "sum(kept$v) }"
+  ),
+  written_element = paste0(
+    "{ kept <- list(d = D); kept$d[g == 'a', 'v'] <- 0; sum(kept$d$v) }"
+  ),
+  written_pipe = "{ kept <- D; kept[g == 'a', 'v'] %<>% `*`(0); sum(kept$v) }",
+  written_chain = paste0(
+    "{ kept <- D; kept[g == 'a', 'v'] %<>% `*`(0) %>% abs(); sum(kept$v) }"
+  ),
+  written_call = "sum(`[<-`(D, g == 'a', 'v', value = 0)$v)",
+  written_value = "{ kept <- D; kept[1, 'v'] <- length(g); sum(kept$v) }",
+  written_nested = paste0(
+    "{ kept <- D; kept[nrow(filter(kept, .data$g == 'a')) > 0, 'v'] <- 0; ",
+    "sum(kept$v) }"
+  ),
+  written_order = "{ kept <- D; kept[order(v, g), 'v'] <- 0; sum(kept$v) }",
+  written_which = "{ kept <- D; kept[which(g == 'a'), 'v'] <- 0; sum(kept$v) }",
+  written_vector = "{ kept <- D; kept$v[g == 'a'] <- 0; sum(kept$v) }",
+  written_repeated = paste0(
+    "{ kept <- D; kept[rep_len(g, nrow(kept)) == 'a', 'v'] <- 0; ",
+    "sum(kept$v) }"
+  )
+)
+caller <- rlang::env(home, g = "a")
+inputs$caller <- rlang::set_env(inputs$lazy, caller)
+for (shape in names(nearer)) for (input in c("whole", "filter")) {
+  for (grouping in c("by", "rollup")) {
+    pair(paste("nearer", shape, input, grouping, sep = ":"),
+         gsub("\\bD\\b", data[[input]], nearer[[shape]]), grouping,
+         input = "caller", env = caller)
+  }
+}
+
 for (verb in c("filter", "filter_pronoun", "mutate", "with", "bracket")) {
   local({
     text <- spell(verb, "filter")

@@ -467,14 +467,21 @@ the name otherwise gives there, fit only a frame of as many rows:
 `sum(with(filter(.SD, v > 1), v * nchar(g)))` was wrong without an error.
 
 - The calls are dplyr's and tidyr's data-mask verbs (ADR 0019, *Amendment:
-  independent data-mask ownership*), `with()`, `within()`, `subset()`,
-  `transform()`, `[`, and magrittr's pipes into any of them, `%$%` included.
-  They are recognized by their spelling, and by whether their data is a data
-  frame when they run.
+  independent data-mask ownership*), `tidyr::expand()` and `complete()`,
+  `with()`, `within()`, `subset()`, `transform()`, `[`, an assignment to `[`,
+  and magrittr's pipes into any of them, `%$%` and `%<>%` included. They are
+  recognized by their spelling, and by whether their data is a data frame when
+  they run.
 - The key is read as `g`, `.data$g`, `.data[["g"]]`, `.data[[nm]]` or
   `get("g")`, and in an injected quosure.
 - A nearer binding comes first: a column of the nested data, a function's
   formal, or a name the summary assigns.
+- `.env$g` is the variable where `lazy_dt()` was called, and in an injected
+  quosure that of its environment. Outside a quosure, in code native
+  `summarise()` leaves as written, such as `filter(...)$v` or the body of
+  `(function(x) ...)(1)`, it is the group's value, as native's is. There
+  `.data$g` fails, as native's does, beside such a read or where a formal or an
+  assignment binds `g`.
 - Everywhere else in the summary the key is the group's rows, as the #1969
   amendment has it: `length(g)` beside such a call or in its data argument.
 - A key whose name data.table locks, such as `.BY`, is left as it was, because
@@ -493,11 +500,10 @@ the nested data was rejected because it undoes #2148, and repeating it to the
 nested data's row count because it fails where that data is grouped.
 
 Accepted cost: a function the summary defines reads the group's rows in
-`filter(.SD, f(v))`, where no argument names the key. So do the subscripts of an
-assignment, as in `kept[g == "a", "v"] <- 0`, and a call whose data is no data
-frame, such as a list or another `lazy_dt()`. A call in an argument of a nested
-verb is left as written, because the verb binds the key for it and names an
-unnamed argument by its text; elsewhere, a function that reads the text of its
+`filter(.SD, f(v))`, where no argument names the key. So does a call whose data
+is no data frame, such as a list or another `lazy_dt()`. A call in an argument of
+a nested verb is left as written, because the verb binds the key for it and names
+an unnamed argument by its text; elsewhere, a function that reads the text of its
 argument, as `data.frame(with(.SD, sum(nchar(g))))` does for a name, finds the
 rewritten call.
 

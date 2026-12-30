@@ -963,7 +963,8 @@ summarize_margin_branch <- function(.data,
                                     native_share_outputs = character(),
                                     assign_after = logical(),
                                     sd_columns = NULL,
-                                    held_keys = character()) {
+                                    held_keys = character(),
+                                    omitted_keys = character()) {
   dots <- rlang::enquos(...)
 
   # The placeholder joins what dplyr is handed and not `dots`, which stays the
@@ -1098,7 +1099,7 @@ summarize_margin_branch <- function(.data,
       result <- remove_j_outputs(result, after_names)
     }
     result <- prepare_dtplyr_j(
-      result, sd_columns, rlang::set_names(.by, held_keys)
+      result, sd_columns, rlang::set_names(.by, held_keys), omitted_keys
     )
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
@@ -1835,13 +1836,14 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
-# `keys` holds the `by` column of each key, by the caller's name of the key.
-prepare_dtplyr_j <- function(step, columns, keys) {
+# `keys` holds the `by` column of each key, by the caller's name of the key, and
+# `omitted` the names of the keys the grouping set omits.
+prepare_dtplyr_j <- function(step, columns, keys, omitted) {
   if (is.null(columns)) {
     return(step)
   }
   if (inherits(step, "dtplyr_step_group")) {
-    step$parent <- prepare_dtplyr_j(step$parent, columns, keys)
+    step$parent <- prepare_dtplyr_j(step$parent, columns, keys, omitted)
     return(step)
   }
   if (!inherits(step, "dtplyr_step_subset")) {
@@ -1854,7 +1856,7 @@ prepare_dtplyr_j <- function(step, columns, keys) {
   }
   step$j <- show_j_columns(step$j, vars)
   # After both, which put code beside the first argument of a private call.
-  step$j <- bind_nested_key_reads(step$j, keys, vars)
+  step$j <- bind_nested_key_reads(step$j, keys, omitted, vars)
   step[["marginplyr_sd_columns"]] <- columns
   class(step) <- c("marginplyr_sd_columns", class(step))
   step
@@ -2831,7 +2833,8 @@ summarize_margin_union <- function(.data,
             sd_columns = unname(
               sd_columns[!names(sd_columns) %in% grouping_set]
             ),
-            held_keys = grouping_set
+            held_keys = grouping_set,
+            omitted_keys = setdiff(group_vars, grouping_set)
           ),
           conditions = conditions,
           restatements = branch_argument_map(branch_dots, summaries$labels)

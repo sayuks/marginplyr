@@ -276,8 +276,11 @@
 * On a dtplyr input, in a summary that reads `.SD`, a call that evaluates its
   arguments beside a data frame reads a column the row is grouped by as the
   group's one value, as in `dplyr::summarise()`. Such calls are a nested verb
-  such as `filter()`, `with()`, `within()`, `subset()`, `transform()` and `[`,
-  and `filter(.SD, region == "East")` still works. A read that depends on the
+  such as `filter()` or `tidyr::expand()`, `with()`, `within()`, `subset()`,
+  `transform()`, and `[`, also where it is assigned to, and
+  `filter(.SD, region == "East")` still works.
+  `filter(.SD, .env$region == "East")` now compares a variable outside the data,
+  as in `dplyr::summarise()`, and not the column. A read that depends on the
   column's length changes: in a group of two rows,
   `sum(mutate(.SD, z = length(region))$z)` was 4 and is 2, and
   `slice(.SD, which(region == "East"))`, `reframe(.SD, z = region)` and
