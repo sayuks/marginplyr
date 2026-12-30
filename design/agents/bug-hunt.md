@@ -67,12 +67,8 @@ observation comes from the installed build. Measure and write down the R and
 dependency versions, and which of [the optional engines](#engines-and-sandbox)
 answer.
 
-Print the library of the last CRAN release's build with
-`Rscript tools/hunt/regression-sweep.R library <tag>`, for both briefs to name.
-
 Done when `library(marginplyr, lib.loc = <private library>)` loads the build
-of the pinned SHA, and the versions, the engine list and the release's library
-are written.
+of the pinned SHA, and the versions and the engine list are written.
 
 ### 2. Sweep before searching
 

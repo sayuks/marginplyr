@@ -104,6 +104,11 @@
 
 ## Changed results
 
+* On a dtplyr input, a dplyr or tidyr verb nested in a summary, and `.SD` or a `.`
+  that stands for it, are covered only in the forms that the documentation runs.
+  Another form can fail, or give another value than in 0.1.0 or in
+  `dplyr::summarise()` with no error (#2219).
+
 * A summary now leaves the selections written inside more nested verbs to those
   verbs: `dplyr::filter_out()`, `dplyr::nest_by()`,
   `dplyr::group_by_prepare()`, `dplyr::distinct_prepare()`,

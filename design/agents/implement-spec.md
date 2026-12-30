@@ -53,8 +53,10 @@ mechanism several backends share. Every other ticket is local.
   probe files and every file that has differed from the merge-base in an earlier
   round of the pull request. The record names each whole sweep's SHA and the
   file and probe totals `compare` prints. When the second lists a difference no
-  Acceptance item asks for, its fix gets a review round and the file joins those
-  each round sweeps. Without the second, the pull request is not marked ready.
+  Acceptance item asks for, in a call
+  [*Which defects are fixed*](triage.md#which-defects-are-fixed) repairs, its fix
+  gets a review round and the file joins those each round sweeps. Without the
+  second, the pull request is not marked ready.
 - A change that skips a call of a generic to save time takes the short way for
   the classes it names and calls the generic for every other class. Testing
   that a class has no method of its own for a list of generics leaves out the

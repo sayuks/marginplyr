@@ -44,8 +44,9 @@ directly. On #2173, two review rounds each raised a sentence covering columns
 or names the merge-base already handled.
 
 A bullet you add for a call that no longer returns also gives the call to write
-instead, which you ran, or says that there is none. Which calls a bullet
-excuses is [*Which defects are fixed*](triage.md#which-defects-are-fixed).
+instead, which you ran, or says that there is none. A rare form
+([*Which defects are fixed*](triage.md#which-defects-are-fixed)) gets no bullet of
+its own.
 
 Credit PR authors absent from `DESCRIPTION`'s `Authors@R` with `(@handle, #PR)`
 before the final period. Listed authors may omit their handle; keep the

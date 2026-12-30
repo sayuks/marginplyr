@@ -59,39 +59,21 @@ hunt found it. Severity `P1` to `P4` chooses a hunt's refuter and decides
 nothing here. Defects of documentation, tests, tools and CI are outside this
 section, except a private defect.
 
-Three kinds are fixed however the call is written, in this order:
+Two kinds are fixed however the call is written, in this order:
 
 1. **Security.** A name, label or data value changes the structure of the
    generated SQL or runs as R code, or a workflow or release weakness exposes
    secrets or runs untrusted code. Refusing the call is a sufficient fix.
 2. **Damage outside the result.** The call changes the caller's object, table,
    transaction, connection or options, or writes to a backend unasked.
-3. **A regression from a CRAN release.** With the same installed dependencies,
-   the call returned the right value in any CRAN release, and on `main` it
-   returns a wrong one, fails, or reads data without the call asking where the
-   release did not. Fix it, or revert the change that broke it, before the next
-   release. `Rscript tools/hunt/regression-sweep.R library <tag>` prints the
-   library holding a release's build. Compare with the last release, and with an
-   earlier one where a report or the code points to it.
-
-   Two things take a call out of this kind:
-
-   - The change was intended: an issue, a pull request or an ADR from when it
-     was made says that such a call changes. `NEWS.md` then names the call or a
-     condition it meets, and an entry that is missing or too wide to tell is
-     corrected. An entry alone, or one written after the break was found, does
-     not show intent.
-   - The call is a rare form, and the maintainer gives it up because its repair
-     costs too much. It is then closed as the table below closes a rare form,
-     and `NEWS.md` names it with the call to write instead, or says that there is
-     none.
 
 A **private defect** is one the *Scope* of
 [`SECURITY.md`](../../.github/SECURITY.md) lists as in scope, except a read of
 data the call did not ask for. Tell the maintainer in the session, and keep it
 out of issues, pull requests, notes and commits until they say how to proceed.
 
-Every defect that is none of the three goes by this table:
+Every other defect goes by this table, a regression from a CRAN release
+included:
 
 | | A documented call | A rare form |
 |---|---|---|
@@ -118,6 +100,15 @@ Every defect that is none of the three goes by this table:
 - **`wontfix`** closes the issue as not planned, with the reason, a workaround
   that was run, and the sentence that it is reopened when somebody meets it in
   their own work.
+
+0.1.0 was built without this section, so what it returned for a rare form is no
+promise, and some of it was an accident. In 0.1.0 `.SD` held the grouping
+column, a defect #2148 repaired, and the calls of #2219 returned only through it.
+
+A repair that turns out to need a mechanism the package does not have stops
+there, and the maintainer is asked whether it goes on. #2219's had grown to 569
+lines of `R/`, and three review rounds had each found more forms it had to know,
+before the maintainer gave it up.
 
 This section gains no list of functions or forms, and the repair of a defect
 adds no example that would have made it a documented call. Either would widen

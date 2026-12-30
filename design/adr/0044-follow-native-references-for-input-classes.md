@@ -528,7 +528,8 @@ that another package calls for a Margin verb, as sf's `summarise()` method calls
 The native reference stays the expected value for every use this ADR covers.
 *Which defects are fixed* in
 [`triage.md`](../agents/triage.md#which-defects-are-fixed) decides whether a
-difference from it that no section here accepts is repaired.
+difference from it that no section here accepts is repaired. That the last CRAN
+release agreed with the reference does not decide it (#2219).
 
 Repairing every difference was rejected. Accepted cost: a difference in a form
 the documents do not run can remain, one that returns a wrong value silently

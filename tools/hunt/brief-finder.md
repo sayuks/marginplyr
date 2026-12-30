@@ -142,8 +142,7 @@ kind. Before a difference counts:
 
 Read *Which defects are fixed* in `design/agents/triage.md`. A shape it closes as
 `wontfix` without `known-silent` is not a finding: record it in one line under
-`lane_notes`. Its regression step compares with the last CRAN release, whose
-build is in `<RELEASE-LIB>`.
+`lane_notes`.
 
 ## Decided shapes
 
