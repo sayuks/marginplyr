@@ -3247,8 +3247,8 @@ is_dot_target <- function(target) {
   rlang::is_symbol(target, ".") || identical(target, ".")
 }
 
-# `leading_dot` counts a `.` that a magrittr pipe in `expr` starts at, which
-# that pipe otherwise binds.
+# With `leading_dot`, a magrittr pipe in `expr` does not bind the `.` it starts
+# at.
 reads_group_dot <- function(expr, leading_dot) {
   visit <- function(node, state) visit_group_dot(node, state, leading_dot)
   isTRUE(search_language(expr, visit, first = TRUE))

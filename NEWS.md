@@ -294,13 +294,12 @@
   `mutate(other, z = nrow(filter(., v > 1)))`, is unchanged, unless that call is
   itself in the other arguments of a verb whose input is. A `.` that a function,
   a `~` lambda or a pipe gives a value, or that the input assigns to, as in
-  `. <- other` or `assign(".", other)`, keeps it.
-  The summary `n = nrow((. %>% filter(v > 1))(other))` still applies a function,
-  and a `.` dtplyr does not translate, such as that of `.$x` or
-  `n_distinct(.)`, is still yours. Where the input of such a verb is `pick()`,
-  an `across()`, `if_any()`, `if_all()` or `pick()` in its other arguments no
-  longer selects the grouping columns or, in a subtotal or Grand total, columns
-  of the package's own:
+  `. <- other` or `assign(".", other)`, keeps it. The pipe in the summary
+  `n = is.function(. %>% filter(v > 1))` is still a function, and a `.` dtplyr
+  does not translate, such as that of `.$x` or `n_distinct(.)`, is still yours.
+  Where the input of such a verb is `pick()`, an `across()`, `if_any()`,
+  `if_all()` or `pick()` in its other arguments no longer selects the grouping
+  columns or, in a subtotal or Grand total, columns of the package's own:
   `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
   (#2157).
 

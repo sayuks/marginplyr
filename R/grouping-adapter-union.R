@@ -1972,8 +1972,8 @@ dt_call.marginplyr_sd_columns <- function(x, needs_copy = x$needs_copy) {
 }
 
 # Write `dot` for each `.` in `expr` that a formal, a `~` lambda or a pipe
-# binds. dtplyr itself reads one in an `across()` as its lambda does. `%!>%` and
-# `%T>%` leave dtplyr a `.` that they or a pipe on their left start at, which
+# binds. dtplyr itself reads one in an `across()` as its lambda does. Neither
+# `%!>%` nor `%T>%` nor a pipe on their left binds the `.` it starts at, which
 # `leading_dot` carries down that side.
 hide_bound_dot <- function(expr, dot, bound = FALSE, leading_dot = FALSE) {
   if (rlang::is_symbol(expr, ".")) {
