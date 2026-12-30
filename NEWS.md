@@ -112,6 +112,25 @@
   selected from the outer input, so a count could be wrong (#1819, #1827,
   #1965, #1966).
 
+* On a dtplyr input, `n()` and `.` in an argument of a nested verb, other than
+  its input, can now be the verb's own where 0.1.0 read the group's data. This
+  concerns `filter_out()`, `nest_by()`, `group_nest()`, `group_split()`,
+  `group_by_prepare()`, `distinct_prepare()`, `pull()`, `do()`, `ungroup()`,
+  `sample_n()`, `sample_frac()`, `top_n()`, `top_frac()`, `tidyr::uncount()`,
+  `tidyr::unnest()` and `tidyr::unnest_legacy()`, and dplyr's scoped verbs
+  (`?dplyr::scoped`). After the pipe `%!>%` or `%<>%`, it also concerns verbs
+  that already had their own arguments after `%>%`, such as `filter()`,
+  `slice()`, `arrange()` and `select()`. `n()` counts the rows of the verb's
+  input, or of each of its groups where it is grouped, or fails where the verb
+  gives it no meaning, as in `pull()`. `.` is what the pipe, `do()` or a `~`
+  lambda binds it to, and where none does, it is no longer the group. After
+  `%T>%`, the pipe still returns its left side, but a call can now fail for the
+  same reason, as `other %T>% pull(n())` does. To read the group, write `.N` for
+  `n()` and `.SD` for `.`, or compute the value before the verb, as in
+  `{ m <- n(); nrow(filter_out(other, v > m)) }`. Where the input of the verb, or
+  of a verb around it, is written with the summary's `.` or with `pick()`, `n()`
+  and `.` can still read the group (#2229).
+
 * On a local input, an unnamed argument of a summary written as a `tibble()` or
   `data.frame()` call is now named after the expression you wrote when it holds
   `c_across()`, `if_any()`, `if_all()`, a nested `across()`, `grouping_bit()` or
