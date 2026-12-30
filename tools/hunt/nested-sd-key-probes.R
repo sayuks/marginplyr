@@ -7,6 +7,8 @@
 suppressMessages(library(dplyr))
 `%$%` <- magrittr::`%$%`
 `%<>%` <- magrittr::`%<>%`
+`%!>%` <- magrittr::`%!>%`
+`%T>%` <- magrittr::`%T>%`
 
 quo <- rlang::quo
 home <- environment()
@@ -117,7 +119,8 @@ data <- c(
   piped = ".SD %>% filter(v > 1)", got = "filter(get('.SD'), v > 1)",
   grown = "bind_rows(.SD, .SD)",
   joined = "left_join(.SD, data.frame(v = c(1, 1, 2), j = 1:3), by = 'v')",
-  own = "mutate(filter(.SD, v > 1), g = K)"
+  own = "mutate(filter(.SD, v > 1), g = K)",
+  eager = ". %!>% filter(v > 1)"
 )
 verbs <- c(
   filter = "nrow(filter(D, g == K))",
@@ -249,6 +252,21 @@ nearer <- c(
     "sum(kept$v) }"
   )
 )
+leading <- c(
+  filter = "nrow(. P filter(g == 'a'))",
+  filter_pronoun = "nrow(. P filter(.data$g == 'a'))",
+  filter_env = "nrow(. P filter(.data$g == .env$g))",
+  filter_quosure = "nrow(. P filter(!!rlang::quo(g == 'a')))",
+  filter_braces = "nrow(. P {filter(., g == 'a')})",
+  slice = "nrow(. P slice(which(g == 'a')))",
+  mutate = "ncol(. P mutate(z = length(g)))",
+  length = "sum(. P mutate(z = length(g)) %!>% pull(z))",
+  expand = "nrow(. P tidyr::expand(z = v[g == 'a']))",
+  subset = "nrow(. P subset(g == 'a'))",
+  with = "sum(unlist(. P with(v[g == 'a'])))",
+  bracket = "nrow(. P `[`(g == 'a', ))",
+  bound = "nrow((function(.) . P filter(g == 'a'))(.SD))"
+)
 caller <- rlang::env(home, g = "a")
 inputs$caller <- rlang::set_env(inputs$lazy, caller)
 for (shape in names(nearer)) for (input in c("whole", "filter")) {
@@ -256,6 +274,14 @@ for (shape in names(nearer)) for (input in c("whole", "filter")) {
     pair(paste("nearer", shape, input, grouping, sep = ":"),
          gsub("\\bD\\b", data[[input]], nearer[[shape]]), grouping,
          input = "caller", env = caller)
+  }
+}
+
+for (shape in names(leading)) for (pipe in c("%!>%", "%T>%", "%>%")) {
+  for (grouping in c("by", "rollup")) {
+    pair(paste("leading", shape, pipe, grouping, sep = ":"),
+         gsub(" P ", paste0(" ", pipe, " "), leading[[shape]], fixed = TRUE),
+         grouping, input = "caller", env = caller)
   }
 }
 

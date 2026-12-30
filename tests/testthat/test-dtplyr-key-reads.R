@@ -2839,6 +2839,24 @@ test_that("each call beside nested data reads a held key's value (#2219)", {
     nested_key_values(summaries, .by = "g", data = step), expected
   )
 })
+
+test_that("a pipe that starts at a group's `.` reads a held key (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  `%!>%` <- magrittr::`%!>%`
+  `%T>%` <- magrittr::`%T>%`
+  step <- dtplyr::lazy_dt(data.frame(g = c("a", "a", "b", "b"), v = 1:4))
+  summaries <- rlang::quos(
+    eager = nrow(. %!>% slice(which(g == "a"))),
+    eager_chain = . %!>% filter(v > 1) %!>% filter(g == "a") %!>% nrow(),
+    tee = . %T>% nrow() %!>% slice(which(g == "a")) %!>% nrow(),
+    exposed = nrow(subset(. %!>% filter(v > 1), g == "a"))
+  )
+  expect_identical(
+    nested_key_values(summaries, .by = "g", data = step),
+    rlang::rep_named(names(summaries), list(1:0))
+  )
+})
 # nolint end
 
 test_that("a nearer binding of a held key's name comes first (#2219)", {

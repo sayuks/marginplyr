@@ -479,7 +479,7 @@ nested_data_input <- function(expr) {
 }
 
 # `node` is a magrittr pipe of two operands. Its data is the `.` of its right
-# side, which leaves the chain one pipe, and a function where it starts at `.`.
+# side, which leaves the chain one pipe.
 nested_pipe_step <- function(node, state, keys) {
   args <- static_call_args(node)
   left <- if (input_argument_index(args, "lhs") == 2L) 2L else 1L
