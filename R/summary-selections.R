@@ -3127,16 +3127,19 @@ spelled_head <- function(head) {
 
 reads_translated_input <- function(expr, dot_bound) {
   args <- static_call_args(expr)
+  leading_dot <- is_eager_or_tee_pipe(expr)
   inputs <- if (is.null(piped_mask_input(expr))) {
     owned <- independent_mask_call_parts(expr)
     if (any(owned)) args[!owned]
-  } else if (!rlang::is_symbol(args[[1L]], ".")) {
-    # A pipe that starts at a bare `.` is a function.
+  } else if (leading_dot || !rlang::is_symbol(args[[1L]], ".")) {
+    # A verb after `%>%` or `%<>%` in a pipe that starts at a bare `.` is left
+    # to magrittr, which makes a function of the pipe.
     args[1L]
   }
   any(vapply(inputs, function(input) {
     reads_expanded_pick(input) ||
-      (!dot_bound && !assigns_dot(input) && reads_group_dot(input))
+      (!dot_bound && !assigns_dot(input) &&
+         reads_group_dot(input, leading_dot))
   }, logical(1)))
 }
 
@@ -3211,6 +3214,12 @@ fns_index <- function(expr, in_fns) {
   }
 }
 
+# Whether `expr` is a `%!>%` or `%T>%` pipe, on whose left a `.` that starts a
+# pipe is the group's data.
+is_eager_or_tee_pipe <- function(expr) {
+  any(static_spelling_name(expr, "data_pipe") %in% c("%!>%", "%T>%"))
+}
+
 assigns_dot <- function(expr) {
   isTRUE(search_language(expr, visit_dot_assignment, first = TRUE))
 }
@@ -3241,16 +3250,19 @@ is_dot_target <- function(target) {
   rlang::is_symbol(target, ".") || identical(target, ".")
 }
 
-reads_group_dot <- function(expr) {
-  isTRUE(search_language(expr, visit_group_dot, first = TRUE))
+# `leading_dot` counts a `.` that a magrittr pipe in `expr` starts at, which
+# that pipe otherwise binds.
+reads_group_dot <- function(expr, leading_dot) {
+  visit <- function(node, state) visit_group_dot(node, state, leading_dot)
+  isTRUE(search_language(expr, visit, first = TRUE))
 }
 
-visit_group_dot <- function(expr, state) {
+visit_group_dot <- function(expr, state, leading_dot) {
   if (rlang::is_symbol(expr, ".")) return(list(value = TRUE))
   if (!rlang::is_call(expr)) return(NULL)
   # In a model formula, `.` is the formula's own.
   if (rlang::is_call(expr, "~", n = 2L) && !isTRUE(state)) return(NULL)
-  own_dot <- dot_binding_parts(expr) |
+  own_dot <- dot_binding_parts(expr, leading_dot) |
     written_call_parts(expr, in_fns = FALSE)
   parts <- if (any(own_dot)) {
     static_call_args(expr)[!own_dot]
@@ -3270,7 +3282,8 @@ visit_group_dot <- function(expr, state) {
   )
 }
 
-dot_binding_parts <- function(expr) {
+# `leading_dot` is as for `reads_group_dot()`.
+dot_binding_parts <- function(expr, leading_dot = FALSE) {
   expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
   binds <- rep(FALSE, length(args))
@@ -3283,8 +3296,9 @@ dot_binding_parts <- function(expr) {
     binds[] <- TRUE
   } else if (length(args) == 2L && is_magrittr_pipe(expr)) {
     left <- if (input_argument_index(args, "lhs") == 2L) 2L else 1L
-    # One that starts at a bare `.` is a function.
-    binds[] <- seq_along(args) != left | rlang::is_symbol(args[[left]], ".")
+    # One that starts at a bare `.` is a function, and binds that `.` too.
+    binds[] <- seq_along(args) != left |
+      (!leading_dot && rlang::is_symbol(args[[left]], "."))
   }
   binds
 }

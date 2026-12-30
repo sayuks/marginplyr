@@ -2297,10 +2297,24 @@ test_that("a functional sequence bound to a name reads as magrittr's (#1989)", {
             nrow(f(nested_g))
           })
         }
+        label <- paste(case, pipe, if (lazy) "dtplyr" else "data frame")
+        if (lazy && pipe != "%>%") {
+          # dtplyr reads the `.` as the summary's columns, which hold no `aa`,
+          # so the verb runs at once rather than making `f` (#2221).
+          expect_error(
+            dot_pipe_value(shape(), lazy = lazy),
+            c(
+              inserted = "object 'aa' not found",
+              written = 'could not find function "f"'
+            )[[case]],
+            label = label
+          )
+          next
+        }
         expect_identical(
           dot_pipe_value(shape(), lazy = lazy),
           dot_pipe_oracle(shape),
-          label = paste(case, pipe, if (lazy) "dtplyr" else "data frame")
+          label = label
         )
       }
     }
@@ -2752,10 +2766,21 @@ test_that("a `%$%` stays in the magrittr chain it is written in (#1989)", {
           nrow(f(nested_g))
         })
       }
+      label <- paste(case, if (lazy) "dtplyr" else "data frame")
+      if (lazy && case %in% c("eager", "tee")) {
+        # dtplyr reads the `.` as the summary's columns, which hold no `aa`
+        # (#2221).
+        expect_error(
+          dot_pipe_value(shape(), lazy = lazy),
+          "object 'aa' not found",
+          label = label
+        )
+        next
+      }
       expect_identical(
         dot_pipe_value(shape(), lazy = lazy),
         dot_pipe_oracle(shape),
-        label = paste(case, if (lazy) "dtplyr" else "data frame")
+        label = label
       )
     }
     qualified <- function(input, picked) {
@@ -2906,6 +2931,110 @@ test_that("a data pipe on a SQLite input reads as dbplyr's (#1989)", {
   expect_sql_pipe_readings(dplyr::copy_to(
     con, data.frame(g = c("a", "a", "b"), v = c(1, 2, 4)), "facts"
   ))
+})
+
+# `summarize_with_margins()` of `...` by `g` over four rows on a dtplyr step,
+# with `other`, seven rows, and `fwd()` bound where `lazy_dt()` is called.
+leading_dot_summary <- function(...) {
+  env <- dot_pipe_env()
+  env$`%$%` <- magrittr::`%$%`
+  env$other <- data.frame(v = 1:7)
+  env$fwd <- function(x, k, n) n
+  step <- eval(quote(dtplyr::lazy_dt(
+    data.frame(g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4))
+  )), env)
+  dots <- lapply(list(...), rlang::new_quosure, env = env)
+  # `g` is an NSE column name evaluated by `summarize_with_margins()`.
+  # nolint next: object_usage_linter.
+  as.data.frame(summarize_with_margins(step, !!!dots, .by = g))
+}
+
+leading_dot_w <- function(w) leading_dot_summary(w = w)$w
+
+test_that("a sequence whose verb follows `%>%` stays a function (#2221)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  expect_identical(
+    leading_dot_w(quote({
+      h <- . %>% filter(v > 1)
+      nrow(h(other))
+    })),
+    c(6L, 6L)
+  )
+  expect_identical(
+    leading_dot_w(quote({
+      h <- . %T>% head(1) %>% filter(v > 1)
+      nrow(h(other))
+    })),
+    c(6L, 6L)
+  )
+})
+
+test_that("a `.` before a verb after `%!>%` or `%T>%` is the data (#2221)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  expect_identical(
+    leading_dot_w(quote(. %!>% filter(v > 1) %!>% nrow())), 1:2
+  )
+  expect_identical(
+    leading_dot_w(quote(nrow(. %T>% filter(v > 1)))), c(2L, 2L)
+  )
+  expect_identical(leading_dot_w(quote(sum(. %!>% pull(v)))), c(3, 7))
+  expect_identical(
+    leading_dot_w(quote({
+      h <- . %!>% filter(v > 1)
+      nrow(h)
+    })),
+    1:2
+  )
+  expect_identical(
+    leading_dot_w(quote(nrow(. %>% head(2) %!>% filter(v > 1)))), 1:2
+  )
+  expect_identical(
+    leading_dot_w(
+      quote(nrow(. %$% data.frame(v = v) %!>% filter(v > 1)))
+    ),
+    1:2
+  )
+})
+
+test_that("a forwarded argument reads a leading `.` of `%!>%` (#2221)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  forwarded <- function(n) {
+    call <- rlang::expr(across(v, fwd, k = g, n = !!n))
+    leading_dot_summary(call)$v
+  }
+  expect_identical(forwarded(quote(nrow(. %!>% filter(v > 1)))), 1:2)
+  expect_identical(
+    forwarded(quote(nrow(. %>% head(2) %!>% filter(v > 1)))), 1:2
+  )
+  # With no nested verb.
+  expect_identical(forwarded(quote(nrow(. %!>% head(1)))), c(1L, 1L))
+  expect_identical(forwarded(quote(nrow(. %T>% head(1)))), c(2L, 2L))
+})
+
+test_that("a leading `.` of `%!>%` is the data beside a share (#2221)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  out <- leading_dot_summary(
+    w = quote(nrow(. %!>% filter(v > 1))), p = quote(share_of_total(w))
+  )
+  expect_identical(out$w, 1:2)
+})
+
+test_that("a `%!>%` pipe dtplyr leaves as written is a function (#2221)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  expect_identical(
+    leading_dot_w(quote(nrow((. %!>% filter(v > 1))(other)))), c(6L, 6L)
+  )
+  expect_identical(
+    leading_dot_w(
+      quote(nrow(lapply(list(other), . %!>% filter(v > 1))[[1]]))
+    ),
+    c(6L, 6L)
+  )
 })
 # nolint end
 
