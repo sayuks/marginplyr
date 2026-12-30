@@ -365,13 +365,35 @@ nearer <- c(
     "local({ x <- 1:6; x[nrow(filter(D, .env$g == 'a')) + 1] <- 9L; ",
     "sum(x * 1:6) })"
   ),
-  unique_pronoun = paste0(
+  unique = "uniqueN(pull(filter(D, g == 'a'), v))",
+  unique_pronoun = "uniqueN(pull(filter(D, .data$g == 'a'), v))",
+  unique_index = "uniqueN(pull(filter(D, .data[['g']] == 'a'), v))",
+  unique_name = "uniqueN(pull(filter(D, .data[[nm]] == 'a'), v))",
+  unique_env = "uniqueN(pull(filter(D, .env$g == 'a'), v))",
+  unique_env_name = "uniqueN(pull(filter(D, .env[[nm]] == 'a'), v))",
+  unique_quosure = "uniqueN(pull(filter(D, !!rlang::quo(g == 'a')), v))",
+  unique_quosure_pronoun = paste0(
+    "uniqueN(pull(filter(D, !!rlang::quo(.data$g == 'a')), v))"
+  ),
+  unique_namespace = paste0(
     "data.table::uniqueN(pull(filter(D, .data$g == 'a'), v))"
   ),
-  unique_quosure = paste0(
+  unique_namespace_quosure = paste0(
     "data.table::uniqueN(pull(filter(D, !!rlang::quo(g == 'a')), v))"
   ),
-  unique_name = "data.table::uniqueN(pull(filter(D, g == 'a'), v))"
+  unique_piped = "uniqueN(D %>% filter(.data$g == 'a') %>% pull(v))",
+  unique_inside = "nrow(filter(D, uniqueN(.data$g) == 1))",
+  unique_inside_env = paste0(
+    "nrow(filter(D, uniqueN(v[rep_len(.env$g == 'a', length(v))]) > 0))"
+  ),
+  unique_inside_quosure = paste0(
+    "nrow(filter(D, uniqueN(v[rep_len(!!rlang::quo(g == 'a'), ",
+    "length(v))]) > 0))"
+  ),
+  distinct_pronoun = "n_distinct(pull(filter(D, .data$g == 'a'), v))",
+  distinct_env = "n_distinct(pull(filter(D, .env$g == 'a'), v))",
+  distinct_quosure = "n_distinct(pull(filter(D, !!rlang::quo(g == 'a')), v))",
+  distinct_inside = "nrow(filter(D, n_distinct(.data$g) == 1))"
 )
 leading <- c(
   filter = "nrow(. P filter(g == 'a'))",

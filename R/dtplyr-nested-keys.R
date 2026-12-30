@@ -24,8 +24,8 @@ bind_nested_key_reads <- function(j, keys, omitted, vars) {
           nested_key_rewrite_step(node, state, keys, grouping, used)
         },
         state = list(
-          beside = FALSE, bound = FALSE, chained = FALSE, as_written = FALSE,
-          in_fns = FALSE, env = NULL, scopes = NULL
+          beside = FALSE, bound = FALSE, chained = FALSE, as_written = TRUE,
+          shielded = FALSE, in_fns = FALSE, env = NULL, scopes = NULL
         )
       )
     }
@@ -118,10 +118,12 @@ is_computed_pronoun_read <- function(node) {
 # its data, `bound` that this call is a data-mask verb, `chained` that `node` is
 # the left side of a magrittr pipe, and `env` is the environment of the quosure
 # `node` stands in. `as_written` says that native dtplyr would leave `node` as
-# the caller wrote it, and `in_fns` is `written_call_parts()`'s. `scopes`
-# collects, for the nearest rewritten call, the environment given to each
-# quosure in it. `used$names` holds the names a generated one must differ from,
-# and `used$outside` collects those data.table has to find outside `j`.
+# the caller wrote it: outside a shield (`shielded`) dtplyr has translated the
+# rest, and the outermost shield's `written` says which its code is. `in_fns` is
+# `written_call_parts()`'s. `scopes` collects, for the nearest rewritten call,
+# the environment given to each quosure in it. `used$names` holds the names a
+# generated one must differ from, and `used$outside` collects those data.table
+# has to find outside `j`.
 nested_key_rewrite_step <- function(node, state, keys, grouping, used) {
   if (!rlang::is_call(node)) {
     return(list(value = node))
@@ -150,7 +152,6 @@ nested_key_rewrite_step <- function(node, state, keys, grouping, used) {
     return(list(value = read))
   }
   if (is_dtplyr_literal_call(node)) {
-    state$as_written <- TRUE
     return(list(
       map = function(rewrite) {
         node[[2L]][[2L]] <- rewrite(node[[2L]][[2L]], state)
@@ -249,11 +250,13 @@ nested_call_step <- function(node, state, keys, grouping, used) {
   }
   assigns <- rlang::is_call(node, c("<-", "<<-", "=")) && length(args) > 0L
   written <- if (is_shield_head(node)) {
+    if (!state$shielded) {
+      state$as_written <- isTRUE(node[["written"]])
+    }
+    state$shielded <- inner$shielded <- TRUE
     FALSE
   } else {
-    # dtplyr writes `uniqueN()` for `n_distinct()`.
-    written_call_parts(node, state$in_fns, translated = TRUE) |
-      rlang::is_call(node, "uniqueN", ns = "")
+    written_call_parts(node, state$in_fns, translated = TRUE)
   }
   fns <- fns_index(node, state$in_fns)
   part_state <- function(index) {

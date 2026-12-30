@@ -3159,7 +3159,8 @@ test_that("`.env` in a nested call reads no held key (#2219)", {
     both = c(2L, 0L), shorter = 1:2, computed = c(2L, 0L),
     computed_other = 1:0, quosure = c(2L, 0L), quosure_computed = c(2L, 0L),
     quosure_own = c(2L, 2L), quosure_alone = c(2L, 2L),
-    quosure_function = c(2L, 0L), quosure_argument = c(2L, 0L), assigned = c(2L, 2L), argument = c(2L, 0L),
+    quosure_function = c(2L, 0L), quosure_argument = c(2L, 0L),
+    assigned = c(2L, 2L), argument = c(2L, 0L),
     names = rep('..g == "a"', 2L)
   ))
   out <- as.data.frame(dplyr::collect(summarize_with_margins(
@@ -3216,6 +3217,7 @@ test_that("a quosure inside a nested argument reads a held key (#2219)", {
 test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
+  uniqueN <- data.table::uniqueN # nolint: object_name_linter. Its name.
   g <- "a"
   nm <- "g"
   step <- dtplyr::lazy_dt(data.frame(
@@ -3231,9 +3233,21 @@ test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
       nrow(filter(.SD, !!rlang::quo(g == "a")))
     })("b"),
     quosure_distinct = n_distinct(filter(.SD, !!rlang::quo(g == "a"))$v),
-    unique = data.table::uniqueN(
+    quosure_with = n_distinct(
+      with(.SD, v[rep_len(!!rlang::quo(g == "a"), length(v))])
+    ),
+    # dtplyr translates the argument of the caller's own `uniqueN()`.
+    unique = uniqueN(
       pull(filter(.SD, !!rlang::quo(g == "a"), .data$g == "a"), v)
     ),
+    unique_env = uniqueN(pull(filter(.SD, .env$g == "a"), v)),
+    unique_inside = nrow(filter(
+      .SD, uniqueN(v[rep_len(.env$g == "a", length(v))]) > 0
+    )),
+    distinct_inside = nrow(filter(
+      .SD, n_distinct(v[rep_len(.env$g == "a", length(v))]) > 0
+    )),
+    index = c(5, 6, 7)[[nrow(filter(.SD, .env$g == "a")) + 1]],
     quosure = names(mutate(.SD, !!rlang::quo(.env$g == "a")))[[2L]],
     listed = max(unlist(
       transmute(.SD, across(v, list(a = function(x) x * (.env$g == "a"))))
@@ -3243,7 +3257,9 @@ test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
     element = c(3, 0), literal = c(2L, 0L), distinct = c(2L, 0L),
     quosure_element = c(3, 7), quosure_bracket = c(3, 7),
     quosure_literal = c(2L, 2L), quosure_distinct = c(2L, 2L),
-    unique = c(2L, 0L),
+    quosure_with = c(2L, 2L),
+    unique = c(2L, 0L), unique_env = c(2L, 2L), unique_inside = c(2L, 2L),
+    distinct_inside = c(2L, 0L), index = c(7, 5),
     quosure = rep('.env$g == "a"', 2L), listed = c(2, 0), formal = c(0L, 0L)
   ))
   summary <- rlang::quos(across(v, list(a = function(x) {
@@ -3383,6 +3399,11 @@ test_that("an assignment to `[` reads a held key's value (#2219)", {
       x[[nrow(filter(.SD, .env$g == "a")) + 1]] %<>% `*`(3)
       sum(x * c(1, 10, 100))
     },
+    at_nested = max(pull(mutate(.SD, z = {
+      x <- c(1, 2, 3)
+      x[[nrow(filter(.SD, .env$g == "a")) + 1]] <- 9
+      sum(x * c(1, 10, 100))
+    }), z)),
     at_bracket = {
       x <- c(1, 2, 3)
       x[nrow(filter(.SD, .env$g == "a")) + 1] <- 9
@@ -3390,7 +3411,7 @@ test_that("an assignment to `[` reads a held key's value (#2219)", {
     }
   ), list(
     at_env = c(921, 329), at_quosure = c(921, 921), at_pipe = c(921, 323),
-    at_bracket = c(921, 921)
+    at_nested = c(921, 329), at_bracket = c(921, 921)
   ))
   summary <- rlang::quos(w = {
     kept <- as.data.frame(.SD)
