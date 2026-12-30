@@ -2786,7 +2786,7 @@ test_that("a nested call finds a held key by every spelling (#2219)", {
 
 # magrittr fixes the pipes' names, and their infix spellings are what the
 # rewrite reads.
-# nolint start: pipe_consistency_linter.
+# nolint start: object_name_linter, pipe_consistency_linter.
 test_that("each call beside nested data reads a held key's value (#2219)", {
   skip_if_suggest_absent("dtplyr")
   skip_if_suggest_absent("tidyr")
