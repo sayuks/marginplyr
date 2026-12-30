@@ -1972,26 +1972,34 @@ dt_call.marginplyr_sd_columns <- function(x, needs_copy = x$needs_copy) {
 }
 
 # Write `dot` for each `.` in `expr` that a formal, a `~` lambda or a pipe
-# binds. dtplyr itself reads one in an `across()` as its lambda does.
-hide_bound_dot <- function(expr, dot, bound = FALSE) {
+# binds. dtplyr itself reads one in an `across()` as its lambda does. Neither
+# `%!>%` nor `%T>%` nor a pipe on their left binds the `.` it starts at, which
+# `leading_dot` carries down that side.
+hide_bound_dot <- function(expr, dot, bound = FALSE, leading_dot = FALSE) {
   if (rlang::is_symbol(expr, ".")) {
     return(if (bound) rlang::sym(dot) else expr)
   }
   if (rlang::is_quosure(expr)) {
     return(rlang::quo_set_expr(
-      expr, hide_bound_dot(rlang::quo_get_expr(expr), dot, bound)
+      expr,
+      hide_bound_dot(rlang::quo_get_expr(expr), dot, bound, leading_dot)
     ))
   }
   if (!is.call(expr) ||
         rlang::is_call(expr, c("across", "if_any", "if_all"))) {
     return(expr)
   }
+  leading_dot <- leading_dot || is_eager_or_tee_pipe(expr)
   # `dot_binding_parts()` answers for the call inside a pair of parentheses.
-  binds <- if (is_redundant_parens(expr)) FALSE else dot_binding_parts(expr)
+  binds <- if (is_redundant_parens(expr)) {
+    FALSE
+  } else {
+    dot_binding_parts(expr, leading_dot)
+  }
   binds <- c(FALSE, binds) | bound
   for (i in seq_along(expr)[-1L]) {
     if (is_name_part(expr[[i]]) || is.call(expr[[i]])) {
-      expr[[i]] <- hide_bound_dot(expr[[i]], dot, binds[[i]])
+      expr[[i]] <- hide_bound_dot(expr[[i]], dot, binds[[i]], leading_dot)
     }
   }
   expr

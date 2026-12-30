@@ -359,9 +359,10 @@ group's rows and Arrow pruning the column. SQL reads the group's value instead
   caller's own call, or, in a `function` literal or a parenthesized name that
   computes the source of a share in a `list()`, what the local data frame does,
   except that a `.` which a function, a one-sided `~` or a pipe binds inside a
-  forwarded argument keeps that binding, where native dtplyr writes `.SD` over it (#2129). The literal's
-  call is checked and not its body, so a body that ends in `return()` is
-  covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
+  forwarded argument keeps that binding, where native dtplyr writes `.SD` over
+  it (#2129), except as ADR 0019 has it for `%!>%` and `%T>%` (#2221). The
+  literal's call is checked and not its body, so a body that ends in `return()`
+  is covered (#2118). A reducing read such as `max(g)` returns. In a one-sided `~`
   lambda written as the `.fns` of `across()`, `if_any()` or `if_all()`, or as an
   entry of its `list()`, or returned by a call written as the `.fns` of a
   top-level `across()`, the walk does not read as a key of that name the `.x`
