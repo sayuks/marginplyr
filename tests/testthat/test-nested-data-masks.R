@@ -3012,10 +3012,12 @@ test_that("a forwarded argument reads a leading `.` of `%!>%` (#2221)", {
   # With no nested verb.
   expect_identical(forwarded(quote(nrow(. %!>% head(1)))), c(1L, 1L))
   expect_identical(forwarded(quote(nrow(. %T>% head(1)))), c(2L, 2L))
-  # The `.` inside parentheses and inside an injected quosure.
-  expect_identical(forwarded(quote(nrow((.) %!>% head(1)))), c(1L, 1L))
-  injected <- rlang::expr(nrow(!!rlang::quo(.) %!>% head(1)))
-  expect_identical(forwarded(injected), c(1L, 1L))
+  # The pipe inside parentheses and inside an injected quosure.
+  expect_identical(
+    forwarded(quote(nrow((. %>% head(2)) %!>% head(5)))), c(2L, 2L)
+  )
+  injected <- rlang::expr(nrow(!!rlang::quo(. %>% head(2)) %!>% head(5)))
+  expect_identical(forwarded(injected), c(2L, 2L))
 })
 
 test_that("a leading `.` of `%!>%` is the data beside a share (#2221)", {

@@ -118,18 +118,18 @@
   `group_by_prepare()`, `distinct_prepare()`, `pull()`, `do()`, `ungroup()`,
   `sample_n()`, `sample_frac()`, `top_n()`, `top_frac()`, `tidyr::uncount()`,
   `tidyr::unnest()` and `tidyr::unnest_legacy()`, and dplyr's scoped verbs
-  (`?dplyr::scoped`) other than the `filter_*()` ones. After the pipe `%!>%` or
-  `%<>%`, it also concerns verbs that already had their own arguments after
-  `%>%`, such as `filter()`, `slice()`, `arrange()` and `select()`. `n()` counts
-  the rows of the verb's input, or fails where the verb gives it no meaning, as
-  in `pull()`. `.` is what the pipe, `do()` or a `~` lambda binds it to, and
-  where none does, it is no longer the group. After `%T>%`, which returns its
-  left side, no value changes, but a call can now fail for the same reason, as
-  `other %T>% pull(n())` does. To read the group, write `.N` for `n()` and `.SD`
-  for `.`, or compute the value before the verb, as in
-  `{ m <- n(); nrow(filter_out(other, v > m)) }`. Where the input of the verb,
-  or of a verb around it, is written with the summary's `.` or with `pick()`,
-  `n()` and `.` read the group (#2229).
+  (`?dplyr::scoped`). After the pipe `%!>%` or `%<>%`, it also concerns verbs
+  that already had their own arguments after `%>%`, such as `filter()`,
+  `slice()`, `arrange()` and `select()`. `n()` counts the rows of the verb's
+  input, or of each of its groups where it is grouped, or fails where the verb
+  gives it no meaning, as in `pull()`. `.` is what the pipe, `do()` or a `~`
+  lambda binds it to, and where none does, it is no longer the group. After
+  `%T>%`, which returns its left side, no value changes, but a call can now
+  fail for the same reason, as `other %T>% pull(n())` does. To read the group,
+  write `.N` for `n()` and `.SD` for `.`, or compute the value before the verb,
+  as in `{ m <- n(); nrow(filter_out(other, v > m)) }`. Where the input of the
+  verb, or of a verb around it, is written with the summary's `.` or with
+  `pick()`, `n()` and `.` read the group (#2229).
 
 * On a local input, an unnamed argument of a summary written as a `tibble()` or
   `data.frame()` call is now named after the expression you wrote when it holds
@@ -270,7 +270,10 @@
   only `first()` or `last()` of it, or `.fns` is code that computes the
   function, such as `identity(f)` or `fs$f`. In an `across()` that a share is
   taken from, such a `.` keeps that meaning in every row, whether or not you
-  pass a grouping column (#2129, #2201).
+  pass a grouping column (#2129, #2201). A pipe also binds the `.` it starts at.
+  Where nothing else binds it, and `%!>%` or `%T>%` follows with no dplyr or
+  tidyr verb after a `%>%` between them, it is the group's data instead, as in
+  `nrow(. %!>% head(1))` (#2221).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -357,17 +360,20 @@
   and `sf::st_agr()` of a result with two geometry columns names only its other
   columns (#1950).
 
-* On an sf input, two kinds of result that combine two or more grouping sets are
-  now sf: an `expand_with_margins()` result with two or more geometry columns,
-  and a `summarize_with_margins()` result with two or more geometry summaries,
-  or with one beside a geometry column in `.by`. Each was a plain tibble
-  (#1924, #2218). With a share, such a summary keeps the order its summaries
-  are written in, geometry summaries included, where a data-frame-backed input
-  had put the geometry summaries after the others. The `rename()` method of sf
-  can fail on it when geometry summaries are written before the others. Write
-  the geometry summaries last instead, as in
+* On an sf input, an `expand_with_margins()` or `summarize_with_margins()`
+  result that combines two or more grouping sets and has two or more geometry
+  columns is now sf. It was a plain tibble, or could fail where a tibble-backed
+  input had two geometry columns in `.by` (#1924, #2218). With a share, such a
+  summary keeps the order its summaries are written in, geometry summaries
+  included, where a data-frame-backed input had put the geometry summaries
+  after the others. The `rename()` method of sf can fail on it when geometry
+  summaries are written before the others. Write the geometry summaries last
+  instead, as in
   `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
   c = sf::st_centroid(sf::st_union(geometry))`.
+  It can also fail beside a share when a geometry column is in `.by`. Give the
+  summary the name you want in the call instead, as in
+  `total = sum(v), p = share_of_total(total)`.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
   limit set with `setTimeLimit()` as the answer to a question of its own, which

@@ -774,11 +774,12 @@ included. Neither is that of a model formula such as `v ~ .`; an arm of
 `case_when()` or of a function that takes arms as it does is no such formula, in
 parentheses either, except that dtplyr's own translation of `case_when()` and
 `case_match()` fails for one in parentheses. A pipe that starts at a bare `.` is
-a function, so it binds every `.` in it (#1989), except for a verb directly
-after `%!>%` or `%T>%`: a `.` that a pipe in its input starts at is then the
-group's data. In an argument `across()` forwards beside a grouping column, so is
-a `.` that a pipe on the left of either operator starts at, whatever follows the
-operator (#2221). An input that assigns `.`, or a
+a function, so it binds every `.` in it (#1989), except on the left
+of `%!>%` or `%T>%`. Where a nested verb directly follows either operator, or in
+an argument `across()` forwards beside a grouping column whatever follows it, a
+`.` that a pipe there starts at is the group's data, unless something else
+binds it or a nested verb after `%>%` stands between it and the operator
+(#2221). An input that assigns `.`, or a
 part of it other than by `$` or `[[`, is not read as the group's data either:
 dtplyr writes `.SD` for that `.` but not for one in a position it leaves as
 written. That holds in a function or `local()` too. The spellings read as
