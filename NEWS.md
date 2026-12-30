@@ -296,11 +296,7 @@
   a `~` lambda or a pipe gives a value, or that the input assigns to, as in
   `. <- other` or `assign(".", other)`, keeps it. The pipe in the summary
   `n = is.function(. %>% filter(v > 1))` is still a function, and a `.` dtplyr
-  does not translate, such as that of `.$x` or `n_distinct(.)`, is still yours.
-  Where the input of such a verb is `pick()`, an `across()`, `if_any()`,
-  `if_all()` or `pick()` in its other arguments no longer selects the grouping
-  columns or, in a subtotal or Grand total, columns of the package's own:
-  `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
+  does not translate, such as that of `.$x` or `n_distinct(.)`, is still yours
   (#2157).
 
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
@@ -331,13 +327,16 @@
   input has them. With columns `g`, `geometry`, `h` and `v`, `.by = 3` was `v`
   and is now `h`, and `.by = g:h` now includes the geometry (#1955).
 
-* On an sf input, column order in a call without a share is now the one sf
-  gives: a geometry column that is not last stays in place through a single
-  grouping set, `.sort` and nested cells (#1955, #2111). For two or more
-  grouping sets, a tibble-backed input gives a tibble-backed result (#1905),
-  whose geometry summaries come after the others when it has no share (#1938),
-  and `sf::st_agr()` of a result with two geometry columns names only its other
-  columns (#1950).
+* On a data-frame-backed sf input, a geometry column that is not last now keeps
+  its place among the columns you do not group by, in an `expand_with_margins()`
+  result with a single grouping set and in the nested cells of
+  `nest_with_margins()` and `nest_by_with_margins()`. It was put last (#1955,
+  #2111).
+
+* On an sf input, for two or more grouping sets, a tibble-backed input gives a
+  tibble-backed result (#1905), whose geometry summaries come after the others
+  when it has no share (#1938), and `sf::st_agr()` of a result with two geometry
+  columns names only its other columns (#1950).
 
 * On an sf input, an `expand_with_margins()` or `summarize_with_margins()`
   result that combines two or more grouping sets and has two or more geometry
