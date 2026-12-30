@@ -8,6 +8,8 @@ suppressMessages(library(dplyr))
 `%$%` <- magrittr::`%$%`
 `%<>%` <- magrittr::`%<>%`
 `%!>%` <- magrittr::`%!>%`
+# magrittr fixes the name.
+# nolint next: object_name_linter.
 `%T>%` <- magrittr::`%T>%`
 
 quo <- rlang::quo
