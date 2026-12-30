@@ -53,11 +53,10 @@ mechanism several backends share. Every other ticket is local.
   probe files and every file that has differed from the merge-base in an earlier
   round of the pull request. The record names each whole sweep's SHA and the
   file and probe totals `compare` prints. When the second lists a difference no
-  Acceptance item asks for, in a documented call or of the two kinds fixed
-  however the call is written
-  ([*Which defects are fixed*](triage.md#which-defects-are-fixed)), its fix gets a
-  review round and the file joins those each round sweeps. Without the second,
-  the pull request is not marked ready.
+  Acceptance item asks for, in a documented call or of an always-fixed
+  kind ([*Which defects are fixed*](triage.md#which-defects-are-fixed)), its fix
+  gets a review round and the file joins those each round sweeps. Without the
+  second, the pull request is not marked ready.
 - A change that skips a call of a generic to save time takes the short way for
   the classes it names and calls the generic for every other class. Testing
   that a class has no method of its own for a list of generics leaves out the
@@ -184,8 +183,9 @@ lane also at *Reference tickets*.
   child's sandbox may not let it write a report file outside its worktree.
   A reference ticket's report adds its sweeps' results at that head: no miss
   against its reference, and every other line they list matched to an
-  Acceptance item. A rare form no Acceptance item names is listed in the report
-  and left, unless it is one of the two kinds fixed however the call is written.
+  Acceptance item. A rare form no Acceptance item names, and of no always-fixed
+  kind, is listed and not repaired there; the coordinator takes it through
+  [*Separate defects*](local-checks-waiting.md#separate-defects).
 
 ## Around the implementers
 
@@ -250,7 +250,9 @@ reviewer's probes join and do not replace:
 - Each cell runs at the merge-base, at the fixer's head, and against the oracle
   the Acceptance names. A violation is a merge-base value that becomes an
   error, one that becomes a value other than the oracle's, or a refusal that
-  becomes a value other than the oracle's; the report lists each accepted
+  becomes a value other than the oracle's, in a documented call, in one an
+  Acceptance item names, or of an always-fixed kind. The report lists the other
+  such cells as *The implementer brief* has a lane's report do, and each accepted
   exception with its reason.
 - The matrix is kept under `tools/hunt/` in the fix commit, so the next round
   and its fixer rerun and extend the same cells. Its header holds the question,

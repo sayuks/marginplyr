@@ -59,7 +59,8 @@ hunt found it. Severity `P1` to `P4` chooses a hunt's refuter and decides
 nothing here. Defects of documentation, tests, tools and CI are outside this
 section, except a private defect.
 
-Two kinds are fixed however the call is written, in this order:
+The two **always-fixed kinds** are fixed however the call is written, in this
+order:
 
 1. **Security.** A name, label or data value changes the structure of the
    generated SQL or runs as R code, or a workflow or release weakness exposes
