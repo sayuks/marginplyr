@@ -129,7 +129,7 @@
   write `.N` for `n()` and `.SD` for `.`, or compute the value before the verb,
   as in `{ m <- n(); nrow(filter_out(other, v > m)) }`. Where the input of the
   verb, or of a verb around it, is written with the summary's `.` or with
-  `pick()`, `n()` and `.` read the group (#2229).
+  `pick()`, `n()` and `.` can still read the group (#2229).
 
 * On a local input, an unnamed argument of a summary written as a `tibble()` or
   `data.frame()` call is now named after the expression you wrote when it holds
@@ -270,9 +270,8 @@
   only `first()` or `last()` of it, or `.fns` is code that computes the
   function, such as `identity(f)` or `fs$f`. In an `across()` that a share is
   taken from, such a `.` keeps that meaning in every row, whether or not you
-  pass a grouping column (#2129, #2201). A pipe also binds the `.` it starts at.
-  Where nothing else binds it, and `%!>%` or `%T>%` follows with no dplyr or
-  tidyr verb after a `%>%` between them, it is the group's data instead, as in
+  pass a grouping column (#2129, #2201). A pipe also binds the `.` it starts at,
+  but before `%!>%` or `%T>%` that `.` can be the group's data, as in
   `nrow(. %!>% head(1))` (#2221).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
@@ -366,14 +365,13 @@
   input had two geometry columns in `.by` (#1924, #2218). With a share, such a
   summary keeps the order its summaries are written in, geometry summaries
   included, where a data-frame-backed input had put the geometry summaries
-  after the others. The `rename()` method of sf can fail on it when geometry
-  summaries are written before the others. Write the geometry summaries last
-  instead, as in
+  after the others. The `rename()` method of sf can fail on a result with two
+  or more geometry columns before the column you rename. Write the geometry
+  summaries last instead, as in
   `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
-  c = sf::st_centroid(sf::st_union(geometry))`.
-  It can also fail beside a share when a geometry column is in `.by`. Give the
-  summary the name you want in the call instead, as in
-  `total = sum(v), p = share_of_total(total)`.
+  c = sf::st_centroid(sf::st_union(geometry))`. Where a geometry column comes
+  from `.by`, rename the input before the call and give each summary the name
+  you want in it.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
   limit set with `setTimeLimit()` as the answer to a question of its own, which
