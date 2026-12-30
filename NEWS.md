@@ -342,9 +342,9 @@
   is now sf. It was a plain tibble (#1924, #2218). With a share, such a summary
   keeps the order its summaries are written in, geometry summaries included,
   where a data-frame-backed input had put the geometry summaries after the
-  others. sf's `rename()` method can fail on it when geometry summaries are
-  written before the others. Write the geometry summaries last instead, as in
-  `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
+  others. The `rename()` method of sf can fail on it when geometry summaries
+  are written before the others. Write the geometry summaries last instead, as
+  in `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
   c = sf::st_centroid(sf::st_union(geometry))`.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
