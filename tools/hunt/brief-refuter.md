@@ -67,8 +67,7 @@ a real defect or intended.
    **executed** and which you only read or rendered.
 7. Apply *Which defects are fixed* in `design/agents/triage.md`. A shape it
    closes as `wontfix` without `known-silent` is not a finding, and its verdict
-   is `refuted`. Its regression step compares with the last CRAN release,
-   whose build is in `<RELEASE-LIB>`.
+   is `refuted`.
 8. If it survives, say what a repair would have to trade: would it refuse
    calls that work today, change a documented behaviour, or cost a query?
    Name each option and what the contract texts say for it. Where you can,

@@ -104,6 +104,13 @@
 
 ## Changed results
 
+* On a dtplyr input, a dplyr or tidyr verb nested in a summary, and `.SD` or a `.`
+  that stands for it, are covered only in calls that the documentation runs, and
+  it runs none. Such a call can fail, or give another value than in 0.1.0 or in
+  `dplyr::summarise()` with no error. Write the summary over the columns
+  instead: `sum(x > 1 & region == "East", na.rm = TRUE)` for
+  `nrow(filter(filter(.SD, x > 1), region == "East"))` (#2219).
+
 * A summary now leaves the selections written inside more nested verbs to those
   verbs: `dplyr::filter_out()`, `dplyr::nest_by()`,
   `dplyr::group_by_prepare()`, `dplyr::distinct_prepare()`,

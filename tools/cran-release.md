@@ -143,28 +143,30 @@ Rscript tools/hunt/regression-sweep.R run "$(git rev-parse HEAD)" tools/hunt "$c
 Rscript tools/hunt/regression-sweep.R compare "$comparison/release" "$comparison/head" \
   > "$comparison/misses"
 gh issue list --state open --label bug --limit 200
+gh issue list --state closed --label known-silent --limit 200
 ```
 
 Group the misses by the kind of call and what changed for it. Calls of different
 kinds that fail with one message, or that `compare` lists as `values differ`,
 are different groups. Decide every group by
 [*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed),
-which says when a `NEWS.md` entry and a record of the change excuse a call. Run
-one call of each group they do not excuse in both builds and natively first. The
-issue list shows the regressions already filed.
-On 2026-12-29 the comparison with 0.1.0 found five kinds of regression that
-`NEWS.md` did not name (#2218 to #2222).
+which has no rule of its own for a regression. First set aside a change that an
+issue, a pull request or an ADR decided when it was made: it is not a defect, and
+`NEWS.md` names it where it reaches a documented call. A rare form that fails, or
+whose message or output is wrong, needs no issue unless it is of an always-fixed
+kind. Run one call of each group left in both builds and natively first. The
+two issue lists show the open defects and the ones closed as `known-silent`.
 
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
 missing prerequisites or none; for an update, also the groups of misses, each
 with what was decided for it and why. Block on
 unexplained dirty state, an invalid publication field, an unresolved current
-CRAN ERROR/WARNING/NOTE, a regression from a CRAN release that is neither fixed
-nor given up, or a missing required tool. Recovery: install/fix prerequisites or
-move work into a clean disposable worktree; rerun the inspection, and after a
-regression is repaired, the comparison. A human fallback is to run and read the
-same commands and CRAN page.
+CRAN ERROR/WARNING/NOTE, an unrepaired defect among the misses in a documented
+call or of an always-fixed kind, or a missing required tool. Recovery:
+install/fix prerequisites or move work into a clean disposable worktree; rerun
+the inspection, and after such a defect is repaired, the comparison. A human fallback
+is to run and read the same commands and CRAN page.
 
 ### 2. Create the release checklist issue
 
@@ -627,7 +629,8 @@ Each finding cites a candidate file/location and an authority, or says
 “heuristic.” Before updating the issue, show the proposed finding table and get
 approval. Success evidence is a disposition of `fix`, `accept`, or `not
 applicable` for every item. Concrete policy conflicts, missing required content,
-and reproducible defects block. Heuristics remain advisory but cannot be left
+and reproducible defects block, a defect of the package only in a documented
+call or of an always-fixed kind. Heuristics remain advisory but cannot be left
 undispositioned. Recovery: fix through a PR/new candidate or record the approved
 reason for acceptance. Human fallback: open the pinned rubric and perform the
 same file-by-file review.
