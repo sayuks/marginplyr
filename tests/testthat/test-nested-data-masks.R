@@ -3021,6 +3021,8 @@ test_that("a leading `.` of `%!>%` is the data beside a share (#2221)", {
     w = quote(nrow(. %!>% filter(v > 1))), p = quote(share_of_total(w))
   )
   expect_identical(out$w, 1:2)
+  # Under `.by`, a total is that of its own group.
+  expect_equal(out$p, c(1, 1))
 })
 
 test_that("a `%!>%` pipe dtplyr leaves as written is a function (#2221)", {
