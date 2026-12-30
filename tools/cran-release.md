@@ -149,20 +149,23 @@ Group the misses by the kind of call and what changed for it. Calls of different
 kinds that fail with one message, or that `compare` lists as `values differ`,
 are different groups. Decide every group by
 [*Which defects are fixed*](../design/agents/triage.md#which-defects-are-fixed),
-which has no rule of its own for a regression. A group of rare forms that is
-neither of the two kinds fixed however the call is written needs no issue and no
-`NEWS.md` entry. Run one call of each other group in both builds and natively
-first. The issue list shows the defects already filed.
+which has no rule of its own for a regression. Only a rare form that fails, or
+whose message or output is wrong, needs no issue, unless it is one of the two
+kinds fixed however the call is written. Run one call of each other group in both
+builds and natively first. A change that an issue, a pull request or an ADR
+decided when it was made is not a defect, and `NEWS.md` names it where it reaches
+a documented call. The issue list shows the defects already filed.
 
 Success evidence: clean status, current default branch, valid publication state,
 version and NEWS that agree, authenticated GitHub access, and a written list of
 missing prerequisites or none; for an update, also the groups of misses, each
 with what was decided for it and why. Block on
 unexplained dirty state, an invalid publication field, an unresolved current
-CRAN ERROR/WARNING/NOTE, a group of misses that *Which defects are fixed* fixes
-and that is not repaired, or a missing required tool. Recovery: install/fix
-prerequisites or move work into a clean disposable worktree; rerun the
-inspection, and after such a group is repaired, the comparison. A human fallback
+CRAN ERROR/WARNING/NOTE, an unrepaired defect among the misses in a documented
+call or of the two kinds fixed however the call is written, or a missing
+required tool. Recovery: install/fix prerequisites or move work into a clean
+disposable worktree; rerun the inspection, and after such a defect is repaired,
+the comparison. A human fallback
 is to run and read the same commands and CRAN page.
 
 ### 2. Create the release checklist issue

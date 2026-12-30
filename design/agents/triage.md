@@ -105,10 +105,13 @@ included:
 promise, and some of it was an accident. In 0.1.0 `.SD` held the grouping
 column, a defect #2148 repaired, and the calls of #2219 returned only through it.
 
+When somebody reports meeting a rare form in their own work, the maintainer
+decides again whether it is fixed.
+
 A repair that turns out to need a mechanism the package does not have stops
-there, and the maintainer is asked whether it goes on. #2219's had grown to 569
-lines of `R/`, and three review rounds had each found more forms it had to know,
-before the maintainer gave it up.
+there, and the maintainer is asked whether it goes on. On #2219, three review
+rounds had each found more forms such a mechanism had to know before the
+maintainer gave the repair up.
 
 This section gains no list of functions or forms, and the repair of a defect
 adds no example that would have made it a documented call. Either would widen

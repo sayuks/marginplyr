@@ -53,10 +53,11 @@ mechanism several backends share. Every other ticket is local.
   probe files and every file that has differed from the merge-base in an earlier
   round of the pull request. The record names each whole sweep's SHA and the
   file and probe totals `compare` prints. When the second lists a difference no
-  Acceptance item asks for, in a call
-  [*Which defects are fixed*](triage.md#which-defects-are-fixed) repairs, its fix
-  gets a review round and the file joins those each round sweeps. Without the
-  second, the pull request is not marked ready.
+  Acceptance item asks for, in a documented call or of the two kinds fixed
+  however the call is written
+  ([*Which defects are fixed*](triage.md#which-defects-are-fixed)), its fix gets a
+  review round and the file joins those each round sweeps. Without the second,
+  the pull request is not marked ready.
 - A change that skips a call of a generic to save time takes the short way for
   the classes it names and calls the generic for every other class. Testing
   that a class has no method of its own for a list of generics leaves out the
@@ -163,6 +164,9 @@ lane also at *Reference tickets*.
   in the pull request's body. GitHub closes an issue from any commit that
   reaches `main`, a reverted one included: merging #2124 closed #2116 and #2119,
   which had moved to #2132.
+- **A new mechanism.** Where the repair turns out to need one the package does
+  not have, stop and report which, and why. The coordinator asks the maintainer,
+  as [*Which defects are fixed*](triage.md#which-defects-are-fixed) says.
 - **Decided shapes.** Where the change makes a line of
   `tools/hunt/decided-shapes.md` false, cut the line to the shape and the issue,
   or delete it where the shape itself is false.
@@ -180,7 +184,8 @@ lane also at *Reference tickets*.
   child's sandbox may not let it write a report file outside its worktree.
   A reference ticket's report adds its sweeps' results at that head: no miss
   against its reference, and every other line they list matched to an
-  Acceptance item.
+  Acceptance item. A rare form no Acceptance item names is listed in the report
+  and left, unless it is one of the two kinds fixed however the call is written.
 
 ## Around the implementers
 
