@@ -240,19 +240,17 @@
   column named `.BY`, `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
   `match.fun("sum")` fails until you rename it; writing `sum` works (#2179).
 
-* On a dtplyr input, in an `across()` that a share is taken from, a `.` or `.x`
-  in an argument passed through `...` is no longer the summarized column, and
-  such a `.` is no longer your variable `.x`. As in `dplyr::summarise()`, `.` is
-  the group's data, so `n = length(.)` counts its columns, and `.x` is your
-  variable, or an error where you have none. A `.` that a function, a `~` lambda
-  or a pipe such as `%>%` or `%$%` in the argument binds keeps that meaning, and
-  so does such a `.x` where you have no variable `.x`. In another `across()`
-  that passes a grouping column through `...`, a `.` bound so keeps that meaning
-  in the rows grouped by that column. It can still be the group's data there
-  where what you pass of the column is only `first()` or `last()` of it, or
-  `.fns` is code that computes the function, such as `identity(f)` or `fs$f`
-  (#2129, #2201). A pipe also binds the `.` it starts at, but before `%!>%` or
-  `%T>%` that `.` can be the group's data, as in `nrow(. %!>% head(1))` (#2221).
+* On a dtplyr input, an argument that `across()` passes through `...` can have
+  another value where it writes `.` or `.x`. With `f <- function(x, n, ...) n`,
+  the `n` of `across(v, f, n = length(.)), p = share_of_total(v)` was the number
+  of rows, or the length of a variable of yours named `.x`. It is now the number
+  of columns of the group's data, as in `dplyr::summarise()`. `n = length(.x)`
+  there was the number of rows too where you have no variable `.x`, and now
+  fails. `n = sapply(list(1:7), function(.) length(.))` and
+  `n = 1:7 %>% {length(.)}` are now 7 there. They are also 7 without the share,
+  in the rows grouped by `region`, in `across(v, f, n = ..., k = region)`, but
+  with `k = first(region)` or `k = last(region)`, or with `identity(f)` for `f`,
+  they are still the number of columns (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -283,20 +281,14 @@
   column or the input is grouped. A function of yours that looks `.BY` up in the
   frame it is called from can still find the package's names (#2192).
 
-* On a dtplyr input, a verb such as `filter()` or `mutate()` nested in a summary
-  now reads the rows of the group where its input is `.` or is made from it, as
-  in `nrow(filter(., v > 1))` or `as.data.frame(.) %>% filter(v > 1)`. These
-  two calls read a variable of yours named `.`, or the `.` of
-  `with(list(. = other), ...)`, and the summary failed where there was none. A
-  verb in the other arguments of one whose own input is not made from `.` or
-  `pick()`, such as the `filter()` of `mutate(other, z = nrow(filter(., v > 1)))`,
-  is unchanged, unless that call is itself in the other arguments of a verb whose
-  input is. A `.` that a function,
-  a `~` lambda or a pipe gives a value, or that the input assigns to, as in
-  `. <- other` or `assign(".", other)`, keeps it. The pipe in the summary
-  `n = is.function(. %>% filter(v > 1))` is still a function, and a `.` dtplyr
-  does not translate, such as that of `.$x` or `n_distinct(.)`, is still yours
-  (#2157).
+* On a dtplyr input, summaries such as `n = nrow(filter(., v > 1))`,
+  `n = nrow(mutate(., z = 1))` and
+  `n = nrow(as.data.frame(.) %>% filter(v > 1))` now read the rows of the group.
+  These three read a variable of yours named `.`, or the `.` of
+  `with(list(. = other), ...)`, and failed where there was none. The pipe in the
+  summary `n = is.function(. %>% filter(v > 1))` is still a function, and a `.`
+  dtplyr does not translate, such as that of `.$x` or `n_distinct(.)`, is still
+  yours (#2157).
 
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads your variables where you write the summary, as
