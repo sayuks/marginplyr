@@ -1097,7 +1097,9 @@ summarize_margin_branch <- function(.data,
       written_names <- names(result$parent$j)[-1L]
       result <- remove_j_outputs(result, after_names)
     }
-    result <- prepare_dtplyr_j(result, sd_columns, held_keys)
+    result <- prepare_dtplyr_j(
+      result, sd_columns, rlang::set_names(.by, held_keys)
+    )
     result <- protect_dtplyr_share_measure(result)
     result <- native_margin_scalar_step(result, native_share_outputs)
     if (length(after_names) > 0L) {
@@ -1833,6 +1835,7 @@ translate_dtplyr_argument <- function(expr, env, data, dot) {
   rename_dtplyr_pronouns(step$j[[2L]][[2L]], stats::setNames(".", dot))
 }
 
+# `keys` holds the `by` column of each key, by the caller's name of the key.
 prepare_dtplyr_j <- function(step, columns, keys) {
   if (is.null(columns)) {
     return(step)
@@ -1847,9 +1850,11 @@ prepare_dtplyr_j <- function(step, columns, keys) {
   vars <- step$parent$vars
   # Before `show_j_columns()`, which adds a `get` to `j`.
   if (length(keys) > 0L && !".BY" %in% vars) {
-    step$j <- name_j_keys(step$j, vars, keys)
+    step$j <- name_j_keys(step$j, vars, names(keys))
   }
   step$j <- show_j_columns(step$j, vars)
+  # After both, which put code beside the first argument of a private call.
+  step$j <- bind_nested_key_reads(step$j, keys, vars)
   step[["marginplyr_sd_columns"]] <- columns
   class(step) <- c("marginplyr_sd_columns", class(step))
   step
@@ -2622,9 +2627,7 @@ summarize_margin_union <- function(.data,
   read_keys <- character()
   if (length(group_vars) > 0L) {
     special_keys <- if (identical(backend$kind, "dtplyr")) {
-      intersect(group_vars, c(
-        ".N", ".I", ".SD", ".SDall", ".GRP", ".NGRP", ".BY", ".xSD", ".iSD"
-      ))
+      intersect(group_vars, data_table_locked_names())
     } else {
       character()
     }

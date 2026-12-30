@@ -18,6 +18,7 @@
       plan_summary_expressions: on.exit
       probe_share_dialect: on.exit, suspendInterrupts
       probe_share_dialect_answer: suspendInterrupts
+      read_beside_held_keys: on.exit
       render_sent_query_sql: on.exit, suspendInterrupts
       sql_render_state: dbplyr::with_dialect
       sqlite_compute_name_resolves: suspendInterrupts

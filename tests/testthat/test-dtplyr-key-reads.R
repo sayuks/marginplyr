@@ -2681,3 +2681,400 @@ test_that("dtplyr deprecates nothing in an across() given a quosure", {
     across(v, !!rlang::quo(paste0(max(.x), max(g))))
   )
 })
+
+# `summaries` is a list of quosures, each one value per group.
+nested_key_values <- function(summaries, ..., data = NULL,
+                              verb = summarize_with_margins) {
+  data <- data %||% dtplyr::lazy_dt(data.frame(
+    g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4)
+  ))
+  out <- as.data.frame(dplyr::collect(verb(data, !!!summaries, ...)))
+  as.list(out[order(out$g), names(summaries), drop = FALSE])
+}
+
+test_that("a nested call reads a held key as the group's value (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  summaries <- rlang::quos(
+    value = sum(with(filter(.SD, v > 1), v * nchar(g))),
+    grouped = sum(summarise(.SD, z = sum(v[g == "a"]), .by = v)$z),
+    shorter = nrow(filter(filter(.SD, v > 1), g == "a")),
+    pronoun = nrow(filter(.SD, .data$g == "a")),
+    by = nrow(filter(.SD, g == "a", .by = v)),
+    bracket = nrow(.SD[v > 1][g == "a"])
+  )
+  expected <- list(
+    value = c(2, 7), grouped = c(3, 0), shorter = 1:0, pronoun = c(2L, 0L),
+    by = c(2L, 0L), bracket = 1:0
+  )
+  expect_identical(nested_key_values(summaries, .by = "g"), expected)
+  expect_identical(
+    nested_key_values(summaries, .by = "g", verb = dplyr::summarise), expected
+  )
+})
+
+test_that("a nested call finds a held key by every spelling (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  nm <- "g"
+  # rlang writes the index's value into a call it captures itself.
+  computed <- quote(.data[[nm]] == "a")
+  own <- rlang::new_quosure(computed, rlang::env(rlang::base_env(), nm = "g"))
+  summaries <- c(
+    rlang::quos(
+      quosure = nrow(filter(filter(.SD, v > 1), !!rlang::quo(g == "a"))),
+      quosure_pronoun = nrow(filter(
+        filter(.SD, v > 1), !!rlang::quo(.data$g == "a")
+      )),
+      quosure_index = nrow(filter(filter(.SD, v > 1), !!own)),
+      quosure_verb = nrow(filter(
+        filter(.SD, v > 1),
+        !!rlang::quo(nrow(filter(data.frame(q = 1), g == "a")) == 1)
+      )),
+      index = nrow(filter(filter(.SD, v > 1), .data[["g"]] == "a")),
+      get = nrow(filter(filter(.SD, v > 1), get("g") == "a")),
+      get_computed = nrow(filter(filter(.SD, v > 1), get(letters[7]) == "a")),
+      dot = nrow(filter(filter(., v > 1), .data$g == "a")),
+      get_data = nrow(filter(filter(get(".SD"), v > 1), g == "a")),
+      assigned = {
+        kept <- filter(.SD, v > 1)
+        nrow(filter(kept, g == "a"))
+      },
+      literal = (function(d) nrow(filter(d, g == "a")))(filter(.SD, v > 1)),
+      dots = (function(...) sum(filter(..., g == "a")$v > 1))(.SD, v > 0),
+      parenthesized = nrow((filter(filter(.SD, v > 1), g == "a")))
+    ),
+    list(
+      computed = rlang::new_quosure(rlang::expr(
+        nrow(filter(filter(.SD, v > 1), !!computed))
+      ), environment()),
+      within_verb = rlang::new_quosure(rlang::expr(
+        nrow(filter(.SD[1L], with(filter(.SD, v > 1), any(!!computed))))
+      ), environment()),
+      scoped = rlang::new_quosure(rlang::expr(
+        nrow(filter_at(filter(.SD, v > 1), "v", any_vars(!!computed)))
+      ), environment())
+    )
+  )
+  expected <- rlang::rep_named(names(summaries), list(1:0))
+  query <- summarize_with_margins(
+    dtplyr::lazy_dt(data.frame(g = c("a", "a", "b", "b"), v = 1:4)),
+    !!!summaries, .by = g
+  )
+  # A query can be collected again.
+  for (i in 1:2) {
+    out <- as.data.frame(dplyr::collect(query))
+    expect_identical(as.list(out[-1L]), expected)
+  }
+  # data.table finds the key's name in no other summary here.
+  expect_identical(
+    nested_key_values(summaries["computed"], .by = "g"), expected["computed"]
+  )
+  # The index names a column of the nested data.
+  nm <- "v"
+  other <- list(w = rlang::new_quosure(
+    quote(nrow(filter(filter(.SD, v > 1), .data[[nm]] == 3))), environment()
+  ))
+  expect_identical(nested_key_values(other, .by = "g"), list(w = 0:1))
+  absent <- rlang::new_quosure(quote(.data[[absent]] == "a"), rlang::base_env())
+  query <- summarize_with_margins(
+    dtplyr::lazy_dt(data.frame(g = "a", v = 1)),
+    w = nrow(filter(.SD, !!absent)), .by = g
+  )
+  expect_error(dplyr::collect(query), "absent", fixed = TRUE)
+})
+
+# magrittr fixes the pipes' names, and their infix spellings are what the
+# rewrite reads.
+# nolint start: pipe_consistency_linter.
+test_that("each call beside nested data reads a held key's value (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  skip_if_suggest_absent("tidyr")
+  withr::local_package("dplyr")
+  `%>%` <- magrittr::`%>%`
+  `%<>%` <- magrittr::`%<>%`
+  `%$%` <- magrittr::`%$%`
+  step <- eval(
+    quote(dtplyr::lazy_dt(data.frame(g = c("a", "a", "b", "b"), v = 1:4))),
+    rlang::env(
+      rlang::global_env(), `%>%` = `%>%`, `%<>%` = `%<>%`, `%$%` = `%$%`
+    )
+  )
+  summaries <- rlang::quos(
+    within = sum(within(filter(.SD, v > 1), {
+      z <- g == "a"
+    })$z),
+    subset = nrow(subset(filter(.SD, v > 1), g == "a")),
+    transform = sum(transform(filter(.SD, v > 1), z = g == "a")$z),
+    uncount = nrow(tidyr::uncount(filter(.SD, v > 1), as.integer(g == "a"))),
+    piped = .SD %>% filter(v > 1) %>% filter(g == "a") %>% nrow(),
+    piped_with = .SD %>% filter(v > 1) %>% with(sum(rep(g == "a", length(v)))),
+    piped_dot = .SD %>% filter(v > 1) %>% filter(., g == "a") %>% nrow(),
+    # Outside a function, dtplyr writes `.SD` for this `.`.
+    piped_other = (function(n) {
+      .SD %>% with(filter(.SD, v > n), sum(rep(g == "a", length(v))), .)
+    })(1),
+    piped_braces = .SD %>% {
+      nrow(filter(filter(., v > 1), g == "a"))
+    },
+    indexed = c(0L, 1L)[nrow(filter(filter(.SD, v > 1), g == "a")) + 1L],
+    exposed = filter(.SD, v > 1) %$% sum(rep(g == "a", length(v))),
+    exposed_other = (filter(.SD, v > 1) %$% sum(v == 2)) * length(g) %/% 2L,
+    replaced = {
+      kept <- filter(.SD, v > 1)
+      kept %<>% filter(g == "a")
+      nrow(kept)
+    },
+    applied = .SD %>%
+      (with(list(k = nchar(g)), function(d) length(d) - (.GRP - 1L) * k[1L])),
+    assigned = {
+      kept <- as.data.frame(.SD)
+      kept[g == "a", "v"] %<>% `*`(0L)
+      sum(kept$v == 0L) %/% 2L
+    },
+    native_pipe = .SD |> filter(v > 1) |> filter(g == "a") |> nrow()
+  )
+  expected <- rlang::rep_named(names(summaries), list(1:0))
+  expect_identical(
+    nested_key_values(summaries, .by = "g", data = step), expected
+  )
+})
+# nolint end
+
+test_that("a nearer binding of a held key's name comes first (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  summaries <- rlang::quos(
+    column = nrow(filter(mutate(.SD, g = "own"), .data$g == "own")),
+    formal = (function(g) nrow(filter(.SD, g == "own")))("own"),
+    quosure = (function(g) {
+      nrow(filter(.SD, !!rlang::quo(g == "own")))
+    })("own"),
+    # data.table's names do not reach the global environment.
+    outside = nrow(.SD) - 1L + local(
+      nrow(dplyr::filter(data.frame(g = "own"), g == "own")), globalenv()
+    ),
+    local = local({
+      g <- "own"
+      nrow(filter(filter(.SD, v > 0), g == "own"))
+    }),
+    assigned = {
+      g <- "own"
+      nrow(filter(filter(.SD, v > 0), g == "own"))
+    }
+  )
+  values <- lapply(names(summaries), function(name) {
+    nested_key_values(summaries[name], .by = "g")[[1L]]
+  })
+  expect_identical(values, rep(list(c(2L, 2L)), length(summaries)))
+})
+
+test_that("a held key is the group's rows outside a nested call (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  summaries <- rlang::quos(
+    beside = nrow(filter(filter(.SD, v > 1), g == "a")) + length(g),
+    input = nrow(filter(filter(.SD, length(g) == 2), g == "a")) + 0L,
+    subscript = nrow(filter(head(.SD, length(g)), g == "a")),
+    vector = nrow(.SD) + length(v[seq_along(g)]),
+    failed = tryCatch(filter(.SD, stop(g)), error = function(e) length(g)) +
+      nrow(.SD),
+    quoted = nrow(filter(.SD, length(quote(.data$g)) == 3L)),
+    pulled = sum(pull(filter(.SD, g == "a"), !!rlang::quo(v))),
+    replaced = {
+      kept <- as.data.frame(.SD)
+      kept[g == "a", "v"] <- 0
+      sum(kept$v)
+    }
+  )
+  expect_identical(nested_key_values(summaries, .by = "g"), list(
+    beside = c(3L, 2L), input = c(0L, 0L), subscript = c(2L, 0L),
+    vector = c(4L, 4L), failed = c(4L, 4L), quoted = c(2L, 2L),
+    pulled = c(3, 0), replaced = c(0, 7)
+  ))
+  # A summary that does not read `.SD`.
+  expect_identical(
+    nested_key_values(rlang::quos(
+      w = filter(data.frame(q = 1:2), q == length(g))$q
+    ), .by = "g"),
+    list(w = c(2L, 2L))
+  )
+  # A set that omits the key reads the column of `.SD`.
+  out <- as.data.frame(dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data.frame(g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4))),
+    s = sum(v), p = share_of_total(s),
+    w = nrow(filter(filter(.SD, v > 1), g == "a")),
+    l = nrow(filter(.SD, length(g) == 4)), .grouping = rollup(g),
+    .sort = "last"
+  )))
+  expect_identical(out$w, c(1L, 0L, 1L))
+  expect_identical(out$l, c(0L, 0L, 4L))
+})
+
+test_that("a nested call keeps what its arguments assign (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  summaries <- rlang::quos(
+    input = nrow(filter(filter({
+      found <- 1
+      .SD
+    }, v > found), g == "a")) + found,
+    vector = {
+      kept <- v[{
+        found <- 1
+        g == "a"
+      }]
+      length(kept) + found + nrow(.SD)
+    },
+    within = ncol(within(as.data.frame(.SD), {
+      kept <- nrow(filter(filter(.SD, v > 1), g == "a"))
+    })),
+    key = {
+      kept <- as.data.frame(.SD)
+      kept[{
+        g <- "v"
+      }]
+      g
+    }
+  )
+  values <- lapply(names(summaries), function(name) {
+    nested_key_values(summaries[name], .by = "g")[[1L]]
+  })
+  expect_identical(values, list(
+    c(2, 1), c(5, 3), c(2L, 2L), c("v", "v")
+  ))
+})
+
+test_that("an unnamed nested argument keeps the name of its text (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  `%$%` <- magrittr::`%$%`
+  step <- dtplyr::lazy_dt(data.frame(
+    g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4)
+  ))
+  summaries <- rlang::quos(
+    verb = names(mutate(.SD, nrow(filter(filter(.SD, v > 1), g == "a"))))[[2L]],
+    with = names(summarise(.SD, with(filter(.SD, v > 1), sum(nchar(g))))),
+    piped = names(summarise(
+      # magrittr's pipe is what is tested.
+      .SD, .SD %>% with(sum(nchar(g))) # nolint: pipe_consistency_linter.
+    )),
+    exposed = names(summarise(
+      # magrittr's pipe is what is tested.
+      .SD, .SD %$% sum(v * nchar(g)) # nolint: pipe_consistency_linter.
+    )),
+    value = summarise(.SD, nrow(filter(filter(.SD, v > 1), g == "a")))[[1L]],
+    quosure = summarise(.SD, z = !!rlang::quo(
+      nrow(filter(data.frame(q = 1), g == "a"))
+    ))$z
+  )
+  expect_identical(nested_key_values(summaries, .by = "g", data = step), list(
+    verb = rep('nrow(filter(filter(.SD, v > 1), g == "a"))', 2L),
+    with = rep("with(filter(.SD, v > 1), sum(nchar(g)))", 2L),
+    piped = rep(".SD %>% with(sum(nchar(g)))", 2L),
+    exposed = rep(".SD %$% sum(v * nchar(g))", 2L),
+    value = c(1L, 0L), quosure = c(1L, 0L)
+  ))
+})
+
+test_that("a call with an empty argument that does not run is kept (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  unreached <- lapply(c(
+    assignment = "`<<-`()", bracket = "`[`()", bracket_data = "`[`(, g)",
+    pipe = "`%>%`(filter(.SD, g), )", with = "with(, g)"
+  ), function(text) {
+    rlang::quo(nrow(filter(.SD, {
+      if (FALSE) !!str2lang(text)
+      g == "a"
+    })))
+  })
+  expect_identical(
+    nested_key_values(unreached, .by = "g"),
+    lapply(unreached, function(summary) c(2L, 0L))
+  )
+  expect_identical(
+    nested_key_values(rlang::quos(w = {
+      if (FALSE) !!str2lang("filter(, g)")
+      nrow(filter(.SD, g == "a"))
+    }), .by = "g"),
+    list(w = c(2L, 0L))
+  )
+})
+
+test_that("a value taken from a held key stays its group's (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  out <- nested_key_values(rlang::quos(w = list(with(.SD, g))), .by = "g")
+  expect_identical(out$w, list("a", "b"))
+})
+
+test_that("a nested call in an across() literal reads a held key (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  out <- dplyr::collect(summarize_with_margins(
+    dtplyr::lazy_dt(data.frame(g = c("a", "a", "b", "b"), v = 1:4)),
+    across(v, list(a = function(x) {
+      paste0(max(g), nrow(filter(filter(.SD, v > 1), g == "a")))
+    })), .by = g
+  ))
+  expect_identical(out$v_a, c("a1", "b0"))
+})
+
+test_that("a nested call leaves a key data.table locks unbound (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  data <- dtplyr::lazy_dt(data.frame(.BY = c("a", "a", "b", "b"), v = 1:4))
+  out <- dplyr::collect(summarize_with_margins(
+    data, w = nrow(filter(.SD, .BY$.BY == "a")), .by = .BY
+  ))
+  expect_identical(out$w, c(2L, 0L))
+  # Beside one, another key is bound.
+  data <- dtplyr::lazy_dt(data.frame(
+    .BY = c("a", "a", "b", "b"), g = c("p", "p", "q", "q"), v = 1:4
+  ))
+  out <- dplyr::collect(summarize_with_margins(
+    data, w = nrow(filter(filter(.SD, v > 1), .BY$.BY == "a", g == "p")),
+    .by = c(.BY, g)
+  ))
+  expect_identical(out$w, 1:0)
+})
+
+test_that("a nested read of a held key's length is one (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  summaries <- rlang::quos(
+    length = sum(mutate(.SD, z = length(g))$z),
+    slice = nrow(slice(.SD, which(g == "a"))),
+    reframe = nrow(reframe(.SD, z = g)),
+    order = nrow(.SD[order(g)]),
+    repeated = sum(mutate(.SD, z = order(v, rep_len(g, length(v))))$z)
+  )
+  expect_identical(nested_key_values(summaries, .by = "g"), list(
+    length = c(2L, 2L), slice = 1:0, reframe = c(1L, 1L), order = c(1L, 1L),
+    repeated = c(3L, 3L)
+  ))
+  for (summary in rlang::quos(
+    mutate(.SD, z = order(v, g))$z[[1L]], nrow(.SD[order(v, g)]),
+    with(.SD, tapply(v, g, sum))[[1L]]
+  )) {
+    for (verb in list(summarize_with_margins, dplyr::summarise)) {
+      expect_error(
+        nested_key_values(list(w = summary), .by = "g", verb = verb),
+        "length"
+      )
+    }
+  }
+})
+
+test_that("a quosure in a rewritten nested call deprecates nothing (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  withr::local_options(lifecycle_verbosity = "error")
+  expect_identical(
+    nested_key_values(rlang::quos(
+      w = nrow(filter(filter(.SD, v > 1), !!rlang::quo(.data$g == "a")))
+    ), .by = "g"),
+    list(w = 1:0)
+  )
+})
