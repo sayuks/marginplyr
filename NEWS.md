@@ -283,8 +283,10 @@
   `slice(.SD, which(region == "East"))`, `reframe(.SD, z = region)` and
   `.SD[order(region)]` return at most one row. `mutate(.SD, z = order(x, region))`,
   `.SD[order(x, region)]` and `with(.SD, tapply(x, region, sum))` now fail in a
-  group of several rows; write `rep_len(region, length(x))` for `region` there
-  (#2219).
+  group of several rows; write `rep_len(region, length(x))` for `region` there.
+  A data frame made in the summary from such a call without a name, as in
+  `data.frame(with(.SD, sum(nchar(region))))`, names the column after generated
+  code; give it a name, as in `data.frame(chars = with(...))` (#2219).
 
 * On a dtplyr input, the elements of data.table's `.BY` in a summary now have the
   names of the grouping columns, as in `dplyr::summarise()`. They had names of
