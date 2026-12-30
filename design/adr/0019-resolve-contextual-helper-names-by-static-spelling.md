@@ -815,8 +815,8 @@ evaluates the summary in and the environment `lazy_dt()` was called in. So in
 `filter(lookup, aa > k)` a column `k` of `lookup` comes first, then a function
 literal's formal or assignment, the step's columns and data.table's names, then
 the caller's variable, and last that of the step's environment. In a summary
-that reads `.SD`, a grouping key among the step's columns is the group's one
-value there (ADR 0044, #2219).
+that reads `.SD`, a grouping key that the set holds is, among the step's columns,
+the group's one value there (ADR 0044, #2219).
 
 Writing the values into the shielded call, as dtplyr does, was rejected: it puts
 a caller's `aa` over the column `aa` of `filter(lookup, aa > 2)`, and the nested

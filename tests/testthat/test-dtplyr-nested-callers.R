@@ -812,8 +812,6 @@ test_that("a time limit ends the read of a caller's variable (#2196)", {
   expect_true(is_time_limit_error(cnd))
 })
 
-# data.table's GForce check reads a call that is a whole summary, or the whole
-# body of a lambda, where the summaries name a column of the step, as `v` does.
 test_that("a nested operation can be the whole of a summary (#2220)", {
   skip_if_suggest_absent("dtplyr")
   other <- data.frame(v = c(9, 8, 7))

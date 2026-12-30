@@ -2900,8 +2900,8 @@ shield_independent_operation <- function(expr, shield_independent_masks,
 
 shielded_call <- function(expr, caller) {
   values <- if (!is.null(caller)) caller_values(expr, caller)
-  # data.table's GForce check reads the first argument of each entry of `j`,
-  # and fails on a call that has none.
+  # data.table's GForce check reads the first argument of an entry of `j` it
+  # reaches, and fails on a call that has none.
   rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values), NULL)
 }
 

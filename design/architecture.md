@@ -695,8 +695,7 @@ leaves interruptible; the resumption observer `observe_sent_query_resumption()`
 injects; the private DuckDB connection `duckdb_stored_macros()` closes,
 which DuckDB's finalizer closes too; and what `nested_mask_thunk()` and
 `read_beside_held_keys()` change around and in data.table's evaluation frame,
-which is made for one evaluation of the query, so nothing outlives a skipped
-one.
+which is made for one evaluation of the query.
 
 The remaining functions that change the suspension register no exit action:
 the five tracked calls' entry shields (ADR 0027),

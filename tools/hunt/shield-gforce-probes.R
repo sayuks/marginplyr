@@ -33,8 +33,6 @@ shapes <- list(
   from_sd = quote(pull(filter(.SD, v == max(v)), v)),
   from_dot = quote(pull(filter(., v == max(v)), v)),
   from_pick = quote(pull(filter(pick(v), v == max(v)), v)),
-  # The caller's variable, which the shield carries where the call is written
-  # in a function.
   caller_value = quote(pull(filter(other, v > limit), v)),
   caller_position = quote(pull(filter(other, v > limit), all_of(column))),
   lambda = quote(apply_limit(function(x) pull(filter(other, v > x), v)))
@@ -44,7 +42,6 @@ apply_limit <- function(f) f(limit)
 limit <- 8
 column <- "v"
 
-# Each layout puts the shape at a place the check reaches or stops before.
 layouts <- list(
   alone = function(data, e, ...) summarize_with_margins(data, w = !!e, ...),
   before_sum = function(data, e, ...) {
