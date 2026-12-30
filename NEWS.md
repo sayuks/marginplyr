@@ -291,29 +291,6 @@
   not grouped by it, a grouping column named `.BY`, `.N`, `.I`, `.SDall`, `.GRP`,
   `.NGRP`, `.xSD` or `.iSD` has a private name in `.SD` (#2148).
 
-* On a dtplyr input, in a summary that reads `.SD`, a call that evaluates its
-  arguments beside a data frame reads a column the row is grouped by as the
-  group's one value, as in `dplyr::summarise()`. Such calls are a nested verb
-  such as `filter()` or `tidyr::expand()`, `with()`, `within()`, `subset()`,
-  `transform()`, `[`, the pipe `%$%`, and an assignment such as
-  `kept[region == "East", "x"] <- 0`. `filter(.SD, region == "East")` still works.
-  `nrow(filter(.SD, .env$region == "East"))` now compares a variable outside the
-  data, as in `dplyr::summarise()`, and not the column, and
-  `filter(.SD, .data$region == "East")$x` now fails, as it does there; write
-  `region` for `.data$region`. A read that depends on the
-  column's length changes: in a group of two rows,
-  `sum(mutate(.SD, z = length(region))$z)` was 4 and is 2, and
-  `slice(.SD, which(region == "East"))`, `reframe(.SD, z = region)` and
-  `.SD[order(region)]` return at most one row.
-  `mutate(.SD, z = if_else(region == "East", x, 0))`,
-  `mutate(.SD, z = order(x, region))`, `.SD[order(x, region)]` and
-  `with(.SD, tapply(x, region, sum))` now fail in a group of several rows, and
-  `ifelse()` in place of `if_else()` repeats the group's first `x`; write
-  `rep_len(region, length(x))` for `region` there.
-  A data frame made in the summary from such a call without a name, as in
-  `data.frame(with(.SD, sum(nchar(region))))`, names the column after generated
-  code; give it a name, as in `data.frame(chars = with(...))` (#2219).
-
 * On a dtplyr input, the elements of data.table's `.BY` in a summary now have the
   names of the grouping columns, as in `dplyr::summarise()`. They had names of
   the package's own, so with `.by = region`, `paste0(.BY$region, "!")` was `"!"`

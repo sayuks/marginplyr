@@ -458,62 +458,6 @@ call, so the package would repeat data.table's own rules for all of `j`.
 In a set that omits a key whose name data.table locks, such as `.BY`, `.SD` holds
 that key's values under a private name.
 
-## Amendment: a call nested beside `.SD` reads a held key as one value (#2219)
-
-In a summary on a dtplyr step that reads `.SD`, a call that evaluates its
-arguments beside a data frame reads a key the grouping set holds as the group's
-one value, as native `summarise()` does, whether that frame has the group's rows
-or not. Since #2148 the frame does not hold the key, and the group's rows, which
-the name otherwise gives there, fit only a frame of as many rows:
-`sum(with(filter(.SD, v > 1), v * nchar(g)))` was wrong without an error.
-
-- The calls are dplyr's and tidyr's data-mask verbs (ADR 0019, *Amendment:
-  independent data-mask ownership*), `tidyr::expand()` and `complete()`,
-  `with()`, `within()`, `subset()`, `transform()`, `[`, an assignment to `[`,
-  and magrittr's pipes into any of them, `%$%` and `%<>%` included. They are
-  recognized by their spelling, and by whether their data is a data frame when
-  they run.
-- The key is read as `g`, `.data$g`, `.data[["g"]]`, `.data[[nm]]` or
-  `get("g")`, and in an injected quosure.
-- Native `summarise()` leaves some code as written, such as the call in
-  `filter(...)$v` or the body of `(function(x) ...)(1)`. A pronoun or a quosure
-  is left there too, so `.data$g` fails and a quosure's `g` is the variable of
-  its environment, as native's are. Writing `g` for `.data$g` there was rejected:
-  every way to bind a nearer `g` had to be recognized, and beside
-  `assign("g", "b")` the value was wrong without an error.
-- A nearer binding comes first: a column of the nested data, a function's
-  formal, or a name the summary assigns.
-- `.env$g` is the variable where `lazy_dt()` was called, and in an injected
-  quosure that of its environment. Outside a quosure, in code native leaves as
-  written, it is the group's value, as native's is.
-- Everywhere else in the summary the key is the group's rows, as the #1969
-  amendment has it: `length(g)` beside such a call or in its data argument.
-- A key whose name data.table locks, such as `.BY`, is left as it was, because
-  the name cannot be bound to the value.
-
-So `length(g)`, `which(g == "a")` and `order(g)` in such an argument give what
-native dtplyr gives, and `mutate(.SD, z = order(v, g))`, `.SD[order(v, g)]` and
-`with(.SD, tapply(v, g, sum))` returned and fail, as native's do.
-`rep_len(g, length(v))` for `g` returns.
-
-The value is bound to the key's name in the frame data.table evaluates `j` in,
-while the call runs and after its data argument is evaluated. Binding it in an
-environment below that frame was rejected: an assignment in an argument, as in
-`x[{ n <- 1; g == "a" }]`, would be lost. Putting the key back into `.SD` or into
-the nested data was rejected because it undoes #2148, and repeating it to the
-nested data's row count because it fails where that data is grouped.
-
-Accepted cost: a function the summary defines reads the group's rows in
-`filter(.SD, f(v))`, where no argument names the key. So does a call whose data
-is no data frame, such as a list or another `lazy_dt()`, or is written `...`
-(#2238), and an assignment whose data holds a call, as in
-`kept[[at()]][g == "a", "v"] <- 0`, because the data is evaluated once more. A
-call in an argument of a nested verb does not bind the key itself, because the
-verb binds it and names an unnamed argument by its text; so the call reads the
-group's rows where the verb's data is no data frame. Elsewhere, a function that
-reads the text of its argument, as `data.frame(with(.SD, sum(nchar(g))))` does
-for a name, finds the rewritten call.
-
 ## Amendment: `.BY` holds the grouping keys under their own names on dtplyr (#2192)
 
 In a summary on a dtplyr step, the elements of `.BY` are named after the keys the

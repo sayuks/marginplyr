@@ -2878,12 +2878,12 @@ summary_selection_rewrite_step <- function(expr,
 # environment whose variables a shielded call on a dtplyr step is given, or
 # `NULL`.
 shield_independent_operation <- function(expr, shield_independent_masks,
-                                         caller = NULL, written = FALSE) {
+                                         caller = NULL) {
   if (identical(shield_independent_masks, "pipe") &&
         !is.null(shielded_step_input(expr))) {
     args <- static_call_args(expr)
     args[[2L]] <- unshielded(args[[2L]])
-    return(shielded_call(rebuild_static_call(expr, args), caller, written))
+    return(shielded_call(rebuild_static_call(expr, args), caller))
   }
   if (isTRUE(shield_independent_masks) &&
         !is.null(shielded_step_input(expr))) {
@@ -2893,19 +2893,16 @@ shield_independent_operation <- function(expr, shield_independent_masks,
         any(independent_mask_call_parts(expr))) {
     # dplyr expands pick() in call arguments, so hide the nested call in the
     # head. Construct the closure in the package namespace.
-    return(shielded_call(expr, caller, written))
+    return(shielded_call(expr, caller))
   }
   NULL
 }
 
-shielded_call <- function(expr, caller, written) {
+shielded_call <- function(expr, caller) {
   values <- if (!is.null(caller)) caller_values(expr, caller)
-  shield <- rlang::call2(
-    nested_mask_thunk, expr, !!!values, !!!if (written) list(written = TRUE)
-  )
   # data.table's GForce check reads the first argument of an entry of `j` it
   # reaches, and fails on a call that has none.
-  rlang::call2(shield, NULL)
+  rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values), NULL)
 }
 
 caller_values <- function(expr, env) {
@@ -3028,8 +3025,7 @@ finish_selection_rewrite <- function(expr,
   top_level_unnamed <- state$top_level_unnamed
   shielded <- shield_independent_operation(
     expr, shield_independent_masks,
-    caller = if (bind_caller && !state$as_written) env,
-    written = state$as_written
+    caller = if (bind_caller && !state$as_written) env
   )
   call_name <- if (is.null(shielded)) static_spelling_name(expr, "selection")
   if (is.null(shielded) && is.null(call_name)) {
@@ -3325,9 +3321,8 @@ visit_expanded_pick <- function(expr, state) {
 }
 
 # `values`, an environment or `NULL`, holds the caller's variables the call
-# reads. `written` says for `bind_nested_key_reads()` that native dtplyr leaves
-# the call as the caller wrote it.
-nested_mask_thunk <- function(value, values = NULL, written = FALSE) {
+# reads.
+nested_mask_thunk <- function(value, values = NULL) {
   scope <- parent.frame()
   function(...) {
     frame <- if (is.null(values)) emptyenv() else data_table_frame(scope)
