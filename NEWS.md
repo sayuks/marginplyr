@@ -337,14 +337,16 @@
   and `sf::st_agr()` of a result with two geometry columns names only its other
   columns (#1950).
 
-* On an sf input, a `summarize_with_margins()` or `expand_with_margins()` result
-  that combines two or more grouping sets and has two or more geometry columns
-  is now sf. It was a plain tibble (#1924, #2218). With a share, such a summary
-  keeps the order its summaries are written in, geometry summaries included,
-  where a data-frame-backed input had put the geometry summaries after the
-  others. The `rename()` method of sf can fail on it when geometry summaries
-  are written before the others. Write the geometry summaries last instead, as
-  in `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
+* On an sf input, two kinds of result that combine two or more grouping sets are
+  now sf: an `expand_with_margins()` result with two or more geometry columns,
+  and a `summarize_with_margins()` result with two or more geometry summaries,
+  or with one beside a geometry column in `.by`. Each was a plain tibble
+  (#1924, #2218). With a share, such a summary keeps the order its summaries
+  are written in, geometry summaries included, where a data-frame-backed input
+  had put the geometry summaries after the others. The `rename()` method of sf
+  can fail on it when geometry summaries are written before the others. Write
+  the geometry summaries last instead, as in
+  `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
   c = sf::st_centroid(sf::st_union(geometry))`.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
