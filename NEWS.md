@@ -112,6 +112,25 @@
   selected from the outer input, so a count could be wrong (#1819, #1827,
   #1965, #1966).
 
+* On a dtplyr input, `n()` and `.` in an argument of a nested verb, other than
+  its input, can now be the verb's own where 0.1.0 read the group's data. This
+  concerns `filter_out()`, `nest_by()`, `group_nest()`, `group_split()`,
+  `group_by_prepare()`, `distinct_prepare()`, `pull()`, `do()`, `ungroup()`,
+  `sample_n()`, `sample_frac()`, `top_n()`, `top_frac()`, `tidyr::uncount()`,
+  `tidyr::unnest()` and `tidyr::unnest_legacy()`, and dplyr's scoped verbs
+  (`?dplyr::scoped`). After the pipe `%!>%` or `%<>%`, it also concerns verbs
+  that already had their own arguments after `%>%`, such as `filter()`,
+  `slice()`, `arrange()` and `select()`. `n()` counts the rows of the verb's
+  input, or of each of its groups where it is grouped, or fails where the verb
+  gives it no meaning, as in `pull()`. `.` is what the pipe, `do()` or a `~`
+  lambda binds it to, and where none does, it is no longer the group. After
+  `%T>%`, the pipe still returns its left side, but a call can now fail for the
+  same reason, as `other %T>% pull(n())` does. To read the group, write `.N` for
+  `n()` and `.SD` for `.`, or compute the value before the verb, as in
+  `{ m <- n(); nrow(filter_out(other, v > m)) }`. Where the input of the verb, or
+  of a verb around it, is written with the summary's `.` or with `pick()`, `n()`
+  and `.` can still read the group (#2229).
+
 * On a local input, an unnamed argument of a summary written as a `tibble()` or
   `data.frame()` call is now named after the expression you wrote when it holds
   `c_across()`, `if_any()`, `if_all()`, a nested `across()`, `grouping_bit()` or
@@ -240,18 +259,17 @@
   column named `.BY`, `.SD`, `.GRP`, `.NGRP`, `.SDall`, `.xSD` or `.iSD`,
   `match.fun("sum")` fails until you rename it; writing `sum` works (#2179).
 
-* On a dtplyr input, a `.` or `.x` in an argument that `across()` passes
-  through `...` beside a grouping column no longer stands for the summarized
-  column. As in `dplyr::summarise()`, `.` is the group's data, so
-  `n = length(.)` counts its columns, and `.x` is your variable where you
-  define one, even inside a function or a `~` lambda that binds `.x`, or an
-  error where nothing defines it. In the rows grouped by that column, a `.`
-  that a function, a `~` lambda or a pipe such as `%>%` or `%$%` in the
-  argument binds keeps that meaning, unless what you pass of the column is
-  only `first()` or `last()` of it, or `.fns` is code that computes the
-  function, such as `identity(f)` or `fs$f`. In an `across()` that a share is
-  taken from, such a `.` keeps that meaning in every row, whether or not you
-  pass a grouping column (#2129, #2201).
+* On a dtplyr input, an argument that `across()` passes through `...` can have
+  another value where it writes `.` or `.x`. With `f <- function(x, n, ...) n`
+  and no variable `.x` of yours, the `n` of
+  `across(v, f, n = length(.)), p = share_of_total(v)` was the number of rows. It
+  is now the number of columns of the group's data, as in `dplyr::summarise()`.
+  `n = length(.x)` there was the number of rows too, and now fails.
+  `n = sapply(list(1:7), function(.) length(.))` and
+  `n = 1:7 %>% {length(.)}` are now 7 there. They are also 7 without the share,
+  in the rows grouped by `region`, in `across(v, f, n = ..., k = region)`, but
+  with `k = first(region)` or `k = last(region)`, or with `identity(f)` for `f`,
+  they are still the number of columns (#2129, #2201).
 
 * On a dtplyr input, `across()` that takes a grouping column through `...`, or
   that computes the source of a share, now looks a function name in parentheses,
@@ -300,24 +318,13 @@
   column or the input is grouped. A function of yours that looks `.BY` up in the
   frame it is called from can still find the package's names (#2192).
 
-* On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
-  nested in a summary now reads the rows of the group where its input is `.` or
-  is made from it, as in `nrow(filter(., v > 1))` or
-  `as.data.frame(.) %>% filter(v > 1)`. It read a variable of yours named `.`,
-  or the `.` of `with(list(. = other), ...)`, and the summary failed where there
-  was none. A verb in the other arguments of one whose own input is not made
-  from `.` or `pick()`, such as the `filter()` of
-  `mutate(other, z = nrow(filter(., v > 1)))`, is unchanged, unless that call is
-  itself in the other arguments of a verb whose input is. A `.` that a function,
-  a `~` lambda or a pipe gives a value, or that the input assigns to, as in
-  `. <- other` or `assign(".", other)`, keeps it. A pipe that starts at a bare
-  `.`, such as `. %>% filter(v > 1)`, is still a function, and a `.` dtplyr does
-  not translate, such as that of `.$x` or `n_distinct(.)`, is still yours. Where
-  the input of such a verb is `pick()`, an `across()`, `if_any()`, `if_all()` or
-  `pick()` in its other arguments no longer selects the grouping columns or, in a
-  subtotal or Grand total, columns of the package's own:
-  `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
-  (#2157).
+* On a dtplyr input, summaries such as `n = nrow(filter(., v > 1))`,
+  `n = nrow(mutate(., z = 1))` and
+  `n = nrow(as.data.frame(.) %>% filter(v > 1))` now read the rows of the group.
+  These three read another `.`, such as that of `with(list(. = other), ...)`, or
+  failed. The pipe in the summary `n = is.function(. %>% filter(v > 1))` is still
+  a function, and the `.` of `sum(.$v)` or `n_distinct(.)` still does not stand
+  for the group's rows (#2157).
 
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads your variables where you write the summary, as
@@ -347,12 +354,33 @@
   input has them. With columns `g`, `geometry`, `h` and `v`, `.by = 3` was `v`
   and is now `h`, and `.by = g:h` now includes the geometry (#1955).
 
-* On an sf input, column order is now the one sf gives: a geometry column that
-  is not last stays in place through a single grouping set, `.sort` and nested
-  cells (#1955, #2111). For two or more grouping sets, a tibble-backed input
-  gives a tibble-backed result (#1905), whose geometry summaries come after the
-  others when it has no share (#1938), and `sf::st_agr()` of a result with two
-  geometry columns names only its other columns (#1950).
+* On a data-frame-backed sf input, a geometry column that is not last now keeps
+  its place among the columns you do not group by, in an `expand_with_margins()`
+  result with a single grouping set and in the nested cells of
+  `nest_with_margins()` and `nest_by_with_margins()`. Geometry columns were put
+  last (#1955, #2111).
+
+* On an sf input, for two or more grouping sets, a tibble-backed input gives a
+  tibble-backed result (#1905), whose geometry summaries come after the others
+  when it has no share (#1938). For a single one, `sf::st_agr()` of a result with
+  two geometry columns now names each of its other columns, where it could have
+  `NA` for one (#1950).
+
+* On an sf input, an `expand_with_margins()` or `summarize_with_margins()`
+  result that combines two or more grouping sets and has two or more geometry
+  columns is now sf. It was a plain tibble, or could fail where a tibble-backed
+  input had two geometry columns in `.by` (#1924, #2218). On a tibble-backed
+  input, such an `expand_with_margins()` result now has the geometry columns you
+  do not group by after its other columns. With a share, such a
+  summary keeps the order its summaries are written in, geometry summaries
+  included, where a data-frame-backed input had put the geometry summaries
+  after the others. The `rename()` method of sf can fail on a result with two
+  or more geometry columns before the column you rename. Write the geometry
+  summaries last instead, as in
+  `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
+  c = sf::st_centroid(sf::st_union(geometry))`. Where a geometry column comes
+  from `.by`, give the input's columns the names you want when you create it, and
+  each summary its name in the call.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
   limit set with `setTimeLimit()` as the answer to a question of its own, which
