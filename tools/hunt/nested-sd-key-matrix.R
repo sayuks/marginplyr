@@ -13,16 +13,23 @@
 # A violation, counted for each build, is a cell that returns another value than
 # the oracle, or that fails where the oracle returns or returns where it fails.
 
-# `READ` is the read of the key, and `KEY` the key's name.
+# `READ` is the read of the key, `KEY` the key's name and `CALL` one of `calls`.
 reads <- c(
   name = "KEY", dollar = ".data$KEY", index = ".data[[nm_KEY]]",
-  get = "get('KEY')", quosure = "!!rlang::quo(KEY)", env = ".env$KEY",
-  formal = "KEY", formal_dollar = ".data$KEY", formal_env = ".env$KEY",
-  assigned = "KEY", assigned_dollar = ".data$KEY", assigned_env = ".env$KEY"
+  get = "get('KEY')", env = ".env$KEY", quosure = "!!rlang::quo(KEY)",
+  quosure_dollar = "!!rlang::quo(.data$KEY)",
+  quosure_env = "!!rlang::quo(.env$KEY)"
 )
 wraps <- c(
-  formal = "(function(KEY) CALL)('b')",
-  assigned = "local({ KEY <- 'b'; CALL })"
+  none = "CALL", formal = "(function(KEY) CALL)('b')",
+  assigned = "local({ KEY <- 'b'; CALL })", literal = "(function(x) CALL)(1)",
+  by_name = "(function(x) { assign('KEY', 'b'); CALL })(1)",
+  delayed = "(function(x) { delayedAssign('KEY', 'b'); CALL })(1)",
+  piped = "(function(x) { KEY %<>% (function(y) 'b'); CALL })(1)",
+  locked = paste0(
+    "(function(x) { KEY <- 'b'; lockBinding('KEY', environment()); CALL })(1)"
+  ),
+  distinct = "n_distinct(CALL)"
 )
 calls <- c(
   verb = "nrow(filter(DATA, READ == 'a'))",
@@ -33,6 +40,16 @@ calls <- c(
   expand = "nrow(filter(expand(DATA, v, z = READ), z == 'a'))",
   assignment = paste0(
     "local({ kept <- DATA; kept[READ == 'a', 'v'] <- 0; sum(kept$v) })"
+  ),
+  element = "sum(filter(DATA, READ == 'a')$v)",
+  within_with = paste0(
+    "NROW(filter(with(DATA, data.frame(v = v[rep_len(READ == 'a', ",
+    "length(v))])), v > 0))"
+  ),
+  counted = paste0(
+    "local({ calls <- 0; at <- function() { calls <<- calls + 1; 1 }; ",
+    "kept <- list(DATA); kept[[at()]][READ == 'a', 'v'] <- 0; ",
+    "100 * calls + sum(kept[[1]]$v) })"
   )
 )
 nested <- c(
@@ -50,24 +67,25 @@ groupings <- list(
     key = "h", sets = list(c("g", "h"), "g", character())
   )
 )
-cross <- function(nested, grouping, input) {
+cross <- function(wrap, nested, grouping, input, caller = TRUE) {
   expand.grid(
-    call = names(calls), read = names(reads), nested = nested,
-    grouping = grouping, input = input, stringsAsFactors = FALSE
+    call = names(calls), read = names(reads), wrap = wrap, nested = nested,
+    grouping = grouping, input = input, caller = caller,
+    stringsAsFactors = FALSE
   )
 }
-cells <- rbind(
-  cross(names(nested), names(groupings), "dtplyr"),
-  cross("rows", c("by", "rollup"), c(
+# `caller` says whether the caller defines a variable named like the key.
+cells <- unique(rbind(
+  cross(c("none", "formal", "assigned"), names(nested), names(groupings),
+        "dtplyr"),
+  cross(names(wraps), c("rows", "fewer"), "rollup", "dtplyr",
+        c(TRUE, FALSE)),
+  cross(c("none", "formal"), "rows", "rollup", c(
     "local", "duckplyr", "arrow", "dataset", "duckdb", "sqlite", "postgres"
   ))
-)
+))
 cells$text <- vapply(split(cells, seq_len(nrow(cells))), function(cell) {
-  text <- calls[[cell$call]]
-  wrap <- sub("_.*", "", cell$read)
-  if (wrap %in% names(wraps)) {
-    text <- sub("CALL", text, wraps[[wrap]], fixed = TRUE)
-  }
+  text <- sub("CALL", calls[[cell$call]], wraps[[cell$wrap]], fixed = TRUE)
   text <- sub("DATA", nested[[cell$nested]], text, fixed = TRUE)
   text <- sub(
     "ROWS", if (cell$input == "dtplyr") ".SD" else "pick(v)", text,
@@ -136,7 +154,11 @@ run_cells <- function() {
     grouping <- groupings[[cell$grouping]]
     # `lazy_dt()` records the frame it is called in.
     caller <- list2env(
-      list(g = "a", h = "a", nm_g = "g", nm_h = "h", `%$%` = magrittr::`%$%`),
+      c(
+        if (cell$caller) list(g = "a", h = "a"),
+        list(nm_g = "g", nm_h = "h", `%$%` = magrittr::`%$%`,
+             `%<>%` = magrittr::`%<>%`)
+      ),
       parent = globalenv()
     )
     if (cell$input == "dtplyr") {
@@ -229,8 +251,8 @@ outcomes <- vapply(builds, function(results) {
   }, results, oracles))
 }, character(nrow(cells)))
 violations <- grep("^VIOLATION", outcomes[, "head"])
-family <- paste(cells$input, cells$call, cells$read, outcomes[, "head"],
-                sep = " | ")
+family <- paste(cells$input, cells$call, cells$read, cells$wrap,
+                outcomes[, "head"], sep = " | ")
 for (members in split(violations, family[violations])) {
   i <- members[[1L]]
   cat(sprintf(

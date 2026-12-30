@@ -24,10 +24,8 @@ bind_nested_key_reads <- function(j, keys, omitted, vars) {
           nested_key_rewrite_step(node, state, keys, grouping, used)
         },
         state = list(
-          beside = FALSE, bound = FALSE, captured = FALSE, chained = FALSE,
-          as_written = FALSE, in_fns = FALSE,
-          shadowed = assigned_names(j[[i]]), formals = character(), env = NULL,
-          scopes = NULL
+          beside = FALSE, bound = FALSE, chained = FALSE, as_written = FALSE,
+          in_fns = FALSE, env = NULL, scopes = NULL
         )
       )
     }
@@ -115,52 +113,23 @@ is_computed_pronoun_read <- function(node) {
     is.language(node[[3L]])
 }
 
-assigned_names <- function(expr) {
-  unlist(search_language(expr, function(node, state) {
-    list(
-      value = if (rlang::is_call(node, c("<-", "<<-", "=", "for")) &&
-                    length(node) > 1L) {
-        assignment_target_names(node[[2L]])
-      },
-      parts = nested_node_parts(node)
-    )
-  }))
-}
-
-env_read_names <- function(parts, grouping) {
-  visit <- function(node, state) {
-    if (rlang::is_quosure(node)) {
-      return(NULL)
-    }
-    if (is_pronoun_read(node, ".env")) {
-      return(list(value = if (is_computed_pronoun_read(node)) {
-        grouping
-      } else {
-        as.character(node[[3L]])
-      }))
-    }
-    list(parts = nested_node_parts(node))
-  }
-  unlist(search_language(as.call(c(list(quote(list)), parts)), visit))
-}
-
 # One node of `bind_nested_key_reads()`, as `rewrite_language()` enters it. In
 # `state`, `beside` says that a call the pass rewrites evaluates `node` beside
-# its data, `bound` that this call is a data-mask verb, `captured` that rlang
-# captures `node` there, `chained` that `node` is the left side of a magrittr
-# pipe, and `env` is the environment of the quosure `node` stands in.
-# `as_written` says that native dtplyr would leave `node` as the caller wrote
-# it, `in_fns` is `written_call_parts()`'s, `shadowed` holds the names bound
-# nearer than the keys there, and `formals` those that functions within the
-# quosure bind. `scopes` collects, for the nearest rewritten call, the
-# environment given to each quosure in it. `used$names` holds the names a
-# generated one must differ from, and `used$outside` collects those data.table
-# has to find outside `j`.
+# its data, `bound` that this call is a data-mask verb, `chained` that `node` is
+# the left side of a magrittr pipe, and `env` is the environment of the quosure
+# `node` stands in. `as_written` says that native dtplyr would leave `node` as
+# the caller wrote it, and `in_fns` is `written_call_parts()`'s. `scopes`
+# collects, for the nearest rewritten call, the environment given to each
+# quosure in it. `used$names` holds the names a generated one must differ from,
+# and `used$outside` collects those data.table has to find outside `j`.
 nested_key_rewrite_step <- function(node, state, keys, grouping, used) {
   if (!rlang::is_call(node)) {
     return(list(value = node))
   }
   if (rlang::is_quosure(node)) {
+    if (state$as_written) {
+      return(list(value = node))
+    }
     return(nested_quosure_step(node, state, keys, grouping))
   }
   chained <- state$chained
@@ -174,7 +143,9 @@ nested_key_rewrite_step <- function(node, state, keys, grouping, used) {
       finish = identity
     ))
   }
-  read <- nested_pronoun_read(node, state, keys, grouping, used)
+  read <- if (!state$as_written) {
+    nested_pronoun_read(node, state, keys, grouping, used)
+  }
   if (!is.null(read)) {
     return(list(value = read))
   }
@@ -215,7 +186,7 @@ assigned_data <- function(node) {
   }
   assigns <- rlang::is_call(node, c("<-", "<<-", "=")) ||
     identical(static_call_name(node), "%<>%")
-  # The data is evaluated once more, so it is no other call.
+  # The data is evaluated once more, so it holds no other call.
   if (assigns && rlang::is_call(args[[1L]], "[") && length(args[[1L]]) > 1L &&
         is_element_read(args[[1L]][[2L]])) {
     args[[1L]][[2L]]
@@ -224,7 +195,7 @@ assigned_data <- function(node) {
 
 is_element_read <- function(expr) {
   is_name_part(expr) || rlang::is_call(expr, c("$", "[["), n = 2L) &&
-    is_element_read(expr[[2L]])
+    !is.call(expr[[3L]]) && is_element_read(expr[[2L]])
 }
 
 # `target` is what an assignment writes to. A call in it is no read, but its
@@ -250,10 +221,6 @@ nested_call_step <- function(node, state, keys, grouping, used) {
     state$in_fns <- FALSE
     return(nested_pipe_step(node, state, keys))
   }
-  if (rlang::is_call(node, "function")) {
-    state$shadowed <- c(state$shadowed, names(node[[2L]]))
-    state$formals <- c(state$formals, names(node[[2L]]))
-  }
   input <- nested_data_input(node)
   scopes <- NULL
   inner <- state
@@ -265,13 +232,7 @@ nested_call_step <- function(node, state, keys, grouping, used) {
       inner <- nested_argument_state(state, scopes)
     }
     if (!is.null(nested_mask_input(node))) {
-      inner$bound <- inner$captured <- TRUE
-    }
-    if (state$as_written) {
-      # Beside a `.env` read that is left, `.data` would name the same value.
-      inner$shadowed <- c(
-        state$shadowed, env_read_names(args[-input], grouping)
-      )
+      inner$bound <- TRUE
     }
   }
   assigns <- rlang::is_call(node, c("<-", "<<-", "=")) && length(args) > 0L
@@ -349,7 +310,6 @@ nested_quosure_step <- function(quosure, state, keys, grouping) {
   inside <- state
   inside$beside <- state$beside && may_read_held_key(list(quosure), keys)
   inside$env <- env
-  inside$formals <- character()
   list(
     map = function(rewrite) {
       rlang::quo_set_expr(quosure, rewrite(rlang::quo_get_expr(quosure),
@@ -392,34 +352,26 @@ nested_pronoun_read <- function(node, state, keys, grouping, used) {
     node[[3L]]
   }
   if (rlang::is_symbol(node[[2L]], ".env")) {
-    if (in_quosure) {
-      # The `.env` of a nested verb in a function is that function's.
-      is_outside <- state$beside &&
-        !(state$as_written && any(name %in% state$formals))
-    } else {
-      is_outside <- !state$as_written
-    }
-    if (is_outside && computed && !in_quosure) {
+    if (computed && !in_quosure) {
       rlang::call2(
         marginplyr_private_call("nested_env_value"), node, node[[3L]], grouping
       )
-    } else if (is_outside && rlang::is_string(name, grouping)) {
+    } else if ((state$beside || !in_quosure) &&
+                 rlang::is_string(name, grouping)) {
       outside <- paste0("..", name)
       if (!in_quosure) used$outside <- union(used$outside, outside)
       rlang::sym(outside)
     }
-  } else if (state$beside) {
-    readable <- setdiff(names(keys), if (state$as_written) state$shadowed)
-    if (computed && !in_quosure) {
-      # rlang evaluates the index where it captures the argument.
-      if (state$captured) {
-        call("!", call("!", rlang::call2(
-          marginplyr_private_call("nested_pronoun_column"), node[[3L]], readable
-        )))
-      }
-    } else if (rlang::is_string(name, readable)) {
-      rlang::sym(name)
+  } else if (computed && !in_quosure) {
+    # rlang evaluates the index where the verb captures the argument.
+    if (state$bound) {
+      call("!", call("!", rlang::call2(
+        marginplyr_private_call("nested_pronoun_column"), node[[3L]],
+        names(keys)
+      )))
     }
+  } else if (state$beside && rlang::is_string(name, names(keys))) {
+    rlang::sym(name)
   }
 }
 
@@ -543,8 +495,6 @@ piped_step_call <- function(step) {
   rebuild_static_call(step, c(list(quote(.)), static_call_args(step)))
 }
 
-# `node` is a call `call_dtplyr_literal()` makes of a `function` literal, which
-# it is given quoted.
 is_dtplyr_literal_call <- function(node) {
   is_generated_private_call(node) && identical(
     node[[1L]], marginplyr_private_call("call_dtplyr_literal")
@@ -562,16 +512,19 @@ read_beside_held_keys <- function(call, data, keys, name = NULL,
     assign(name, data, envir = env)
     on.exit(rm(list = name, envir = env), add = TRUE)
   }
+  names <- names(keys)[rlang::env_has(env, names(keys), inherit = TRUE)]
+  for (scope in scopes) {
+    # `bind_variables()` copies the lock of a binding, and a scope serves each
+    # group in turn.
+    rlang::env_unbind(scope, names)
+    bind_variables(scope, names, env)
+  }
   if (!is.data.frame(data)) {
     return(call)
   }
   frame <- data_table_frame(env)
   bound <- bind_held_keys(frame, keys)
   on.exit(unbind_held_keys(frame, bound), add = TRUE)
-  names <- names(keys)[rlang::env_has(env, names(keys), inherit = TRUE)]
-  for (scope in scopes) {
-    bind_variables(scope, names, env)
-  }
   call
 }
 

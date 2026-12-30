@@ -220,6 +220,39 @@ nearer <- c(
   quosure_formal = paste0(
     "(function(g) nrow(filter(D, !!rlang::quo(.data$g == 'b'))))('a')"
   ),
+  quosure_locked = paste0(
+    "(function(x) { g <- 'a'; lockBinding('g', environment()); ",
+    "nrow(filter(D, !!rlang::quo(g == 'a'))) })(1)"
+  ),
+  quosure_unlocked = paste0(
+    "(function(x) { g <- 'a'; nrow(filter(D, !!rlang::quo(g == 'a'))) })(1)"
+  ),
+  quosure_element = "sum(filter(D, !!rlang::quo(g == 'a'))$v)",
+  quosure_element_bracket = "sum(D[!!rlang::quo(g == 'a')]$v)",
+  quosure_element_subset = "sum(subset(D, !!rlang::quo(g == 'a'))$v)",
+  quosure_literal = paste0(
+    "(function(d) nrow(filter(d, !!rlang::quo(g == 'a'))))(D)"
+  ),
+  quosure_distinct = "n_distinct(filter(D, !!rlang::quo(g == 'a'))$v)",
+  quosure_call = "nrow(filter(D, !!rlang::quo(g == 'a')))",
+  quosure_vector = paste0(
+    "nrow(filter(with(D, data.frame(v = v[!!rlang::quo(g == 'a')])), v > 0))"
+  ),
+  quosure_vector_pronoun = paste0(
+    "nrow(filter(with(D, data.frame(v = v[!!rlang::quo(.data$g == 'a')])), ",
+    "v > 0))"
+  ),
+  quosure_vector_exposed = paste0(
+    "nrow(filter((D %$% data.frame(v = v[!!rlang::quo(.data$g == 'a')])), ",
+    "v > 0))"
+  ),
+  quosure_vector_verb = paste0(
+    "sum(pull(summarise(D, z = sum(v[!!rlang::quo(g == 'a')])), z))"
+  ),
+  dots = "(function(...) nrow(filter(..., g == 'a')))(D)",
+  dots_condition = "(function(...) nrow(filter(..., g == 'a')))(D, v < 3)",
+  dots_subset = "(function(...) nrow(subset(..., g == 'a')))(D)",
+  dots_named = "(function(...) nrow(filter(..., g == 'a')))(v < 3, .data = D)",
   formal = "(function(g) nrow(filter(D, .data$g == 'b')))('a')",
   formal_env = "(function(g) nrow(filter(D, .data$g == .env$g)))('a')",
   formal_other = "(function(x) nrow(filter(D, .data$g == x)))('a')",
@@ -228,6 +261,23 @@ nearer <- c(
   assigned_literal = paste0(
     "(function(x) { g <- 'b'; nrow(filter(D, .data$g == 'b')) })(1)"
   ),
+  assigned_by_name = paste0(
+    "(function(x) { assign('g', 'b'); sum(filter(D, .data$g == 'b')$v) })(1)"
+  ),
+  assigned_delayed = paste0(
+    "(function(x) { delayedAssign('g', 'b'); ",
+    "sum(filter(D, .data$g == 'b')$v) })(1)"
+  ),
+  assigned_pipe = paste0(
+    "(function(x) { g %<>% (function(y) 'b'); ",
+    "sum(filter(D, .data$g == 'b')$v) })(1)"
+  ),
+  assigned_arrow = paste0(
+    "(function(x) { g <- 'b'; sum(filter(D, .data$g == 'b')$v) })(1)"
+  ),
+  assigned_other = paste0(
+    "(function(x) { assign('z', 'b'); sum(filter(D, .data$g == 'b')$v) })(1)"
+  ),
   written = "{ kept <- D; kept[g == 'a', 'v'] <- 0; sum(kept$v) }",
   written_outer = paste0(
     "{ kept <- D; lapply(1, function(i) kept[g == 'a', 'v'] <<- 0); ",
@@ -235,6 +285,24 @@ nearer <- c(
   ),
   written_element = paste0(
     "{ kept <- list(d = D); kept$d[g == 'a', 'v'] <- 0; sum(kept$d$v) }"
+  ),
+  written_index = paste0(
+    "local({ seen <- 0; ",
+    "at <- function() { seen <<- seen + 1; (seen - 1) %/% 2 %% 2 + 1 }; ",
+    "kept <- list(D, D); kept[[at()]][g == 'a', 'v'] <- 0; ",
+    "100 * sum(kept[[1]]$v) + sum(kept[[2]]$v) })"
+  ),
+  written_index_count = paste0(
+    "local({ seen <- 0; at <- function() { seen <<- seen + 1; 1 }; ",
+    "kept <- list(D); kept[[at()]][g == 'a', 'v'] <- 0; seen })"
+  ),
+  written_index_name = paste0(
+    "local({ at <- 1; kept <- list(D); kept[[at]][g == 'a', 'v'] <- 0; ",
+    "sum(kept[[1]]$v) })"
+  ),
+  written_index_call = paste0(
+    "local({ kept <- list(d = D); kept[[paste0('d')]][g == 'a', 'v'] <- 0; ",
+    "sum(kept$d$v) })"
   ),
   written_pipe = "{ kept <- D; kept[g == 'a', 'v'] %<>% `*`(0); sum(kept$v) }",
   written_chain = paste0(

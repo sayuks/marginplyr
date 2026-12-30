@@ -295,10 +295,12 @@
   arguments beside a data frame reads a column the row is grouped by as the
   group's one value, as in `dplyr::summarise()`. Such calls are a nested verb
   such as `filter()` or `tidyr::expand()`, `with()`, `within()`, `subset()`,
-  `transform()`, and `[`, also where it is assigned to, and
-  `filter(.SD, region == "East")` still works.
-  `filter(.SD, .env$region == "East")` now compares a variable outside the data,
-  as in `dplyr::summarise()`, and not the column. A read that depends on the
+  `transform()`, `[`, the pipe `%$%`, and an assignment such as
+  `kept[region == "East", "x"] <- 0`. `filter(.SD, region == "East")` still works.
+  `nrow(filter(.SD, .env$region == "East"))` now compares a variable outside the
+  data, as in `dplyr::summarise()`, and not the column, and
+  `filter(.SD, .data$region == "East")$x` now fails, as it does there; write
+  `region` for `.data$region`. A read that depends on the
   column's length changes: in a group of two rows,
   `sum(mutate(.SD, z = length(region))$z)` was 4 and is 2, and
   `slice(.SD, which(region == "East"))`, `reframe(.SD, z = region)` and

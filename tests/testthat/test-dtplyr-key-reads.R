@@ -2865,9 +2865,6 @@ test_that("a nearer binding of a held key's name comes first (#2219)", {
   summaries <- rlang::quos(
     column = nrow(filter(mutate(.SD, g = "own"), .data$g == "own")),
     formal = (function(g) nrow(filter(.SD, g == "own")))("own"),
-    quosure = (function(g) {
-      nrow(filter(.SD, !!rlang::quo(g == "own")))
-    })("own"),
     # data.table's names do not reach the global environment.
     outside = nrow(.SD) - 1L + local(
       nrow(dplyr::filter(data.frame(g = "own"), g == "own")), globalenv()
@@ -2977,9 +2974,9 @@ test_that("an unnamed nested argument keeps the name of its text (#2219)", {
       .SD, .SD %$% sum(v * nchar(g)) # nolint: pipe_consistency_linter.
     )),
     value = summarise(.SD, nrow(filter(filter(.SD, v > 1), g == "a")))[[1L]],
-    quosure = summarise(.SD, z = !!rlang::quo(
+    quosure = pull(summarise(.SD, z = !!rlang::quo(
       nrow(filter(data.frame(q = 1), g == "a"))
-    ))$z
+    )), z)
   )
   expect_identical(nested_key_values(summaries, .by = "g", data = step), list(
     verb = rep('nrow(filter(filter(.SD, v > 1), g == "a"))', 2L),
@@ -3173,6 +3170,40 @@ test_that("`.env` in a nested call reads no held key (#2219)", {
   }
 })
 
+test_that("a quosure inside a nested argument reads a held key (#2219)", {
+  skip_if_suggest_absent("dtplyr")
+  withr::local_package("dplyr")
+  `%$%` <- magrittr::`%$%`
+  # The value a read of the caller's variable would give.
+  g <- "a"
+  step <- dtplyr::lazy_dt(data.frame(
+    g = c("a", "a", "b", "b"), v = c(1, 2, 3, 4)
+  ))
+  key <- rlang::quo(.data$g == "a")
+  # The outer `filter()` hides these quosures from dtplyr.
+  expect_native_key_values(step, rlang::quos(
+    with = nrow(filter(
+      with(filter(.SD, v > 1), data.frame(v = v[!!key])), v > 0
+    )),
+    exposed = nrow(filter(
+      # magrittr's pipe is what is tested.
+      # nolint next: pipe_consistency_linter.
+      filter(.SD, v > 1) %$% data.frame(v = v[!!key]), v > 0
+    )),
+    list = nrow(filter(
+      with(as.list(filter(.SD, v > 1)), data.frame(v = v[!!key][1L])), v > 0
+    )),
+    verb = sum(pull(summarise(.SD, z = sum(v[!!rlang::quo(g == "a")])), z))
+  ), list(
+    with = 1:0, exposed = 1:0, list = 1:0, verb = c(3, 0)
+  ))
+  expect_native_key_values(step, rlang::quos(locked = local({
+    g <- "b"
+    lockBinding("g", environment())
+    nrow(filter(.SD, !!rlang::quo(g == "b")))
+  })), list(locked = c(2L, 2L)))
+})
+
 test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
   skip_if_suggest_absent("dtplyr")
   withr::local_package("dplyr")
@@ -3185,6 +3216,12 @@ test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
     element = sum(filter(.SD, .env$g == "a")$v),
     literal = (function(x) nrow(filter(.SD, .env$g == x)))("a"),
     distinct = n_distinct(pull(filter(.SD, .env$g == "a"), v)),
+    quosure_element = sum(filter(.SD, !!rlang::quo(g == "a"))$v),
+    quosure_bracket = sum(.SD[!!rlang::quo(rep(g == "a", 2L))]$v),
+    quosure_literal = (function(g) {
+      nrow(filter(.SD, !!rlang::quo(g == "a")))
+    })("b"),
+    quosure_distinct = n_distinct(filter(.SD, !!rlang::quo(g == "a"))$v),
     quosure = names(mutate(.SD, !!rlang::quo(.env$g == "a")))[[2L]],
     listed = max(unlist(
       transmute(.SD, across(v, list(a = function(x) x * (.env$g == "a"))))
@@ -3192,6 +3229,8 @@ test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
     formal = sum(sapply("a", function(g) nrow(filter(.SD, .data$g == "b"))))
   ), list(
     element = c(3, 0), literal = c(2L, 0L), distinct = c(2L, 0L),
+    quosure_element = c(3, 7), quosure_bracket = c(3, 7),
+    quosure_literal = c(2L, 2L), quosure_distinct = c(2L, 2L),
     quosure = rep('.env$g == "a"', 2L), listed = c(2, 0), formal = c(0L, 0L)
   ))
   summary <- rlang::quos(across(v, list(a = function(x) {
@@ -3213,6 +3252,13 @@ test_that("a nested pronoun dtplyr leaves is read as it reads it (#2219)", {
       g <- "b"
       nrow(filter(.SD, .data$g == "b"))
     })(1),
+    (function(x) {
+      assign("g", "b")
+      sum(filter(.SD, .data$g == "b")$v)
+    })(1),
+    (function(x) nrow(filter(.SD, .data$g == x)))("a"),
+    sum(filter(.SD, .data$g == "a")$v),
+    sum(filter(.SD, !!rlang::quo(.data$g == "a"))$v),
     sum(filter(.SD, .data$g == .env$g)$v),
     sum(filter(.SD, .data$g == .env[[nm]])$v)
   )) {
@@ -3281,6 +3327,16 @@ test_that("an assignment to `[` reads a held key's value (#2219)", {
   expect_native_key_values(
     step, summaries, rlang::rep_named(names(summaries), list(c(0, 7)))
   )
+  expect_native_key_values(step, rlang::quos(indexed = {
+    calls <- 0
+    at <- function() {
+      calls <<- calls + 1
+      1
+    }
+    kept <- list(.SD)
+    kept[[at()]][g == "a", "v"] <- 0
+    calls * 100 + sum(kept[[1]]$v)
+  }), list(indexed = c(200, 207)))
   summary <- rlang::quos(w = {
     kept <- as.data.frame(.SD)
     kept[order(v, g), "v"] <- 0
