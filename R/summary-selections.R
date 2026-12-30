@@ -3132,8 +3132,7 @@ reads_translated_input <- function(expr, dot_bound) {
     owned <- independent_mask_call_parts(expr)
     if (any(owned)) args[!owned]
   } else if (leading_dot || !rlang::is_symbol(args[[1L]], ".")) {
-    # A verb after `%>%` or `%<>%` in a pipe that starts at a bare `.` is left
-    # to magrittr, which makes a function of the pipe.
+    # magrittr makes a function of `. %>% verb()`.
     args[1L]
   }
   any(vapply(inputs, function(input) {

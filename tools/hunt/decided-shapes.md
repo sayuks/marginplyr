@@ -597,13 +597,3 @@ PostgreSQL. The coordinator's replay collected one on DuckDB and SQLite.
   object.
 - #2215, on dtplyr with such a key: a caller's function named as the key in a
   `list()`, as in `across(v, list(a = .BY))`, fails.
-
-## The triage of #2229, 2026-12-29
-
-- #2229 (ADR 0019), on dtplyr, in a nested verb whose input is not made from `.`
-  or `pick()`: a `.` or `n()` in an argument the verb owns is not the group's,
-  also after `%!>%`, `%<>%` and `%T>%`, in the scoped verbs and in `do()`:
-  `nrow(other %!>% filter(v > n()))` is 0 where `other$v` is `1:7` and the
-  group has fewer rows, `nrow(filter_out(other, v > nrow(.)))` fails with
-  "object '.' not found", and `nrow(do(other, .))` reads
-  `other`.
