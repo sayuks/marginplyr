@@ -287,17 +287,17 @@
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads the rows of the group where its input is `.` or
   is made from it, as in `nrow(filter(., v > 1))` or
-  `as.data.frame(.) %>% filter(v > 1)`. It read a variable of yours named `.`,
-  or the `.` of `with(list(. = other), ...)`, and the summary failed where there
-  was none. A verb in the other arguments of one whose own input is not made
-  from `.` or `pick()`, such as the `filter()` of
+  `as.data.frame(.) %>% filter(v > 1)`. These two calls read a variable of
+  yours named `.`, or the `.` of `with(list(. = other), ...)`, and the summary
+  failed where there was none. A verb in the other arguments of one whose own
+  input is not made from `.` or `pick()`, such as the `filter()` of
   `mutate(other, z = nrow(filter(., v > 1)))`, is unchanged, unless that call is
   itself in the other arguments of a verb whose input is. A `.` that a function,
   a `~` lambda or a pipe gives a value, or that the input assigns to, as in
   `. <- other` or `assign(".", other)`, keeps it.
-  `. %>% filter(v > 1)` is still a function, and a `.` dtplyr does not
-  translate, such as that of `.$x` or `n_distinct(.)`, is still yours. Where the
-  input of such a verb is `pick()`, an `across()`, `if_any()`, `if_all()` or
+  `h <- . %>% filter(v > 1)` still makes `h` a function, and a `.` dtplyr does
+  not translate, such as that of `.$x` or `n_distinct(.)`, is still yours. Where
+  the input of such a verb is `pick()`, an `across()`, `if_any()`, `if_all()` or
   `pick()` in its other arguments no longer selects the grouping columns or, in a
   subtotal or Grand total, columns of the package's own:
   `ncol(mutate(pick(v), across(everything(), as.character)))` counted them
