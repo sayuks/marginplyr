@@ -29,7 +29,7 @@ wraps <- c(
   locked = paste0(
     "(function(x) { KEY <- 'b'; lockBinding('KEY', environment()); CALL })(1)"
   ),
-  distinct = "n_distinct(CALL)"
+  distinct = "n_distinct(CALL)", unique = "data.table::uniqueN(CALL)"
 )
 calls <- c(
   verb = "nrow(filter(DATA, READ == 'a'))",
@@ -40,6 +40,17 @@ calls <- c(
   expand = "nrow(filter(expand(DATA, v, z = READ), z == 'a'))",
   assignment = paste0(
     "local({ kept <- DATA; kept[READ == 'a', 'v'] <- 0; sum(kept$v) })"
+  ),
+  assigned_rows = paste0(
+    "local({ kept <- DATA; kept[READ == 'a', ]$v <- 0; sum(kept$v) })"
+  ),
+  assigned_index = paste0(
+    "local({ x <- 1:6 + 0; x[[nrow(filter(DATA, READ == 'a')) + 1]] <- 9; ",
+    "sum(x * 1:6) })"
+  ),
+  assigned_bracket = paste0(
+    "local({ x <- 1:6 + 0; x[nrow(filter(DATA, READ == 'a')) + 1] <- 9; ",
+    "sum(x * 1:6) })"
   ),
   element = "sum(filter(DATA, READ == 'a')$v)",
   within_with = paste0(

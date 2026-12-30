@@ -186,11 +186,19 @@ assigned_data <- function(node) {
   }
   assigns <- rlang::is_call(node, c("<-", "<<-", "=")) ||
     identical(static_call_name(node), "%<>%")
-  # The data is evaluated once more, so it holds no other call.
-  if (assigns && rlang::is_call(args[[1L]], "[") && length(args[[1L]]) > 1L &&
-        is_element_read(args[[1L]][[2L]])) {
-    args[[1L]][[2L]]
+  if (assigns) assigned_frame(args[[1L]])
+}
+
+assigned_frame <- function(target) {
+  while (!rlang::is_missing(target) && rlang::is_call(target) &&
+           !rlang::is_quosure(target) && length(target) > 1L) {
+    # The frame is evaluated once more, so it holds no other call.
+    if (rlang::is_call(target, "[") && is_element_read(target[[2L]])) {
+      return(target[[2L]])
+    }
+    target <- target[[2L]]
   }
+  NULL
 }
 
 is_element_read <- function(expr) {
@@ -198,14 +206,18 @@ is_element_read <- function(expr) {
     !is.call(expr[[3L]]) && is_element_read(expr[[2L]])
 }
 
-# `target` is what an assignment writes to. A call in it is no read, but its
-# later arguments are evaluated.
-rewrite_assignment_target <- function(target, rewrite) {
+rewrite_assignment_target <- function(target, state, rewrite) {
   if (!rlang::is_call(target)) {
     return(target)
   }
+  written <- written_call_parts(target, FALSE, translated = TRUE)
   map_call_parts(target, function(part, index) {
-    if (index == 1L) rewrite_assignment_target(part, rewrite) else rewrite(part)
+    state$as_written <- state$as_written || written[[index]]
+    if (index == 1L) {
+      rewrite_assignment_target(part, state, rewrite)
+    } else {
+      rewrite(part, state)
+    }
   })
 }
 
@@ -225,8 +237,8 @@ nested_call_step <- function(node, state, keys, grouping, used) {
   scopes <- NULL
   inner <- state
   if (input > 0L && may_read_held_key(args[-input], keys)) {
-    # The verb around a call binds the keys while the call runs, and names an
-    # unnamed argument by its text.
+    # A verb around the call binds the keys itself, and names an unnamed
+    # argument by its text.
     if (!state$bound) {
       scopes <- new.env(parent = emptyenv())
       inner <- nested_argument_state(state, scopes)
@@ -241,7 +253,7 @@ nested_call_step <- function(node, state, keys, grouping, used) {
   } else {
     # dtplyr writes `uniqueN()` for `n_distinct()`.
     written_call_parts(node, state$in_fns, translated = TRUE) |
-      rlang::is_call(node, "uniqueN")
+      rlang::is_call(node, "uniqueN", ns = "")
   }
   fns <- fns_index(node, state$in_fns)
   part_state <- function(index) {
@@ -258,11 +270,10 @@ nested_call_step <- function(node, state, keys, grouping, used) {
         rewrite_head = function(part) rewrite(part, part_state(0L)),
         rewrite_at = function(index) {
           function(part) {
-            rewrite_part <- function(part) rewrite(part, part_state(index))
             if (assigns && index == 1L) {
-              rewrite_assignment_target(part, rewrite_part)
+              rewrite_assignment_target(part, part_state(index), rewrite)
             } else {
-              rewrite_part(part)
+              rewrite(part, part_state(index))
             }
           }
         },
@@ -455,9 +466,7 @@ nested_pipe_step <- function(node, state, keys) {
       left_state <- state
       left_state$chained <- TRUE
       args[[left]] <- if (assigns) {
-        rewrite_assignment_target(args[[left]], function(part) {
-          rewrite(part, state)
-        })
+        rewrite_assignment_target(args[[left]], state, rewrite)
       } else {
         rewrite(args[[left]], left_state)
       }

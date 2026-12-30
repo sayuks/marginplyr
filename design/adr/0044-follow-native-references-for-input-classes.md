@@ -509,9 +509,12 @@ is no data frame, such as a list or another `lazy_dt()`, or is written `...`
 (#2238), and an assignment whose data holds a call, as in
 `kept[[at()]][g == "a", "v"] <- 0`, because the data is evaluated once more. A
 call in an argument of a nested verb does not bind the key itself, because the
-verb binds it for the call and names an unnamed argument by its text; elsewhere,
-a function that reads the text of its argument, as
-`data.frame(with(.SD, sum(nchar(g))))` does for a name, finds the rewritten call.
+verb binds it and names an unnamed argument by its text; so the call reads the
+group's rows where the verb's data is no data frame. Elsewhere, a function that
+reads the text of its argument, as `data.frame(with(.SD, sum(nchar(g))))` does
+for a name, finds the rewritten call. A bare `uniqueN()` is read as dtplyr's
+translation of `n_distinct()`, whose argument native leaves as written, so a
+pronoun or a quosure in one is left too; `data.table::uniqueN()` is not.
 
 ## Amendment: `.BY` holds the grouping keys under their own names on dtplyr (#2192)
 

@@ -320,7 +320,58 @@ nearer <- c(
   written_repeated = paste0(
     "{ kept <- D; kept[rep_len(g, nrow(kept)) == 'a', 'v'] <- 0; ",
     "sum(kept$v) }"
-  )
+  ),
+  written_rows = "{ kept <- D; kept[g == 'a', ]$v <- 0; sum(kept$v) }",
+  written_rows_element = paste0(
+    "{ kept <- list(d = D); kept$d[g == 'a', ]$v <- 0; sum(kept$d$v) }"
+  ),
+  written_rows_outer = paste0(
+    "{ kept <- D; lapply(1, function(i) kept[g == 'a', ]$v <<- 0); ",
+    "sum(kept$v) }"
+  ),
+  written_rows_pipe = paste0(
+    "{ kept <- D; kept[g != 'z', ]$v %<>% `*`(0); sum(kept$v) }"
+  ),
+  written_rows_function = paste0(
+    "{ kept <- D; is.na(kept[g != 'z', ]$v) <- 1; sum(is.na(kept$v)) }"
+  ),
+  written_at_env = paste0(
+    "local({ x <- 1:6; x[[nrow(filter(D, .env$g == 'a')) + 1]] <- 9L; ",
+    "sum(x * 1:6) })"
+  ),
+  written_at_quosure = paste0(
+    "local({ x <- 1:6; ",
+    "x[[nrow(filter(D, !!rlang::quo(g == 'a'))) + 1]] <- 9L; ",
+    "sum(x * 1:6) })"
+  ),
+  written_at_pronoun = paste0(
+    "local({ x <- 1:6; x[[nrow(filter(D, .data$g == 'a')) + 1]] <- 9L; ",
+    "sum(x * 1:6) })"
+  ),
+  written_at_name = paste0(
+    "local({ x <- 1:6; x[[nrow(filter(D, g == 'a')) + 1]] <- 9L; ",
+    "sum(x * 1:6) })"
+  ),
+  written_at_element = paste0(
+    "local({ x <- lapply(1:6, function(i) list(z = i)); ",
+    "x[[nrow(filter(D, .env$g == 'a')) + 1]]$z <- 9L; ",
+    "sum(unlist(x) * 1:6) })"
+  ),
+  written_at_pipe = paste0(
+    "local({ x <- 1:6; x[[nrow(filter(D, .env$g == 'a')) + 1]] %<>% `+`(9L); ",
+    "sum(x * 1:6) })"
+  ),
+  written_at_bracket = paste0(
+    "local({ x <- 1:6; x[nrow(filter(D, .env$g == 'a')) + 1] <- 9L; ",
+    "sum(x * 1:6) })"
+  ),
+  unique_pronoun = paste0(
+    "data.table::uniqueN(pull(filter(D, .data$g == 'a'), v))"
+  ),
+  unique_quosure = paste0(
+    "data.table::uniqueN(pull(filter(D, !!rlang::quo(g == 'a')), v))"
+  ),
+  unique_name = "data.table::uniqueN(pull(filter(D, g == 'a'), v))"
 )
 leading <- c(
   filter = "nrow(. P filter(g == 'a'))",
