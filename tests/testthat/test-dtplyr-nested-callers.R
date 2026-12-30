@@ -853,7 +853,7 @@ test_that("a whole summary reads the variables of a function (#2220)", {
 
 # magrittr fixes the pipe's name, and its infix spelling is what the rewrite
 # reads.
-# nolint start: object_name_linter, pipe_consistency_linter.
+# nolint start: pipe_consistency_linter.
 test_that("a summary with an injected quosure signals no deprecation (#2220)", {
   rlang::local_options(lifecycle_verbosity = "error")
   `%>%` <- magrittr::`%>%`
