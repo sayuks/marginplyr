@@ -241,12 +241,12 @@
   `match.fun("sum")` fails until you rename it; writing `sum` works (#2179).
 
 * On a dtplyr input, an argument that `across()` passes through `...` can have
-  another value where it writes `.` or `.x`. With `f <- function(x, n, ...) n`,
-  the `n` of `across(v, f, n = length(.)), p = share_of_total(v)` was the number
-  of rows, or the length of a variable of yours named `.x`. It is now the number
-  of columns of the group's data, as in `dplyr::summarise()`. `n = length(.x)`
-  there was the number of rows too where you have no variable `.x`, and now
-  fails. `n = sapply(list(1:7), function(.) length(.))` and
+  another value where it writes `.` or `.x`. With `f <- function(x, n, ...) n`
+  and no variable `.x` of yours, the `n` of
+  `across(v, f, n = length(.)), p = share_of_total(v)` was the number of rows. It
+  is now the number of columns of the group's data, as in `dplyr::summarise()`.
+  `n = length(.x)` there was the number of rows too, and now fails.
+  `n = sapply(list(1:7), function(.) length(.))` and
   `n = 1:7 %>% {length(.)}` are now 7 there. They are also 7 without the share,
   in the rows grouped by `region`, in `across(v, f, n = ..., k = region)`, but
   with `k = first(region)` or `k = last(region)`, or with `identity(f)` for `f`,
@@ -284,11 +284,10 @@
 * On a dtplyr input, summaries such as `n = nrow(filter(., v > 1))`,
   `n = nrow(mutate(., z = 1))` and
   `n = nrow(as.data.frame(.) %>% filter(v > 1))` now read the rows of the group.
-  These three read a variable of yours named `.`, or the `.` of
-  `with(list(. = other), ...)`, and failed where there was none. The pipe in the
-  summary `n = is.function(. %>% filter(v > 1))` is still a function, and a `.`
-  dtplyr does not translate, such as that of `.$x` or `n_distinct(.)`, is still
-  yours (#2157).
+  These three read another `.`, such as that of `with(list(. = other), ...)`, or
+  failed. The pipe in the summary `n = is.function(. %>% filter(v > 1))` is still
+  a function, and the `.` of `sum(.$v)` or `n_distinct(.)` still does not stand
+  for the group's rows (#2157).
 
 * On a dtplyr input, a verb such as `filter()`, `mutate()` or `tidyr::uncount()`
   nested in a summary now reads your variables where you write the summary, as
@@ -333,7 +332,9 @@
 * On an sf input, an `expand_with_margins()` or `summarize_with_margins()`
   result that combines two or more grouping sets and has two or more geometry
   columns is now sf. It was a plain tibble, or could fail where a tibble-backed
-  input had two geometry columns in `.by` (#1924, #2218). With a share, such a
+  input had two geometry columns in `.by` (#1924, #2218). On a tibble-backed
+  input, such an `expand_with_margins()` result now has the geometry columns you
+  do not group by after its other columns. With a share, such a
   summary keeps the order its summaries are written in, geometry summaries
   included, where a data-frame-backed input had put the geometry summaries
   after the others. The `rename()` method of sf can fail on a result with two
