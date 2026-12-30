@@ -3214,8 +3214,6 @@ fns_index <- function(expr, in_fns) {
   }
 }
 
-# Whether `expr` is a `%!>%` or `%T>%` pipe, on whose left a `.` that starts a
-# pipe is the group's data.
 is_eager_or_tee_pipe <- function(expr) {
   any(static_spelling_name(expr, "data_pipe") %in% c("%!>%", "%T>%"))
 }
@@ -3282,7 +3280,6 @@ visit_group_dot <- function(expr, state, leading_dot) {
   )
 }
 
-# `leading_dot` is as for `reads_group_dot()`.
 dot_binding_parts <- function(expr, leading_dot = FALSE) {
   expr <- unparenthesized_call(expr)
   args <- static_call_args(expr)
