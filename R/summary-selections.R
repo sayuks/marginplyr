@@ -2900,7 +2900,9 @@ shield_independent_operation <- function(expr, shield_independent_masks,
 
 shielded_call <- function(expr, caller) {
   values <- if (!is.null(caller)) caller_values(expr, caller)
-  rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values))
+  # data.table's GForce check reads the first argument of an entry of `j` it
+  # reaches, and fails on a call that has none.
+  rlang::call2(rlang::call2(nested_mask_thunk, expr, !!!values), NULL)
 }
 
 caller_values <- function(expr, env) {
@@ -3390,8 +3392,11 @@ unshielded <- function(expr) {
 }
 
 is_nested_mask_shield <- function(expr) {
-  is.call(expr) && length(expr) == 1L && is.call(expr[[1L]]) &&
-    length(expr[[1L]]) >= 2L && identical(expr[[1L]][[1L]], nested_mask_thunk)
+  # rlang deprecates `[[` on a quosure, which is a call of two elements too.
+  is.call(expr) && !rlang::is_quosure(expr) && length(expr) == 2L &&
+    is.null(expr[[2L]]) && is.call(expr[[1L]]) &&
+    !rlang::is_quosure(expr[[1L]]) && length(expr[[1L]]) >= 2L &&
+    identical(expr[[1L]][[1L]], nested_mask_thunk)
 }
 
 # Builds a selection in dplyr's active selection scope, retaining an explicitly

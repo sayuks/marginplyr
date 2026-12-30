@@ -811,3 +811,68 @@ test_that("a time limit ends the read of a caller's variable (#2196)", {
   cnd <- catch_time_limited(summarize(step, expire_time_limit()))
   expect_true(is_time_limit_error(cnd))
 })
+
+test_that("a nested operation can be the whole of a summary (#2220)", {
+  skip_if_suggest_absent("dtplyr")
+  other <- data.frame(v = c(9, 8, 7))
+  step <- nested_caller_step()
+  pulled <- rlang::quo(dplyr::pull(dplyr::summarise(other, z = max(v)), z))
+  expect_identical(
+    nested_caller_values(step, list(w = pulled)), list(w = c(9, 9))
+  )
+  expect_identical(
+    nested_caller_values(step, list(s = rlang::quo(sum(v)), w = pulled)),
+    list(s = c(7, 11), w = c(9, 9))
+  )
+  split <- rlang::quo(dplyr::group_split(dplyr::filter(other, v > 8), v))
+  expect_identical(
+    lapply(nested_caller_values(step, list(w = split))$w, as.list),
+    list(list(v = 9), list(v = 9))
+  )
+  lambda <- rlang::quo(dplyr::across(
+    v, ~ dplyr::pull(dplyr::filter(other, v > 8), v)
+  ))
+  expect_identical(
+    nested_caller_values(step, list(lambda)), list(v = c(9, 9))
+  )
+})
+
+test_that("a whole summary reads the variables of a function (#2220)", {
+  skip_if_suggest_absent("dtplyr")
+  step <- nested_caller_step(limit = 7)
+  summarize_above <- function(limit) {
+    other <- data.frame(v = c(9, 8, 7))
+    nested_caller_values(step, rlang::quos(
+      w = dplyr::pull(dplyr::filter(other, v > limit), v), s = sum(v)
+    ))
+  }
+  expect_identical(summarize_above(8), list(w = c(9, 9), s = c(7, 11)))
+})
+
+# magrittr fixes the pipe's name, and its infix spelling is what the rewrite
+# reads.
+# nolint start: pipe_consistency_linter.
+test_that("a summary with an injected quosure signals no deprecation (#2220)", {
+  rlang::local_options(lifecycle_verbosity = "error")
+  `%>%` <- magrittr::`%>%`
+  # A quosure can also be the head of the call on the pipe's right.
+  size <- rlang::quo(function(x, ...) length(x))
+  expect_identical(
+    summarize_with_margins(
+      data.frame(g = c("a", "a", "b"), v = 1:3), n = v %>% (!!size)(NULL),
+      .by = g
+    )$n,
+    c(2L, 1L)
+  )
+  skip_if_suggest_absent("dtplyr")
+  other <- data.frame(v = c(9, 8, 7))
+  right <- rlang::quo(nrow())
+  expect_identical(
+    nested_caller_values(
+      nested_caller_step(`%>%` = `%>%`),
+      list(w = rlang::quo(other %>% !!right))
+    ),
+    list(w = c(3L, 3L))
+  )
+})
+# nolint end
