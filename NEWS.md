@@ -93,12 +93,14 @@
   `nrow(filter(filter(.SD, x > 1), region == "East"))` (#2148, #2157, #2192,
   #2196, #2219, #2229).
 
-* On a dtplyr input, a function literal given to `across()`, as in
-  `across(v, \(x) weighted.mean(x, w))`, now reads only what is defined where you
-  make the call when a share is taken from that `across()`, as it does in
-  `dplyr::summarise()`. Where no `w` is defined there, the call now fails, even if
-  the input has a column `w`. To read the column, write a lambda:
-  `across(v, ~ weighted.mean(.x, w))` (#2141).
+* On a dtplyr input, a function literal given to `across()`, as in `across(v,
+  \(x) weighted.mean(x, w))`, now reads only what is defined where you make the
+  call when a share is taken from that `across()`, as it does in
+  `dplyr::summarise()`. Where no `w` is defined there, the call now fails, even
+  if the input has a column `w`. To read the column, write a lambda: `across(v,
+  ~ weighted.mean(.x, w))`. The literal also keeps the `.x` and `.` it writes
+  itself, as in `\(x) sum(sapply(x, \(.x) .x * 2))`. They were read as the
+  summarized column, which could return a wrong value (#2129, #2141).
 
 * On a dtplyr input, other forms of `across()` that the documentation does not run
   can also return another value than in 0.1.0, or fail: one that passes an
@@ -148,23 +150,23 @@
 * On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` now have their
   value where dbplyr used the text of their SQL in its place.
   `c(grouping_bit(g))` was the text `GROUPING(g)`, and on PostgreSQL
-  `round(sum(v), grouping_bit(g))` was `NA`. Such a summary now reads its
-  input once per grouping set, and a `sql()` fragment in it that reads a grouping
-  column outside an aggregate fails in the database. Read that column outside
-  `sql()`, as in `paste0(region, "!")` (#2120, #2128). A `grouping_id()` of
+  `round(sum(v), grouping_bit(g))` was `NA`. Such a summary, or one that pipes a
+  helper into a function such as `max()` or DuckDB's `hex()`, now reads its
+  input once per grouping set, and a `sql()` fragment in it that reads a
+  grouping column outside an aggregate fails in the database. Read that column
+  outside `sql()`, as in `toupper(region)` (#2120, #2128). A `grouping_id()` of
   two or more columns pasted into text no longer has a decimal, as in `"a0.0"`
   (#2126).
 
 * On DuckDB and PostgreSQL, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set. It
   ran over the rows of every grouping set. Such a call reads its input once per
-  grouping set, and another `sql()` fragment in such a
-  call that reads a grouping column outside an aggregate now fails in the
-  database. Read that column outside `sql()`, as in `paste0(region, "!")` (#1976).
-  On DuckDB, a summary with a
-  share now keeps the input's `dbplyr::window_order()` (#1791), and on a SQL
-  input `dbplyr::window_frame()` is kept with that order and dropped without it
-  (#1815). On DuckDB, `(base::as.integer)(2.7)` is now 2, as in
+  grouping set, and another `sql()` fragment in such a call that reads a
+  grouping column outside an aggregate now fails in the database. Read that
+  column outside `sql()`, as in `toupper(region)` (#1976). On DuckDB, a summary
+  with a share now keeps the input's `dbplyr::window_order()` (#1791), and on a
+  SQL input `dbplyr::window_frame()` is kept with that order and dropped without
+  it (#1815). On DuckDB, `(base::as.integer)(2.7)` is now 2, as in
   `dplyr::summarise()`, and not 3 (#2021).
 
 * On SQLite, an unsorted lazy result is now one operand of a later `union()`,
@@ -289,10 +291,6 @@
   columns in the nested data, and `nest_by_with_margins()` accepts raw and
   list-based keys such as `numeric_version` (#1879, #1883).
 
-* On a dtplyr input, `sum({{ x }})` in a function of yours no longer signals the
-  deprecation of `[[` on a quosure from rlang, so it no longer fails under
-  `options(lifecycle_verbosity = "error")` (#2200).
-
 * On an Arrow input, a summary of a query that `arrange()` sorts by a column Arrow
   cannot sort, such as a factor, returns (#2109). An aggregate can read a
   grouping column written `.data[["region"]]`, as in `max(.data[["region"]])`
@@ -300,10 +298,6 @@
 
 * On a SQL input, `grouping_bit()` and `grouping_id()` can now be the subject of
   `dplyr::case_match()` (#1973).
-
-* `dplyr::compute()` of a lazy SQLite result now works on a connection holding a
-  view that no longer resolves (#1882, #1893), and for columns whose names only
-  resemble `rowid`, `oid` and `_rowid_` (#1856).
 
 * On a database other than those with their own support, a sorted summary with a
   share and `.margin_label = NULL` no longer fails (#1768).
