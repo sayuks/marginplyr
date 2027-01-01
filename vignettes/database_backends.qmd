@@ -37,9 +37,9 @@ install.packages(c("DBI", "duckdb", "duckplyr", "RSQLite", "dtplyr", "arrow"))
 ```
 
 Some of what this guide describes, [duckplyr frames](#duckplyr-frames) included,
-needs a marginplyr version later than 0.1.0. On 0.1.0, some of these calls fail
-and others return different values without an error. If CRAN does not have a
-later version yet, install the [development
+does not work on marginplyr 0.1.0: some of these calls fail there and others
+return different values without an error. If `packageVersion("marginplyr")` is
+0.1.0, [install a later
 version](https://sayuks.github.io/marginplyr/#installation).
 
 ```{r setup}
@@ -562,9 +562,8 @@ portable query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)`
 in it, as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
 fragment that names any other column called `TRUE` or `FALSE`, in any case,
 is refused instead: SQLite reads that name above the summary's derived table
-as a Boolean literal or a string, not as the column. Read such a column
-outside `sql()`, as in `.data[["TRUE"]]`, or rename it before the Margin
-verb.
+as a Boolean literal or a string, not as the column. Rename such a column
+before the Margin verb.
 
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,
@@ -763,7 +762,9 @@ other names describe today's internal work and may change:
   types and factor levels. It asks for every input column, the ones the call
   does not name included, so a column the driver cannot return to R, such as
   a DuckDB `BIT`, `UNION` or `BIGNUM`, fails the call with the driver's own
-  error; `select()` the columns you need first to leave it out.
+  error; `select()` the columns you need first to leave it out. Where the
+  table itself holds such a column, `tbl()` already fails on its name; name
+  the columns you need in `tbl(con, sql("SELECT ..."))` instead.
 - `"dynamic_pivot"`: on DuckDB, when the input's SQL contains the word
   `PIVOT`, that zero-row read sent first to a private, empty database, which
   identifies a `PIVOT` without a literal `IN` list without touching yours.

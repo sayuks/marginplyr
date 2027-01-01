@@ -1,24 +1,22 @@
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
+0 errors | 0 warnings | 0 notes
 
-```
-* checking CRAN incoming feasibility ... NOTE
-Maintainer: 'Yusuke Sasaki <sayuks.dev@gmail.com>'
+## Reason for this update
 
-New submission
-```
-
-This is the expected new-submission NOTE, and it is the only note the local run
-below reports. The dependency-only run does not perform the incoming checks
-and reports no note.
+This updates marginplyr 0.1.0, published on 2026-12-19. It comes sooner than
+the one to two months the CRAN policy suggests because 0.1.0 can return wrong
+values without an error, for example in a 'dtplyr' or 'SQLite' summary that
+reads a grouping column outside an aggregate, and because on 'DuckDB' 2 a share
+can abort a transaction the user has begun, losing its earlier writes. NEWS.md
+lists the calls whose result changed and those that are now refused.
 
 ## Test environments
 
 Both runs check a source tarball produced by `R CMD build`, not the
 development tree.
 
-* Locally, on R 4.6.2, aarch64-apple-darwin23, macOS Tahoe 26.6.2, with
+* Locally, on R 4.6.2, aarch64-apple-darwin23, macOS 27.2.1, with
   Quarto 1.11.9: `R CMD check --as-cran`, every Suggested package installed.
   Installation, examples, tests, vignette re-building, and the PDF and HTML
   manuals all pass, and no test is skipped.
@@ -46,19 +44,19 @@ survive a test being added.
 
 ## Optional backends
 
-arrow, data.table, dtplyr, duckdb, RPostgres, RSQLite, and sf are Suggests, and
-marginplyr works without them: a plain data frame needs none of them, and each
-adds one optional path — a lazy backend for arrow, dtplyr, duckdb, RPostgres,
-and RSQLite, and an accepted input class for data.table and sf. bit64, hms, and
-S7 are Suggests that only tests use, for the column classes they define.
-Examples, tests, and vignette sections that use one of these packages are
-guarded, so a platform whose binaries are unavailable still checks cleanly
-with only the corresponding coverage skipped. None of those packages is
-installed in the dependency-only run above.
+arrow, data.table, dtplyr, duckdb, duckplyr, RPostgres, RSQLite, and sf are
+Suggests, and marginplyr works without them: a plain data frame needs none of
+them, and each adds one optional path — a lazy backend for arrow, dtplyr,
+duckdb, RPostgres, and RSQLite, and an accepted input class for data.table,
+duckplyr, and sf. bit64, hms, and S7 are Suggests that only tests use, for the
+column classes they define. Examples, tests, and vignette sections that use one
+of these packages are guarded, so a platform whose binaries are unavailable
+still checks cleanly with only the corresponding coverage skipped. None of
+those packages is installed in the dependency-only run above.
 
-blob, DBI, lifecycle, stringr, tibble, tidyr, and withr are Suggests too, and
-the dependency-only run says nothing about them: dplyr or dbplyr requires each,
-so that run has them installed.
+blob, DBI, lifecycle, magrittr, stringr, tibble, tidyr, and withr are Suggests
+too, and the dependency-only run says nothing about them: dplyr or dbplyr
+requires each, so that run has them installed.
 
 ## Vignettes and Quarto
 
@@ -75,5 +73,4 @@ having no vignette coverage rather than as a passing one.
 
 ## Downstream dependencies
 
-There are currently no downstream dependencies because this is a new
-submission.
+marginplyr has no reverse dependencies on CRAN.

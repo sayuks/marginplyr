@@ -46,7 +46,11 @@ or names the merge-base already handled.
 A bullet you add for a call that no longer returns also gives the call to write
 instead, which you ran, or says that there is none. A rare form
 ([*Which defects are fixed*](triage.md#which-defects-are-fixed)) gets no bullet of
-its own.
+its own. Where it returned in the last CRAN release and now returns another
+value or is refused, add its issue to the bullet that groups such forms in that
+section, or write one that names the kind of form and the call to write
+instead. Where it only stopped failing, write a bullet only to credit a
+contributor.
 
 Credit PR authors absent from `DESCRIPTION`'s `Authors@R` with `(@handle, #PR)`
 before the final period. Listed authors may omit their handle; keep the

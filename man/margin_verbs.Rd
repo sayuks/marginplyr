@@ -367,9 +367,11 @@ and Grouping selections resolve against that one snapshot. A column the
 driver cannot return to R, such as a DuckDB \code{BIT}, \code{UNION} or \code{BIGNUM},
 therefore fails the call with the driver's own error even though the
 column is never used; call \code{\link[dplyr:select]{dplyr::select()}} on the columns you need
-first. A derived \code{dtplyr} step whose types
-cannot be found that way is refused; call \code{\link[dplyr:collect]{dplyr::collect()}} on it
-explicitly and pass the data frame.
+first. Where the table itself holds such a column, \code{\link[dplyr:tbl]{dplyr::tbl()}} already
+fails on its name; name the columns you need in
+\code{tbl(con, dbplyr::sql("SELECT ..."))} instead. A derived \code{dtplyr} step
+whose types cannot be found that way is refused; call
+\code{\link[dplyr:collect]{dplyr::collect()}} on it explicitly and pass the data frame.
 \item \strong{One DuckDB catalog query per operation at most}, reading table and
 view names, stored view definitions, macro names, and the search path, to
 check that the input hides no source work behind a view or macro before
@@ -390,8 +392,10 @@ SQL, or called from a dplyr verb such as \code{mutate(y = my_macro(x))},
 including a function dbplyr translates to that macro's name. A macro
 named after an operator or a function DuckDB calls for other syntax,
 such as \code{+} or \code{count_star} (behind \verb{COUNT(*)}), refuses typed
-metadata on its connection, since any statement could reach it. Call
-\code{\link[dplyr:compute]{dplyr::compute()}} or \code{\link[dplyr:collect]{dplyr::collect()}} first to use one.
+metadata on its connection, since any statement could reach it, a
+computed table's included. Call \code{\link[dplyr:compute]{dplyr::compute()}} or
+\code{\link[dplyr:collect]{dplyr::collect()}} first to use a macro; while one has such a name, only
+\code{\link[dplyr:collect]{dplyr::collect()}} works.
 A \code{SHOW}, \code{DESCRIBE} (or \code{DESC}) or \code{SUMMARIZE} statement is refused
 while the database holds any macro you defined, since DuckDB turns it
 into a query over functions of its own choosing.
