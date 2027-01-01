@@ -354,7 +354,9 @@
 #'   driver cannot return to R, such as a DuckDB `BIT`, `UNION` or `BIGNUM`,
 #'   therefore fails the call with the driver's own error even though the
 #'   column is never used; call [dplyr::select()] on the columns you need
-#'   first. A derived `dtplyr` step whose types
+#'   first. Where the table itself holds such a column, [dplyr::tbl()] already
+#'   fails on its name; name the columns you need in
+#'   `tbl(con, dbplyr::sql("SELECT ..."))` instead. A derived `dtplyr` step whose types
 #'   cannot be found that way is refused; call [dplyr::collect()] on it
 #'   explicitly and pass the data frame.
 #' - **One DuckDB catalog query per operation at most**, reading table and

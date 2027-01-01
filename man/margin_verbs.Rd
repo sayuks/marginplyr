@@ -367,7 +367,9 @@ and Grouping selections resolve against that one snapshot. A column the
 driver cannot return to R, such as a DuckDB \code{BIT}, \code{UNION} or \code{BIGNUM},
 therefore fails the call with the driver's own error even though the
 column is never used; call \code{\link[dplyr:select]{dplyr::select()}} on the columns you need
-first. A derived \code{dtplyr} step whose types
+first. Where the table itself holds such a column, \code{\link[dplyr:tbl]{dplyr::tbl()}} already
+fails on its name; name the columns you need in
+\code{tbl(con, dbplyr::sql("SELECT ..."))} instead. A derived \code{dtplyr} step whose types
 cannot be found that way is refused; call \code{\link[dplyr:collect]{dplyr::collect()}} on it
 explicitly and pass the data frame.
 \item \strong{One DuckDB catalog query per operation at most}, reading table and

@@ -6,7 +6,7 @@ bibentry(
     email = "sayuks.dev@gmail.com",
     role = c("aut", "cre", "cph")
   ),
-  year = 2026,
+  year = 2027,
   note = sprintf("R package version %s", meta$Version),
   url = "https://sayuks.github.io/marginplyr/"
 )

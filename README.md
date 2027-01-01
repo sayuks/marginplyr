@@ -19,6 +19,8 @@ coverage](https://codecov.io/gh/sayuks/marginplyr/graph/badge.svg)](https://app.
 [![lint.yaml](https://github.com/sayuks/marginplyr/actions/workflows/lint.yaml/badge.svg)](https://github.com/sayuks/marginplyr/actions/workflows/lint.yaml)
 [![CRAN
 status](https://www.r-pkg.org/badges/version/marginplyr)](https://CRAN.R-project.org/package=marginplyr)
+[![CRAN
+downloads](https://cranlogs.r-pkg.org/badges/marginplyr)](https://sayuks.github.io/marginplyr/)
 <!-- badges: end -->
 
 ## Installation
@@ -89,8 +91,9 @@ the rows it
 summarizes](https://sayuks.github.io/marginplyr/vignettes/recipes.html#put-each-subtotal-with-the-rows-it-summarizes)
 shows `.sort` at work and what it does not promise.
 
-- Works with local data frames, including a plain `data.table`, and with
-  lazy `dbplyr` tables, `dtplyr` steps, and Arrow tables and datasets.
+- Works with local data frames, including a plain `data.table` and a
+  duckplyr frame, and with lazy `dbplyr` tables, `dtplyr` steps, and
+  Arrow tables and datasets.
 
 - Runs most summaries on DuckDB and PostgreSQL as native
   `GROUP BY GROUPING SETS`.

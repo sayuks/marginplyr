@@ -295,9 +295,9 @@ for the exact edits, then run:
 Rscript tools/cran-release.R prepare --version <version> --apply
 ```
 
-Write/review NEWS, `cran-comments.md`, DESCRIPTION metadata, examples, and any
-other necessary release content. Regenerate after source edits, using the
-repository authorities:
+Write/review NEWS, `cran-comments.md`, DESCRIPTION metadata, the year in
+`inst/CITATION`, examples, and any other necessary release content. Regenerate
+after source edits, using the repository authorities:
 
 ```sh
 Rscript -e 'roxygen2::roxygenise()'
