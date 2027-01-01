@@ -356,9 +356,9 @@
 #'   column is never used; call [dplyr::select()] on the columns you need
 #'   first. Where the table itself holds such a column, [dplyr::tbl()] already
 #'   fails on its name; name the columns you need in
-#'   `tbl(con, dbplyr::sql("SELECT ..."))` instead. A derived `dtplyr` step whose types
-#'   cannot be found that way is refused; call [dplyr::collect()] on it
-#'   explicitly and pass the data frame.
+#'   `tbl(con, dbplyr::sql("SELECT ..."))` instead. A derived `dtplyr` step
+#'   whose types cannot be found that way is refused; call
+#'   [dplyr::collect()] on it explicitly and pass the data frame.
 #' - **One DuckDB catalog query per operation at most**, reading table and
 #'   view names, stored view definitions, macro names, and the search path, to
 #'   check that the input hides no source work behind a view or macro before
@@ -379,8 +379,10 @@
 #'   including a function dbplyr translates to that macro's name. A macro
 #'   named after an operator or a function DuckDB calls for other syntax,
 #'   such as `+` or `count_star` (behind `COUNT(*)`), refuses typed
-#'   metadata on its connection, since any statement could reach it. Call
-#'   [dplyr::compute()] or [dplyr::collect()] first to use one.
+#'   metadata on its connection, since any statement could reach it, a
+#'   computed table's included. Call [dplyr::compute()] or
+#'   [dplyr::collect()] first to use a macro; while one has such a name, only
+#'   [dplyr::collect()] works.
 #'   A `SHOW`, `DESCRIBE` (or `DESC`) or `SUMMARIZE` statement is refused
 #'   while the database holds any macro you defined, since DuckDB turns it
 #'   into a query over functions of its own choosing.

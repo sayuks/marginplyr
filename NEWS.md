@@ -15,8 +15,10 @@
 * On a dtplyr input, a summary that reads a grouping column outside an
   aggregate, such as `paste0(region, "!")`, is now refused where the grouping
   set holds the column, unless it returns one value per group. It returned one
-  row per input row. Reduce the column first, as in `paste0(max(region), "!")`
-  (#1969, #2118, #2134, #2178).
+  row per input row. On an Arrow input, such a read written
+  `.data[["region"]]` is refused; it returned `NA`. Reduce the column first, as in
+  `paste0(max(region), "!")` or `max(.data[["region"]])` (#1969, #2118, #2134,
+  #2178).
 
 * On a dtplyr input, an integer `median()` beside a summary that reads a
   grouping column inside an aggregate, such as `max(region)`, now fails with
@@ -32,11 +34,12 @@
   read their source rows or run a macro you defined: more spellings of a CSV
   reader with auto-detection, `read_single_csv_file()` among them, a `.geojson`
   file, `json_execute_serialized_sql()`, a `SHOW`, `DESCRIBE` or `SUMMARIZE`
-  statement while the database holds a macro of yours, and any input while a
-  macro of yours has the name of an operator or of a function DuckDB calls for
-  other syntax, such as `count_star`. Call `dplyr::compute()` first, or
-  `dplyr::collect()` (#1776, #1779, #1780, #1812, #1813, #1814, #1818, #1834,
-  #1835, #1836, #1843).
+  statement while the database holds a macro of yours, and an unquoted call to a
+  macro with a name such as `by` or `mé`. Call `dplyr::compute()` first. So is any
+  input while a macro of yours has the name of an operator or of a function DuckDB
+  calls for other syntax, such as `count_star`. Call `dplyr::collect()` first, or
+  drop the macro (#1776, #1779, #1780, #1812, #1813, #1814, #1818, #1834, #1835,
+  #1836, #1843).
 
 * A summary of a duckplyr frame that calls DuckDB as `dd$sum(v)` is now refused
   with a pointer to `duckplyr::as_tbl()` (#1869).
@@ -54,15 +57,17 @@
 * Some forms that the documentation does not run are now refused, where 0.1.0
   could return a wrong value or native dplyr fails:
 
-    * on a SQL or dtplyr input, a function in parentheses, such as
-      `(base::sum)(v)` or `(dplyr::n)()`. Write `sum(v)` or `n()` (#2021, #2091).
+    * `(base::sum)(v)` on a SQL input, and `(dplyr::n)()` or a selection helper in
+      parentheses, such as `(if_any)(v)`, on a SQL or dtplyr input. Write them
+      without the parentheses (#2021, #2091).
 
     * on a local input, a summary that reaches an earlier share through a call
-      such as `do.call()` or `glue::glue()`, and, on any input, a share whose
-      source reaches an earlier summary in this way. Use a following
-      `dplyr::mutate()`, and write the source of a share over the input's columns
-      (#1774, #1807, #1808, #1820, #1821, #1822, #1824, #1825,
-      #1829, #1830, #1831, #1845).
+      such as `do.call()` or `glue::glue()`. Use a following `dplyr::mutate()`.
+      So is a share whose source reaches an earlier summary through such a call,
+      reads a column of an earlier unnamed data-frame summary, or reads the
+      earlier summary after removing a local of its name with `rlang::zap()`.
+      Write the source over the input's columns (#1774, #1807, #1808, #1820,
+      #1821, #1822, #1824, #1825, #1829, #1830, #1831, #1845).
 
     * `across()`, `if_any()`, `if_all()` and `c_across()` in an argument of a
       nested `tidyr::expand()`, `tidyr::complete()`, `dplyr::with_groups()` or
@@ -74,8 +79,9 @@
       `first(list(region))` does. Give a name, or pass one value, such as
       `first(region)` (#2119, #2129).
 
-    * on SQLite, a `sql()` fragment that names a column called `TRUE` or `FALSE`.
-      Read it as `.data[["TRUE"]]` (#1971).
+    * on SQLite, a `sql()` fragment that names a column called `TRUE` or
+      `FALSE`, in any case, when no grouping set holds the column. Read it as
+      `.data[["TRUE"]]` (#1971).
 
 ## Changed results
 
@@ -142,21 +148,23 @@
 * On DuckDB and PostgreSQL, `grouping_bit()` and `grouping_id()` now have their
   value where dbplyr used the text of their SQL in its place.
   `c(grouping_bit(g))` was the text `GROUPING(g)`, and on PostgreSQL
-  `round(sum(v), grouping_bit(g))` was `NA`. A `sql()` fragment beside such a
-  call that reads a grouping column outside an aggregate now fails in the
-  database (#2120, #2128). A `grouping_id()` of
+  `round(sum(v), grouping_bit(g))` was `NA`. Such a summary now reads its
+  input once per grouping set, and a `sql()` fragment in it that reads a grouping
+  column outside an aggregate fails in the database. Read that column outside
+  `sql()`, as in `paste0(region, "!")` (#2120, #2128). A `grouping_id()` of
   two or more columns pasted into text no longer has a decimal, as in `"a0.0"`
   (#2126).
 
 * On DuckDB and PostgreSQL, a `sql()` fragment holding a window clause, such as
   `sql("SUM(v) / SUM(SUM(v)) OVER ()")`, now runs within each grouping set. It
-  ran over the rows of every grouping set. Another `sql()` fragment in such a
+  ran over the rows of every grouping set. Such a call reads its input once per
+  grouping set, and another `sql()` fragment in such a
   call that reads a grouping column outside an aggregate now fails in the
-  database. Read the column outside `sql()`, as in `paste0(region, "!")` (#1976).
+  database. Read that column outside `sql()`, as in `paste0(region, "!")` (#1976).
   On DuckDB, a summary with a
   share now keeps the input's `dbplyr::window_order()` (#1791), and on a SQL
   input `dbplyr::window_frame()` is kept with that order and dropped without it
-  (#1815). On a SQL input, `(base::as.integer)(2.7)` is now 2, as in
+  (#1815). On DuckDB, `(base::as.integer)(2.7)` is now 2, as in
   `dplyr::summarise()`, and not 3 (#2021).
 
 * On SQLite, an unsorted lazy result is now one operand of a later `union()`,
@@ -217,9 +225,12 @@
   summary keeps the order its summaries are written in, geometry summaries
   included, where a data-frame-backed input had put the geometry summaries
   after the others. The `rename()` method of sf can fail on a result with two
-  or more geometry columns before the column you rename, so write the geometry
+  or more geometry columns before the column you rename. Write the geometry
   summaries last instead, as in
-  `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry)`.
+  `n = sum(v), p = share_of_total(n), a = sf::st_union(geometry),
+  c = sf::st_centroid(sf::st_union(geometry))`. Where a geometry column comes
+  from `.by`, give the input's columns the names you want when you create it, and
+  each summary its name in the call.
 
 * A Margin verb, or `dplyr::compute()` of its result, no longer takes a time
   limit set with `setTimeLimit()` as the answer to a question of its own, which
@@ -273,10 +284,10 @@
   #1792).
 
 * On a dtplyr input, an integer `median()` now works beside `grouping_bit()` or
-  `grouping_id()` (#1920, #1928). `nest_with_margins()` and
-  `nest_by_with_margins()` accept raw and complex columns in the nested data, and
-  `nest_by_with_margins()` accepts raw and list-based keys such as
-  `numeric_version` (#1879, #1883).
+  `grouping_id()`, and beside `first()` or `last()` with a share (#1920, #1928).
+  `nest_with_margins()` and `nest_by_with_margins()` accept raw and complex
+  columns in the nested data, and `nest_by_with_margins()` accepts raw and
+  list-based keys such as `numeric_version` (#1879, #1883).
 
 * On a dtplyr input, `sum({{ x }})` in a function of yours no longer signals the
   deprecation of `[[` on a quosure from rlang, so it no longer fails under
