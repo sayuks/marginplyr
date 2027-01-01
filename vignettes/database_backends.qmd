@@ -562,9 +562,8 @@ portable query, DuckDB and PostgreSQL refuse a `PARTITION BY GROUPING(region)`
 in it, as they refuse a `PARTITION BY` naming a grouping column. On SQLite, a `sql()`
 fragment that names any other column called `TRUE` or `FALSE`, in any case,
 is refused instead: SQLite reads that name above the summary's derived table
-as a Boolean literal or a string, not as the column. Read such a column
-outside `sql()`, as in `.data[["TRUE"]]`, or rename it before the Margin
-verb.
+as a Boolean literal or a string, not as the column. Rename such a column
+before the Margin verb.
 
 On dtplyr and Arrow, such a read is not given the group's value. Where
 marginplyr recognizes the read, such as `paste0(region, "!")`,

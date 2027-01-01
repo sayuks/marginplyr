@@ -57,9 +57,10 @@
 * Some forms that the documentation does not run are now refused, where 0.1.0
   could return a wrong value or native dplyr fails:
 
-    * `(base::sum)(v)` on a SQL input, and `(dplyr::n)()` or a selection helper in
-      parentheses, such as `(if_any)(v)`, on a SQL or dtplyr input. Write them
-      without the parentheses (#2021, #2091).
+    * on a SQL input, a qualified function in parentheses that reads a column,
+      such as `(base::sum)(v)`, and on a SQL or dtplyr input, `(dplyr::n)()` or a
+      selection helper in parentheses, such as `(if_any)(v)`. Write them without
+      the parentheses (#2021, #2091).
 
     * on a local input, a summary that reaches an earlier share through a call
       such as `do.call()` or `glue::glue()`. Use a following `dplyr::mutate()`.
@@ -69,19 +70,19 @@
       Write the source over the input's columns (#1774, #1807, #1808, #1820,
       #1821, #1822, #1824, #1825, #1829, #1830, #1831, #1845).
 
-    * `across()`, `if_any()`, `if_all()` and `c_across()` in an argument of a
-      nested `tidyr::expand()`, `tidyr::complete()`, `dplyr::with_groups()` or
-      `dplyr::group_modify()`, other than its input. Name the columns there
-      (#1967, #1984, #1987).
+    * `across()`, `if_any()`, `if_all()` and `c_across()` in an argument, other
+      than the input, of a nested `tidyr::expand()` or `tidyr::complete()`, or in
+      one that `dplyr::with_groups()` or `dplyr::group_modify()` passes to its
+      function. Name the columns there (#1967, #1984, #1987).
 
     * on a dtplyr input, an `across()` whose `.names` gives an empty name, or that
       passes on several values per group of a grouping column, as
-      `first(list(region))` does. Give a name, or pass one value, such as
-      `first(region)` (#2119, #2129).
+      `first(list(region))` does, and does not return one value per group. Give a
+      name, or pass one value, such as `first(region)` (#2119, #2129).
 
     * on SQLite, a `sql()` fragment that names a column called `TRUE` or
-      `FALSE`, in any case, when no grouping set holds the column. Read it as
-      `.data[["TRUE"]]` (#1971).
+      `FALSE`, in any case, when no grouping set holds the column. Rename it
+      before the Margin verb (#1971).
 
 ## Changed results
 
@@ -166,8 +167,10 @@
   column outside `sql()`, as in `toupper(region)` (#1976). On DuckDB, a summary
   with a share now keeps the input's `dbplyr::window_order()` (#1791), and on a
   SQL input `dbplyr::window_frame()` is kept with that order and dropped without
-  it (#1815). On DuckDB, `(base::as.integer)(2.7)` is now 2, as in
-  `dplyr::summarise()`, and not 3 (#2021).
+  it (#1815). On a SQL input, a qualified function in parentheses that reads no
+  column now has its value from R, as in `dplyr::summarise()`:
+  `(base::as.integer)(2.7)` on DuckDB and `(base::round)(2.5)` on SQLite are 2,
+  and were 3 (#2021).
 
 * On SQLite, an unsorted lazy result is now one operand of a later `union()`,
   `intersect()` or `setdiff()`. `setdiff(x, result)` could return rows of
@@ -216,7 +219,8 @@
   tibble-backed result (#1905), whose geometry summaries come after the others
   when it has no share (#1938). For a single one, `sf::st_agr()` of a result with
   two geometry columns now names each of its other columns, where it could have
-  `NA` for one (#1950).
+  `NA` for one (#1950). A result with a geometry summary and a summary named like
+  `..1` is now sf, where it was a plain tibble (#1939).
 
 * On an sf input, an `expand_with_margins()` or `summarize_with_margins()`
   result that combines two or more grouping sets and has two or more geometry
